@@ -2,7 +2,7 @@
 
 A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D river suburb. You can raise the river, add rain, build a levee, and watch where the water goes, one street at a time. You can also drop in a LiDAR elevation tile to flood real terrain.
 
-Press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet.
+Press **Tour** for a guided tour: six stops while the model replays a flood like February 2022 from a clean start, pausing at each stop so you can read what the water is doing. Press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet.
 
 It is a teaching and exploration tool, **not a flood map**. See [Limits](#limits).
 
@@ -61,6 +61,8 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
 | `src/camera/walk.js` | Walk mode: first-person movement, wading, swimming, house collision |
 | `src/ui/walkhud.js` | Walk mode furniture: depth and hazard gauge, mini-map, touch stick |
+| `src/camera/tour.js` | Tour camera: spline flights between viewpoints, slow turn at each stop |
+| `src/ui/tour.js` | The guided tour: stops, story cards, and when the model runs and pauses |
 | `src/main.js` | Startup and the frame loop |
 | `tests/solver-test.mjs` | Headless solver test (Node) |
 
@@ -69,7 +71,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 ## Limits
 
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
-- The river level is held at the tile edge, not routed down from the catchment and dams.
+- The river level is held at the tile edge, not routed down from the catchment and dams. Every edge cell is held at that level, so low ground that runs off the tile fills from the edge. On the sample, a 2022-like flood never tops the river bank; water reaches the streets up the creek, in from the top and bottom edges, and from rain.
 - No stormwater pipes, backflow valves or fences. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.

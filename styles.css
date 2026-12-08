@@ -160,6 +160,27 @@ body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlot
 .mini{position:absolute;top:var(--gap);right:var(--gap);padding:6px;line-height:0}
 .mini canvas{width:180px;height:180px;border-radius:7px;cursor:pointer;display:block}
 .walkhint{position:absolute;bottom:calc(var(--gap) + 22px + 112px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);white-space:nowrap}
+/* guided tour: a story card where the tools sit, everything else steps back */
+.tourbtn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:5px 12px 5px 9px;font-weight:600;white-space:nowrap}
+.tourbtn svg{width:16px;height:16px;fill:currentColor;stroke-width:1.2}
+body.walking .tourbtn,body.touring .tourbtn{display:none}
+body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
+.tour{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(460px,calc(100vw - var(--side) - var(--gap) * 4));padding:12px 16px 14px;display:grid;gap:8px}
+.tour-hd{display:flex;align-items:center;gap:10px;margin:-4px -8px -2px 0}
+.tour-step{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.dots{display:flex;gap:5px;margin-right:auto}
+.dots i{width:7px;height:7px;border-radius:50%;background:color-mix(in srgb,var(--ink) 18%,transparent)}
+.dots i.on{background:var(--mag)}
+.tour h2{font-size:22px}
+.tour p{margin:0;font-size:15px;line-height:1.45;text-wrap:pretty}
+.tour .tour-live{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;padding-left:10px;border-left:3px solid var(--mag)}
+.tour-live:empty{display:none}
+.tour-run{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+.tour-run i{height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
+.tour-run b{display:block;height:100%;width:0;background:var(--ink);transition:width .25s linear}
+.tour-nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}
+.tour-nav .btn.main{flex:1 1 auto}
+
 .stick{display:none;position:absolute;left:24px;bottom:calc(var(--sheet-h) + 24px);width:120px;height:120px;border-radius:50%;background:color-mix(in srgb,var(--bg) 45%,transparent);border:2px solid color-mix(in srgb,var(--ink) 25%,transparent);touch-action:none}
 .stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:var(--card);box-shadow:var(--shadow)}
 @media (pointer:coarse){.stick{display:block}.walkhint{display:none}}
@@ -238,5 +259,10 @@ body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlot
   .gtext b{font-size:18px}
   .person{width:26px;height:64px}
   .mini{top:auto;bottom:calc(var(--sheet-h) + var(--gap))}   /* bottom right, opposite the stick */
+  .tourbtn{min-height:34px;padding:4px 10px 4px 8px}
+  body.touring .panel{display:none}
+  .tour{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:16px 16px 0 0;border-bottom:0;padding:10px 14px calc(14px + env(safe-area-inset-bottom))}
+  .tour h2{font-size:19px}
+  .tour p{font-size:14px}
   .mini canvas{width:104px;height:104px}
 }

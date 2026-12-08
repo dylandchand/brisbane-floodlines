@@ -45,10 +45,11 @@ function sense() {
   walker.swimming = walker.depth > SWIM_DEPTH;
 }
 
-export function enterWalk(x, z) {
+// yaw: radians, 0 facing north (−z), increasing anticlockwise; omitted, keep facing the way the map view looked.
+export function enterWalk(x, z, yaw) {
   saved = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
   const d = controls.target.clone().sub(camera.position);
-  walker.yaw = Math.atan2(-d.x, -d.z);           // keep facing the way the map view was looking
+  walker.yaw = yaw ?? Math.atan2(-d.x, -d.z);
   walker.pitch = -0.05;
   walker.x = x; walker.z = z;
   collide(); sense();

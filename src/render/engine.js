@@ -72,7 +72,7 @@ export const backendName = () => (renderer.backend.isWebGPUBackend ? "WebGPU" : 
 // Frame timing for the on-screen readout.
 let frames = 0, acc = 0, fps = 0;
 export function render(dt) {
-  if (view.orbit) controls.update();
+  if (view.orbit) controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
   pipeline.render();
   frames++; acc += dt;
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }

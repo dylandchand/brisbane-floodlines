@@ -24,6 +24,17 @@ function makePin() {
 
 // Where the camera starts (and where the compass sends it back): the sample suburb, or the middle of a dropped DEM.
 export function frame() {
+  const { pos, target } = framePose();
+  camera.position.copy(pos);
+  camera.far = tileSpan() * 25;
+  camera.updateProjectionMatrix();
+  controls.target.copy(target);
+  controls.maxDistance = tileSpan() * 1.6;
+  fitSky(tileSpan(), new THREE.Vector3(0, 0, 0));
+}
+
+// The overview viewpoint without moving there (the tour flies to it).
+export function framePose() {
   const span = tileSpan();
   let target;
   if (S.proc && S.houses.length) {
@@ -38,12 +49,7 @@ export function frame() {
   // View from the north-east: the afternoon sun (north-west, southern hemisphere) then rakes across the
   // scene from the side instead of shining into the lens, so roofs, trees and terrain read in relief.
   const dist = span * 0.62;
-  camera.position.set(target.x + dist * 0.62, target.y + dist * 0.55, target.z - dist * 0.55);
-  camera.far = span * 25;
-  camera.updateProjectionMatrix();
-  controls.target.copy(target);
-  controls.maxDistance = span * 1.6;
-  fitSky(span, new THREE.Vector3(0, 0, 0));
+  return { pos: new THREE.Vector3(target.x + dist * 0.62, target.y + dist * 0.55, target.z - dist * 0.55), target };
 }
 
 // Fires "before" each rebuild (a DEM dropped, back to the sample) so walk mode can step out first.

@@ -92,21 +92,33 @@ function setRain(v) { sim.setRain(v / 3.6e6); $("rain").value = v; $("rainO").te
 
 function reset() { sim.reset(); resetSamples(); world.updateWater(); world.placePin(app.probe); readouts(); }
 
+// ---------- for the guided tour (ui/tour.js), which drives the same controls a person would ----------
+export function setPreset(k) {
+  app.preset = k;
+  const p = PRESETS[k];
+  if (S.proc) setLvl(p.lvl);
+  setRain(p.rain); drawPresets(); readouts();
+}
+export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : "Play"; }
+export function setSpeed(s) {
+  app.speed = s;
+  for (const b of $("speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.s === s));
+}
+export function setProbe(at) { app.probe = at; resetSamples(); world.placePin(at); readouts(); }
+export function clearLevees() { if (sim.clearLevees()) { world.refreshTerrain(); return true; } return false; }
+export { reset as resetWater };
+
 const HINT = { look: "Drag to orbit, scroll or pinch to zoom", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe" };
 function pressOnly(group, btn) { for (const x of group.querySelectorAll("button")) x.setAttribute("aria-pressed", x === btn); }
 
 function wireControls() {
   $("presets").addEventListener("click", e => {
-    const b = e.target.closest(".chip"); if (!b) return;
-    app.preset = +b.dataset.k;
-    const p = PRESETS[app.preset];
-    if (S.proc) setLvl(p.lvl);
-    setRain(p.rain); drawPresets(); readouts();
+    const b = e.target.closest(".chip"); if (b) setPreset(+b.dataset.k);
   });
   $("lvl").addEventListener("input", e => { sim.setTarget(+e.target.value); app.preset = -1; drawPresets(); readouts(); });
   $("rain").addEventListener("input", e => { setRain(+e.target.value); app.preset = -1; drawPresets(); });
-  $("play").addEventListener("click", () => { app.playing = !app.playing; $("play").textContent = app.playing ? "Pause" : "Play"; readouts(); });
-  $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; app.speed = +b.dataset.s; pressOnly($("speed"), b); });
+  $("play").addEventListener("click", () => { setPlaying(!app.playing); readouts(); });
+  $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSpeed(+b.dataset.s); });
   $("reset").addEventListener("click", reset);
   $("clrLev").addEventListener("click", () => { if (sim.clearLevees()) world.refreshTerrain(); });
   $("crest").addEventListener("input", e => { $("crestO").textContent = (+e.target.value).toFixed(1) + " m AHD"; });

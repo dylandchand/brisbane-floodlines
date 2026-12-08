@@ -29,6 +29,7 @@ function hazard(d, v) {
   return HAZARD.find(([D, V, DV]) => d <= D && v <= V && d * v <= DV);
 }
 
+const DOT = '<span class="sep">·</span>';   // Overpass sets a bare middle dot tight against the next word
 let lastText = "";
 function updateGauge() {
   const d = walker.depth, v = Math.hypot(walker.u, walker.v), hz = hazard(d, v);
@@ -38,11 +39,11 @@ function updateGauge() {
   lastText = text;
   $("gWater").setAttribute("y", y); $("gWater").setAttribute("height", 100 - y);
   $("gLine").setAttribute("y1", y); $("gLine").setAttribute("y2", y);
-  $("gDepth").textContent = d < 0.02 ? "Dry" : `${d.toFixed(2)} m · ${word(d).toLowerCase()}`;
+  $("gDepth").innerHTML = d < 0.02 ? "Dry" : `${d.toFixed(2)} m${DOT}${word(d).toLowerCase()}`;
   $("gFlow").textContent = d < 0.02 ? "No water here" : walker.swimming ? `Swimming: the current carries you at ${v.toFixed(1)} m/s` : v < 0.05 ? "Still water" : `Flowing at ${v.toFixed(1)} m/s`;
   const h = $("gHaz");
   h.hidden = !hz;
-  if (hz) { h.textContent = `${hz[3]} · ${hz[4]}`; h.style.setProperty("--hz", hz[5]); }
+  if (hz) { h.innerHTML = `${hz[3]}${DOT}${hz[4]}`; h.style.setProperty("--hz", hz[5]); }
 }
 
 // ---------- mini-map ----------
@@ -102,7 +103,7 @@ function setVexSlider(v) {
   $("vex").value = v; $("vex").dispatchEvent(new Event("input"));
 }
 
-function start(x, z) {
+function start(x, z, yaw) {
   setPlacing(false);
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale
@@ -111,7 +112,7 @@ function start(x, z) {
   setFold(true);
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
-  enterWalk(x, z);
+  enterWalk(x, z, yaw);
   uWalk.value = 1; world.setRoofFlags(false);
   paintMini(); lastText = "";
 }
@@ -187,3 +188,4 @@ export function updateWalkHud(dt) {
 }
 
 export const isWalking = () => walker.active;
+export { start as walkAt };

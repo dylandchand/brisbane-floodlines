@@ -22,6 +22,9 @@
       <h1>Flood a street</h1>
       <p>A real shallow-water model, running live in this tab</p>
     </div>
+    <button class="btn tourbtn" id="tourBtn" aria-label="Take the guided tour">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Tour
+    </button>
   </header>
 
   <nav class="scen" id="presets" aria-label="Scenario"></nav>
@@ -115,6 +118,19 @@
     </div>
   </div>
 
+  <section class="card tour" id="tour" hidden aria-label="Guided tour">
+    <div class="tour-hd">
+      <span class="tour-step" id="tourStep"></span>
+      <span class="dots" id="tourDots" aria-hidden="true"></span>
+      <button class="icon" id="tourClose" aria-label="End the tour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <h2 id="tourTitle"></h2>
+    <p id="tourBody"></p>
+    <p class="tour-live" id="tourLive" aria-live="polite"></p>
+    <div class="tour-run"><span id="tourRun"></span><i><b id="tourBar"></b></i></div>
+    <div class="tour-nav" id="tourNav"></div>
+  </section>
+
   <div class="walkui" id="walkUi" hidden>
     <div class="card gauge" aria-live="polite">
       <svg class="person" viewBox="0 0 40 100" aria-hidden="true">
@@ -175,7 +191,7 @@
     <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
     <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code>. The page runs as many steps as fit in 12 ms per frame and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
     <li><b>Sources</b><span>The river level is held at the tile's edges and rises toward your target at 1.5 m per hour. Rain lands on every cell. Water reaching an edge leaves the tile.</span></li>
-    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own 6 m cells instead. The solver runs in a background worker so drawing never waits for it. Walk mode puts you in the street at eye height, reading depth and flow from the same cells.</span></li>
+    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own 6 m cells instead. The solver runs in a background worker so drawing never waits for it. Walk mode puts you in the street at eye height, reading depth and flow from the same cells. The guided tour replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned.</span></li>
   </ol>
 </div>
 </section>
@@ -208,7 +224,7 @@
       <h3>Limits</h3>
       <ul>
         <li>It is not a flood map. For a real property, Brisbane City Council's FloodWise Property Report is the authority.</li>
-        <li>River level is held at the tile edge, not routed down from the catchment and dams.</li>
+        <li>River level is held at the tile edge, not routed down from the catchment and dams. Every edge cell is held at that level, so low ground running off the tile fills from the edge as if it joined the river further along. On the sample, a 2022-like flood never tops the river bank: the water reaches the streets up the creek, in from the top and bottom edges, and from rain.</li>
         <li>Preset levels match historic Brisbane City gauge peaks (1974 5.45 m, 2011 4.46 m, 2022 3.85 m AHD). Levels at any other site differ, and rain rates are illustrative.</li>
         <li>No stormwater pipes, backflow valves or fences. A bare-earth DEM has no houses at all.</li>
         <li>Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.</li>
