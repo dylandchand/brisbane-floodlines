@@ -1,7 +1,7 @@
 // Render engine: WebGPU renderer (WebGL2 fallback), camera, orbit controls, post pipeline, frame timing.
 // Knows nothing about floods; world, water and sky modules add themselves to `scene`.
 import * as THREE from "three/webgpu";
-import { pass, mrt, output, normalView, vec4, screenUV } from "three/tsl";
+import { pass, mrt, output, normalView, vec4, screenUV, mix, float } from "three/tsl";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -47,19 +47,21 @@ export async function initEngine(container) {
   }).observe(container);
 }
 
-// One scene pass writing colour and view normals; GTAO reads depth + normals; AO darkens the image.
+// One scene pass writing colour, view normals and an AO mask; GTAO reads depth + normals; AO darkens the image
+// wherever the mask is 1. Thin see-through effects (rain) write 0 to the mask, because GTAO would read them as
+// deep creases against the ground far behind and paint them dark.
 function buildPipeline() {
   pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
   if (quality === "low") { pipeline.outputNode = scenePass; return; }
-  scenePass.setMRT(mrt({ output, normal: normalView }));
+  scenePass.setMRT(mrt({ output, normal: normalView, aoMask: vec4(1) }));
   const color = scenePass.getTextureNode("output");
   const aoPass = ao(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
   aoPass.resolutionScale = 0.5;
   aoPass.radius.value = 1.2;
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
-  const occl = aoPass.getTextureNode().sample(screenUV).r;
+  const occl = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, scenePass.getTextureNode("aoMask").r);
   pipeline.outputNode = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)), color.a);
 }
 

@@ -22,7 +22,8 @@ try {
 // Dev-only handle for poking at the scene from the console (stripped from production builds).
 if (import.meta.env.DEV) {
   const engine = await import("./render/engine.js"), { S } = await import("./sim/solver.js");
-  window.__flood = { ...engine, S, app, world };
+  const field = await import("./water/field.js"), { flow } = await import("./sim/client.js");
+  window.__flood = { ...engine, S, app, world, field, flow };
 }
 
 let simDone = 0;
@@ -40,6 +41,7 @@ function frame(now) {
   last = now;
   applyPaint();
   if (app.playing && fdt > 0) sim.tick(app.speed * fdt);
+  world.updateRain();
   render(fdt);
   updateHud();
   rateClock += fdt;

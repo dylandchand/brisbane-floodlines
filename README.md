@@ -54,7 +54,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion), sky, sun and shadows |
 | `src/world/` | Ground, houses, trees, cars and street lights, all generated from the model grid |
-| `src/water/surface.js` | The water surface |
+| `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
 | `src/ui/panels.js` | Model controls, readouts and tools |
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
 | `src/main.js` | Startup and the frame loop |
@@ -68,6 +68,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - The river level is held at the tile edge, not routed down from the catchment and dams.
 - No stormwater pipes, backflow valves or fences. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.
+- The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
 - 6 m cells smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
 - The model has not yet been checked against a real recorded flood. That comparison is the next step.
 

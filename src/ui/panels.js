@@ -111,6 +111,15 @@ function wireControls() {
   $("clrLev").addEventListener("click", () => { if (sim.clearLevees()) world.refreshTerrain(); });
   $("crest").addEventListener("input", e => { $("crestO").textContent = (+e.target.value).toFixed(1) + " m AHD"; });
   $("vex").addEventListener("input", e => { const v = +e.target.value; $("vexO").textContent = v === 1 ? "true scale" : v + "×"; world.setVex(v, app.probe); });
+  $("waterMode").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const m = b.dataset.m;
+    pressOnly($("waterMode"), b);
+    $("legend").dataset.mode = m;
+    $("legTitle").textContent = m === "real" ? "Floodwater depth" : "Water depth in each model cell";
+    $("legNote").textContent = m === "real" ? "Smoothed for looks. Depth map shows the model's own 6 m cells." : "Each square is one 6 m cell, exactly as the model computed it.";
+    world.setWaterMode(m);
+  });
   $("tools").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     app.tool = b.dataset.t; pressOnly($("tools"), b);

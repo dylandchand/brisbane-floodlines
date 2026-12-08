@@ -8,9 +8,10 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js
 import { buildGround, refreshGround } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
-import { buildWater, updateWater as paintWater } from "../water/surface.js";
+import { buildWater, updateWater as paintWater, setWaterMode } from "../water/surface.js";
+import { buildRain, updateRain } from "../water/rain.js";
 
-let ground, pin;
+let ground, pin, rain = false;
 
 function makePin() {
   const g = new THREE.Group(), mat = new THREE.MeshStandardNodeMaterial({ color: 0xd6127e, roughness: 0.4, emissive: 0x3a0420 });
@@ -50,6 +51,7 @@ export function buildWorld(probe) {
   buildHouses(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
+  if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); }
   frame();
   placePin(probe);
@@ -71,6 +73,7 @@ export function setVex(v, probe) {
 
 export function updateWater() { paintWater(); }
 export function updateHouses() { paintRoofs(); }
+export { setWaterMode, updateRain };
 
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;

@@ -9,7 +9,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
-- Visual overhaul in progress on branch `visual-overhaul` (plan: Phases 0–5, below). Phases 0 and 1 are done: Vite, the worker, the WebGPU renderer and the diorama world. Phase 2 (water) waits for Dylan's reaction to the look.
+- Visual overhaul in progress on branch `visual-overhaul` (plan: Phases 0–5, below). Phases 0, 1 and 2 are done (Vite, worker, WebGPU renderer, diorama world, water), plus the full-screen map layout pulled forward from Phase 5. Next is Phase 3 (walk mode).
 
 Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
 
@@ -32,8 +32,8 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/sim/solver.js` | State `S`, `step`, `stepDt`, `advance`, `resetWater`, `summary`, levee edits | no |
 | `src/sim/terrain.js` | Sample suburb (`loadSample`), `PRESETS`, `HOUSE_H` | no |
 | `src/sim/dem-import.js` | `parseAsc`, `readDem` (lazy geotiff.js), `resample`, `applyDem` | File API only |
-| `src/sim/worker.js` | Owns the authoritative water; runs `advance(want, 12 ms)` per tick, posts `h` back (transferred) | no |
-| `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain | no |
+| `src/sim/worker.js` | Owns the authoritative water; runs `advance(want, 12 ms)` per tick, posts `h` and cell velocities back (transferred) | no |
+| `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain. `flow.vel` holds the drawing-only velocities | no |
 | `src/render/engine.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, quality tier, picking | yes |
 | `src/render/sky.js` | `SkyMesh`, sun with a shadow map fitted to the tile, hemisphere light, PMREM sky environment, fog; `setWeather(rain)` | yes |
 | `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling helpers, seeded `rng`, `houseLots()` | no |
@@ -41,7 +41,9 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced | yes |
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative | yes |
 | `src/world/index.js` | World facade: build, refresh, vex, pin, camera framing, `cellAtPointer` | yes |
-| `src/water/surface.js` | Per-cell water mesh with depth colours (Phase 2 replaces it) | yes |
+| `src/water/field.js` | Per-cell float texture (surface height, depth, velocity); dry cells beside water borrow the highest wet neighbour so the surface meets the bank | yes |
+| `src/water/surface.js` | Water grid at 2× resolution lifted on the GPU from the field; two materials: realistic (silty floodwater, flow-map ripples, foam, rain rings) and depth map (true cells in legend bands) | yes |
+| `src/water/rain.js` | GPU rain streaks in a camera-following box; sets `uRain` for the water's rings | yes |
 | `src/ui/panels.js` | Model controls, readouts, sparkline, tools, `loadFile`, `showSample`; page state in `app` | yes |
 | `src/ui/hud.js` | Map furniture: drawer, panel fold, legend placement, zoom, compass (resets the view), drop-anywhere | yes |
 | `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
@@ -50,6 +52,8 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 - No downloaded assets: every house, tree and car is generated in code from a fixed seed (mulberry32). That keeps the public repo free of licence questions.
 - Quality tiers: `high` on desktop, `low` on phones (coarse pointer, small screen) or `?quality=low`. Low skips GTAO, halves the shadow map and thins the trees.
 - Lighting notes (r187 WebGPU): keep `sun.shadow.bias` at 0, because even −0.0004 erased every tree and house shadow; `normalBias` 0.5 handles acne. `PCFSoftShadowMap` doesn't exist in WebGPU; use `PCFShadowMap` + `shadow.radius`. Use `pmrem.fromScene` (the async form is deprecated). Keep the fill (hemisphere + environment) low on clear days or shadows vanish; `setWeather` raises it with rain.
+- TSL / WGSL gotchas: `smoothstep(lo, hi, x)` is undefined in WGSL when lo ≥ hi (it produced speckled garbage on the water), so write falling edges as `smoothstep(lo, hi, x).oneMinus()`. Water colours are sRGB hex but light in linear space, so dark browns go nearly black and the sky reflection turns them grey; keep the floodwater around `#907e56`. The scene pass writes an `aoMask` MRT target (1 by default); see-through effects such as rain write 0 via `material.mrtNode`, because GTAO paints thin geometry in front of far ground dark. Custom quads need `side: DoubleSide` unless their winding is checked.
+- Browser checks: a hidden Browser pane runs the page as a background tab (a few fps, slow sim). Show the pane before judging speed or waiting for a flood to build.
 - Keep `solver.js` and `terrain.js` free of DOM and three.js so the test and the worker can import them. `summary()` drives both the panel figures and the test, so they can't drift apart.
 - State lives in the object `S`: `NX, NY, DX, z, z0, h, qx, qy, kind, houses, proc, stage, target, rain (m/s), time, hmax, edgeUp, levKind, debt`.
 - In the view, house cells are drawn at ground level (`z − HOUSE_H`) with a procedural house on top. The model still sees the raised block. Roofs turn magenta when the house has water at the door. Height exaggeration (`W.vex`) stretches terrain and water only; houses, trees and cars keep their true size.
@@ -87,7 +91,7 @@ Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided t
 
 0. Done: Vite, sim worker, WebGPU renderer with WebGL 2 fallback.
 1. Done: diorama world (sky, sun and shadows, GTAO, splat ground, procedural houses, trees, cars, street lights).
-2. Water: shaded surface, flow ripples, foam fronts, reflections; rain and ripple rings; analysis overlay showing the true cells.
+2. Done: water (field texture, smoothed GPU surface, silty floodwater with flow ripples, foam, sky reflection, rain streaks and rings, Depth map toggle showing the true cells).
 3. Walk mode: first person, collision from `S.kind`, wading, depth at your feet, mini-map, touch controls.
 4. Guided tour: stations, narrative cards, camera splines, a scripted 2022 time-lapse.
 5. UI and polish: full-bleed map layout (done early, 8 Dec 2026), quality tiers by frame time, tilt-shift, optional audio, refreshed "how it works" and limits.

@@ -9,6 +9,9 @@ const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "modu
 
 let epoch = 0, inFlight = false, owed = 0, frameHandler = () => {};
 
+// Drawing-only fields from the worker (not model state): cell-centred velocity in m/s, interleaved u, v.
+export const flow = { vel: new Float32Array(0) };
+
 // Any change that invalidates water already in flight bumps the epoch; stale frames are dropped.
 function send(msg, bump = false) {
   if (bump) epoch++;
@@ -19,7 +22,7 @@ worker.onmessage = ({ data: m }) => {
   if (m.type !== "frame") return;
   inFlight = false;
   if (m.epoch !== epoch) { tick(0); return; }
-  S.h = m.h; S.time = m.time; S.stage = m.stage;
+  S.h = m.h; S.time = m.time; S.stage = m.stage; flow.vel = m.vel;
   frameHandler(m.done);
 };
 
