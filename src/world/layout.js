@@ -1,0 +1,64 @@
+// Shared layout helpers for the world layer: grid ↔ world coordinates, ground height, field sampling,
+// seeded randomness, and where each house faces. Reads the solver mirror S; never writes it.
+import { S, KIND } from "../sim/solver.js";
+import { HOUSE_H } from "../sim/terrain.js";
+
+export const W = { vex: 1 };               // vertical exaggeration for terrain and water (objects keep true size)
+
+export const cellX = i => (i - (S.NX - 1) / 2) * S.DX;
+export const cellZ = j => (j - (S.NY - 1) / 2) * S.DX;
+export const gridI = x => x / S.DX + (S.NX - 1) / 2;
+export const gridJ = z => z / S.DX + (S.NY - 1) / 2;
+export const tileSpan = () => Math.max(S.NX, S.NY) * S.DX;
+
+// Ground as drawn: house cells sit at yard level (the model's raised block becomes a drawn house).
+export const groundCell = c => (S.kind[c] === KIND.ROOF ? S.z[c] - HOUSE_H : S.z[c]);
+
+const clampI = v => Math.max(0, Math.min(S.NX - 1, v));
+const clampJ = v => Math.max(0, Math.min(S.NY - 1, v));
+
+// Bilinear sample of any per-cell function at a world position.
+export function sampleCells(x, z, f) {
+  const gi = gridI(x), gj = gridJ(z);
+  const i0 = clampI(Math.floor(gi)), j0 = clampJ(Math.floor(gj)), i1 = clampI(i0 + 1), j1 = clampJ(j0 + 1);
+  const fx = Math.max(0, Math.min(1, gi - i0)), fy = Math.max(0, Math.min(1, gj - j0));
+  const a = f(j0 * S.NX + i0), b = f(j0 * S.NX + i1), c = f(j1 * S.NX + i0), d = f(j1 * S.NX + i1);
+  return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+}
+export const groundAt = (x, z) => sampleCells(x, z, groundCell) * W.vex;
+export const kindAt = (x, z, k) => sampleCells(x, z, c => (S.kind[c] === k ? 1 : 0));
+export const cellAt = (x, z) => {
+  const i = Math.round(gridI(x)), j = Math.round(gridJ(z));
+  return i >= 0 && j >= 0 && i < S.NX && j < S.NY ? j * S.NX + i : -1;
+};
+
+// Small, fast, seeded random generator (mulberry32).
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export const pickFrom = (r, list) => list[Math.floor(r() * list.length) % list.length];
+
+// For each house: centre, the street it faces, and how far its front yard runs before the footpath.
+export function houseLots() {
+  const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+  return S.houses.map((hs, k) => {
+    const x = cellX(hs.i), z = cellZ(hs.j);
+    let best = null;
+    for (const [dx, dz] of dirs) {
+      for (let d = 6; d < 60; d += 1) {
+        if (kindAt(x + dx * d, z + dz * d, KIND.ROAD) > 0.35) { if (!best || d < best.d) best = { dx, dz, d }; break; }
+      }
+    }
+    best ||= { dx: 0, dz: 1, d: 18 };
+    let base = Infinity;                       // floor sits on the lowest ground under the footprint
+    for (const c of hs.cells) base = Math.min(base, groundCell(c));
+    return { k, hs, x, z, fx: best.dx, fz: best.dz, front: best.d, base, r: rng(9001 + k * 7919) };
+  });
+}

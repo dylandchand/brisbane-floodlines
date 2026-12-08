@@ -6,11 +6,16 @@ It is a teaching and exploration tool, **not a flood map**. See [Limits](#limits
 
 ## Run it
 
-It's a static site with no build step and no dependencies to install. ES modules don't load from `file://`, so serve the folder locally. Any static server works; the repo includes a zero-dependency one (Node 18 or later):
+You need Node 20 or later. The site builds with [Vite](https://vite.dev/) into plain static files.
 
 ```sh
-npm run serve        # then open http://localhost:8080/
+npm install
+npm run dev          # then open http://localhost:5173/
+npm run build        # static site in dist/
+npm run preview      # serve dist/ at http://localhost:4173/
 ```
+
+The 3D view uses WebGPU where the browser has it and WebGL 2 otherwise. Add `?webgl` to the address to force WebGL 2, or `?quality=low` for the lighter phone setting.
 
 Run the headless solver test:
 
@@ -43,22 +48,25 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | Path | What it is |
 |---|---|
 | `index.html`, `styles.css` | The page |
-| `src/solver.js` | The model: state, time step, frame pacing, summary figures. No DOM. |
-| `src/terrain.js` | The sample suburb and scenario presets. No DOM. |
-| `src/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
-| `src/view.js` | three.js scene: ground, water, houses, probe |
-| `src/ui.js` | Controls, readouts, tools, drop zone |
+| `src/sim/solver.js` | The model: state, time step, frame pacing, summary figures. No DOM. |
+| `src/sim/terrain.js` | The sample suburb and scenario presets. No DOM. |
+| `src/sim/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
+| `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame |
+| `src/render/` | Renderer, camera, post-processing (ambient occlusion), sky, sun and shadows |
+| `src/world/` | Ground, houses, trees, cars and street lights, all generated from the model grid |
+| `src/water/surface.js` | The water surface |
+| `src/ui/panels.js` | Controls, readouts, tools, drop zone |
 | `src/main.js` | Startup and the frame loop |
 | `tests/solver-test.mjs` | Headless solver test (Node) |
-| `tools/serve.mjs` | Local static server |
 
-three.js r128 and OrbitControls load from public CDNs. geotiff.js loads only when you drop a `.tif`.
+three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN only when you drop a `.tif`. Every house, tree and car is generated in code from a fixed seed; there are no downloaded models or textures.
 
 ## Limits
 
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
 - The river level is held at the tile edge, not routed down from the catchment and dams.
 - No stormwater pipes, backflow valves or fences. A bare-earth elevation model has no buildings at all.
+- Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.
 - 6 m cells smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
 - The model has not yet been checked against a real recorded flood. That comparison is the next step.
 

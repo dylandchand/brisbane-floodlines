@@ -30,6 +30,9 @@ a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:3px}
 .hint{position:absolute;left:12px;bottom:10px;font-size:13px;background:color-mix(in srgb,var(--bg) 88%,transparent);padding:4px 10px;border-radius:6px;pointer-events:none}
 .status{position:absolute;right:12px;top:10px;font-size:13px;background:color-mix(in srgb,var(--bg) 88%,transparent);padding:4px 10px;border-radius:6px;max-width:60%}
 .status:empty{display:none}
+.perf{position:absolute;right:12px;bottom:10px;font-size:12px;color:var(--mute);background:color-mix(in srgb,var(--bg) 80%,transparent);padding:3px 8px;border-radius:6px;pointer-events:none;font-variant-numeric:tabular-nums}
+.perf:empty{display:none}
+@media (max-width:600px){.perf{top:10px;left:12px;right:auto;bottom:auto}}
 .leg{display:flex;flex-wrap:wrap;align-items:start;gap:8px 18px;margin-top:10px;font-size:13px;color:var(--mute)}
 .ramp{display:grid;grid-template-columns:repeat(5,36px);row-gap:3px;font-size:12px;font-variant-numeric:tabular-nums}
 .ramp i{height:10px;display:block}

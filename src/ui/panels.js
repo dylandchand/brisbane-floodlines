@@ -1,8 +1,12 @@
 // Page controls and readouts: presets, sliders, playback, tools, probe and sparkline, DEM drop zone.
-import { S, resetWater, raiseLevee, clearLevees, summary } from "./solver.js";
-import { loadSample, PRESETS, SAMPLE_NOTE } from "./terrain.js";
-import { readDem, resample, applyDem } from "./dem-import.js";
-import * as view from "./view.js";
+// Model edits go through the worker client (sim); drawing goes through the world facade.
+import { S, summary } from "../sim/solver.js";
+import { sim } from "../sim/client.js";
+import { PRESETS, SAMPLE_NOTE } from "../sim/terrain.js";
+import { readDem, resample } from "../sim/dem-import.js";
+import { controls, renderer } from "../render/engine.js";
+import { setWeather } from "../render/sky.js";
+import * as world from "../world/index.js";
 
 const $ = id => document.getElementById(id);
 
@@ -20,6 +24,7 @@ const probeDepth = () => S.h[app.probe.j * S.NX + app.probe.i];
 function resetSamples() { app.samples = []; app.lastSample = S.time; }
 
 export function sampleProbe() {
+  if (S.time < app.lastSample) resetSamples();
   if (S.time - app.lastSample > SAMPLE_EVERY * SAMPLE_COUNT) app.lastSample = S.time - SAMPLE_EVERY;
   while (S.time - app.lastSample >= SAMPLE_EVERY) {
     app.samples.push(probeDepth());
@@ -72,7 +77,7 @@ export function readouts() {
   $("lvlO").textContent = S.target.toFixed(1) + " m AHD";
   $("stageO").textContent = S.stage.toFixed(2) + " m AHD";
   $("pDepth").textContent = probeDepth().toFixed(2) + " m";
-  view.updateHouses();
+  world.updateHouses();
   drawSpark();
 }
 
@@ -81,19 +86,12 @@ function drawPresets() {
   $("presets").innerHTML = PRESETS.map((p, k) => `<button class="chip" data-k="${k}" aria-pressed="${k === app.preset}">${p.n}</button>`).join("");
   $("presetNote").textContent = app.preset >= 0 ? PRESETS[app.preset].note : "Custom levels.";
 }
-function setLvl(v) { const lv = $("lvl"); lv.value = v; S.target = +lv.value; }   // the slider clamps to its range
-function setRain(v) { S.rain = v / 3.6e6; $("rain").value = v; $("rainO").textContent = v + " mm/h"; }
+function setLvl(v) { const lv = $("lvl"); lv.value = v; sim.setTarget(+lv.value); }   // the slider clamps to its range
+function setRain(v) { sim.setRain(v / 3.6e6); $("rain").value = v; $("rainO").textContent = v + " mm/h"; setWeather(v); }
 
-function reset() {
-  resetWater();
-  resetSamples();
-  view.updateWater();
-  view.placePin(app.probe);
-  readouts();
-}
+function reset() { sim.reset(); resetSamples(); world.updateWater(); world.placePin(app.probe); readouts(); }
 
 const HINT = { look: "Drag to orbit, scroll or pinch to zoom", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe" };
-
 function pressOnly(group, btn) { for (const x of group.children) x.setAttribute("aria-pressed", x === btn); }
 
 function wireControls() {
@@ -104,23 +102,23 @@ function wireControls() {
     if (S.proc) setLvl(p.lvl);
     setRain(p.rain); drawPresets(); readouts();
   });
-  $("lvl").addEventListener("input", e => { S.target = +e.target.value; app.preset = -1; drawPresets(); readouts(); });
+  $("lvl").addEventListener("input", e => { sim.setTarget(+e.target.value); app.preset = -1; drawPresets(); readouts(); });
   $("rain").addEventListener("input", e => { setRain(+e.target.value); app.preset = -1; drawPresets(); });
   $("play").addEventListener("click", () => { app.playing = !app.playing; $("play").textContent = app.playing ? "Pause" : "Play"; readouts(); });
   $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; app.speed = +b.dataset.s; pressOnly($("speed"), b); });
   $("reset").addEventListener("click", reset);
-  $("clrLev").addEventListener("click", () => { if (clearLevees()) { view.paintTerrain(); view.updateWater(); } });
+  $("clrLev").addEventListener("click", () => { if (sim.clearLevees()) world.refreshTerrain(); });
   $("crest").addEventListener("input", e => { $("crestO").textContent = (+e.target.value).toFixed(1) + " m AHD"; });
-  $("vex").addEventListener("input", e => { const v = +e.target.value; $("vexO").textContent = v + "×"; view.setVex(v, app.probe); });
+  $("vex").addEventListener("input", e => { const v = +e.target.value; $("vexO").textContent = v === 1 ? "true scale" : v + "×"; world.setVex(v, app.probe); });
   $("tools").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     app.tool = b.dataset.t; pressOnly($("tools"), b);
-    view.setOrbit(app.tool !== "levee");
+    controls.enabled = app.tool !== "levee";
     $("hint").textContent = HINT[app.tool];
   });
 
   // Levee painting and probe placement on the 3D view.
-  const cv = view.canvas();
+  const cv = renderer.domElement;
   let down = null, painting = false;
   cv.addEventListener("pointerdown", e => {
     down = { x: e.clientX, y: e.clientY };
@@ -130,8 +128,8 @@ function wireControls() {
   cv.addEventListener("pointerup", e => {
     painting = false;
     if (app.tool === "probe" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
-      const at = view.cellAt(e);
-      if (at) { app.probe = at; resetSamples(); view.placePin(at); readouts(); }
+      const at = world.cellAtPointer(e);
+      if (at) { app.probe = at; resetSamples(); world.placePin(at); readouts(); }
     }
     down = null;
   });
@@ -141,18 +139,13 @@ function wireControls() {
 // frame's point and the last one are filled in, so a fast drag still leaves an unbroken wall.
 export function applyPaint() {
   if (!app.paintQueue) return;
-  const at = view.cellAt(app.paintQueue);
+  const at = world.cellAtPointer(app.paintQueue);
   app.paintQueue = null;
   if (!at) return;
-  const from = app.lastPaint || at, crest = +$("crest").value;
-  const n = Math.max(Math.abs(at.i - from.i), Math.abs(at.j - from.j), 1);
-  let changed = false;
-  for (let k = 0; k <= n; k++) {
-    const i = Math.round(from.i + (at.i - from.i) * k / n), j = Math.round(from.j + (at.j - from.j) * k / n);
-    if (raiseLevee(i, j, crest)) changed = true;
-  }
+  const from = app.lastPaint || at, n = Math.max(Math.abs(at.i - from.i), Math.abs(at.j - from.j), 1), cells = [];
+  for (let k = 0; k <= n; k++) cells.push([Math.round(from.i + (at.i - from.i) * k / n), Math.round(from.j + (at.j - from.j) * k / n)]);
   app.lastPaint = at;
-  if (changed) view.paintTerrain();
+  if (sim.levee(cells, +$("crest").value)) world.refreshTerrain();
 }
 
 // ---------- DEM import ----------
@@ -162,12 +155,15 @@ async function loadFile(f) {
   try {
     status("Reading " + f.name + "…");
     const g = resample(await readDem(f, status));
-    const edgeMin = applyDem(g);
+    let edgeMin = Infinity;
+    for (let i = 0; i < g.NX; i++) edgeMin = Math.min(edgeMin, g.z[i], g.z[(g.NY - 1) * g.NX + i]);
+    for (let j = 0; j < g.NY; j++) edgeMin = Math.min(edgeMin, g.z[j * g.NX], g.z[j * g.NX + g.NX - 1]);
     const lv = $("lvl");
     lv.min = Math.floor(g.min); lv.max = Math.ceil(g.min + (g.max - g.min) * 0.7); lv.step = 0.1;
-    setLvl(Math.round((edgeMin + 0.5) * 10) / 10); setRain(0);
-    app.preset = -1; drawPresets();
-    resetWater(); findProbe(); resetSamples(); view.build(app.probe); readouts();
+    lv.value = Math.round((edgeMin + 0.5) * 10) / 10;
+    sim.loadDem(g, +lv.value);
+    setRain(0); app.preset = -1; drawPresets();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts();
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
     status("Loaded. Raise the water level or add rain.");
     setTimeout(() => status(""), 5000);
@@ -178,10 +174,10 @@ async function loadFile(f) {
 }
 
 function showSample() {
-  loadSample();
+  sim.loadSample();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
-  findProbe(); resetSamples(); view.build(app.probe); readouts();
+  findProbe(); resetSamples(); world.buildWorld(app.probe); readouts();
   $("terrainNote").textContent = SAMPLE_NOTE;
 }
 
@@ -196,7 +192,7 @@ function wireDrop() {
 
 export function initUI() {
   $("crestO").textContent = "6.0 m AHD";
-  $("vexO").textContent = "3×";
+  $("vexO").textContent = "true scale";
   $("terrainNote").textContent = SAMPLE_NOTE;
   wireControls();
   wireDrop();

@@ -1,0 +1,54 @@
+// Main-thread side of the simulation. The worker holds the authoritative water depths; this thread keeps a
+// mirror of the same solver state (terrain, kinds, houses, levees) by running the same deterministic edits,
+// and swaps in the worker's depths each frame. View, collision and readouts all read the mirror `S`.
+import { S, resetWater, raiseLevee, clearLevees } from "./solver.js";
+import { loadSample } from "./terrain.js";
+import { applyDem } from "./dem-import.js";
+
+const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+
+let epoch = 0, inFlight = false, owed = 0, frameHandler = () => {};
+
+// Any change that invalidates water already in flight bumps the epoch; stale frames are dropped.
+function send(msg, bump = false) {
+  if (bump) epoch++;
+  worker.postMessage({ ...msg, epoch });
+}
+
+worker.onmessage = ({ data: m }) => {
+  if (m.type !== "frame") return;
+  inFlight = false;
+  if (m.epoch !== epoch) { tick(0); return; }
+  S.h = m.h; S.time = m.time; S.stage = m.stage;
+  frameHandler(m.done);
+};
+
+// Ask for `want` simulated seconds. Only one request is in flight; time owed meanwhile is batched.
+function tick(want) {
+  owed += want;
+  if (inFlight) return;
+  inFlight = true;
+  worker.postMessage({ type: "tick", want: owed, epoch });
+  owed = 0;
+}
+
+export const sim = {
+  onFrame(fn) { frameHandler = fn; },
+  tick,
+  loadSample() { loadSample(); send({ type: "sample" }, true); tick(0); },
+  loadDem(grid, target) {
+    const copy = { ...grid, z: Float32Array.from(grid.z) };
+    applyDem(grid); S.target = target; resetWater();
+    send({ type: "dem", grid: copy, target }, true); tick(0);
+  },
+  setTarget(v) { S.target = v; send({ type: "target", v }); },
+  setRain(v) { S.rain = v; send({ type: "rain", v }); },
+  reset() { resetWater(); send({ type: "reset" }, true); tick(0); },
+  levee(cells, crest) {
+    let changed = false;
+    for (const [i, j] of cells) if (raiseLevee(i, j, crest)) changed = true;
+    if (changed) send({ type: "levee", cells, crest });
+    return changed;
+  },
+  clearLevees() { const r = clearLevees(); if (r) send({ type: "clearLevees" }); return r; },
+};

@@ -1,0 +1,86 @@
+// World facade: builds and refreshes everything drawn from the model (ground, houses, props, water, probe)
+// and frames the camera. The UI talks to this, not to the individual modules.
+import * as THREE from "three/webgpu";
+import { S } from "../sim/solver.js";
+import { scene, camera, controls, quality, pick } from "../render/engine.js";
+import { fitSky } from "../render/sky.js";
+import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js";
+import { buildGround, refreshGround } from "./ground.js";
+import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
+import { buildProps } from "./props.js";
+import { buildWater, updateWater as paintWater } from "../water/surface.js";
+
+let ground, pin;
+
+function makePin() {
+  const g = new THREE.Group(), mat = new THREE.MeshStandardNodeMaterial({ color: 0xd6127e, roughness: 0.4, emissive: 0x3a0420 });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 9, 10).translate(0, 4.5, 0), mat);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 12).translate(0, 9.6, 0), mat);
+  stem.castShadow = head.castShadow = true;
+  g.add(stem, head);
+  return g;
+}
+
+// Where the camera starts: the sample suburb, or the middle of a dropped DEM.
+function frame() {
+  const span = tileSpan();
+  let target;
+  if (S.proc && S.houses.length) {
+    let x = 0, z = 0;
+    for (const h of S.houses) { x += cellX(h.i); z += cellZ(h.j); }
+    target = new THREE.Vector3(x / S.houses.length - 40, 4 * W.vex, z / S.houses.length);
+  } else {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of S.z) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    target = new THREE.Vector3(0, ((lo + hi) / 2) * W.vex, 0);
+  }
+  // View from the north-east: the afternoon sun (north-west, southern hemisphere) then rakes across the
+  // scene from the side instead of shining into the lens, so roofs, trees and terrain read in relief.
+  const dist = span * 0.62;
+  camera.position.set(target.x + dist * 0.62, target.y + dist * 0.55, target.z - dist * 0.55);
+  camera.far = span * 25;
+  camera.updateProjectionMatrix();
+  controls.target.copy(target);
+  controls.maxDistance = span * 1.6;
+  fitSky(span, new THREE.Vector3(0, 0, 0));
+}
+
+export function buildWorld(probe) {
+  ground = buildGround(scene);
+  buildHouses(scene);
+  buildProps(scene, quality === "low" ? 0.45 : 1);
+  buildWater(scene);
+  if (!pin) { pin = makePin(); scene.add(pin); }
+  frame();
+  placePin(probe);
+  paintRoofs();
+}
+
+// Terrain heights or kinds changed (levee painted or cleared).
+export function refreshTerrain() { refreshGround(); paintWater(); }
+
+export function setVex(v, probe) {
+  W.vex = v;
+  refreshGround();
+  buildHouses(scene);
+  buildProps(scene, quality === "low" ? 0.45 : 1);
+  paintWater();
+  placePin(probe);
+  paintRoofs();
+}
+
+export function updateWater() { paintWater(); }
+export function updateHouses() { paintRoofs(); }
+
+export function placePin(probe) {
+  const c = probe.j * S.NX + probe.i;
+  pin.position.set(cellX(probe.i), (groundCell(c) + S.h[c]) * W.vex, cellZ(probe.j));
+}
+
+// Grid cell under a pointer event, or null.
+export function cellAtPointer(e) {
+  const hit = pick(e, [ground]);
+  if (!hit) return null;
+  const i = Math.round(gridI(hit.point.x)), j = Math.round(gridJ(hit.point.z));
+  return i >= 0 && j >= 0 && i < S.NX && j < S.NY ? { i, j } : null;
+}

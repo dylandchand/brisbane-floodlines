@@ -1,9 +1,9 @@
-// Headless check of the flood solver (src/solver.js) on the sample suburb (src/terrain.js).
+// Headless check of the flood solver (src/sim/solver.js) on the sample suburb (src/sim/terrain.js).
 // Each preset runs twice: free-running with full CFL steps, and frame-paced through advance() the way
 // the page drives it (mixed speeds and frame lengths). Both must agree and stay finite and plausible.
 // Run: node tests/solver-test.mjs
-import { S, step, stepDt, advance, summary } from "../src/solver.js";
-import { loadSample, PRESETS } from "../src/terrain.js";
+import { S, step, stepDt, advance, summary } from "../src/sim/solver.js";
+import { loadSample, PRESETS } from "../src/sim/terrain.js";
 
 const HOURS = { "Normal day": 2, "Like 2022": 3, "Like 2011": 3, "Like 1974": 4, "Storm only": 1.5 };
 const MAX_PLAUSIBLE_DEPTH = 10;   // m on land; the old frame-truncation bug reached 145 m

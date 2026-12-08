@@ -1,0 +1,149 @@
+// Props: trees, street lights and parked cars. All decorative: none of them affects the flow model.
+// Trees are placed on a jittered grid and chosen by where they land: street verges, back yards,
+// bushland on the hills, mangroves on the river banks. Low-poly, flat-shaded, instanced.
+import * as THREE from "three/webgpu";
+import { S, KIND } from "../sim/solver.js";
+import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan } from "./layout.js";
+import { carSpots, occupied } from "./houses.js";
+
+const C = s => new THREE.Color(s);
+let group;
+
+// A lumpy, flat-shaded canopy blob.
+function canopyGeometry(seed, detail = 1) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, r = rng(seed), bump = new Map();
+  for (let k = 0; k < p.count; k++) {
+    const key = `${p.getX(k).toFixed(3)},${p.getY(k).toFixed(3)},${p.getZ(k).toFixed(3)}`;
+    if (!bump.has(key)) bump.set(key, 0.82 + r() * 0.34);
+    const s = bump.get(key);
+    p.setXYZ(k, p.getX(k) * s, p.getY(k) * s, p.getZ(k) * s);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// type: height range, canopy radius, vertical squash, canopy colours, blob count
+const TREES = {
+  eucalypt: { h: [10, 17], r: [3.4, 5], sy: 0.75, cols: ["#5f7a48", "#738a5c", "#566f43", "#7d8f62"], blobs: 2, trunk: "#b9ad98" },
+  jacaranda: { h: [7, 10], r: [3.4, 4.8], sy: 0.62, cols: ["#8573b0", "#9282bd", "#76689c", "#58753a", "#58753a"], blobs: 1, trunk: "#5b4a3c" },
+  poinciana: { h: [6, 8], r: [4.4, 6], sy: 0.42, cols: ["#c8472e", "#d25a36", "#b8432b", "#55733a", "#55733a"], blobs: 1, trunk: "#5b4a3c" },
+  mango: { h: [7, 10], r: [3.4, 4.6], sy: 0.92, cols: ["#3d5e2e", "#45683a", "#355427"], blobs: 1, trunk: "#4a3b2f" },
+  brushbox: { h: [8, 11], r: [2.4, 3.4], sy: 1.1, cols: ["#4f7436", "#5a7f3d", "#4a6a33"], blobs: 1, trunk: "#6a5848" },
+  mangrove: { h: [2, 3.6], r: [1.6, 2.6], sy: 0.6, cols: ["#3f5a3a", "#4a6640", "#36502f"], blobs: 2, trunk: "#4a3b2f" },
+};
+
+function inLot(x, z) {
+  for (const o of occupied) {
+    const dx = x - o.x, dz = z - o.z;
+    if (dx * dx + dz * dz > 900) continue;
+    const lx = dx * o.cs - dz * o.sn, lz = dx * o.sn + dz * o.cs;
+    if (Math.abs(lx) < o.hw && Math.abs(lz) < o.hd) return { lot: o, house: true };
+    if (Math.abs(lx - o.dx) < 2.6 && lz > 0 && lz < o.front + 2) return { lot: o, house: true };   // driveway
+    if (Math.abs(lx) < 12 && lz > -15 && lz < o.front) return { lot: o, house: false };           // yard
+  }
+  return null;
+}
+
+function chooseTree(x, z, r) {
+  const rd = kindAt(x, z, KIND.ROAD), ch = kindAt(x, z, KIND.CHANNEL), elev = sampleCells(x, z, groundCell);
+  if (rd > 0.3 || ch > 0.42) return null;
+  if (ch > 0.1) return elev < 4 && r() < 0.75 ? "mangrove" : r() < 0.35 ? "eucalypt" : null;
+  const lot = S.houses.length ? inLot(x, z) : null;
+  if (lot?.house) return null;
+  if (rd > 0.08) return r() < 0.5 ? pickFrom(r, ["jacaranda", "poinciana", "brushbox", "brushbox"]) : null;
+  if (lot) return r() < 0.2 ? pickFrom(r, ["mango", "poinciana", "jacaranda", "eucalypt", "mango"]) : null;
+  if (S.proc) return elev > 6.5 ? (r() < 0.55 ? "eucalypt" : null) : r() < 0.1 ? pickFrom(r, ["eucalypt", "eucalypt", "mango"]) : null;
+  const patch = Math.sin(x * 0.011) * Math.cos(z * 0.013) + Math.sin((x + z) * 0.004);
+  return patch > 0.4 && r() < 0.5 ? "eucalypt" : r() < 0.05 ? "eucalypt" : null;
+}
+
+const std = (o = {}) => new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, ...o });
+
+function instanced(geometry, material, items, coloured = true) {
+  const m = new THREE.InstancedMesh(geometry, material, Math.max(1, items.length));
+  m.count = items.length;
+  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), mat = new THREE.Matrix4();
+  items.forEach(([p, rot, s, c], k) => {
+    m.setMatrixAt(k, mat.compose(p, q.setFromAxisAngle(up, rot), s));
+    if (coloured) m.setColorAt(k, c);
+  });
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
+export function buildProps(scene, density = 1) {
+  if (group) { scene.remove(group); group.traverse(o => o.geometry?.dispose()); }
+  group = new THREE.Group();
+  const v = (x, y, z) => new THREE.Vector3(x, y, z), r = rng(424242);
+
+  // ---------- trees ----------
+  const trunks = [], round = [], flat = [];
+  const step = 6.5 / Math.sqrt(density), half = tileSpan() / 2 - 4;
+  for (let z = -half; z < half; z += step) for (let x = -half; x < half; x += step) {
+    const px = x + (r() - 0.5) * step * 0.85, pz = z + (r() - 0.5) * step * 0.85;
+    const type = chooseTree(px, pz, r);
+    if (!type) continue;
+    const T = TREES[type], H = T.h[0] + r() * (T.h[1] - T.h[0]), R = T.r[0] + r() * (T.r[1] - T.r[0]);
+    const y = groundAt(px, pz), rot = r() * Math.PI * 2;
+    const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
+    trunks.push([v(px, y - 0.2, pz), rot, v(H * 0.012 + 0.1, H * 0.66, H * 0.012 + 0.1), C(T.trunk)]);
+    const list = T.sy < 0.5 ? flat : round;
+    list.push([v(px, y + H - R * T.sy * 0.9, pz), rot, v(R, R * T.sy, R), tint]);
+    if (T.blobs > 1) {
+      const a = r() * Math.PI * 2, o = R * 0.6;
+      list.push([v(px + Math.cos(a) * o, y + H - R * T.sy * 1.7, pz + Math.sin(a) * o), rot + 1, v(R * 0.75, R * 0.75 * T.sy, R * 0.75), tint.clone().offsetHSL(0, 0, -0.03)]);
+    }
+  }
+  const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0);
+  group.add(instanced(trunkGeo, std({ roughness: 0.95 }), trunks));
+  const detail = density < 1 ? 1 : 2;   // finer canopies on the high tier read as foliage up close
+  group.add(instanced(canopyGeometry(11, detail), std({ roughness: 0.9 }), round));
+  group.add(instanced(canopyGeometry(23, detail), std({ roughness: 0.9 }), flat));
+
+  // ---------- street lights: on footpaths, every seventh road-edge cell ----------
+  const poles = [], arms = [], heads = [];
+  if (S.houses.length) {
+    for (let j = 1; j < S.NY - 1; j++) for (let i = 1; i < S.NX - 1; i++) {
+      const c = j * S.NX + i;
+      if (S.kind[c] !== KIND.ROAD || (i * 3 + j * 5) % 7) continue;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = (j + dj) * S.NX + i + di;
+        if (S.kind[n] === KIND.ROAD || S.kind[n] === KIND.CHANNEL) continue;
+        const x = cellX(i) + di * S.DX * 0.52, z = cellZ(j) + dj * S.DX * 0.52, y = groundAt(x, z), rot = Math.atan2(-di, -dj);
+        poles.push([v(x, y, z), 0, v(0.16, 7.5, 0.16)]);
+        arms.push([v(x - di * 0.8, y + 7.4, z - dj * 0.8), rot, v(0.1, 0.1, 1.7)]);
+        heads.push([v(x - di * 1.6, y + 7.25, z - dj * 1.6), rot, v(0.35, 0.16, 0.6)]);
+        break;
+      }
+    }
+  }
+  const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), centred = new THREE.BoxGeometry(1, 1, 1);
+  group.add(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false));
+  group.add(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false));
+  group.add(instanced(centred, std({ color: 0xfff6dd, emissive: 0x332a18, roughness: 0.3 }), heads, false));
+
+  // ---------- cars: on driveways, plus some parked along the kerb ----------
+  const CARS = ["#f2f2ee", "#f2f2ee", "#c9ccce", "#8d9194", "#2b2e31", "#a32a2a", "#2d4f86", "#e8e2d2"].map(C);
+  const spots = [...carSpots];
+  if (S.houses.length) for (let k = 0; k < 24; k++) {
+    const i = 2 + Math.floor(r() * (S.NX - 4)), j = 2 + Math.floor(r() * (S.NY - 4)), c = j * S.NX + i;
+    if (S.kind[c] !== KIND.ROAD) continue;
+    const alongX = S.kind[c + 1] === KIND.ROAD && S.kind[c - 1] === KIND.ROAD;
+    const side = r() < 0.5 ? -1 : 1, off = S.DX * 0.42;
+    spots.push({ x: cellX(i) + (alongX ? 0 : side * off), z: cellZ(j) + (alongX ? side * off : 0), rot: alongX ? Math.PI / 2 : 0, r: r() });
+  }
+  const bodies = [], cabins = [], tyres = [];
+  for (const s of spots) {
+    const y = groundAt(s.x, s.z), col = CARS[Math.floor(s.r * CARS.length)];
+    const ute = s.r > 0.8, len = ute ? 5.2 : 4.5;
+    tyres.push([v(s.x, y, s.z), s.rot, v(1.7, 0.55, len - 0.6), null]);
+    bodies.push([v(s.x, y + 0.42, s.z), s.rot, v(1.8, 0.62, len), col]);
+    const cabZ = ute ? 0.7 : -0.15, cs = Math.cos(s.rot), sn = Math.sin(s.rot);
+    cabins.push([v(s.x + sn * cabZ, y + 1.0, s.z + cs * cabZ), s.rot, v(1.6, 0.55, ute ? 2.0 : 2.5), col]);
+  }
+  group.add(instanced(unit, std({ color: 0x1d1f21, roughness: 0.9 }), tyres, false));
+  group.add(instanced(unit, std({ roughness: 0.35, metalness: 0.5 }), bodies));
+  group.add(instanced(unit, std({ color: 0x23303a, roughness: 0.1, metalness: 0.5 }), cabins, false));
+
+  scene.add(group);
+}

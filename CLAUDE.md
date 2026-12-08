@@ -6,9 +6,10 @@ This repo is public. Keep personal details, private links and credentials out of
 
 ## Where things stand
 
-- `index.html` + `styles.css` + `src/*.js` is the working prototype: a zero-build static site using native ES modules.
-- `tests/solver-test.mjs` imports `src/solver.js` and `src/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the page drives it. Run: `npm test` (or `node tests/solver-test.mjs`).
-- Local preview: `npm run serve`, then open http://localhost:8080/. Modules don't load over `file://`. `.claude/launch.json` has the same command.
+- `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
+- Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
+- `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
+- Visual overhaul in progress on branch `visual-overhaul` (plan: Phases 0–5, below). Phases 0 and 1 are done: Vite, the worker, the WebGPU renderer and the diorama world. Phase 2 (water) waits for Dylan's reaction to the look.
 
 Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
 
@@ -20,7 +21,7 @@ Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–
 | Like 1974 | 5.5 | 15 | 28.3 ha | 3.17 m | 76/130 |
 | Storm only | 0.8 | 90 | 8.9 ha | 0.79 m | 20/130 |
 
-Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and phone widths, covering DEM import (synthetic .asc) and the levee and probe tools. That check found the frame-pacing bug described below.
+Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and phone widths, covering DEM import (synthetic .asc) and the levee and probe tools. That check found the frame-pacing bug described below. Rechecked after Phase 1: dev and production builds, `?webgl`, and phone width with the low tier.
 
 ## How the site is built
 
@@ -28,17 +29,29 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 
 | Module | Role | DOM? |
 |---|---|---|
-| `src/solver.js` | State `S`, `step`, `stepDt`, `advance`, `resetWater`, `summary`, levee edits | no |
-| `src/terrain.js` | Sample suburb (`loadSample`), `PRESETS`, `HOUSE_H` | no |
-| `src/dem-import.js` | `parseAsc`, `readDem` (lazy geotiff.js), `resample`, `applyDem` | File API only |
-| `src/view.js` | three.js scene: ground, water, house boxes (InstancedMesh), probe pin, raycast | yes |
-| `src/ui.js` | Controls, readouts, sparkline, tools, drop zone; page state in `app` | yes |
-| `src/main.js` | Boot and the frame loop | yes |
+| `src/sim/solver.js` | State `S`, `step`, `stepDt`, `advance`, `resetWater`, `summary`, levee edits | no |
+| `src/sim/terrain.js` | Sample suburb (`loadSample`), `PRESETS`, `HOUSE_H` | no |
+| `src/sim/dem-import.js` | `parseAsc`, `readDem` (lazy geotiff.js), `resample`, `applyDem` | File API only |
+| `src/sim/worker.js` | Owns the authoritative water; runs `advance(want, 12 ms)` per tick, posts `h` back (transferred) | no |
+| `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain | no |
+| `src/render/engine.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, quality tier, picking | yes |
+| `src/render/sky.js` | `SkyMesh`, sun with a shadow map fitted to the tile, hemisphere light, PMREM sky environment, fog; `setWeather(rain)` | yes |
+| `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling helpers, seeded `rng`, `houseLots()` | no |
+| `src/world/ground.js` | Terrain mesh at 2× grid resolution; TSL material reads a kind texture (road, channel, levee, roof) | yes |
+| `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced | yes |
+| `src/world/props.js` | Trees by location, street lights, parked cars; all decorative | yes |
+| `src/world/index.js` | World facade: build, refresh, vex, pin, camera framing, `cellAtPointer` | yes |
+| `src/water/surface.js` | Per-cell water mesh with depth colours (Phase 2 replaces it) | yes |
+| `src/ui/panels.js` | Controls, readouts, sparkline, tools, drop zone; page state in `app` | yes |
+| `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
 
-- Libraries: three.js r128 (cdnjs) and OrbitControls (jsdelivr `three@0.128.0/examples/js/controls/OrbitControls.js`) load as classic scripts (global `THREE`; r128 has no ESM build on cdnjs) before the module entry. geotiff.js 2.1.3 is loaded lazily from jsdelivr `dist-browser/geotiff.js` (global `GeoTIFF`) only when a .tif is dropped.
-- Keep `solver.js` and `terrain.js` free of DOM and three.js so the test can import them in Node. `summary()` drives both the panel figures and the test, so they can't drift apart.
+- Libraries: three.js r187 from npm (`three/webgpu`, `three/tsl`, `three/addons/...`), bundled by Vite. geotiff.js 2.1.3 is still loaded lazily from jsdelivr `dist-browser/geotiff.js` (global `GeoTIFF`) only when a .tif is dropped.
+- No downloaded assets: every house, tree and car is generated in code from a fixed seed (mulberry32). That keeps the public repo free of licence questions.
+- Quality tiers: `high` on desktop, `low` on phones (coarse pointer, small screen) or `?quality=low`. Low skips GTAO, halves the shadow map and thins the trees.
+- Lighting notes (r187 WebGPU): keep `sun.shadow.bias` at 0, because even −0.0004 erased every tree and house shadow; `normalBias` 0.5 handles acne. `PCFSoftShadowMap` doesn't exist in WebGPU; use `PCFShadowMap` + `shadow.radius`. Use `pmrem.fromScene` (the async form is deprecated). Keep the fill (hemisphere + environment) low on clear days or shadows vanish; `setWeather` raises it with rain.
+- Keep `solver.js` and `terrain.js` free of DOM and three.js so the test and the worker can import them. `summary()` drives both the panel figures and the test, so they can't drift apart.
 - State lives in the object `S`: `NX, NY, DX, z, z0, h, qx, qy, kind, houses, proc, stage, target, rain (m/s), time, hmax, edgeUp, levKind, debt`.
-- In the view, house cells are drawn at ground level (`z − HOUSE_H`) with a box on top. The model still sees the raised block. Roofs turn magenta when the house has water at the door.
+- In the view, house cells are drawn at ground level (`z − HOUSE_H`) with a procedural house on top. The model still sees the raised block. Roofs turn magenta when the house has water at the door. Height exaggeration (`W.vex`) stretches terrain and water only; houses, trees and cars keep their true size.
 - `kind` per cell: 0 ground, 1 river or creek channel, 2 road, 3 house roof, 4 levee.
 - `qx` is sized (NX-1)×NY (face between i and i+1); `qy` is sized NX×(NY-1) (face between c and c+NX, stored at index c).
 
@@ -46,7 +59,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 
 - Face flow: `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, where `hf = max(η) − max(z)`, the face is dry below 1 mm, and Manning n = 0.035 everywhere.
 - Continuity: `h += dt/Δx · (net face inflow) + rain·dt`, clamped at 0. That clamp means volume isn't exactly conserved; a flux limiter is a to-do.
-- Time step: `dt = min(3, 0.7·Δx/√(g·hmax))`. The render loop calls `advance(want, 12 ms)`, which runs as many steps as fit in 12 ms per frame and shows the real speed reached.
+- Time step: `dt = min(3, 0.7·Δx/√(g·hmax))`. Each frame the page asks the worker for more simulated time; the worker calls `advance(want, 12 ms)`, which runs as many steps as fit in 12 ms, and the page shows the real speed reached. One tick is in flight at a time, and edits bump an epoch so stale frames are dropped.
 - **Never cut a step short to land on a frame boundary.** Alternating a full CFL step with a short leftover step (for example 0.55 s, then 0.1 s) sets off a parametric instability in this explicit scheme: checkerboard ripples, and water metres deep on land within minutes (2022 preset: 70 houses wet instead of 43; a forced alternation reached 145 m). The old single-file loop did this, so the page never matched the test. Any fixed dt is stable. `advance()` carries overshoot to the next frame as `S.debt`, and the test's frame-paced run guards against this.
 - Boundaries: every edge cell is held at `max(0, stage − z)`, with the top edge at stage + `edgeUp` (0.25 m on the sample, 0 on real DEMs) to drive some flow. Stage moves toward the target at 1.5 m per hour. Edges also drain rain off the tile.
 - Sample terrain (`loadSample` in terrain.js): a seeded, made-up Brisbane-style river bend (bed −4 m, natural levee about 4.3 m, backswamp about 2.9 m), a creek that backs up into low streets, a street grid lowered 0.25 m, and 130 houses as 3×3 raised blocks (+3.2 m). Each house's surrounding ring of cells counts as wet when depth exceeds 0.15 m.
@@ -68,6 +81,17 @@ Drop a .tif or .asc. The page box-averages it down to about 160 cells across, fi
 ## Next steps, in order
 
 Done 8 Dec 2026: the browser check and fixes (frame-pacing instability, lighting, house boxes, magenta wet roofs, legend, control layout, unbroken levee strokes), the module split, and the public GitHub repo.
+
+Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided tour; desktop first, phones OK):
+
+0. Done: Vite, sim worker, WebGPU renderer with WebGL 2 fallback.
+1. Done: diorama world (sky, sun and shadows, GTAO, splat ground, procedural houses, trees, cars, street lights).
+2. Water: shaded surface, flow ripples, foam fronts, reflections; rain and ripple rings; analysis overlay showing the true cells.
+3. Walk mode: first person, collision from `S.kind`, wading, depth at your feet, mini-map, touch controls.
+4. Guided tour: stations, narrative cards, camera splines, a scripted 2022 time-lapse.
+5. UI and polish: full-bleed HUD, quality tiers by frame time, tilt-shift, optional audio, refreshed "how it works" and limits.
+
+Model roadmap, after or alongside:
 
 1. Bundle one real Brisbane tile that flooded in 2022, and overlay the Council 2022 extent (reproject to the DEM grid). Show how well the model matches; this is the honest validation step and the hardest one.
 2. Add a flux limiter for mass conservation, and report a volume balance in the UI.

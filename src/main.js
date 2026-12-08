@@ -1,27 +1,49 @@
-// Entry point: build the view and controls, then run the frame loop.
-import { advance } from "./solver.js";
-import * as view from "./view.js";
-import { app, initUI, readouts, sampleProbe, applyPaint } from "./ui.js";
+// Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
+// each frame asks it for more simulated time and draws the latest depths it has sent back.
+import { initEngine, render, backendName, currentFps, quality } from "./render/engine.js";
+import { initSky } from "./render/sky.js";
+import { sim } from "./sim/client.js";
+import * as world from "./world/index.js";
+import { app, initUI, readouts, sampleProbe, applyPaint } from "./ui/panels.js";
 
-const FRAME_BUDGET_MS = 12;   // solver time per frame; the rest is left for rendering
+const view = document.getElementById("view"), perf = document.getElementById("perf");
 
-view.initView(document.getElementById("view"));
-initUI();
+try {
+  await initEngine(view);
+  initSky();
+  initUI();
+} catch (err) {
+  document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
+  throw err;
+}
 
-let last = performance.now(), frames = 0;
+// Dev-only handle for poking at the scene from the console (stripped from production builds).
+if (import.meta.env.DEV) {
+  const engine = await import("./render/engine.js"), { S } = await import("./sim/solver.js");
+  window.__flood = { ...engine, S, app, world };
+}
+
+let simDone = 0;
+sim.onFrame(done => {
+  simDone += done;
+  sampleProbe();
+  world.updateWater();
+  world.placePin(app.probe);
+});
+
+let last = performance.now(), frames = 0, rateClock = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
   last = now;
   applyPaint();
-  if (app.playing && fdt > 0) {
-    const done = advance(app.speed * fdt, FRAME_BUDGET_MS);
-    app.rate = app.rate * 0.9 + (done / fdt) * 0.1;
-    sampleProbe();
-    view.updateWater();
-    view.placePin(app.probe);
+  if (app.playing && fdt > 0) sim.tick(app.speed * fdt);
+  render(fdt);
+  rateClock += fdt;
+  if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
+  if (++frames % 10 === 0) {
+    readouts();
+    perf.textContent = `${backendName()} · ${quality} quality · ${Math.round(currentFps())} fps`;
   }
-  view.render();
-  if (++frames % 10 === 0) readouts();
 }
 requestAnimationFrame(frame);

@@ -19,7 +19,7 @@
   </div>
   <div class="app">
     <div>
-      <div class="view" id="view"><div class="status" id="status" aria-live="polite"></div><div class="hint" id="hint">Drag to orbit, scroll or pinch to zoom</div></div>
+      <div class="view" id="view"><div class="status" id="status" aria-live="polite"></div><div class="hint" id="hint">Drag to orbit, scroll or pinch to zoom</div><div class="perf" id="perf" aria-hidden="true"></div></div>
       <div class="leg">
         <span>Water depth</span>
         <span class="ramp" role="img" aria-label="Water depth colours from pale blue at 0 m to dark blue at 3 m and deeper">
@@ -77,7 +77,7 @@
       </div>
       <div class="grp">
         <label for="vex">Height exaggeration <output id="vexO"></output></label>
-        <input type="range" id="vex" min="1" max="6" step="0.5" value="3">
+        <input type="range" id="vex" min="1" max="4" step="0.5" value="1">
       </div>
       <div class="row"><button class="btn" id="clrLev">Clear levees</button></div>
     </aside>
@@ -110,7 +110,7 @@
     <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
     <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code>. The page runs as many steps as fit in 12 ms per frame and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
     <li><b>Sources</b><span>The river level is held at the tile's edges and rises toward your target at 1.5 m per hour. Rain lands on every cell. Water reaching an edge leaves the tile.</span></li>
-    <li><b>Picture</b><span>Two three.js meshes, ground and a water surface coloured by depth, plus a box for each house. In the model, houses are raised blocks, so water flows around them.</span></li>
+    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells, a water surface coloured by depth, and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The solver runs in a background worker so drawing never waits for it.</span></li>
   </ol>
 </div>
 </section>
@@ -146,6 +146,7 @@
         <li>River level is held at the tile edge, not routed down from the catchment and dams.</li>
         <li>Preset levels match historic Brisbane City gauge peaks (1974 5.45 m, 2011 4.46 m, 2022 3.85 m AHD). Levels at any other site differ, and rain rates are illustrative.</li>
         <li>No stormwater pipes, backflow valves or fences. A bare-earth DEM has no houses at all.</li>
+        <li>Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.</li>
         <li>6 m cells smooth away kerbs and gutters, and very shallow cells are clamped at zero, so volume is not perfectly conserved.</li>
       </ul>
     </div>
@@ -161,9 +162,6 @@
 </div>
 </section>
 
-<!-- three.js r128 has no ES module build on cdnjs, so it loads as classic scripts that set window.THREE. -->
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script type="module" src="src/main.js"></script>
+<script type="module" src="/src/main.js"></script>
 </body>
 </html>
