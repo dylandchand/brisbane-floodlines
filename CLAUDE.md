@@ -9,7 +9,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
-- Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Not merged to `main` or pushed yet. Next is the model roadmap, starting with a real Brisbane tile.
+- Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
 
 Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
 
