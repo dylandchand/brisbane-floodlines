@@ -1,0 +1,80 @@
+# Flood a Street
+
+A browser flood simulator: a real 2D shallow-water model running live in a web page, over a 3D suburb, in the spirit of verne.sh (a real model, computed live, explorable, honest about its limits). Started 8 Dec 2026.
+
+This repo is public. Keep personal details, private links and credentials out of tracked files; they belong in `CLAUDE.local.md`, which is gitignored.
+
+## Where things stand
+
+- `index.html` + `styles.css` + `src/*.js` is the working prototype: a zero-build static site using native ES modules.
+- `tests/solver-test.mjs` imports `src/solver.js` and `src/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the page drives it. Run: `npm test` (or `node tests/solver-test.mjs`).
+- Local preview: `npm run serve`, then open http://localhost:8080/. Modules don't load over `file://`. `.claude/launch.json` has the same command.
+
+Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
+
+| Preset | River (m AHD) | Rain (mm/h) | Land wet | Deepest | Houses wet |
+|---|---|---|---|---|---|
+| Normal day | 0.8 | 0 | 0 ha | 0 m | 0/130 |
+| Like 2022 | 3.9 | 30 | 17.0 ha | 1.57 m | 43/130 |
+| Like 2011 | 4.5 | 0 | 22.4 ha | 2.17 m | 57/130 |
+| Like 1974 | 5.5 | 15 | 28.3 ha | 3.17 m | 76/130 |
+| Storm only | 0.8 | 90 | 8.9 ha | 0.79 m | 20/130 |
+
+Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and phone widths, covering DEM import (synthetic .asc) and the levee and probe tools. That check found the frame-pacing bug described below.
+
+## How the site is built
+
+`index.html` holds the markup, with sections in this order: header + app (3D view, control panel), "how it works", "bring in your own street" (DEM drop zone), limits and roadmap. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
+
+| Module | Role | DOM? |
+|---|---|---|
+| `src/solver.js` | State `S`, `step`, `stepDt`, `advance`, `resetWater`, `summary`, levee edits | no |
+| `src/terrain.js` | Sample suburb (`loadSample`), `PRESETS`, `HOUSE_H` | no |
+| `src/dem-import.js` | `parseAsc`, `readDem` (lazy geotiff.js), `resample`, `applyDem` | File API only |
+| `src/view.js` | three.js scene: ground, water, house boxes (InstancedMesh), probe pin, raycast | yes |
+| `src/ui.js` | Controls, readouts, sparkline, tools, drop zone; page state in `app` | yes |
+| `src/main.js` | Boot and the frame loop | yes |
+
+- Libraries: three.js r128 (cdnjs) and OrbitControls (jsdelivr `three@0.128.0/examples/js/controls/OrbitControls.js`) load as classic scripts (global `THREE`; r128 has no ESM build on cdnjs) before the module entry. geotiff.js 2.1.3 is loaded lazily from jsdelivr `dist-browser/geotiff.js` (global `GeoTIFF`) only when a .tif is dropped.
+- Keep `solver.js` and `terrain.js` free of DOM and three.js so the test can import them in Node. `summary()` drives both the panel figures and the test, so they can't drift apart.
+- State lives in the object `S`: `NX, NY, DX, z, z0, h, qx, qy, kind, houses, proc, stage, target, rain (m/s), time, hmax, edgeUp, levKind, debt`.
+- In the view, house cells are drawn at ground level (`z − HOUSE_H`) with a box on top. The model still sees the raised block. Roofs turn magenta when the house has water at the door.
+- `kind` per cell: 0 ground, 1 river or creek channel, 2 road, 3 house roof, 4 levee.
+- `qx` is sized (NX-1)×NY (face between i and i+1); `qy` is sized NX×(NY-1) (face between c and c+NX, stored at index c).
+
+### Model (local-inertial, Bates et al. 2010, as in LISFLOOD-FP)
+
+- Face flow: `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, where `hf = max(η) − max(z)`, the face is dry below 1 mm, and Manning n = 0.035 everywhere.
+- Continuity: `h += dt/Δx · (net face inflow) + rain·dt`, clamped at 0. That clamp means volume isn't exactly conserved; a flux limiter is a to-do.
+- Time step: `dt = min(3, 0.7·Δx/√(g·hmax))`. The render loop calls `advance(want, 12 ms)`, which runs as many steps as fit in 12 ms per frame and shows the real speed reached.
+- **Never cut a step short to land on a frame boundary.** Alternating a full CFL step with a short leftover step (for example 0.55 s, then 0.1 s) sets off a parametric instability in this explicit scheme: checkerboard ripples, and water metres deep on land within minutes (2022 preset: 70 houses wet instead of 43; a forced alternation reached 145 m). The old single-file loop did this, so the page never matched the test. Any fixed dt is stable. `advance()` carries overshoot to the next frame as `S.debt`, and the test's frame-paced run guards against this.
+- Boundaries: every edge cell is held at `max(0, stage − z)`, with the top edge at stage + `edgeUp` (0.25 m on the sample, 0 on real DEMs) to drive some flow. Stage moves toward the target at 1.5 m per hour. Edges also drain rain off the tile.
+- Sample terrain (`loadSample` in terrain.js): a seeded, made-up Brisbane-style river bend (bed −4 m, natural levee about 4.3 m, backswamp about 2.9 m), a creek that backs up into low streets, a street grid lowered 0.25 m, and 130 houses as 3×3 raised blocks (+3.2 m). Each house's surrounding ring of cells counts as wet when depth exceeds 0.15 m.
+
+### DEM import
+
+Drop a .tif or .asc. The page box-averages it down to about 160 cells across, fills nodata with the maximum elevation (treated as a wall), sets the river slider range from the data, and puts the probe at the centre. Bare-earth DEMs have no houses.
+
+## Data sources (checked 8 Dec 2026)
+
+- ELVIS (Geoscience Australia): https://elevation.fsdf.org.au/. Queensland LiDAR older than 3 years is free. Brisbane mainland is covered by the 2014 SE Queensland LiDAR project, with 1 m DEMs as GeoTIFF.
+- Brisbane City Council open data flood extents (data.brisbane.qld.gov.au; mirrored on data.qld.gov.au and data.gov.au):
+  - "Flood — Awareness — Historic — Brisbane River and Creek Floods — Feb–2022" (creek and river only; no overland flow)
+  - "Flood — Awareness — Historic — Brisbane River Floods — Jan–2011"
+  - the 1% AEP planning extent
+- Brisbane City gauge peaks: 2022 was 3.85 m AHD around 9am on 28 Feb 2022 (BCC historical flooding story map). 2011 (4.46 m) and 1974 (5.45 m) are from memory and still need checking against a source.
+- Prior art: Deluge (WebGPU local-inertial solver, more than 1M cells) and Celeris-WebGPU (Boussinesq coastal waves).
+
+## Next steps, in order
+
+Done 8 Dec 2026: the browser check and fixes (frame-pacing instability, lighting, house boxes, magenta wet roofs, legend, control layout, unbroken levee strokes), the module split, and the public GitHub repo.
+
+1. Bundle one real Brisbane tile that flooded in 2022, and overlay the Council 2022 extent (reproject to the DEM grid). Show how well the model matches; this is the honest validation step and the hardest one.
+2. Add a flux limiter for mass conservation, and report a volume balance in the UI.
+3. Move the solver to WebGPU compute (ping-pong buffers), aiming for 1–2 m cells, with the CPU path kept as a fallback.
+4. Add building footprints, a shareable view in the URL hash, and a slow-motion replay of the flood front.
+
+## Design
+
+- Look: survey flood map, Overpass font, land #fbfbf2, ink #13242e, depth blues, contour brown #a8551b for levees, magenta #d6127e for the probe and wet houses.
+- Even, consistent layouts; no template look. Keep the "what this does not prove" section on the page current.

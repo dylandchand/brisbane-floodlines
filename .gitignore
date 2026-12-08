@@ -1,0 +1,16 @@
+# Private, machine-local notes and settings (never commit)
+CLAUDE.local.md
+.claude/settings.local.json
+ideas/
+.env
+.env.*
+
+# Downloaded elevation data and archives (large; add bundled tiles explicitly)
+*.zip
+downloads/
+
+# Tooling and OS
+node_modules/
+.DS_Store
+Thumbs.db
+desktop.ini

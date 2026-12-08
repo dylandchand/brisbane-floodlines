@@ -1,0 +1,12 @@
+{
+  "name": "flood-a-street",
+  "private": true,
+  "description": "Browser flood simulator: a live 2D shallow-water model over a 3D suburb. Zero-build static site.",
+  "license": "MIT",
+  "repository": "github:dylandchand/flood-a-street",
+  "type": "module",
+  "scripts": {
+    "test": "node tests/solver-test.mjs",
+    "serve": "node tools/serve.mjs 8080"
+  }
+}

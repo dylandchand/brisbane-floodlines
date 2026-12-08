@@ -1,0 +1,167 @@
+// Flood solver: 2D local-inertial shallow water (Bates et al. 2010, as in LISFLOOD-FP).
+// Pure model code: no DOM, no three.js. The page and tests/solver-test.mjs both import it.
+
+export const G = 9.81;
+export const MANNING = 0.035;
+export const RISE = 1.5 / 3600;            // river stage moves toward the target at 1.5 m per hour
+export const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, ROOF: 3, LEVEE: 4 };
+const N2 = MANNING * MANNING;
+
+// All model state. qx is (NX-1)×NY (face between i and i+1); qy is NX×(NY-1) (face between c and c+NX, stored at c).
+export const S = {
+  NX: 160, NY: 160, DX: 6,
+  z: null, z0: null, h: null, qx: null, qy: null, kind: null,
+  houses: [], proc: true,
+  stage: 1.5, target: 3.9, rain: 30 / 3.6e6, // rain in m/s
+  time: 0, hmax: 1, edgeUp: 0.25, levKind: null,
+  debt: 0,                                   // simulated seconds owed to the next frame (see advance)
+};
+
+export function alloc() {
+  const n = S.NX * S.NY;
+  S.h = new Float32Array(n);
+  S.qx = new Float32Array((S.NX - 1) * S.NY);
+  S.qy = new Float32Array(S.NX * (S.NY - 1));
+  S.kind = S.kind && S.kind.length === n ? S.kind : new Uint8Array(n);
+}
+
+// Fill river and creek channels up to the current stage.
+export function fillChannels() {
+  const { z, h, kind } = S;
+  for (let c = 0; c < z.length; c++) if (kind[c] === KIND.CHANNEL) h[c] = Math.max(0, S.stage - z[c]);
+}
+
+// Empty the land and restart the clock, keeping terrain and levees.
+export function resetWater() {
+  alloc();
+  S.time = 0; S.debt = 0;
+  S.stage = S.proc ? Math.min(1.5, S.target) : S.target - 0.5;
+  fillChannels();
+}
+
+// One explicit step of length dt seconds.
+export function step(dt) {
+  const { NX, NY, DX, z, h, qx, qy } = S;
+
+  // Face flows: q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))
+  for (let j = 0; j < NY; j++) {
+    const r = j * NX, rf = j * (NX - 1);
+    for (let i = 0; i < NX - 1; i++) {
+      const a = r + i, b = a + 1, f = rf + i, za = z[a], zb = z[b], ea = za + h[a], eb = zb + h[b];
+      const hf = (ea > eb ? ea : eb) - (za > zb ? za : zb);
+      if (hf <= 1e-3) { qx[f] = 0; continue; }
+      const q = qx[f];
+      qx[f] = (q - G * hf * dt * (eb - ea) / DX) / (1 + G * dt * N2 * Math.abs(q) / (hf * hf * Math.cbrt(hf)));
+    }
+  }
+  for (let j = 0; j < NY - 1; j++) {
+    const r = j * NX;
+    for (let i = 0; i < NX; i++) {
+      const a = r + i, b = a + NX, za = z[a], zb = z[b], ea = za + h[a], eb = zb + h[b];
+      const hf = (ea > eb ? ea : eb) - (za > zb ? za : zb);
+      if (hf <= 1e-3) { qy[a] = 0; continue; }
+      const q = qy[a];
+      qy[a] = (q - G * hf * dt * (eb - ea) / DX) / (1 + G * dt * N2 * Math.abs(q) / (hf * hf * Math.cbrt(hf)));
+    }
+  }
+
+  // Continuity: h += dt/Δx · (net face inflow) + rain·dt, clamped at 0 (so volume is not exactly conserved).
+  const k = dt / DX, rn = S.rain * dt;
+  let hm = 0;
+  for (let j = 0; j < NY; j++) {
+    const rf = j * (NX - 1);
+    for (let i = 0; i < NX; i++) {
+      const c = j * NX + i;
+      let d = 0;
+      if (i > 0) d += qx[rf + i - 1];
+      if (i < NX - 1) d -= qx[rf + i];
+      if (j > 0) d += qy[c - NX];
+      if (j < NY - 1) d -= qy[c];
+      let v = h[c] + k * d + rn;
+      if (v < 0) v = 0;
+      h[c] = v;
+      if (v > hm) hm = v;
+    }
+  }
+
+  // Boundaries: stage eases toward the target; every edge cell is held at the stage (top edge a little higher).
+  const ds = S.target - S.stage, lim = RISE * dt;
+  S.stage += ds > lim ? lim : ds < -lim ? -lim : ds;
+  const up = S.stage + S.edgeUp, dn = S.stage;
+  for (let i = 0; i < NX; i++) {
+    let c = i; h[c] = Math.max(0, up - z[c]);
+    c = (NY - 1) * NX + i; h[c] = Math.max(0, dn - z[c]);
+  }
+  for (let j = 1; j < NY - 1; j++) {
+    let c = j * NX; h[c] = Math.max(0, dn - z[c]);
+    c += NX - 1; h[c] = Math.max(0, dn - z[c]);
+  }
+
+  S.hmax = Math.max(hm, 0.3);
+  S.time += dt;
+}
+
+// Stable step from the wave speed: dt = min(3, 0.7·Δx/√(g·hmax)).
+export const stepDt = () => Math.min(3, 0.7 * S.DX / Math.sqrt(G * S.hmax));
+
+// Advance by `want` simulated seconds within `budgetMs` of wall time; returns seconds actually simulated.
+// Steps are never cut short to land exactly on a frame boundary: a full step followed by a short leftover
+// step excites an instability in this scheme (water piles up metres deep within minutes). Overshoot is
+// carried to the next call as negative debt. If the budget runs out, the backlog is dropped and the page
+// reports the slower speed it really reached.
+export function advance(want, budgetMs = Infinity) {
+  S.debt += want;
+  const t0 = performance.now();
+  let done = 0;
+  while (S.debt > 0 && performance.now() - t0 < budgetMs) {
+    const dt = stepDt();
+    step(dt);
+    S.debt -= dt;
+    done += dt;
+  }
+  if (S.debt > 0) S.debt = 0;
+  return done;
+}
+
+// A house counts as wet when any cell in the ring around it is deeper than 0.15 m.
+export const houseWet = hs => hs.ring.some(c => S.h[c] > 0.15);
+
+// Figures shown in the panel; the test uses the same numbers.
+export function summary() {
+  const { h, z0, kind, NX, NY, DX } = S, n = NX * NY;
+  let wet = 0, deepest = 0, housesWet = 0;
+  for (let c = 0; c < n; c++) {
+    if (kind[c] === KIND.CHANNEL || kind[c] === KIND.ROOF) continue;
+    if (S.proc && z0[c] < 1) continue;     // sample terrain: skip the river bed below 1 m
+    if (h[c] > 0.05) { wet++; if (h[c] > deepest) deepest = h[c]; }
+  }
+  for (const hs of S.houses) if (houseWet(hs)) housesWet++;
+  let nan = 0;
+  for (let c = 0; c < n; c++) if (!Number.isFinite(h[c])) nan++;
+  return { wetHa: wet * DX * DX / 1e4, deepest, housesWet, housesTotal: S.houses.length, nan };
+}
+
+// Levee tool: raise a small plus-shaped patch to the crest height (in m AHD).
+export function raiseLevee(i0, j0, crest) {
+  const { NX, NY, z, h, kind } = S;
+  if (!S.levKind) S.levKind = new Uint8Array(NX * NY);
+  let changed = false;
+  for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
+    if (x * x + y * y > 1) continue;
+    const i = i0 + x, j = j0 + y;
+    if (i < 1 || j < 1 || i >= NX - 1 || j >= NY - 1) continue;
+    const c = j * NX + i;
+    if (z[c] < crest) {
+      if (kind[c] !== KIND.LEVEE) S.levKind[c] = kind[c];
+      h[c] = Math.max(0, h[c] + z[c] - crest);
+      z[c] = crest; kind[c] = KIND.LEVEE; changed = true;
+    }
+  }
+  return changed;
+}
+
+export function clearLevees() {
+  if (!S.levKind) return false;
+  for (let c = 0; c < S.z.length; c++) if (S.kind[c] === KIND.LEVEE) { S.z[c] = S.z0[c]; S.kind[c] = S.levKind[c]; }
+  return true;
+}

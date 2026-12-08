@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flood a Street</title>
+<meta name="claude:search" content="A browser flood simulator: a 3D river suburb where a real shallow-water model spreads water over the terrain as the river rises and rain falls. Set river levels from historic flood presets, add rain, draw levees, and probe depth at any street, or drop in a LiDAR elevation tile to flood real terrain. Looks like a survey flood map in 3D with blue depth shading.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<section class="band" style="padding-bottom:20px">
+<div class="wrap">
+  <div class="hd">
+    <h1>Flood a street</h1>
+    <p>A real shallow-water model runs in this tab. Raise the river, add rain, build a levee, and watch where water goes, one street at a time.</p>
+  </div>
+  <div class="app">
+    <div>
+      <div class="view" id="view"><div class="status" id="status" aria-live="polite"></div><div class="hint" id="hint">Drag to orbit, scroll or pinch to zoom</div></div>
+      <div class="leg">
+        <span>Water depth</span>
+        <span class="ramp" role="img" aria-label="Water depth colours from pale blue at 0 m to dark blue at 3 m and deeper">
+          <i style="background:#cfeaf3"></i><i style="background:#8cc6e3"></i><i style="background:#4a97cf"></i><i style="background:#2161a8"></i><i style="background:#0e3770"></i>
+          <small>0</small><small>0.3</small><small>1</small><small>2</small><small>3+ m</small>
+        </span>
+        <span><span class="dotk" style="background:var(--mag)"></span>Depth probe</span>
+        <span><span class="dotk sq" style="background:var(--mag)"></span>House with water at the door</span>
+        <span><span class="dotk sq" style="background:var(--brown)"></span>Levee</span>
+      </div>
+      <p class="note" id="terrainNote"></p>
+    </div>
+
+    <aside class="panel" aria-label="Simulation controls">
+      <div class="clock"><b id="clk">0:00</b><span>into the event<span class="sep" aria-hidden="true">·</span><span id="rate">paused</span></span></div>
+      <div class="figs">
+        <div class="fg"><b id="fArea">0 ha</b><span>land under water</span></div>
+        <div class="fg hot"><b id="fHouse">0</b><span id="fHouseL">houses with water at the door</span></div>
+        <div class="fg"><b id="fDeep">0 m</b><span>deepest water on land</span></div>
+      </div>
+      <div class="probe"><div><b id="pDepth">0.00 m</b><span>at the probe</span></div><canvas id="spark" aria-label="Depth at the probe over the last three hours"></canvas></div>
+
+      <hr>
+      <div class="grp">
+        <span class="lab">Scenario</span>
+        <div class="chips" id="presets"></div>
+        <p class="small" id="presetNote"></p>
+      </div>
+      <div class="grp">
+        <label for="lvl">River level at the tile edge <output id="lvlO"></output></label>
+        <input type="range" id="lvl" min="0" max="7" step="0.1" value="3.9">
+        <p class="small">Level now <output id="stageO"></output>. It moves toward your setting at 1.5 m an hour.</p>
+      </div>
+      <div class="grp">
+        <label for="rain">Rain <output id="rainO"></output></label>
+        <input type="range" id="rain" min="0" max="100" step="5" value="30">
+      </div>
+      <div class="grp">
+        <span class="lab">Speed</span>
+        <div class="seg" id="speed"><button data-s="60">1 min/s</button><button data-s="300" aria-pressed="true">5 min/s</button><button data-s="1200">20 min/s</button></div>
+      </div>
+      <div class="row">
+        <button class="btn main" id="play">Pause</button>
+        <button class="btn" id="reset">Reset water</button>
+      </div>
+
+      <hr>
+      <div class="grp">
+        <span class="lab">Tool</span>
+        <div class="seg" id="tools"><button data-t="look" aria-pressed="true">Look around</button><button data-t="levee">Build levee</button><button data-t="probe">Move probe</button></div>
+      </div>
+      <div class="grp">
+        <label for="crest">Levee crest <output id="crestO"></output></label>
+        <input type="range" id="crest" min="1" max="12" step="0.5" value="6">
+      </div>
+      <div class="grp">
+        <label for="vex">Height exaggeration <output id="vexO"></output></label>
+        <input type="range" id="vex" min="1" max="6" step="0.5" value="3">
+      </div>
+      <div class="row"><button class="btn" id="clrLev">Clear levees</button></div>
+    </aside>
+  </div>
+</div>
+</section>
+
+<section class="band how">
+<div class="wrap howg">
+  <div class="cell">
+    <h2>Two cells explain the whole model</h2>
+    <p style="color:var(--mute);margin:0 0 16px;max-width:52ch">The ground is a grid of cells. Water flows across each shared edge, pushed by the difference in water surface and held back by friction.</p>
+    <svg viewBox="0 0 440 250" role="img" aria-label="Two neighbouring cells with water surfaces at different heights and a flow arrow between them">
+      <rect x="20" y="150" width="190" height="80" fill="#c9b48e"/>
+      <rect x="230" y="175" width="190" height="55" fill="#c9b48e"/>
+      <rect x="20" y="80" width="190" height="70" fill="#4a97cf"/>
+      <rect x="230" y="125" width="190" height="50" fill="#8cc6e3"/>
+      <line x1="210" y1="60" x2="210" y2="232" stroke="var(--ink)" stroke-dasharray="4 4"/>
+      <path d="M150 112 H285" stroke="var(--mag)" stroke-width="5" fill="none"/>
+      <path d="M283 100 L305 112 L283 124 Z" fill="var(--mag)"/>
+      <text x="22" y="60">cell i</text><text x="232" y="105">cell j</text>
+      <text x="300" y="70" text-anchor="middle" style="fill:var(--mag)">flow q</text>
+      <text x="115" y="200" text-anchor="middle">ground z</text>
+      <text x="115" y="140" text-anchor="middle" style="fill:#fff">depth h</text>
+    </svg>
+  </div>
+  <ol class="layers">
+    <li><b>Ground</b><span>One elevation per cell from a DEM. The sample uses 160 × 160 cells at 6 m; a real LiDAR tile is resampled to about the same grid.</span></li>
+    <li><b>Water</b><span>Each cell holds a depth <code>h</code>; each edge holds a flow <code>q</code> in m²/s. Water surface is <code>z + h</code>.</span></li>
+    <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
+    <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code>. The page runs as many steps as fit in 12 ms per frame and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
+    <li><b>Sources</b><span>The river level is held at the tile's edges and rises toward your target at 1.5 m per hour. Rain lands on every cell. Water reaching an edge leaves the tile.</span></li>
+    <li><b>Picture</b><span>Two three.js meshes, ground and a water surface coloured by depth, plus a box for each house. In the model, houses are raised blocks, so water flows around them.</span></li>
+  </ol>
+</div>
+</section>
+
+<section class="band real" id="real">
+<div class="wrap realg">
+  <div>
+    <h2>Bring in your own street</h2>
+    <p style="margin:0 0 14px;max-width:62ch">Queensland's LiDAR elevation data is free once it is more than three years old, and Brisbane's mainland was surveyed in the 2014 SE Queensland project. Elevations are in metres AHD, the same datum the river gauges use.</p>
+    <ol class="steps">
+      <li>Open <a href="https://elevation.fsdf.org.au/">ELVIS</a>, Geoscience Australia's elevation portal, and draw a box about 1 km across around your street.</li>
+      <li>Choose a Queensland 1 m DEM and download it as GeoTIFF. It arrives as a zip.</li>
+      <li>Unzip it and drop the .tif here. ESRI ASCII .asc grids work too.</li>
+    </ol>
+    <p class="small" style="margin-top:12px">Your file stays in this browser tab; nothing is uploaded. Large tiles are averaged down to about 160 cells across, so 1 km becomes roughly 6 m cells.</p>
+  </div>
+  <div class="drop" id="drop">
+    <b>Drop a DEM file here</b>
+    <input type="file" id="file" accept=".tif,.tiff,.asc">
+    <button class="btn" id="backSample">Back to the sample suburb</button>
+  </div>
+</div>
+</section>
+
+<section class="band lim">
+<div class="wrap">
+  <h2>What this prototype does not prove</h2>
+  <div class="limg">
+    <div>
+      <h3>Limits</h3>
+      <ul>
+        <li>It is not a flood map. For a real property, Brisbane City Council's FloodWise Property Report is the authority.</li>
+        <li>River level is held at the tile edge, not routed down from the catchment and dams.</li>
+        <li>Preset levels match historic Brisbane City gauge peaks (1974 5.45 m, 2011 4.46 m, 2022 3.85 m AHD). Levels at any other site differ, and rain rates are illustrative.</li>
+        <li>No stormwater pipes, backflow valves or fences. A bare-earth DEM has no houses at all.</li>
+        <li>6 m cells smooth away kerbs and gutters, and very shallow cells are clamped at zero, so volume is not perfectly conserved.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Where it goes next</h3>
+      <ul>
+        <li>Move the solver to WebGPU compute so 1–2 m cells (around a million) still run live. Hackathon projects such as Deluge already do this.</li>
+        <li>Bundle a real Brisbane tile and overlay Council's open 2011 and 2022 flood extents. Matching them is the honest test of the model, and the hardest step.</li>
+        <li>Add building footprints, a shareable view link, and a slow-motion replay of the flood front.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- three.js r128 has no ES module build on cdnjs, so it loads as classic scripts that set window.THREE. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
