@@ -7,6 +7,11 @@ This repo is public. Keep personal details, private links and credentials out of
 ## Where things stand
 
 - `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
+- Hosting: Cloudflare Workers static assets, on a workers.dev subdomain (URL in `CLAUDE.local.md`).
+  - `npm run deploy` runs `vite build` then `wrangler deploy`, using `wrangler.jsonc`: assets from `dist/`, no server code, no account ID in the file.
+  - `public/_headers` caches `/assets/*` for a year (fingerprinted) and `/data/*` for a day.
+  - wrangler is pinned to 4.86.0, the last release that runs on Node 20 (4.87+ needs Node 22).
+  - First deployed 8 Dec 2026 from branch `cbd` at checkpoint 3.
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
