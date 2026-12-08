@@ -10,6 +10,7 @@ import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
+import { initScorecard, trackFrame } from "./ui/scorecard.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
@@ -22,6 +23,7 @@ try {
   initTour();
   initSettings();
   initLabels();
+  initScorecard();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -37,6 +39,7 @@ if (import.meta.env.DEV) {
 let simDone = 0;
 sim.onFrame(done => {
   simDone += done;
+  trackFrame();
   sampleProbe();
   world.updateWater();
   world.placePin(app.probe);

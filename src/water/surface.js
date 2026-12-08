@@ -14,6 +14,7 @@ import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
 import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField } from "./field.js";
+import { extentOverlay } from "../world/extent.js";
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the silt out
@@ -76,11 +77,12 @@ function realistic(tex) {
   // Foam: fast water and the thin edge, broken up by flowing noise.
   const foamN = mix(mx_noise_float(vec3(p.sub(vel.mul(ph1.mul(period))).mul(0.8), 5)), mx_noise_float(vec3(p.sub(vel.mul(ph0.mul(period))).mul(0.8), 9)), w0).mul(0.5).add(0.5);
   const foam = clamp(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), 0, 1);
-  m.colorNode = mix(col, color("#ece6d4"), foam);
-  m.roughnessNode = mix(float(0.07), float(0.55), foam);
+  const ov = extentOverlay(mix(col, color("#ece6d4"), foam), positionWorld);
+  m.colorNode = ov.col;
+  m.roughnessNode = max(mix(float(0.07), float(0.55), foam), ov.line);
   m.specularIntensityNode = mix(float(0.9), float(0.45), uWalk);
   const fade = smoothstep(0.003, 0.03, h);
-  m.opacityNode = max(mix(float(0.25), float(0.95), smoothstep(0, 0.35, h)), foam).mul(fade);   // a film of water reads as a wet sheen; silty water is opaque by 35 cm
+  m.opacityNode = max(max(mix(float(0.25), float(0.95), smoothstep(0, 0.35, h)), foam), ov.line).mul(fade);   // a film of water reads as a wet sheen; silty water is opaque by 35 cm
   m.envMapIntensity = 1.1;                // water mirrors the sky far more than lawn does
   return m;
 }
@@ -95,9 +97,10 @@ function depthMap(tex) {
   col = select(h.lessThan(1), BANDS[1], col);
   col = select(h.lessThan(0.3), BANDS[0], col);
   const e = abs(fract(g.add(0.5)).sub(0.5)), edge = step(0.46, max(e.x, e.y));
-  m.colorNode = col.mul(edge.mul(-0.16).add(1));
+  const ov = extentOverlay(col.mul(edge.mul(-0.16).add(1)), positionWorld);
+  m.colorNode = ov.col;
   m.normalNode = transformNormalToView(nBase);
-  m.opacityNode = step(0.02, h).mul(0.9);
+  m.opacityNode = max(step(0.02, h).mul(0.9), ov.line.mul(step(0.02, h)));
   return m;
 }
 

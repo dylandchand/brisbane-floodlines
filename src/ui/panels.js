@@ -9,6 +9,8 @@ import { bathtub } from "../sim/validate.js";
 import { controls, renderer } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import * as world from "../world/index.js";
+import { compareWith, drawScorecard } from "./scorecard.js";
+import { EVENTS } from "../sim/validate.js";
 
 const $ = id => document.getElementById(id);
 
@@ -94,6 +96,7 @@ export function readouts() {
   $("pDepth").textContent = probeDepth().toFixed(2) + " m";
   world.updateHouses();
   drawSpark();
+  drawScorecard();
 }
 
 // ---------- controls ----------
@@ -112,6 +115,7 @@ export function setPreset(k) {
   app.preset = k;
   const p = presets()[k];
   if (S.proc || S.scene === "cbd") setLvl(p.lvl);
+  if (S.scene === "cbd") compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0);
   setRain(p.rain); drawPresets(); readouts();
 }
 export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : "Play"; }
@@ -126,6 +130,7 @@ export { reset as resetWater };
 function legendText() {
   const real = $("legend").dataset.mode !== "depth";
   $("legTitle").textContent = real ? "Floodwater depth" : "Water depth in each model cell";
+  $("keyHouse").textContent = S.scene === "cbd" ? "Building with water at the door" : "House with water at the door";
   $("legNote").textContent = real ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
 }
 
@@ -245,7 +250,7 @@ export async function showCbd() {
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     app.preset = 1;
     sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl);
-    setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets();
+    setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
     findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");

@@ -47,8 +47,9 @@ export function peakTracker() {
 }
 
 // Score a wet mask (Uint8Array, 1 = wet) against one event's Council extent. Areas in hectares.
-export function score(wet, ev) {
-  const { kind, floods, z0, DX } = S, n = kind.length, reach = bathtub(ev.peak);
+// `reach` (the bathtub fill at the event's peak) can be passed in when scoring repeatedly.
+export function score(wet, ev, reach = bathtub(ev.peak)) {
+  const { kind, floods, z0, DX } = S, n = kind.length;
   let hit = 0, miss = 0, fa = 0, above = 0, cutOff = 0, reachable = 0;
   for (let c = 0; c < n; c++) {
     if (kind[c] === KIND.CHANNEL || kind[c] === KIND.BUILDING) continue;

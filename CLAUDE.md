@@ -15,7 +15,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
-- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. Checkpoint 3 done: scores against Council's maps (`src/sim/validate.js`), printed by `npm run test:cbd`. Checkpoint 4 done: window facades and roof plant, bridges and viaducts, landmark labels, walk mode in CBD streets, calmer city paving. The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
+- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. Checkpoint 3 done: scores against Council's maps (`src/sim/validate.js`), printed by `npm run test:cbd`. Checkpoint 4 done: window facades and roof plant, bridges and viaducts, landmark labels, walk mode in CBD streets, calmer city paving. Checkpoint 5 done: Council's extent drawn on the map, a live scorecard in the panel, the drawer rewritten for the CBD ("How well it matches" with the measured scores, limits, data credits), and the README. All five checkpoints are done; `cbd` is not merged or pushed yet. The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
 
 ### Brisbane CBD tile
 
@@ -46,8 +46,11 @@ This repo is public. Keep personal details, private links and credentials out of
   - Bridges: OSM gives the line and class, not the height. Ways sharing end points are chained; free ends land on the ground; the deck rises at up to 8% to clear land by 6.5 m (foot 4 m) and the river by 10 m (foot 9 m; the Story Bridge, OSM "Bradfield Highway", 30 m). Piers every 38 m where the deck stands 3 m clear. The model ignores decks.
   - Walk mode collides with footprint edges (10 m buckets) rather than 5 m cells, so walls stop you where they are drawn; being placed inside a building moves you out across the nearest wall.
   - On the CBD the road texture's footpath band runs along every building, so footpath and kerb use darker stone there (`uUrban`); with the old colours every building had a white rim.
+- **Page (checkpoint 5).**
+  - `src/world/extent.js` uploads the flood bits as an RGBA texture (2022, 2011, 1974, land), blurred with a 1-2-1 tent so the outline follows a smooth contour. `extentOverlay(col, p)` is mixed into the ground material and both water materials, so the outline shows over floodwater: an ink line about 3 px wide (from `fwidth`), a pale halo, and 8 m diagonal hatching on land inside, fading to a flat tint where it would alias. The river is inside every extent, so the hatching skips river cells. `uExtent` picks the event.
+  - `src/ui/scorecard.js`: the panel's "Council's flood map" row (Off / 2022 / 2011 / 1974) picks the overlay and the score. Presets select their own event (High tide turns it off); the CBD opens on 2022. A `peakTracker` updates on every worker frame and resets when time goes backwards. The score refreshes with the readouts (every 10 frames), with the bathtub reach cached per event. A stacked bar splits Council's mapped area into wet in the model, above the peak, cut off and still reachable. In the browser the 2022 run reached CSI 0.50 against a 0.51 bathtub (16 ha in both, 0.4 ha model only), matching `npm run test:cbd`.
 - **Wet buildings.** `loadCbd(meta, buf, buildings)` turns each blocking outline (not parts, canopies or overhangs) into a house: its building cells, plus the ring of open cells around them, from 8-way neighbours. 1,082 of the outlines resolve on the 5 m grid. `city.js` paints roofs magenta (`paintCity`), lighting up the parts of outlines that are drawn by parts.
-- **`src/sim/validate.js`.** Exports `EVENTS`, `bathtub(level)`, `peakTracker()` (deepest water per cell) and `score(wet, event)`.
+- **`src/sim/validate.js`.** Exports `EVENTS`, `bathtub(level)`, `peakTracker()` (deepest water per cell) and `score(wet, event, reach?)` (pass the bathtub reach to score repeatedly without refilling).
   - **What is scored:** open land only (no river or building cells). A cell is wet in the model when its peak depth passes 5 cm, and wet in Council's map when the cell centre falls inside the extent.
   - **Score fields:** hits, misses, false alarms, CSI = hits / (hits + misses + false alarms), and bias.
   - **Misses are split three ways:** above the gauge peak, cut off (below the peak with no surface path to the river), and reachable.
@@ -122,6 +125,8 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/camera/tour.js` | Tour camera: `orbitPose`, Catmull-Rom `flyTo` with ease, autoRotate at a stop, `liftView` (view offset + matching fov so the subject clears the card) | yes |
 | `src/ui/tour.js` | Guided tour of the sample: 6 stations (intro, bank, backswamp, creek, one house, peak), story cards, and the scripted 2022 replay | yes |
 | `src/audio/sound.js` | Procedural Web Audio (off by default): rain from `S.rain`, running water from flow near the listener | AudioContext only |
+| `src/world/extent.js` | Council's flood extent overlay: texture from `S.floods`, `uExtent`, `showExtent(year)`, `extentOverlay(col, p)` used by ground and water | yes |
+| `src/ui/scorecard.js` | Live score against Council's map (picker, CSI, bathtub, stacked bar of misses); `compareWith(year)`, `trackFrame()`, `drawScorecard()` | yes |
 | `src/ui/labels.js` | CBD landmark labels: named towers over 100 m (within 800 m of the camera) and bridges (1,700 m), HTML tags projected each frame, decluttered by rank; hidden in walk mode and the tour | yes |
 | `src/ui/settings.js` | Settings card (quality, tilt-shift, sound, volume) and the sound button; remembers quality, tilt and volume in localStorage | yes |
 | `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
@@ -180,10 +185,10 @@ Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided t
 
 Model roadmap, after or alongside:
 
-1. Bundle one real Brisbane tile that flooded in 2022, and overlay the Council 2022 extent (reproject to the DEM grid). Show how well the model matches; this is the honest validation step and the hardest one.
+1. Done (branch `cbd`): the Brisbane CBD tile, Council's 2022, 2011 and 1974 extents overlaid and scored. Next for the score: a sloped river surface from a published flood profile, and Council's stormwater network.
 2. Add a flux limiter for mass conservation, and report a volume balance in the UI.
 3. Move the solver to WebGPU compute (ping-pong buffers), aiming for 1–2 m cells, with the CPU path kept as a fallback.
-4. Add building footprints, a shareable view in the URL hash, and a slow-motion replay of the flood front.
+4. A shareable view in the URL hash, and a slow-motion replay of the flood front. (Building footprints came with the CBD tile; real heights need the classified LiDAR point cloud.)
 
 ## Design
 

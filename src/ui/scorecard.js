@@ -1,0 +1,76 @@
+// The CBD scorecard: how the model's flood so far compares with Brisbane City Council's mapped extent for
+// one event, scored the way tests/cbd-test.mjs scores it (src/sim/validate.js), next to a bathtub fill at
+// the event's gauge peak. The same picker draws Council's outline on the map (world/extent.js).
+// The model's extent is the deepest water each cell has seen since the last reset, as Council's maps are.
+import { S } from "../sim/solver.js";
+import { EVENTS, bathtub, peakTracker, score } from "../sim/validate.js";
+import { showExtent } from "../world/extent.js";
+
+const $ = id => document.getElementById(id);
+const ha = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + " ha";
+
+// What explains each event's misses, from the runs in tests/cbd-test.mjs (CLAUDE.md, "Scores").
+const WHY = {
+  2022: "Most misses above the peak are in South Brisbane, upstream of the City gauge, where the river ran higher than this model's level river. The cut-off pockets around Margaret, Albert and Alice Streets filled through the drains, which the model doesn't have.",
+  2011: "As in 2022: misses above the peak lie upstream in South Brisbane, and the low CBD pockets cut off from the river filled through the drains.",
+  1974: "The 1974 river stayed high for about a day; this run stops 1.5 hours after the peak, so some low ground is still filling. Misses above the peak are upstream, where the river ran higher than at the gauge.",
+};
+
+let year = 0, tracker = null, lastTime = 0, reach = new Map(), tubs = new Map(), forFloods = null;
+
+export function initScorecard() {
+  $("cmpSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) compareWith(+b.dataset.y); });
+}
+
+// Pick the event to compare with (0 = off). Presets call this; so does the picker.
+export function compareWith(y) {
+  year = y;
+  for (const b of $("cmpSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.y === y));
+  showExtent(y);
+  drawScorecard();
+}
+
+// Every model frame: keep the deepest water per cell since the last reset.
+export function trackFrame() {
+  if (S.scene !== "cbd") return;
+  if (!tracker || tracker.peak.length !== S.h.length || S.time < lastTime) tracker = peakTracker();
+  tracker.update();
+  lastTime = S.time;
+}
+
+function cached(ev) {
+  if (forFloods !== S.floods) { reach = new Map(); tubs = new Map(); forFloods = S.floods; }
+  if (!reach.has(ev.year)) {
+    const r = bathtub(ev.peak);
+    reach.set(ev.year, r);
+    tubs.set(ev.year, score(r, ev, r));
+  }
+  return { r: reach.get(ev.year), tub: tubs.get(ev.year) };
+}
+
+export function drawScorecard() {
+  const box = $("score"), cbd = S.scene === "cbd" && !!S.floods;
+  box.hidden = !cbd;
+  $("keyExtent").hidden = !cbd || !year;
+  if (!cbd) return;
+  const ev = EVENTS.find(e => e.year === year);
+  $("scoreBody").hidden = !ev;
+  if (!ev) { $("scoreO").textContent = "off"; return; }
+  $("keyExtentT").textContent = `Council's ${ev.year} flood extent`;
+  $("scoreO").textContent = `peak ${ev.peak.toFixed(2)} m AHD`;
+  const { r, tub } = cached(ev);
+  const wet = tracker && tracker.peak.length === S.h.length ? tracker.wet() : new Uint8Array(S.h.length);
+  const s = score(wet, ev, r);
+  $("sCsi").textContent = s.csi.toFixed(2);
+  $("sTub").textContent = tub.csi.toFixed(2);
+  const parts = [["hit", s.hits], ["above", s.missAbove], ["cut", s.missCutOff], ["reach", s.missReachable]];
+  for (const [k, v] of parts) {
+    $("sBar").querySelector("." + k).style.flexGrow = String(v);
+    $("s_" + k).textContent = ha(v);
+  }
+  $("sBar").setAttribute("aria-label", `Of ${ha(s.mapped)} Council mapped: ${ha(s.hits)} wet in the model, ${ha(s.missAbove)} above the gauge peak, ${ha(s.missCutOff)} cut off from the river, ${ha(s.missReachable)} not reached yet`);
+  $("sMapped").textContent = ha(s.mapped);
+  $("sFalse").textContent = ha(s.falseAlarms);
+  const off = Math.abs(S.target - ev.peak) > 0.05 ? ` Your river is set to ${S.target.toFixed(2)} m, not this event's ${ev.peak.toFixed(2)} m.` : "";
+  $("scoreNote").textContent = WHY[ev.year] + off;
+}

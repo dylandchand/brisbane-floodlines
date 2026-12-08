@@ -1,8 +1,8 @@
 # Flood a Street
 
-A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D river suburb. You can raise the river, add rain, build a levee, and watch where the water goes, one street at a time. You can also drop in a LiDAR elevation tile to flood real terrain.
+A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, and the buildings are OpenStreetMap footprints at their mapped heights. Raise the river to the February 2022, January 2011 or January 1974 gauge peak, watch where the water goes, and score the result live against Brisbane City Council's maps of where those floods reached.
 
-Press **Tour** for a guided tour: six stops while the model replays a flood like February 2022 from a clean start, pausing at each stop so you can read what the water is doing. Press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet.
+Build a levee, move the depth probe, or press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
 
 It is a teaching and exploration tool, **not a flood map**. See [Limits](#limits).
 
@@ -19,25 +19,48 @@ npm run preview      # serve dist/ at http://localhost:4173/
 
 The 3D view uses WebGPU where the browser has it and WebGL 2 otherwise. Add `?webgl` to the address to force WebGL 2, or `?quality=low` for the lighter phone setting. The settings button beside the map controls picks the quality level (Auto lowers it if frames slow down), the miniature tilt-shift focus, and sound.
 
-Run the headless solver test:
+Tests run headless in Node:
 
 ```sh
-npm test
+npm test             # every sample preset, free-running and frame-paced; about a minute
+npm run test:cbd     # every CBD preset, plus the scores against Council's maps; about ten minutes
 ```
 
-The test runs every scenario preset for 1.5 to 4 simulated hours, twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible.
+Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible.
+
+## How well it matches Council's maps
+
+Each CBD preset raises the river to that event's City gauge peak and runs until 1.5 hours after it. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the peak that connects to the river.
+
+| Event | Council mapped (ha) | Model CSI | Bathtub CSI | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
+|---|---|---|---|---|---|---|---|---|
+| Feb 2022 | 30.8 | 0.50 | 0.51 | 15.6 | 9.8 | 5.2 | 0.2 | 0.4 |
+| Jan 2011 | 44.0 | 0.45 | 0.46 | 20.5 | 9.8 | 13.4 | 0.3 | 1.2 |
+| Jan 1974 | 72.3 | 0.60 | 0.67 | 47.3 | 18.5 | 0.8 | 5.7 | 6.0 |
+
+CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1.
+
+- **The dynamic model doesn't beat the bathtub.** For a slow river rise, the level sets the extent.
+- **It rarely floods ground Council kept dry.**
+- **Most misses sit above the gauge peak**, in South Brisbane, upstream of the City gauge, where the real river ran higher than the level river this model holds.
+- **The rest are cut off**: low CBD pockets with no surface path to the river, which filled through the stormwater drains. The model has no drains.
+
+In the page, the panel's "Council's flood map" row draws the chosen map's outline and scores the run you are watching.
 
 ## How it works
 
-The model is the **local-inertial** form of the shallow-water equations (Bates, Horritt and Fewtrell, 2010), the scheme behind LISFLOOD-FP. It is chosen because it stays stable when water runs onto dry ground.
+The model is the **local-inertial** form of the shallow-water equations (Bates, Horritt and Fewtrell, 2010), the scheme behind LISFLOOD-FP. It stays stable when water runs onto dry ground.
 
-- **Grid.** Each cell holds a ground elevation `z` and a water depth `h`; each shared edge holds a flow `q` in m²/s. The sample is 160 × 160 cells at 6 m.
-- **Flow.** `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, with Manning's n = 0.035 everywhere.
+- **Grid.** Each cell holds a ground elevation `z` and a water depth `h`; each shared edge holds a flow `q` in m²/s. The CBD is 400 × 420 cells at 5 m; the sample is 160 × 160 at 6 m.
+- **Flow.** `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, with Manning's n = 0.035 everywhere. On the CBD, face flows are lightly smoothed (θ = 0.7, de Almeida and others, 2012) to keep the cells beside the held river steady.
 - **Continuity.** Depth changes by the net flow across each cell's edges, plus rain.
-- **Time step.** `dt = min(3 s, 0.7·Δx / √(g·h_max))`. Steps are never cut short to fit an animation frame, because mixing long and short steps makes this explicit scheme unstable. Leftover time carries into the next frame.
-- **Boundaries.** The river level is held at the tile edges and moves toward your setting at 1.5 m per hour. Water reaching an edge leaves the tile.
+- **Time step.** `dt = min(3 s, C·Δx / √(g·h_max))`, with C = 0.7 (0.6 on the CBD). Steps are never cut short to fit an animation frame, because mixing long and short steps makes this explicit scheme unstable. Leftover time carries into the next frame.
+- **Boundaries.** On the CBD, the river's own cells are held at the level you set, which moves toward your setting at 1.5 m per hour, and land at the tile edge is a wall. On the sample and on dropped tiles, every edge cell is held at the level.
+- **Buildings.** Each CBD footprint the 5 m grid resolves is a solid wall. A building counts as wet when water deeper than 15 cm reaches the ring of cells around it.
 
-The sample suburb is made up: a seeded, Brisbane-style river bend with a creek, a street grid and 130 houses. Preset river levels follow historic Brisbane City gauge peaks (2022 about 3.85 m AHD, 2011 about 4.46 m, 1974 about 5.45 m). Rain rates are illustrative.
+### The CBD tile
+
+`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
 
 ### Bring in your own terrain
 
@@ -51,45 +74,58 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 |---|---|
 | `index.html`, `styles.css` | The page |
 | `src/sim/solver.js` | The model: state, time step, frame pacing, summary figures. No DOM. |
-| `src/sim/terrain.js` | The sample suburb and scenario presets. No DOM. |
+| `src/sim/terrain.js` | The sample suburb, the CBD loader and the scenario presets. No DOM. |
+| `src/sim/validate.js` | Scoring against Council's mapped extents, and the bathtub baseline. No DOM. |
 | `src/sim/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame |
-| `src/render/` | Renderer, camera, post-processing (ambient occlusion), sky, sun and shadows |
-| `src/world/` | Ground, houses, trees, cars and street lights, all generated from the model grid |
+| `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
+| `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`) and Council's extent overlay (`extent.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
 | `src/ui/panels.js` | Model controls, readouts and tools |
+| `src/ui/scorecard.js` | The live score against Council's map |
+| `src/ui/labels.js` | Landmark labels on the CBD |
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
-| `src/camera/walk.js` | Walk mode: first-person movement, wading, swimming, house collision |
+| `src/camera/walk.js` | Walk mode: first-person movement, wading, swimming, wall collision |
 | `src/ui/walkhud.js` | Walk mode furniture: depth and hazard gauge, mini-map, touch stick |
-| `src/camera/tour.js` | Tour camera: spline flights between viewpoints, slow turn at each stop |
-| `src/ui/tour.js` | The guided tour: stops, story cards, and when the model runs and pauses |
+| `src/camera/tour.js`, `src/ui/tour.js` | The guided tour of the sample suburb |
 | `src/audio/sound.js` | Procedural rain and running-water sound, driven by the model (off until you turn it on) |
 | `src/ui/settings.js` | Settings: quality, tilt-shift, sound |
 | `src/main.js` | Startup and the frame loop |
-| `tests/solver-test.mjs` | Headless solver test (Node) |
+| `tools/cbd/` | Fetching and building the CBD tile |
+| `tests/` | Headless solver tests (Node) |
 
 three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN only when you drop a `.tif`. Every house, tree and car is generated in code from a fixed seed; there are no downloaded models or textures.
 
 ## Limits
 
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
-- The river level is held at the tile edge, not routed down from the catchment and dams. Every edge cell is held at that level, so low ground that runs off the tile fills from the edge. On the sample, a 2022-like flood never tops the river bank; water reaches the streets up the creek, in from the top and bottom edges, and from rain.
-- No stormwater pipes, backflow valves or fences. A bare-earth elevation model has no buildings at all.
-- Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.
+- On the CBD the river is held flat at the City gauge level across the tile. In 2011 and 2022 it ran higher upstream, so the model misses ground in South Brisbane. The river isn't routed from the catchment and dams, and the tide doesn't move.
+- Runs stop 1.5 hours after the peak. Real floods stayed high far longer (1974 for about a day).
+- No stormwater pipes, backflow valves, flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
+- Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated. Water passes under every bridge.
+- The scores compare extent only, not depth or timing, and Council's maps are reconstructions with errors of their own.
+- The sample suburb is made up. A bare-earth elevation model has no buildings at all.
+- Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
-- 6 m cells smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
-- Sound and the tilt-shift focus are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise.
-- Walk mode reads depth and speed blended from the nearest 6 m cells, not the current at one spot. House walls stop you; fences, trees and cars don't.
+- Cells of 5 and 6 m smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
+- Sound and the tilt-shift focus are presentation only.
+- Walk mode reads depth and speed blended from the nearest cells, not the current at one spot.
 - The walk gauge's hazard classes (H1–H6) follow Australian Rainfall and Runoff (Smith and others, 2014). They describe the water, not whether a person would be safe in it. Never walk or drive into floodwater.
-- The model has not yet been checked against a real recorded flood. That comparison is the next step.
 
 ## Roadmap
 
-1. Bundle one real Brisbane tile that flooded in 2022 and overlay Brisbane City Council's open 2022 flood extent, to show honestly how well the model matches.
-2. Add a flux limiter for mass conservation, and show a volume balance.
-3. Move the solver to WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-4. Add building footprints, a shareable view link, and a slow-motion replay of the flood front.
+1. A sloped river surface from a published flood profile, so the river can run higher upstream.
+2. Council's stormwater network, so drains can fill the cut-off pockets.
+3. Building heights from the classified LiDAR point cloud.
+4. A flux limiter for mass conservation, and a volume balance in the page.
+5. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
+6. A shareable view link, and a slow-motion replay of the flood front.
 
-## Licence
+## Data and licences
 
-[MIT](LICENSE).
+- Ground: Queensland LiDAR Data, Brisbane 2019 and SE Queensland 2014 projects. © State of Queensland, CC BY 4.0.
+- Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0. The CBD files derived from them (`public/data/cbd/`) are shared under the ODbL; see [their licence note](public/data/cbd/LICENCE.md).
+- Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
+- Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
+
+The code is under the [MIT licence](LICENSE).

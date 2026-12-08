@@ -66,6 +66,20 @@ button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-line
 .fg b{display:block;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fg span{font-size:12.5px;color:var(--mute);line-height:1.3;display:block}
 .fg.hot b{color:var(--mag)}
+/* CBD scorecard: model vs Council's mapped extent (ui/scorecard.js) */
+.score{display:grid;gap:10px;margin-top:4px}
+.score-body{display:grid;gap:8px}
+.score-body[hidden]{display:none}
+.figs.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.sbar{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--line)}
+.sbar i{flex:0 0 auto;flex-basis:0;min-width:0}
+.sbar i+i{box-shadow:inset 1px 0 0 var(--panel)}
+.skeys{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:12.5px}
+.skeys li{display:flex;align-items:center;gap:6px}
+.skeys b{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
+.sw{width:10px;height:10px;border-radius:2px;flex:none}
+.score .hit{background:#2161a8}.score .above{background:#c2ab7c}.score .cut{background:#7d7464}.score .reach{background:#b6c3c7}
+.dotk.ext{border-radius:2px;background:#c9c4b6;box-shadow:inset 0 0 0 2px #13242e}
 .probe{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
 .probe b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .probe span{font-size:12.5px;color:var(--mute);display:block}
@@ -233,6 +247,19 @@ body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
 .drop input::file-selector-button{font:inherit;color:var(--bg);background:var(--ink);border:1px solid var(--ink);border-radius:8px;padding:8px 14px;min-height:44px;margin-right:10px;cursor:pointer;font-weight:600}
 .limg{display:grid;gap:18px}
 .lim ul{margin:0;padding-left:1.2em;display:grid;gap:8px}
+/* drawer: scores table and data credits */
+.tblwrap{overflow-x:auto;margin:0 0 14px}
+.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+.tbl caption{caption-side:bottom;text-align:left;color:var(--mute);font-size:12.5px;padding-top:6px}
+.tbl caption code,.readout code{font-family:inherit;background:var(--panel);padding:1px 5px;border-radius:4px}
+.tbl th,.tbl td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:bottom}
+.tbl thead th{font-weight:600;font-size:12px;color:var(--mute);line-height:1.25}
+.tbl th[scope=row],.tbl thead th:first-child{text-align:left;white-space:nowrap}
+.tbl td:nth-child(3){font-weight:800}
+.readout{margin:0 0 12px;padding-left:1.2em;display:grid;gap:8px;max-width:64ch}
+.credits{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+.credits li{display:grid;grid-template-columns:11em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
+.credits b{font-weight:800}
 .lim h3{font-size:18px;margin-bottom:8px}
 
 /* drop anywhere */
@@ -271,7 +298,7 @@ body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
   .zoom{display:none}
   .status{top:calc(var(--gap) + 104px)}
   .attrib{display:none}
-  .layers li{grid-template-columns:minmax(0,1fr);gap:2px}
+  .layers li,.credits li{grid-template-columns:minmax(0,1fr);gap:2px}
   .gauge{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;max-width:none;width:auto;gap:10px;padding:8px 10px 8px 8px}
   .gauge .btn{padding:6px 10px;font-size:13px;white-space:nowrap;margin-left:auto}
   .haz{border-radius:7px;font-size:12px}

@@ -6,6 +6,7 @@ import * as THREE from "three/webgpu";
 import { texture, uniform, positionWorld, vec2, float, color, mix, smoothstep, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
+import { extentOverlay } from "./extent.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
 let mesh, kindTex, urbTex, uVex, uHill, uUrban;
@@ -73,7 +74,7 @@ function material(zlo, zhi) {
   col = mix(col, color("#a8551b").mul(fine.mul(0.08).add(1)), smoothstep(0.3, 0.6, cell.b));
 
   const m = new THREE.MeshStandardNodeMaterial();
-  m.colorNode = col;
+  m.colorNode = extentOverlay(col, p).col;
   m.roughnessNode = mix(float(0.96), float(0.82), smoothstep(0.68, 0.71, rd));
   m.metalnessNode = float(0);
   return m;
