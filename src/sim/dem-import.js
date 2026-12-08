@@ -70,7 +70,7 @@ export function resample({ w, h, res, nodata, data }, across = 160) {
 
 // Load a resampled grid as bare earth (no houses, no edge push). Returns the lowest edge elevation.
 export function applyDem({ NX, NY, DX, z }) {
-  Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind: new Uint8Array(NX * NY), houses: [], proc: false, edgeUp: 0, levKind: null });
+  Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind: new Uint8Array(NX * NY), houses: [], proc: false, edgeUp: 0, levKind: null, start: null, held: null, scene: "dem" });
   let edgeMin = Infinity;
   for (let i = 0; i < NX; i++) edgeMin = Math.min(edgeMin, z[i], z[(NY - 1) * NX + i]);
   for (let j = 0; j < NY; j++) edgeMin = Math.min(edgeMin, z[j * NX], z[j * NX + NX - 1]);

@@ -1,7 +1,7 @@
 // Simulation worker: owns the authoritative water state and runs the solver off the main thread.
 // Messages are handled in order, so a state change always applies before the next tick.
 import { S, advance, resetWater, raiseLevee, clearLevees } from "./solver.js";
-import { loadSample } from "./terrain.js";
+import { loadSample, loadCbd } from "./terrain.js";
 import { applyDem } from "./dem-import.js";
 
 const FRAME_BUDGET_MS = 12;   // solver wall time per tick; advance() never cuts a step short within it
@@ -30,6 +30,7 @@ self.onmessage = ({ data: m }) => {
   if (m.epoch !== undefined) epoch = m.epoch;
   switch (m.type) {
     case "sample": loadSample(); break;
+    case "cbd": loadCbd(m.meta, m.buf); S.target = m.target; resetWater(); break;
     case "dem": applyDem(m.grid); S.target = m.target; resetWater(); break;
     case "target": S.target = m.v; break;
     case "rain": S.rain = m.v; break;

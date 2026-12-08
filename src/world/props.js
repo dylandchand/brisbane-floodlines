@@ -5,6 +5,7 @@ import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
+import { city } from "./city.js";
 
 const C = s => new THREE.Color(s);
 let group;
@@ -47,6 +48,12 @@ function inLot(x, z) {
 function chooseTree(x, z, r) {
   const rd = kindAt(x, z, KIND.ROAD), ch = kindAt(x, z, KIND.CHANNEL), elev = sampleCells(x, z, groundCell);
   if (rd > 0.3 || ch > 0.42) return null;
+  if (S.scene === "cbd") {                          // parks only; street trees come from the OSM map
+    if (kindAt(x, z, KIND.BUILDING) > 0.05) return null;
+    const pk = kindAt(x, z, KIND.PARK);
+    if (ch > 0.1) return pk > 0.3 && elev < 3 && r() < 0.6 ? "mangrove" : null;
+    return pk > 0.6 && r() < 0.3 ? pickFrom(r, ["eucalypt", "poinciana", "jacaranda", "brushbox", "mango", "eucalypt"]) : null;
+  }
   if (ch > 0.1) return elev < 4 && r() < 0.75 ? "mangrove" : r() < 0.35 ? "eucalypt" : null;
   const lot = S.houses.length ? inLot(x, z) : null;
   if (lot?.house) return null;
@@ -79,10 +86,18 @@ export function buildProps(scene, density = 1) {
   // ---------- trees ----------
   const trunks = [], round = [], flat = [];
   const step = 6.5 / Math.sqrt(density), half = tileSpan() / 2 - 4;
+  const treeSpots = [];
   for (let z = -half; z < half; z += step) for (let x = -half; x < half; x += step) {
     const px = x + (r() - 0.5) * step * 0.85, pz = z + (r() - 0.5) * step * 0.85;
     const type = chooseTree(px, pz, r);
-    if (!type) continue;
+    if (type) treeSpots.push([px, pz, type]);
+  }
+  // Mapped street trees on the CBD (OpenStreetMap natural=tree), in local metres from the tile's NW corner.
+  if (S.scene === "cbd" && city.data) {
+    const { width, height } = city.data.meta;
+    for (const [x, y] of city.data.features.trees) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+  }
+  for (const [px, pz, type] of treeSpots) {
     const T = TREES[type], H = T.h[0] + r() * (T.h[1] - T.h[0]), R = T.r[0] + r() * (T.r[1] - T.r[0]);
     const y = groundAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);

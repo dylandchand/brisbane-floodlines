@@ -8,6 +8,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js
 import { buildGround, refreshGround } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
+import { buildCity, setCityData } from "./city.js";
 import { buildWater, updateWater as paintWater, setWaterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 
@@ -41,6 +42,8 @@ export function framePose() {
     let x = 0, z = 0;
     for (const h of S.houses) { x += cellX(h.i); z += cellZ(h.j); }
     target = new THREE.Vector3(x / S.houses.length - 40, 4 * W.vex, z / S.houses.length);
+  } else if (S.scene === "cbd") {
+    target = new THREE.Vector3(-60, 30, -120);      // over Queen St Mall, the river bends either side
   } else {
     let lo = Infinity, hi = -Infinity;
     for (const v of S.z) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
@@ -59,6 +62,7 @@ export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));
   ground = buildGround(scene);
   buildHouses(scene);
+  buildCity(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
   if (!rain) { buildRain(scene); rain = true; }
@@ -75,6 +79,7 @@ export function setVex(v, probe) {
   W.vex = v;
   refreshGround();
   buildHouses(scene);
+  buildCity(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   paintWater();
   placePin(probe);
@@ -86,7 +91,7 @@ export function updateHouses() { paintRoofs(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); }
-export { setWaterMode, updateRain };
+export { setWaterMode, updateRain, setCityData };
 
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;

@@ -4,16 +4,19 @@
 export const G = 9.81;
 export const MANNING = 0.035;
 export const RISE = 1.5 / 3600;            // river stage moves toward the target at 1.5 m per hour
-export const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, ROOF: 3, LEVEE: 4 };
+export const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, ROOF: 3, LEVEE: 4, BUILDING: 5, PARK: 6 };
 const N2 = MANNING * MANNING;
 
 // All model state. qx is (NX-1)×NY (face between i and i+1); qy is NX×(NY-1) (face between c and c+NX, stored at c).
 export const S = {
   NX: 160, NY: 160, DX: 6,
   z: null, z0: null, h: null, qx: null, qy: null, kind: null,
-  houses: [], proc: true,
+  houses: [], proc: true, scene: "sample",    // scene: "sample", "cbd" or "dem"
+  floods: null,                              // CBD only: Council flood-extent bits per cell (1 = 2022, 2 = 2011, 4 = 1974)
   stage: 1.5, target: 3.9, rain: 30 / 3.6e6, // rain in m/s
   time: 0, hmax: 1, edgeUp: 0.25, levKind: null,
+  start: 1.5,                                // stage at reset (capped at the target); null starts 0.5 m below it
+  held: null,                                // cells held at the stage (the CBD river); null holds every edge cell
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
 };
 
@@ -35,7 +38,7 @@ export function fillChannels() {
 export function resetWater() {
   alloc();
   S.time = 0; S.debt = 0;
-  S.stage = S.proc ? Math.min(1.5, S.target) : S.target - 0.5;
+  S.stage = S.start != null ? Math.min(S.start, S.target) : S.target - 0.5;
   fillChannels();
 }
 
@@ -66,7 +69,8 @@ export function step(dt) {
   }
 
   // Continuity: h += dt/Δx · (net face inflow) + rain·dt, clamped at 0 (so volume is not exactly conserved).
-  const k = dt / DX, rn = S.rain * dt;
+  // Held river cells are reset below and don't set the time step: between two of them the surface is flat.
+  const k = dt / DX, rn = S.rain * dt, kind = S.kind, freeAll = !S.held;
   let hm = 0;
   for (let j = 0; j < NY; j++) {
     const rf = j * (NX - 1);
@@ -80,19 +84,22 @@ export function step(dt) {
       let v = h[c] + k * d + rn;
       if (v < 0) v = 0;
       h[c] = v;
-      if (v > hm) hm = v;
+      if (v > hm && (freeAll || kind[c] !== KIND.CHANNEL)) hm = v;
     }
   }
 
-  // Boundaries: stage eases toward the target; every edge cell is held at the stage (top edge a little higher).
+  // Boundaries: stage eases toward the target. Either the listed river cells are held at the stage (land at
+  // the tile edge is then a closed wall), or every edge cell is (top edge a little higher).
   const ds = S.target - S.stage, lim = RISE * dt;
   S.stage += ds > lim ? lim : ds < -lim ? -lim : ds;
   const up = S.stage + S.edgeUp, dn = S.stage;
-  for (let i = 0; i < NX; i++) {
+  if (S.held) {
+    for (const c of S.held) h[c] = Math.max(0, dn - z[c]);
+  } else for (let i = 0; i < NX; i++) {
     let c = i; h[c] = Math.max(0, up - z[c]);
     c = (NY - 1) * NX + i; h[c] = Math.max(0, dn - z[c]);
   }
-  for (let j = 1; j < NY - 1; j++) {
+  if (!S.held) for (let j = 1; j < NY - 1; j++) {
     let c = j * NX; h[c] = Math.max(0, dn - z[c]);
     c += NX - 1; h[c] = Math.max(0, dn - z[c]);
   }
@@ -131,7 +138,7 @@ export function summary() {
   const { h, z0, kind, NX, NY, DX } = S, n = NX * NY;
   let wet = 0, deepest = 0, housesWet = 0;
   for (let c = 0; c < n; c++) {
-    if (kind[c] === KIND.CHANNEL || kind[c] === KIND.ROOF) continue;
+    if (kind[c] === KIND.CHANNEL || kind[c] === KIND.ROOF || kind[c] === KIND.BUILDING) continue;
     if (S.proc && z0[c] < 1) continue;     // sample terrain: skip the river bed below 1 m
     if (h[c] > 0.05) { wet++; if (h[c] > deepest) deepest = h[c]; }
   }

@@ -1,13 +1,14 @@
 // Ground: a terrain mesh at twice the model's grid resolution, painted by a TSL material that reads the
-// model's per-cell kinds (road, channel, levee, house) from a small texture. Linear filtering of that
-// texture gives smooth fields, so roads get rounded corners, kerbs and footpaths without extra geometry.
+// model's per-cell kinds (road, channel, levee, house; park and building on the CBD) from two small textures.
+// Linear filtering gives smooth fields, so roads get rounded corners, kerbs and footpaths without extra
+// geometry. On the CBD, ground that is not park is paved (plazas, footpaths, car parks).
 import * as THREE from "three/webgpu";
 import { texture, uniform, positionWorld, vec2, float, color, mix, smoothstep, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
-let mesh, kindTex, uVex, uHill;
+let mesh, kindTex, urbTex, uVex, uHill, uUrban;
 
 function kindData() {
   const n = S.NX * S.NY, d = kindTex?.image.data.length === n * 4 ? kindTex.image.data : new Uint8Array(n * 4);
@@ -20,16 +21,26 @@ function kindData() {
   }
   return d;
 }
+function urbanData() {
+  const n = S.NX * S.NY, d = urbTex?.image.data.length === n * 4 ? urbTex.image.data : new Uint8Array(n * 4);
+  for (let c = 0; c < n; c++) {
+    const k = S.kind[c];
+    d[c * 4] = k === KIND.PARK ? 255 : 0;
+    d[c * 4 + 1] = k === KIND.BUILDING ? 255 : 0;
+  }
+  return d;
+}
 
 function material(zlo, zhi) {
   uVex = uniform(W.vex);
   uHill = uniform(S.proc ? 6.5 : zlo + 0.62 * (zhi - zlo));
+  uUrban = uniform(S.scene === "cbd" ? 1 : 0);
   const p = positionWorld;
   const uv = vec2(
     p.x.div(S.DX).add((S.NX - 1) / 2 + 0.5).div(S.NX),
     p.z.div(S.DX).add((S.NY - 1) / 2 + 0.5).div(S.NY),
   );
-  const cell = texture(kindTex, uv);
+  const cell = texture(kindTex, uv), urb = texture(urbTex, uv);
   const elev = p.y.div(uVex);
 
   const broad = mx_fractal_noise_float(p.xz.mul(0.03), 3).mul(0.5).add(0.5);
@@ -42,7 +53,11 @@ function material(zlo, zhi) {
   col = col.mul(fine.mul(0.09).add(1));
   // Bushland on the higher ground.
   const bush = mix(color("#56633a"), color("#7d7150"), broad);
-  col = mix(col, bush, smoothstep(uHill, uHill.add(3), elev));
+  col = mix(col, bush, smoothstep(uHill, uHill.add(3), elev).mul(uUrban.oneMinus()));
+  // City paving wherever the CBD has no park, and building pads a shade darker.
+  const paving = mix(color("#cfc9bb"), color("#bdb6a6"), broad).mul(fine.mul(0.05).add(1));
+  col = mix(col, paving, uUrban.mul(smoothstep(0.35, 0.65, urb.r).oneMinus()));
+  col = mix(col, color("#a8a398"), uUrban.mul(smoothstep(0.5, 0.8, urb.g)));
   // River and creek banks: sand at the edge, mud below.
   const ch = cell.g;
   col = mix(col, color("#c3ae86"), smoothstep(0.06, 0.24, ch));
@@ -69,6 +84,10 @@ export function buildGround(scene) {
   kindTex = new THREE.DataTexture(kindData(), S.NX, S.NY, THREE.RGBAFormat);
   kindTex.magFilter = kindTex.minFilter = THREE.LinearFilter;
   kindTex.needsUpdate = true;
+  urbTex?.dispose();
+  urbTex = new THREE.DataTexture(urbanData(), S.NX, S.NY, THREE.RGBAFormat);
+  urbTex.magFilter = urbTex.minFilter = THREE.LinearFilter;
+  urbTex.needsUpdate = true;
 
   const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1;
   const pos = new Float32Array(vx * vz * 3), idx = [];

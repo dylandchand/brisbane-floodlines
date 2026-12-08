@@ -15,7 +15,7 @@ const view = document.getElementById("view"), perf = document.getElementById("pe
 try {
   await initEngine(view);
   initSky();
-  initUI();
+  await initUI();
   initHud();
   initWalkHud();
   initTour();

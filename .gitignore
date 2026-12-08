@@ -8,6 +8,7 @@ ideas/
 # Downloaded elevation data and archives (large; add bundled tiles explicitly)
 *.zip
 downloads/
+data-raw/
 
 # Tooling and OS
 node_modules/

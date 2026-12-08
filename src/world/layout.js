@@ -1,7 +1,7 @@
 // Shared layout helpers for the world layer: grid ↔ world coordinates, ground height, field sampling,
 // seeded randomness, and where each house faces. Reads the solver mirror S; never writes it.
 import { S, KIND } from "../sim/solver.js";
-import { HOUSE_H } from "../sim/terrain.js";
+import { HOUSE_H, WALL } from "../sim/terrain.js";
 
 export const W = { vex: 1 };               // vertical exaggeration for terrain and water (objects keep true size)
 
@@ -11,8 +11,9 @@ export const gridI = x => x / S.DX + (S.NX - 1) / 2;
 export const gridJ = z => z / S.DX + (S.NY - 1) / 2;
 export const tileSpan = () => Math.max(S.NX, S.NY) * S.DX;
 
-// Ground as drawn: house cells sit at yard level (the model's raised block becomes a drawn house).
-export const groundCell = c => (S.kind[c] === KIND.ROOF ? S.z[c] - HOUSE_H : S.z[c]);
+// Ground as drawn: house and building cells sit at ground level (the model's raised block becomes a drawn
+// house or building).
+export const groundCell = c => { const k = S.kind[c]; return k === KIND.ROOF ? S.z[c] - HOUSE_H : k === KIND.BUILDING ? S.z[c] - WALL : S.z[c]; };
 
 const clampI = v => Math.max(0, Math.min(S.NX - 1, v));
 const clampJ = v => Math.max(0, Math.min(S.NY - 1, v));

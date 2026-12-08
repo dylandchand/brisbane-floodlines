@@ -1,8 +1,10 @@
-// Sample terrain: a seeded, made-up Brisbane-style river bend with a creek, a street grid and 130 houses.
-// Pure: writes into the solver state, no DOM.
+// Terrain loaders. The sample: a seeded, made-up Brisbane-style river bend with a creek, a street grid and
+// 130 houses. The CBD: a real tile built offline by tools/cbd/build.mjs. Pure: writes into the solver state,
+// no DOM and no fetching (the page or the test reads the files and hands the bytes over).
 import { S, KIND, alloc, fillChannels } from "./solver.js";
 
 export const HOUSE_H = 3.2;                 // houses are 3×3 cell blocks raised this far above the ground
+export const WALL = 10;                     // CBD building cells stand this far above the ground: walls to the water
 export const SAMPLE_NOTE = "Sample suburb: made-up terrain shaped like a Brisbane river bend, 960 m across.";
 
 // Scenarios for the sample. Levels are Brisbane City gauge peaks; rain rates are illustrative.
@@ -16,9 +18,38 @@ export const PRESETS = [
 
 // Build the sample into S and fill its channels at a 1.5 m starting stage.
 export function loadSample() {
-  Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0 });
+  Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
+    start: 1.5, held: null, floods: null });
   const { z, kind, houses } = genSample(S.NX, S.NY);
   S.z = z; S.z0 = Float32Array.from(z); S.kind = kind; S.houses = houses;
+  alloc();
+  fillChannels();
+}
+
+// Scenarios for the CBD: the City gauge peak of each event, reached from a 1 m tide at 1.5 m an hour. No
+// rain in the event presets, because the Council extents they are checked against leave out overland flow.
+export const CBD_PRESETS = [
+  { n: "High tide", lvl: 1.2, rain: 0, note: "A normal spring high tide at the City gauge, no rain." },
+  { n: "Feb 2022", lvl: 3.85, rain: 0, note: "The river rises to the Feb 2022 City gauge peak, 3.85 m AHD (Brisbane City Council). River only, as in Council's map." },
+  { n: "Jan 2011", lvl: 4.46, rain: 0, note: "The river rises to the Jan 2011 City gauge peak, 4.46 m AHD. River only, as in Council's map." },
+  { n: "Jan 1974", lvl: 5.45, rain: 0, note: "The river rises to the Jan 1974 City gauge peak, 5.45 m AHD, on today's ground and buildings." },
+  { n: "Storm only", lvl: 1.2, rain: 90, note: "An intense storm on a high tide: no pipes in this model, so all rain runs over the ground." },
+];
+export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }, 3: { year: 1974, bit: 4 } };   // preset index → Council extent
+
+// Build the CBD tile into S from meta.json and the bytes of grid.bin: per cell, ground (Int16 cm), kind
+// (Uint8) and Council flood-extent bits (Uint8). Building cells become walls; river cells are held at the stage.
+export function loadCbd(meta, buf) {
+  const { NX, NY, DX } = meta, n = NX * NY;
+  if (buf.byteLength !== n * 4) throw new Error(`grid.bin is ${buf.byteLength} bytes, expected ${n * 4}`);
+  const zcm = new Int16Array(buf, 0, n), kind = new Uint8Array(buf.slice(n * 2, n * 3)), floods = new Uint8Array(buf.slice(n * 3, n * 4));
+  const z = new Float32Array(n), held = [];
+  for (let c = 0; c < n; c++) {
+    z[c] = zcm[c] / 100 + (kind[c] === KIND.BUILDING ? WALL : 0);
+    if (kind[c] === KIND.CHANNEL) held.push(c);
+  }
+  Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind, floods, houses: [], proc: false, scene: "cbd",
+    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), stage: 1.0, time: 0, debt: 0 });
   alloc();
   fillChannels();
 }

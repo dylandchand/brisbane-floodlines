@@ -1,0 +1,275 @@
+// Build the shipped CBD tile from data-raw/cbd/ (see fetch.mjs) into public/data/cbd/. Run: npm run cbd:build
+//   grid.bin        per 5 m cell, row 0 at the north edge: ground (Int16, cm AHD), kind (Uint8), flood bits
+//                   (Uint8: 1 = Feb 2022, 2 = Jan 2011, 4 = Jan 1974 Council extent covers the cell centre)
+//   buildings.json  footprints in local metres (x east from the west edge, y south from the north edge) with
+//                   height, base (m AHD), height source and name
+//   features.json   bridges (decks that water passes under) and mapped trees
+//   meta.json       area, grid, layout of grid.bin, sources and licences
+// Also writes data-raw/cbd/preview.png, a plan view for checking the result by eye.
+import fs from "fs";
+import { AREA, NX, NY, toLocal } from "./area.mjs";
+import { readOsm, areas, wayCoords } from "./osm.mjs";
+import { fillRings, strokeLine, clipRing, pointInRings, ringArea } from "./raster.mjs";
+import { png } from "./png.mjs";
+
+const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
+fs.mkdirSync(OUT, { recursive: true });
+const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, BUILDING: 5, PARK: 6 };
+const W1 = AREA.W, H1 = AREA.H, R = AREA.DX;           // 1 m raster size, and 1 m pixels per model cell side
+const log = (...a) => console.log(...a);
+
+// ---- Ground: Brisbane 2019 LiDAR DEM at 1 m; construction pits dug by 2019 filled from the 2014 survey ----
+function readDem(year) {
+  const z = new Float32Array(W1 * H1).fill(NaN), n = W1 * (H1 / 2);
+  ["north", "south"].forEach((k, o) => {
+    const b = fs.readFileSync(new URL(`dem${year}-${k}.bsq`, RAW));
+    if (b.length < n * 4 + n / 8) throw new Error(`dem${year}-${k}.bsq is short: rerun fetch.mjs`);
+    const f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 4)), m = b.subarray(n * 4);
+    for (let i = 0; i < n; i++) if ((m[i >> 3] >> (7 - (i & 7))) & 1) z[o * n + i] = f[i];
+  });
+  return z;
+}
+const z19 = readDem(2019), z14 = readDem(2014);
+let patched = 0;
+for (let p = 0; p < z19.length; p++) if (z19[p] < z14[p] - 2) { z19[p] = z14[p]; patched++; }
+log(`ground: ${(patched / 1e4).toFixed(2)} ha of 2019 construction pits filled from 2014`);
+
+// ---- River: the LiDAR has no ground under water. Cells at least half void and joined to the tile edge in a
+// large body are river; small voids (ponds) are filled with the surrounding ground. ----
+const N = NX * NY, ground = new Float32Array(N), voidFrac = new Float32Array(N);
+for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+  let s = 0, n = 0, v = 0;
+  for (let y = j * R; y < (j + 1) * R; y++) for (let x = i * R; x < (i + 1) * R; x++) {
+    const e = z19[y * W1 + x];
+    if (Number.isNaN(e)) v++; else { s += e; n++; }
+  }
+  ground[j * NX + i] = n ? s / n : NaN;
+  voidFrac[j * NX + i] = v / (R * R);
+}
+const kind = new Uint8Array(N), comp = new Int32Array(N).fill(-1);
+let ponds = 0;
+for (let c0 = 0; c0 < N; c0++) {
+  if (voidFrac[c0] < 0.5 || comp[c0] >= 0) continue;
+  const stack = [c0], cells = [];
+  let edge = false;
+  comp[c0] = c0;
+  while (stack.length) {
+    const c = stack.pop(), i = c % NX, j = (c / NX) | 0;
+    cells.push(c);
+    if (i === 0 || j === 0 || i === NX - 1 || j === NY - 1) edge = true;
+    for (const d of [i > 0 ? -1 : 0, i < NX - 1 ? 1 : 0, j > 0 ? -NX : 0, j < NY - 1 ? NX : 0]) {
+      const e = c + d;
+      if (d && comp[e] < 0 && voidFrac[e] >= 0.5) { comp[e] = c0; stack.push(e); }
+    }
+  }
+  if (edge && cells.length > 2000) for (const c of cells) kind[c] = KIND.CHANNEL;
+  else ponds++;
+}
+// Fill remaining voids (ponds, and the void part of bank cells) from neighbours, outward in rings.
+for (let pass = 0, left = 1; left && pass < 400; pass++) {
+  left = 0;
+  const next = Float32Array.from(ground);
+  for (let c = 0; c < N; c++) {
+    if (!Number.isNaN(ground[c]) || kind[c] === KIND.CHANNEL) continue;
+    const i = c % NX, j = (c / NX) | 0;
+    let s = 0, n = 0;
+    for (const e of [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, j > 0 ? c - NX : -1, j < NY - 1 ? c + NX : -1])
+      if (e >= 0 && !Number.isNaN(ground[e]) && kind[e] !== KIND.CHANNEL) { s += ground[e]; n++; }
+    if (n) next[c] = s / n; else left++;
+  }
+  ground.set(next);
+}
+// Intertidal banks: low ground joined to the river (below 0.5 m AHD, under a normal high tide) is river too.
+for (let grown = 1; grown;) {
+  grown = 0;
+  for (let c = 0; c < N; c++) {
+    if (kind[c] === KIND.CHANNEL || !(ground[c] < 0.5)) continue;
+    const i = c % NX, j = (c / NX) | 0;
+    if ((i > 0 && kind[c - 1] === KIND.CHANNEL) || (i < NX - 1 && kind[c + 1] === KIND.CHANNEL) ||
+        (j > 0 && kind[c - NX] === KIND.CHANNEL) || (j < NY - 1 && kind[c + NX] === KIND.CHANNEL)) { kind[c] = KIND.CHANNEL; grown++; }
+  }
+}
+// River bed (made up: the survey stops at the water). Banks slope at about 1 in 6 to a 9.8 m deep bed.
+const dist = new Float32Array(N).fill(1e9);
+for (let c = 0; c < N; c++) if (kind[c] !== KIND.CHANNEL) dist[c] = 0;
+for (let sweep = 0; sweep < 2; sweep++) {
+  const order = sweep ? [...Array(N).keys()].reverse() : [...Array(N).keys()];
+  for (const c of order) {
+    if (!dist[c]) continue;
+    const i = c % NX, j = (c / NX) | 0, s = sweep ? 1 : -1;
+    const a = i + s >= 0 && i + s < NX ? dist[c + s] + R : 1e9;
+    const b = j + s >= 0 && j + s < NY ? dist[c + s * NX] + R : 1e9;
+    const d = i + s >= 0 && i + s < NX && j + s >= 0 && j + s < NY ? dist[c + s * NX + s] + R * Math.SQRT2 : 1e9;
+    dist[c] = Math.min(dist[c], a, b, d);
+  }
+}
+let channel = 0;
+for (let c = 0; c < N; c++) if (kind[c] === KIND.CHANNEL) { ground[c] = -Math.min(9.8, 0.8 + dist[c] / 6); channel++; }
+log(`river: ${(channel * R * R / 1e4).toFixed(1)} ha of channel cells; ${ponds} small voids filled as ground`);
+
+// ---- OpenStreetMap ----
+const osm = readOsm(new URL("osm.xml", RAW));
+log(`osm: ${osm.nodes.size} nodes, ${osm.ways.size} ways, ${osm.rels.length} relations`);
+const local = ring => { const out = []; for (const [lon, lat] of ring) out.push(...toLocal(lon, lat)); if (out[0] === out[out.length - 2] && out[1] === out[out.length - 1]) out.length -= 2; return out; };
+const r1 = v => Math.round(v * 10) / 10;
+
+// Counts of 1 m pixels per model cell covered by each layer, so a cell takes a kind when mostly covered.
+const cover = () => new Uint8Array(N);
+const addTo = cov => (x, y) => { const c = ((y / R) | 0) * NX + ((x / R) | 0); if (cov[c] < 255) cov[c]++; };
+
+// Parks and green space.
+const GREEN = t => ["park", "garden", "pitch", "playground", "golf_course", "nature_reserve", "dog_park"].includes(t.leisure) ||
+  ["grass", "recreation_ground", "meadow", "village_green", "cemetery", "forest", "flowerbed"].includes(t.landuse) ||
+  ["wood", "scrub", "grassland", "heath"].includes(t.natural);
+const parkCov = cover();
+for (const a of areas(osm, GREEN)) fillRings([...a.outer, ...a.inner].map(local), W1, H1, 1, addTo(parkCov));
+
+// Roads at ground level, as strokes of a typical width by class (bridges and tunnels left out).
+const WIDTH = { motorway: 16, trunk: 14, primary: 13, secondary: 11, tertiary: 10, unclassified: 8, residential: 8,
+  living_street: 7, service: 5, pedestrian: 7, footway: 3, cycleway: 3, path: 2.5, motorway_link: 8, trunk_link: 8,
+  primary_link: 7, secondary_link: 7, tertiary_link: 7 };
+const roadCov = cover();
+const bridges = [];
+for (const w of osm.ways.values()) {
+  const t = w.tags, hw = t.highway, rail = t.railway;
+  const isBridge = t.bridge && t.bridge !== "no", isTunnel = (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
+  if (isBridge && (hw || rail === "rail" || rail === "light_rail")) {
+    const c = wayCoords(osm, w);
+    if (c) bridges.push({ kind: rail ? "rail" : ["footway", "cycleway", "path", "pedestrian"].includes(hw) ? "foot" : "road",
+      w: rail ? 9 : WIDTH[hw] ?? 6, layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1) });
+    continue;
+  }
+  if (!hw || isTunnel || !(hw in WIDTH)) continue;
+  const c = wayCoords(osm, w);
+  if (!c) continue;
+  const pts = []; for (const [lon, lat] of c) pts.push(...toLocal(lon, lat));
+  if (t.area === "yes") fillRings([pts], W1, H1, 1, addTo(roadCov));
+  else strokeLine(pts, (WIDTH[hw] + (+t.lanes > 2 ? (+t.lanes - 2) * 3 : 0)) / 2, W1, H1, 1, addTo(roadCov));
+}
+for (const a of areas(osm, t => t["area:highway"] || (t.highway === "pedestrian" && t.area === "yes") || t.amenity === "parking" && t.parking === "surface"))
+  fillRings([...a.outer, ...a.inner].map(local), W1, H1, 1, addTo(roadCov));
+
+// Buildings. Outlines block water; building:part pieces (where mapped) carry the 3D shape of towers.
+const num = s => { if (s == null) return NaN; const v = parseFloat(String(s).replace(",", ".")); return /ft|'/.test(s) ? v * 0.3048 : v; };
+function heightOf(t) {
+  const h = num(t.height), lv = num(t["building:levels"]);
+  const mh = num(t.min_height), mlv = num(t["building:min_level"]);
+  const min = Number.isFinite(mh) ? mh : Number.isFinite(mlv) ? mlv * 3.5 : 0;
+  if (Number.isFinite(h) && h > 0) return { h, min, src: "osm-height" };
+  if (Number.isFinite(lv) && lv > 0) return { h: lv * 3.5 + (num(t["roof:levels"]) || 0) * 2.5, min, src: "osm-levels" };
+  const guess = { house: 6, detached: 6, terrace: 7, garage: 3, shed: 3, roof: 5, kiosk: 3, church: 14, cathedral: 22 }[t.building];
+  return { h: guess ?? 7, min, src: "guess" };
+}
+const blocked = t => t.building !== "roof" && t.location !== "underground" && !(+t.layer < 0) && !(num(t.min_height) > 0) && !(num(t["building:min_level"]) > 0);
+const bldCov = cover();
+
+// Base: a low percentile of the 1 m ground inside the footprint, so a building on a slope reaches the ground.
+function baseOf(rings) {
+  const v = [];
+  fillRings(rings, W1, H1, 1, (x, y) => { const e = z19[y * W1 + x]; if (!Number.isNaN(e)) v.push(e); });
+  if (!v.length) { const [x, y] = [rings[0][0], rings[0][1]]; const e = z19[Math.min(H1 - 1, Math.max(0, y | 0)) * W1 + Math.min(W1 - 1, Math.max(0, x | 0))]; return Number.isNaN(e) ? 2 : e; }
+  v.sort((a, b) => a - b);
+  return v[Math.floor(v.length * 0.1)];
+}
+
+const outlines = [], parts = [];
+for (const a of areas(osm, t => (t.building && t.building !== "no") || (t["building:part"] && t["building:part"] !== "no"))) {
+  const clip = list => list.map(local).map(r => clipRing(r, W1, H1)).filter(r => r.length >= 6);
+  const outer = clip(a.outer), inner = clip(a.inner), rings = [...outer, ...inner];
+  if (!outer.length || Math.abs(ringArea(outer[0])) < 4) continue;
+  const isPart = !(a.tags.building && a.tags.building !== "no");
+  const { h, min, src } = heightOf(a.tags);
+  const rec = { id: a.id, h: r1(h), mh: r1(min), base: r1(baseOf(rings)), src, name: a.tags.name || "", part: isPart,
+    kind: a.tags.building || a.tags["building:part"], rings: rings.map(r => r.map(r1)), outerN: outer.length };
+  (isPart ? parts : outlines).push(rec);
+  if (!isPart && blocked(a.tags)) fillRings(rings, W1, H1, 1, addTo(bldCov));
+}
+// An outline whose area is covered by parts is drawn by its parts instead (OSM simple 3D buildings).
+for (const p of parts) {
+  const r = p.rings[0];
+  let cx = 0, cy = 0; for (let k = 0; k < r.length; k += 2) { cx += r[k]; cy += r[k + 1]; }
+  cx /= r.length / 2; cy /= r.length / 2;
+  const o = outlines.find(o => pointInRings(cx, cy, o.rings));
+  if (o) { o.hasParts = true; if (!o.name && p.name) o.name = p.name; }
+}
+
+// ---- Kinds: channel > building > road > park > ground (by share of the cell's 25 pixels) ----
+let counts = { b: 0, r: 0, p: 0 };
+for (let c = 0; c < N; c++) {
+  if (kind[c] === KIND.CHANNEL) continue;
+  if (bldCov[c] >= 13) { kind[c] = KIND.BUILDING; counts.b++; }
+  else if (roadCov[c] >= 10) { kind[c] = KIND.ROAD; counts.r++; }
+  else if (parkCov[c] >= 13) { kind[c] = KIND.PARK; counts.p++; }
+}
+log(`cells: ${counts.b} building, ${counts.r} road, ${counts.p} park, ${channel} river of ${N}`);
+
+// ---- Council flood extents, as bits per cell ----
+const floods = new Uint8Array(N);
+const EVENTS = [[2022, 1], [2011, 2], [1974, 4]];
+for (const [year, bit] of EVENTS) {
+  const gj = JSON.parse(fs.readFileSync(new URL(`flood-${year}.geojson`, RAW)));
+  let n = 0;
+  for (const f of gj.features) {
+    const polys = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+    for (const p of polys) {
+      const mark = new Set();
+      fillRings(p.map(local), NX, NY, R, (i, j) => { const c = j * NX + i; if (mark.has(c)) mark.delete(c); else mark.add(c); });
+      for (const c of mark) floods[c] |= bit;
+    }
+  }
+  for (let c = 0; c < N; c++) if (floods[c] & bit && kind[c] !== KIND.CHANNEL) n++;
+  log(`flood ${year}: ${(n * R * R / 1e4).toFixed(1)} ha of land inside the Council extent`);
+}
+
+// ---- Outputs ----
+const zcm = new Int16Array(N);
+for (let c = 0; c < N; c++) zcm[c] = Math.round(ground[c] * 100);
+fs.writeFileSync(new URL("grid.bin", OUT), Buffer.concat([Buffer.from(zcm.buffer), Buffer.from(kind), Buffer.from(floods)]));
+
+const keep = [...outlines, ...parts].map(b => {
+  const o = { h: b.h, base: b.base, src: b.src, rings: b.rings };
+  if (b.outerN > 1) o.n = b.outerN;      // rings[0 .. n-1] are outer rings, the rest holes (default n = 1)
+  if (b.mh) o.mh = b.mh;
+  if (b.name) o.name = b.name;
+  if (b.part) o.part = 1;
+  if (b.hasParts) o.hidden = 1;          // drawn by its parts
+  if (b.kind === "roof") o.open = 1;     // a canopy: water passes under
+  return o;
+});
+fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
+
+const trees = osm.trees.map(([lon, lat]) => toLocal(lon, lat).map(r1)).filter(([x, y]) => x > 0 && y > 0 && x < W1 && y < H1);
+fs.writeFileSync(new URL("features.json", OUT), JSON.stringify({ bridges, trees }));
+
+const src = {}; for (const b of keep) src[b.src] = (src[b.src] || 0) + 1;
+const meta = {
+  name: "Brisbane CBD", built: new Date().toISOString().slice(0, 10),
+  crs: "EPSG:7856 (GDA2020 / MGA zone 56)", origin: { east: AREA.E0, north: AREA.N0 + AREA.H }, width: AREA.W, height: AREA.H,
+  NX, NY, DX: R, grid: { z: "Int16 cm AHD", kind: "Uint8", floods: "Uint8 bits", order: "z, kind, floods; rows from north" },
+  kinds: KIND, floods: { 2022: { bit: 1, peak: 3.85 }, 2011: { bit: 2, peak: 4.46 }, 1974: { bit: 4, peak: 5.45 } },
+  buildings: { count: keep.length, sources: src },
+  sources: [
+    { what: "Ground", from: "Queensland LiDAR Data - Brisbane 2019 Project, 1 m DEM (2014 SE Queensland project where 2019 shows construction pits)", by: "State of Queensland", licence: "CC BY 4.0" },
+    { what: "Buildings, roads, parks, bridges, trees", from: "OpenStreetMap", by: "OpenStreetMap contributors", licence: "ODbL 1.0" },
+    { what: "Flood extents Feb 2022, Jan 2011, Jan 1974", from: "Flood Awareness - Historic (Brisbane River and Creek)", by: "Brisbane City Council", licence: "CC BY 4.0" },
+  ],
+  madeUp: ["River bed below the water line (LiDAR does not see through water)", "Heights of buildings with no OSM height or levels tag"],
+};
+fs.writeFileSync(new URL("meta.json", OUT), JSON.stringify(meta, null, 1));
+for (const f of ["grid.bin", "buildings.json", "features.json", "meta.json"]) log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
+log(`buildings: ${keep.length} (${Object.entries(src).map(([k, v]) => `${v} ${k}`).join(", ")}); ${bridges.length} bridge ways; ${trees.length} trees`);
+
+// ---- Preview: kinds in survey colours, buildings shaded by height, the 2022 extent edge in magenta ----
+const S2 = 2, w = NX * S2, h = NY * S2, rgb = Buffer.alloc(w * h * 3);
+const COL = { 0: [236, 232, 214], 1: [120, 160, 196], 2: [200, 196, 186], 5: [150, 140, 128], 6: [190, 214, 160] };
+for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+  const c = ((y / S2) | 0) * NX + ((x / S2) | 0), p = (y * w + x) * 3;
+  let col = COL[kind[c]];
+  const shade = kind[c] === KIND.CHANNEL ? 1 : Math.max(0.55, Math.min(1.1, 0.8 + ground[c] / 60));
+  col = col.map(v => Math.min(255, v * shade));
+  const i = c % NX, j = (c / NX) | 0, f = floods[c] & 1;
+  const edge = f && ((i > 0 && !(floods[c - 1] & 1)) || (i < NX - 1 && !(floods[c + 1] & 1)) || (j > 0 && !(floods[c - NX] & 1)) || (j < NY - 1 && !(floods[c + NX] & 1)));
+  if (edge) col = [214, 18, 126];
+  rgb[p] = col[0]; rgb[p + 1] = col[1]; rgb[p + 2] = col[2];
+}
+fs.writeFileSync(new URL("preview.png", RAW), png(w, h, rgb));

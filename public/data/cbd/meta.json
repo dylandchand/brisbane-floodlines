@@ -1,0 +1,73 @@
+{
+ "name": "Brisbane CBD",
+ "built": "2026-12-08",
+ "crs": "EPSG:7856 (GDA2020 / MGA zone 56)",
+ "origin": {
+  "east": 501570,
+  "north": 6962310
+ },
+ "width": 2000,
+ "height": 2100,
+ "NX": 400,
+ "NY": 420,
+ "DX": 5,
+ "grid": {
+  "z": "Int16 cm AHD",
+  "kind": "Uint8",
+  "floods": "Uint8 bits",
+  "order": "z, kind, floods; rows from north"
+ },
+ "kinds": {
+  "GROUND": 0,
+  "CHANNEL": 1,
+  "ROAD": 2,
+  "BUILDING": 5,
+  "PARK": 6
+ },
+ "floods": {
+  "1974": {
+   "bit": 4,
+   "peak": 5.45
+  },
+  "2011": {
+   "bit": 2,
+   "peak": 4.46
+  },
+  "2022": {
+   "bit": 1,
+   "peak": 3.85
+  }
+ },
+ "buildings": {
+  "count": 1339,
+  "sources": {
+   "osm-height": 206,
+   "osm-levels": 550,
+   "guess": 583
+  }
+ },
+ "sources": [
+  {
+   "what": "Ground",
+   "from": "Queensland LiDAR Data - Brisbane 2019 Project, 1 m DEM (2014 SE Queensland project where 2019 shows construction pits)",
+   "by": "State of Queensland",
+   "licence": "CC BY 4.0"
+  },
+  {
+   "what": "Buildings, roads, parks, bridges, trees",
+   "from": "OpenStreetMap",
+   "by": "OpenStreetMap contributors",
+   "licence": "ODbL 1.0"
+  },
+  {
+   "what": "Flood extents Feb 2022, Jan 2011, Jan 1974",
+   "from": "Flood Awareness - Historic (Brisbane River and Creek)",
+   "by": "Brisbane City Council",
+   "licence": "CC BY 4.0"
+  }
+ ],
+ "madeUp": [
+  "River bed below the water line (LiDAR does not see through water)",
+  "Heights of buildings with no OSM height or levels tag"
+ ]
+}

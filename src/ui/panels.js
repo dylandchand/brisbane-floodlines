@@ -3,7 +3,7 @@
 // Model edits go through the worker client (sim); drawing goes through the world facade.
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
-import { PRESETS, SAMPLE_NOTE } from "../sim/terrain.js";
+import { PRESETS, CBD_PRESETS, SAMPLE_NOTE } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { controls, renderer } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
@@ -34,8 +34,19 @@ export function sampleProbe() {
   }
 }
 
-// Sample: start at the house whose door sits lowest. DEM: start at the centre.
+// Sample: start at the house whose door sits lowest. CBD: the open ground nearest the middle that Council
+// mapped as flooded in 2022. DEM: start at the centre.
 function findProbe() {
+  if (S.scene === "cbd") {
+    let best = null, bd = Infinity;
+    for (let c = 0; c < S.NX * S.NY; c++) {
+      if (!(S.floods[c] & 1) || S.kind[c] === 1 || S.kind[c] === 5) continue;
+      const i = c % S.NX, j = (c / S.NX) | 0, d = (i - S.NX / 2) ** 2 + (j - S.NY / 2) ** 2;
+      if (d < bd) { bd = d; best = { i, j }; }
+    }
+    app.probe = best || { i: S.NX >> 1, j: S.NY >> 1 };
+    return;
+  }
   if (!S.proc) { app.probe = { i: S.NX >> 1, j: S.NY >> 1 }; return; }
   let best = null;
   for (const hs of S.houses) if (!best || S.z[hs.ring[0]] < S.z[best.ring[0]]) best = hs;
@@ -72,7 +83,7 @@ export function readouts() {
   $("fArea").textContent = r.wetHa.toFixed(1) + " ha";
   $("fDeep").textContent = r.deepest.toFixed(2) + " m";
   if (r.housesTotal) { $("fHouse").textContent = r.housesWet + " of " + r.housesTotal; $("fHouseL").textContent = "houses with water at the door"; }
-  else { $("fHouse").textContent = "–"; $("fHouseL").textContent = "no houses in a bare-earth DEM"; }
+  else { $("fHouse").textContent = "–"; $("fHouseL").textContent = S.scene === "cbd" ? "building count comes next" : "no houses in a bare-earth DEM"; }
   $("clk").textContent = fmtT(S.time);
   $("rate").textContent = app.playing ? (app.rate > 0 ? Math.round(app.rate) + "× real time" : "starting") : "paused";
   $("lvlO").textContent = S.target.toFixed(1) + " m AHD";
@@ -83,9 +94,10 @@ export function readouts() {
 }
 
 // ---------- controls ----------
+const presets = () => (S.scene === "cbd" ? CBD_PRESETS : PRESETS);
 function drawPresets() {
-  $("presets").innerHTML = PRESETS.map((p, k) => `<button class="chip" data-k="${k}" aria-pressed="${k === app.preset}">${p.n}</button>`).join("");
-  $("presetNote").textContent = app.preset >= 0 ? PRESETS[app.preset].note : "Custom levels.";
+  $("presets").innerHTML = presets().map((p, k) => `<button class="chip" data-k="${k}" aria-pressed="${k === app.preset}">${p.n}</button>`).join("");
+  $("presetNote").textContent = app.preset >= 0 ? presets()[app.preset].note : "Custom levels.";
 }
 function setLvl(v) { const lv = $("lvl"); lv.value = v; sim.setTarget(+lv.value); }   // the slider clamps to its range
 function setRain(v) { sim.setRain(v / 3.6e6); $("rain").value = v; $("rainO").textContent = v + " mm/h"; setWeather(v); }
@@ -95,8 +107,8 @@ function reset() { sim.reset(); resetSamples(); world.updateWater(); world.place
 // ---------- for the guided tour (ui/tour.js), which drives the same controls a person would ----------
 export function setPreset(k) {
   app.preset = k;
-  const p = PRESETS[k];
-  if (S.proc) setLvl(p.lvl);
+  const p = presets()[k];
+  if (S.proc || S.scene === "cbd") setLvl(p.lvl);
   setRain(p.rain); drawPresets(); readouts();
 }
 export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : "Play"; }
@@ -129,7 +141,7 @@ function wireControls() {
     pressOnly($("waterMode"), b);
     $("legend").dataset.mode = m;
     $("legTitle").textContent = m === "real" ? "Floodwater depth" : "Water depth in each model cell";
-    $("legNote").textContent = m === "real" ? "Smoothed for looks. Depth map shows the model's own 6 m cells." : "Each square is one 6 m cell, exactly as the model computed it.";
+    $("legNote").textContent = m === "real" ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
     world.setWaterMode(m);
   });
   $("tools").addEventListener("click", e => {
@@ -198,6 +210,7 @@ export async function loadFile(f) {
 }
 
 export function showSample() {
+  showScene("sample");
   sim.loadSample();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
@@ -205,10 +218,47 @@ export function showSample() {
   $("terrainNote").textContent = SAMPLE_NOTE;
 }
 
-export function initUI() {
+// ---------- the Brisbane CBD tile (built offline by tools/cbd/build.mjs) ----------
+const DATA = import.meta.env.BASE_URL + "data/cbd/";
+let cbdFiles = null;
+async function fetchCbd() {
+  if (cbdFiles) return cbdFiles;
+  const get = async (f, as) => { const r = await fetch(DATA + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[as](); };
+  const [meta, grid, buildings, features] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json")]);
+  return (cbdFiles = { meta, grid, buildings, features });
+}
+
+export async function showCbd() {
+  try {
+    status("Loading the Brisbane CBD…");
+    const d = await fetchCbd();
+    showScene("cbd");
+    world.setCityData(d);
+    const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
+    app.preset = 1;
+    sim.loadCbd(d.meta, d.grid, CBD_PRESETS[1].lvl);
+    setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts();
+    $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
+    status("");
+    return true;
+  } catch (err) {
+    status("Couldn't load the CBD tile (" + err.message + "); showing the sample suburb.");
+    return false;
+  }
+}
+
+function showScene(name) {
+  for (const b of $("sceneSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.scene === name));
+}
+
+export async function initUI() {
   $("crestO").textContent = "6.0 m AHD";
   $("vexO").textContent = "true scale";
-  $("terrainNote").textContent = SAMPLE_NOTE;
   wireControls();
-  showSample();
+  $("sceneSeg").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b || b.getAttribute("aria-pressed") === "true") return;
+    if (b.dataset.scene === "cbd") showCbd(); else showSample();
+  });
+  if (!(await showCbd())) showSample();
 }

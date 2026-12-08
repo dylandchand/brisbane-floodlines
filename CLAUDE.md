@@ -10,6 +10,30 @@ This repo is public. Keep personal details, private links and credentials out of
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
+- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
+
+### Brisbane CBD tile
+
+- Box: GDA2020 / MGA 56 (EPSG:7856), E 501570–503570, N 6960210–6962310 (2.0 × 2.1 km), 5 m cells (400 × 420). It runs from North Quay to the Story Bridge and past the tip of Gardens Point, with South Bank and Kangaroo Point across the river. Defined once in `tools/cbd/area.mjs`.
+- `npm run cbd:fetch` downloads into `data-raw/cbd/` (gitignored, about 55 MB):
+  - the Brisbane 2019 LiDAR 1 m DEM (and 2014 for patching), from the State's public image service `spatial-img.information.qld.gov.au/.../Elevation/DEM_TimeSeries_AllUsers/ImageServer` (rasters 70 and 69), as `format=bsq` raw float32 followed by a 1-bit validity mask;
+  - OSM from the main API map call (Overpass mirrors were down on 8 Dec 2026);
+  - Council flood extents from the ArcGIS feature services behind data.brisbane.qld.gov.au (the Council portal lists them with 0 records and links out).
+- `npm run cbd:build` writes `public/data/cbd/` (about 960 KB, committed; `LICENCE.md` there says ODbL for the OSM-derived files):
+  - `grid.bin`: per cell, ground Int16 cm, kind Uint8, flood bits Uint8 (1 = 2022, 2 = 2011, 4 = 1974);
+  - `buildings.json`, `features.json` (bridges, trees), `meta.json`;
+  - also `data-raw/cbd/preview.png`, a plan view to check by eye.
+- Build rules:
+  - **River:** LiDAR leaves water void, so cells at least half void and joined to the edge in a large body are river. Low ground below 0.5 m AHD joined to it (intertidal mud) is river too. The bed is made up: 1 in 6 banks to 9.8 m deep.
+  - **Construction pits:** where 2019 is more than 2 m below 2014 (Queen's Wharf, Cross River Rail digs), 2014 is used. About 7.7 ha.
+  - **Building heights:** OSM `height`, else `building:levels` × 3.5 m, else a guess (583 of 1,339 buildings on 8 Dec 2026). LiDAR roof heights need the classified point cloud: an ELVIS order (email required), not on the public image service, which has no DSM for Brisbane.
+- Model:
+  - kinds 5 (building) and 6 (park);
+  - building cells are walls `WALL` = 10 m above the ground;
+  - `S.held` lists the river cells held at the stage every step; land at the tile edge is then a closed wall, and held cells don't set the time step;
+  - `S.start` is the reset stage (sample 1.5, CBD 1.0, DEM null = target − 0.5).
+- Speed probe (every cell wet, Node): 400 × 420 at 5 m is 7 ms a step, about 57× real time at 12 ms a tick; dry cells are cheaper. In the browser the CBD showed 66–150× real time early in a rise.
+- CBD presets have no rain, because the Council extents they are checked against leave out overland flow. 2011 (4.46 m) and 1974 (5.45 m) peaks still need a source.
 
 Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
 

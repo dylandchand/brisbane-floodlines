@@ -2,7 +2,7 @@
 // mirror of the same solver state (terrain, kinds, houses, levees) by running the same deterministic edits,
 // and swaps in the worker's depths each frame. View, collision and readouts all read the mirror `S`.
 import { S, resetWater, raiseLevee, clearLevees } from "./solver.js";
-import { loadSample } from "./terrain.js";
+import { loadSample, loadCbd } from "./terrain.js";
 import { applyDem } from "./dem-import.js";
 
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
@@ -39,6 +39,13 @@ export const sim = {
   onFrame(fn) { frameHandler = fn; },
   tick,
   loadSample() { loadSample(); send({ type: "sample" }, true); tick(0); },
+  loadCbd(meta, buf, target) {
+    loadCbd(meta, buf); S.target = target; resetWater();
+    const copy = buf.slice(0);
+    epoch++;
+    worker.postMessage({ type: "cbd", meta, buf: copy, target, epoch }, [copy]);
+    tick(0);
+  },
   loadDem(grid, target) {
     const copy = { ...grid, z: Float32Array.from(grid.z) };
     applyDem(grid); S.target = target; resetWater();
