@@ -1,5 +1,27 @@
 // Checks against Brisbane City Council's mapped flood extents on the CBD tile. Pure: reads S, no DOM.
+//
+// Scored on open land only: river cells and building footprints are left out on both sides. A cell is wet in
+// the model when its deepest water during the run passed WET; it is wet in Council's map when the cell centre
+// falls inside the event's extent (the bits in S.floods, built by tools/cbd/build.mjs).
+//   hits         wet in both
+//   misses       wet in Council's map only
+//   false alarms wet in the model only
+//   CSI          hits / (hits + misses + false alarms), the usual skill score for flood extents (Bates and
+//                De Roo 2000): 1 is a perfect match, and it punishes both kinds of error
+//   bias         (hits + false alarms) / (hits + misses): below 1 the model floods too little
+// Misses are split by what would have had to happen for the cell to be wet:
+//   above        its ground is above the event's City gauge peak (the river ran higher upstream than the
+//                gauge, or the map includes ground the river never reached at that level)
+//   cutOff       below the peak but with no surface path to the river (water came another way: drains)
+//   reachable    below the peak and connected, yet the model left it dry (timing or the 5 cm threshold)
 import { S, KIND } from "./solver.js";
+
+export const WET = 0.05;           // m, as in summary()
+export const EVENTS = [
+  { year: 2022, bit: 1, peak: 3.85, preset: "Feb 2022" },
+  { year: 2011, bit: 2, peak: 4.46, preset: "Jan 2011" },
+  { year: 1974, bit: 4, peak: 5.45, preset: "Jan 1974" },
+];
 
 // "Bathtub" fill: every open cell lower than `level` that connects to the river through open cells (4-way).
 // The simplest possible flood map, and the baseline the dynamic model has to beat.
@@ -12,4 +34,36 @@ export function bathtub(level) {
       if (e >= 0 && !wet[e] && kind[e] !== KIND.BUILDING && ground(e) < level) { wet[e] = 1; stack.push(e); }
   }
   return wet;
+}
+
+// Deepest water seen in each cell. Call update() as the run goes; the extents are peak maps.
+export function peakTracker() {
+  const peak = new Float32Array(S.NX * S.NY);
+  return {
+    peak,
+    update() { const h = S.h; for (let c = 0; c < peak.length; c++) if (h[c] > peak[c]) peak[c] = h[c]; },
+    wet() { const w = new Uint8Array(peak.length); for (let c = 0; c < peak.length; c++) w[c] = peak[c] > WET ? 1 : 0; return w; },
+  };
+}
+
+// Score a wet mask (Uint8Array, 1 = wet) against one event's Council extent. Areas in hectares.
+export function score(wet, ev) {
+  const { kind, floods, z0, DX } = S, n = kind.length, reach = bathtub(ev.peak);
+  let hit = 0, miss = 0, fa = 0, above = 0, cutOff = 0, reachable = 0;
+  for (let c = 0; c < n; c++) {
+    if (kind[c] === KIND.CHANNEL || kind[c] === KIND.BUILDING) continue;
+    const mapped = floods[c] & ev.bit, w = wet[c];
+    if (w && mapped) hit++;
+    else if (w) fa++;
+    else if (mapped) {
+      miss++;
+      if (z0[c] >= ev.peak) above++; else if (!reach[c]) cutOff++; else reachable++;
+    }
+  }
+  const ha = k => k * DX * DX / 1e4;
+  return {
+    hits: ha(hit), misses: ha(miss), falseAlarms: ha(fa), mapped: ha(hit + miss), modelled: ha(hit + fa),
+    csi: hit / Math.max(1, hit + miss + fa), bias: (hit + fa) / Math.max(1, hit + miss),
+    missAbove: ha(above), missCutOff: ha(cutOff), missReachable: ha(reachable),
+  };
 }

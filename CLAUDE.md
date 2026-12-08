@@ -10,7 +10,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
-- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
+- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. Checkpoint 3 done: scores against Council's maps (`src/sim/validate.js`), printed by `npm run test:cbd`. The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
 
 ### Brisbane CBD tile
 
@@ -37,7 +37,11 @@ This repo is public. Keep personal details, private links and credentials out of
 - **Held-river stability.** At θ = 1 and Courant 0.7, the wide 3 m-deep strip under the Kangaroo Point cliffs (cells around 305, 345) grew metre-high spikes beside the held river: 7.1 m surface at a 3.85 m stage. Halving dt fixed it, and so did θ = 0.7 with Courant 0.6. Either alone did not. So the CBD sets `S.theta = 0.7` (de Almeida et al. 2012 face-flow smoothing) and `S.cfl = 0.6`; the sample and DEMs keep 1 and 0.7, and their test numbers are unchanged. `npm run test:cbd` fails if any land surface stands more than 5 cm above the river in a river-only run.
 - **Worker budget.** It is 24 ms a tick on grids over 100k cells, 12 ms otherwise. The worker doesn't block drawing, so the CBD water redraws at about 40 Hz and runs about 60–95× real time (2022 peak in about 2 minutes at 20 min/s).
 - **Wet buildings.** `loadCbd(meta, buf, buildings)` turns each blocking outline (not parts, canopies or overhangs) into a house: its building cells, plus the ring of open cells around them, from 8-way neighbours. 1,082 of the outlines resolve on the 5 m grid. `city.js` paints roofs magenta (`paintCity`), lighting up the parts of outlines that are drawn by parts.
-- **`src/sim/validate.js`.** `bathtub(level)` gives open cells below the level that connect to the river. The CBD probe starts at the 2022 Council-extent cell nearest the middle that the bathtub reaches, with ground below 3.35 m.
+- **`src/sim/validate.js`.** Exports `EVENTS`, `bathtub(level)`, `peakTracker()` (deepest water per cell) and `score(wet, event)`.
+  - **What is scored:** open land only (no river or building cells). A cell is wet in the model when its peak depth passes 5 cm, and wet in Council's map when the cell centre falls inside the extent.
+  - **Score fields:** hits, misses, false alarms, CSI = hits / (hits + misses + false alarms), and bias.
+  - **Misses are split three ways:** above the gauge peak, cut off (below the peak with no surface path to the river), and reachable.
+  - **Probe:** the CBD probe starts at the 2022 Council-extent cell nearest the middle that the bathtub reaches, with ground below 3.35 m.
 - `npm run test:cbd`, 8 Dec 2026, about 10 minutes. From a 1 m tide to 1.5 h after the peak; a 400 × 420 grid; 5.3–6.4 ms a step with a browser running; no NaNs; the 2022 frame-paced run is identical:
 
   | Preset | River (m AHD) | Hours | Land wet | Deepest | Buildings wet |
@@ -48,7 +52,21 @@ This repo is public. Keep personal details, private links and credentials out of
   | Jan 1974 | 5.45 | 4.5 | 53.1 ha | 5.37 m | 193/1082 |
 
   A "Storm only" CBD preset (90 mm/h) was dropped. With no pipes and closed land edges, it ponded 11.2 m in one hollow and wetted 863 buildings, which says nothing true about a city storm.
-- **First comparison (checkpoint 3 will score it properly).**
+- **Scores**, from `npm run test:cbd` on 8 Dec 2026. Model peak extent over a run ending 1.5 h after the gauge peak, against Council's map, in hectares of open land:
+
+  | Event | Mapped | Model CSI | Bias | Hits | Misses | False | Bathtub CSI | Misses above peak | Cut off | Reachable |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | 2022 | 30.8 | 0.50 | 0.52 | 15.6 | 15.2 | 0.4 | 0.51 | 9.8 | 5.2 | 0.2 |
+  | 2011 | 44.0 | 0.45 | 0.49 | 20.5 | 23.5 | 1.2 | 0.46 | 9.8 | 13.4 | 0.3 |
+  | 1974 | 72.3 | 0.60 | 0.74 | 47.3 | 25.1 | 6.0 | 0.67 | 18.5 | 0.8 | 5.7 |
+
+  - **Reading:** the dynamic model does not beat the bathtub. For a slow river rise, the level sets the extent, and the model ends up equal to the bathtub or a little short (1974 had 5.7 ha still filling 1.5 h after the peak; the real 1974 flood stayed high for about a day).
+  - **False alarms are small,** so the model rarely floods ground Council kept dry.
+  - **Misses have two causes.**
+    - Above the peak (9.8–18.5 ha): almost all in South Brisbane, upstream of the City gauge, where the river ran higher than the gauge. A flat held river can't reproduce that.
+    - Cut off (5.2 ha in 2022, 13.4 ha in 2011): low CBD pockets around Margaret, Albert and Alice Streets, and a hollow in the Botanic Gardens, with no surface path to the river. Water came up the stormwater drains, which the model doesn't have.
+  - **What would move the score:** a sloped river surface from a published flood profile (not fitted to these maps, which would be circular), and the Council stormwater network (the Council portal has `stormwater-manhole-existing`, and probably pipes).
+- **First comparison (before scoring).**
   - At the 2022 peak, the model (16.3 ha) matches the bathtub (16.2 ha). Council's 2022 extent covers 35.4 ha of land (30.8 ha open), and the bathtub reaches about half of it (CSI 0.51; 2011 0.46; 1974 0.67).
   - Two causes. Council's extent climbs above the City gauge peak upstream (10% of its open cells sit above 4.38 m in 2022), and a flat held river can't do that. And about 5 ha of land below the peak isn't connected over the surface, but Council mapped it wet (drains).
 
