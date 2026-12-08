@@ -141,7 +141,20 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .attrib #perf:empty,.attrib #perf:empty+.sep{display:none}
 
 /* ---------- walk mode ---------- */
-.walkbtn{width:44px;height:44px;border-radius:50%}
+.walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
+.roundbtn svg{width:22px;height:22px}
+.roundbtn[aria-pressed=true],.roundbtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+#soundBtn .on{display:none}#soundBtn[aria-pressed=true] .on{display:inline}#soundBtn[aria-pressed=true] .off{display:none}
+/* settings: a small card beside the map controls */
+.settings{position:absolute;right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--gap) + 22px);width:300px;padding:14px 16px 16px;display:grid;gap:14px}
+.settings h3{font-size:16px}
+.switch{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:14px;font-weight:600;cursor:pointer}
+.switch input{appearance:none;width:36px;height:20px;border-radius:10px;background:color-mix(in srgb,var(--ink) 22%,transparent);position:relative;margin:1px 0 0;cursor:pointer;transition:background .15s}
+.switch input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--bg);transition:transform .15s}
+.switch input:checked{background:var(--ink)}
+.switch input:checked::after{transform:translateX(16px)}
+.switch small{display:block;font-weight:400;font-size:13px;color:var(--mute);line-height:1.35}
+body.walking .settings,body.touring .settings{display:none}
 .walkbtn svg{width:24px;height:24px}
 .walkbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 body.placing .map canvas{cursor:crosshair}
@@ -157,8 +170,8 @@ body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlot
 .gtext .lab{font-size:12px;font-weight:600;color:var(--mute)}
 .gtext b{font-size:22px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 .haz{justify-self:start;margin-top:4px;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;color:#fff;background:var(--hz,#6b7a80)}
-.mini{position:absolute;top:var(--gap);right:var(--gap);padding:6px;line-height:0}
-.mini canvas{width:180px;height:180px;border-radius:7px;cursor:pointer;display:block}
+.minimap{position:absolute;top:var(--gap);right:var(--gap);padding:6px;line-height:0}
+.minimap canvas{width:180px;height:180px;border-radius:7px;cursor:pointer;display:block}
 .walkhint{position:absolute;bottom:calc(var(--gap) + 22px + 112px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);white-space:nowrap}
 /* guided tour: a story card where the tools sit, everything else steps back */
 .tourbtn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:5px 12px 5px 9px;font-weight:600;white-space:nowrap}
@@ -258,11 +271,13 @@ body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
   .gtext{min-width:0}
   .gtext b{font-size:18px}
   .person{width:26px;height:64px}
-  .mini{top:auto;bottom:calc(var(--sheet-h) + var(--gap))}   /* bottom right, opposite the stick */
+  .minimap{top:auto;bottom:calc(var(--sheet-h) + var(--gap))}   /* bottom right, opposite the stick */
   .tourbtn{min-height:34px;padding:4px 10px 4px 8px}
+  .settings{right:var(--gap);left:var(--gap);width:auto;bottom:calc(var(--sheet-h) + var(--gap))}
+  .walkhint{display:none}   /* no room beside the sheet; narrow desktop windows only, touch never shows it */
   body.touring .panel{display:none}
   .tour{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:16px 16px 0 0;border-bottom:0;padding:10px 14px calc(14px + env(safe-area-inset-bottom))}
   .tour h2{font-size:19px}
   .tour p{font-size:14px}
-  .mini canvas{width:104px;height:104px}
+  .minimap canvas{width:104px;height:104px}
 }

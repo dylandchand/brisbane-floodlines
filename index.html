@@ -106,6 +106,12 @@
   </div>
 
   <div class="mapctl">
+    <button class="card icon roundbtn" id="setBtn" aria-label="Display and sound settings" aria-controls="settings" aria-expanded="false" title="Display and sound">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+    </button>
+    <button class="card icon roundbtn" id="soundBtn" aria-label="Sound" aria-pressed="false" title="Sound: rain and running water">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
     <button class="card icon walkbtn" id="walkBtn" aria-label="Walk at street level: pick a spot to stand" aria-pressed="false" title="Walk at street level">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>
     </button>
@@ -146,12 +152,27 @@
       </div>
       <button class="btn" id="walkExit">Back to map</button>
     </div>
-    <div class="card mini">
+    <div class="card minimap">
       <canvas id="mini" aria-label="Mini-map: your position and the flood. Click to jump there."></canvas>
     </div>
     <div class="stick" id="stick" aria-hidden="true"><i id="stickKnob"></i></div>
     <p class="pill walkhint">WASD or arrow keys to walk<span class="sep" aria-hidden="true">·</span>Shift to run<span class="sep" aria-hidden="true">·</span>drag to look<span class="sep" aria-hidden="true">·</span>Esc to leave</p>
   </div>
+
+  <section class="card settings" id="settings" hidden aria-label="Display and sound">
+    <h3>Display and sound</h3>
+    <div class="grp">
+      <span class="lab">Quality <output id="qualO"></output></span>
+      <div class="seg mini" id="qualSeg" role="group" aria-label="Quality"><button data-q="auto">Auto</button><button data-q="high">High</button><button data-q="medium">Medium</button><button data-q="low">Low</button></div>
+      <p class="small">Auto starts high and steps down if frames slow. Low drops ambient occlusion and renders fewer pixels.</p>
+    </div>
+    <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>blurs the top and bottom of the overview, like a tilt-shift lens</small></span></label>
+    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain and running water, louder as the model's rain and flow grow</small></span></label>
+    <div class="grp">
+      <label for="vol">Volume</label>
+      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7">
+    </div>
+  </section>
 
   <div class="pill status" id="status" aria-live="polite"></div>
   <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button></footer>
@@ -191,7 +212,8 @@
     <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
     <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code>. The page runs as many steps as fit in 12 ms per frame and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
     <li><b>Sources</b><span>The river level is held at the tile's edges and rises toward your target at 1.5 m per hour. Rain lands on every cell. Water reaching an edge leaves the tile.</span></li>
-    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own 6 m cells instead. The solver runs in a background worker so drawing never waits for it. Walk mode puts you in the street at eye height, reading depth and flow from the same cells. The guided tour replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned.</span></li>
+    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own 6 m cells instead. The solver runs in a background worker so drawing never waits for it.</span></li>
+    <li><b>Ways in</b><span>The guided tour replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned. Walk mode puts you in the street at eye height, reading depth, flow and the flood hazard class from the same cells. Sound, off until you turn it on, is filtered noise: rain as loud as the model's rain rate, running water as loud as the modelled flow near you.</span></li>
   </ol>
 </div>
 </section>
@@ -231,6 +253,7 @@
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
         <li>6 m cells smooth away kerbs and gutters, and very shallow cells are clamped at zero, so volume is not perfectly conserved.</li>
         <li>In walk mode, depth and speed at your feet are blended from the nearest 6 m cells: an average over the cell, not the current at one spot. House walls stop you; fences, trees and cars don't. Swimming drift is a rough nudge along the modelled flow, not a model of a person in water.</li>
+        <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise, not a recording or a model of real floodwater.</li>
         <li>The walk gauge's hazard classes (H1–H6) are the Australian Rainfall and Runoff guideline (Smith and others, 2014), from depth, speed and the two multiplied. They describe the water, not whether you would be safe in it. Never walk or drive into floodwater.</li>
       </ul>
     </div>

@@ -9,7 +9,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
-- Visual overhaul in progress on branch `visual-overhaul` (plan: Phases 0–5, below). Phases 0–4 are done (Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour), plus the full-screen map layout pulled forward from Phase 5. Next is Phase 5 (UI and polish).
+- Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Not merged to `main` or pushed yet. Next is the model roadmap, starting with a real Brisbane tile.
 
 Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
 
@@ -25,7 +25,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 
 ## How the site is built
 
-`index.html` is laid out like a web map: the 3D view (`#view`) fills the window and everything else floats over it as cards. Brand card with the menu button and the Tour button (top left), scenario chips (top), the simulation panel (left; a bottom sheet on phones, folding to the clock and figures), the legend (top right, moved into the panel below 1180 px), the tools bar with the levee crest control (bottom centre), the walk button, compass and zoom (bottom right), and an attribution line (terrain note, renderer and fps, "About and limits"). The write-up ("how it works", "bring in your own street" with the DEM drop zone, limits) lives in a side drawer opened from the menu. A DEM can also be dropped anywhere on the page. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
+`index.html` is laid out like a web map: the 3D view (`#view`) fills the window and everything else floats over it as cards. Brand card with the menu button and the Tour button (top left), scenario chips (top), the simulation panel (left; a bottom sheet on phones, folding to the clock and figures), the legend (top right, moved into the panel below 1180 px), the tools bar with the levee crest control (bottom centre), settings, sound, the walk button, compass and zoom (bottom right), and an attribution line (terrain note, renderer and fps, "About and limits"). The write-up ("how it works", "bring in your own street" with the DEM drop zone, limits) lives in a side drawer opened from the menu. A DEM can also be dropped anywhere on the page. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
 
 | Module | Role | DOM? |
 |---|---|---|
@@ -34,7 +34,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/sim/dem-import.js` | `parseAsc`, `readDem` (lazy geotiff.js), `resample`, `applyDem` | File API only |
 | `src/sim/worker.js` | Owns the authoritative water; runs `advance(want, 12 ms)` per tick, posts `h` and cell velocities back (transferred) | no |
 | `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain. `flow.vel` holds the drawing-only velocities | no |
-| `src/render/engine.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, quality tier, picking | yes |
+| `src/render/engine.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, tilt-shift, device tier + render level (auto step-down), picking | yes |
 | `src/render/sky.js` | `SkyMesh`, sun with a shadow map fitted to the tile, hemisphere light, PMREM sky environment, fog; `setWeather(rain)` | yes |
 | `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling helpers, seeded `rng`, `houseLots()` | no |
 | `src/world/ground.js` | Terrain mesh at 2× grid resolution; TSL material reads a kind texture (road, channel, levee, roof) | yes |
@@ -50,11 +50,15 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/ui/walkhud.js` | Walk button and placing, drag-to-look, depth gauge with ARR hazard class, mini-map (click to jump), touch stick; `walkAt(x, z, yaw)` | yes |
 | `src/camera/tour.js` | Tour camera: `orbitPose`, Catmull-Rom `flyTo` with ease, autoRotate at a stop, `liftView` (view offset + matching fov so the subject clears the card) | yes |
 | `src/ui/tour.js` | Guided tour of the sample: 6 stations (intro, bank, backswamp, creek, one house, peak), story cards, and the scripted 2022 replay | yes |
+| `src/audio/sound.js` | Procedural Web Audio (off by default): rain from `S.rain`, running water from flow near the listener | AudioContext only |
+| `src/ui/settings.js` | Settings card (quality, tilt-shift, sound, volume) and the sound button; remembers quality, tilt and volume in localStorage | yes |
 | `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
 
 - Libraries: three.js r187 from npm (`three/webgpu`, `three/tsl`, `three/addons/...`), bundled by Vite. geotiff.js 2.1.3 is still loaded lazily from jsdelivr `dist-browser/geotiff.js` (global `GeoTIFF`) only when a .tif is dropped.
 - No downloaded assets: every house, tree and car is generated in code from a fixed seed (mulberry32). That keeps the public repo free of licence questions.
-- Quality tiers: `high` on desktop, `low` on phones (coarse pointer, small screen) or `?quality=low`. Low skips GTAO, halves the shadow map and thins the trees.
+- Quality has two layers. The device tier is fixed at load: `high` on desktop, `low` on phones (coarse pointer, small screen) or `?quality=low`; the low tier builds no AO pipeline (no MRT), halves the shadow map and thins the trees. Within it the render level (high / medium / low) changes live: pixel ratio, GTAO, tilt-shift. Auto starts at the best level and drops one after two 2-second windows under 40 fps (windows with a stall over 250 ms or a hidden page don't count); it never steps back up. The settings card can pick a level outright.
+- Tilt-shift: the composite is rendered to a texture, Gaussian-blurred at half resolution and mixed in by distance from the screen's middle row; strength fades in with camera distance (260–720 m) and is off when walking (`view.tilt`) or at the low level. While off, the output node without blur is used so the blur passes don't run.
+- CSS class names are global and short ones collide: the walk mini-map card was `.mini`, which also matched `.seg.mini` controls and pushed the legend's switch over its title until it was renamed `.minimap`.
 - Lighting notes (r187 WebGPU): keep `sun.shadow.bias` at 0, because even −0.0004 erased every tree and house shadow; `normalBias` 0.5 handles acne. `PCFSoftShadowMap` doesn't exist in WebGPU; use `PCFShadowMap` + `shadow.radius`. Use `pmrem.fromScene` (the async form is deprecated). Keep the fill (hemisphere + environment) low on clear days or shadows vanish; `setWeather` raises it with rain.
 - TSL / WGSL gotchas: `smoothstep(lo, hi, x)` is undefined in WGSL when lo ≥ hi (it produced speckled garbage on the water), so write falling edges as `smoothstep(lo, hi, x).oneMinus()`. Water colours are sRGB hex but light in linear space, so dark browns go nearly black and the sky reflection turns them grey; keep the floodwater around `#907e56`. The scene pass writes an `aoMask` MRT target (1 by default); see-through effects such as rain write 0 via `material.mrtNode`, because GTAO paints thin geometry in front of far ground dark. Custom quads need `side: DoubleSide` unless their winding is checked.
 - Browser checks: a hidden Browser pane runs the page as a background tab (a few fps, slow sim). Show the pane before judging speed or waiting for a flood to build. Even when shown, the page is throttled between tool calls and during long `javascript_exec` awaits, so simulated time runs far behind the panel's "× real time" figure and screenshots can show a stale frame; trust the panel's figure, not the elapsed time.
@@ -100,7 +104,7 @@ Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided t
 2. Done: water (field texture, smoothed GPU surface, silty floodwater with flow ripples, foam, sky reflection, rain streaks and rings, Depth map toggle showing the true cells).
 3. Done: walk mode (first person, house collision, wading and swimming, depth and hazard gauge, mini-map, touch stick).
 4. Done: guided tour (stations, story cards, spline flights, a scripted 2022 replay).
-5. UI and polish: full-bleed map layout (done early, 8 Dec 2026), quality tiers by frame time, tilt-shift, optional audio, refreshed "how it works" and limits.
+5. Done: UI and polish (full-bleed map layout, adaptive quality, tilt-shift, procedural sound, settings card, refreshed "how it works" and limits).
 
 Model roadmap, after or alongside:
 

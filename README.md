@@ -17,7 +17,7 @@ npm run build        # static site in dist/
 npm run preview      # serve dist/ at http://localhost:4173/
 ```
 
-The 3D view uses WebGPU where the browser has it and WebGL 2 otherwise. Add `?webgl` to the address to force WebGL 2, or `?quality=low` for the lighter phone setting.
+The 3D view uses WebGPU where the browser has it and WebGL 2 otherwise. Add `?webgl` to the address to force WebGL 2, or `?quality=low` for the lighter phone setting. The settings button beside the map controls picks the quality level (Auto lowers it if frames slow down), the miniature tilt-shift focus, and sound.
 
 Run the headless solver test:
 
@@ -63,6 +63,8 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/ui/walkhud.js` | Walk mode furniture: depth and hazard gauge, mini-map, touch stick |
 | `src/camera/tour.js` | Tour camera: spline flights between viewpoints, slow turn at each stop |
 | `src/ui/tour.js` | The guided tour: stops, story cards, and when the model runs and pauses |
+| `src/audio/sound.js` | Procedural rain and running-water sound, driven by the model (off until you turn it on) |
+| `src/ui/settings.js` | Settings: quality, tilt-shift, sound |
 | `src/main.js` | Startup and the frame loop |
 | `tests/solver-test.mjs` | Headless solver test (Node) |
 
@@ -76,6 +78,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
 - 6 m cells smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
+- Sound and the tilt-shift focus are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise.
 - Walk mode reads depth and speed blended from the nearest 6 m cells, not the current at one spot. House walls stop you; fences, trees and cars don't.
 - The walk gauge's hazard classes (H1–H6) follow Australian Rainfall and Runoff (Smith and others, 2014). They describe the water, not whether a person would be safe in it. Never walk or drive into floodwater.
 - The model has not yet been checked against a real recorded flood. That comparison is the next step.

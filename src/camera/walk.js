@@ -55,7 +55,7 @@ export function enterWalk(x, z, yaw) {
   collide(); sense();
   eyeY = groundAt(walker.x, walker.z) + EYE;
   walker.active = true;
-  view.orbit = false; controls.enabled = false;
+  view.orbit = false; view.tilt = false; controls.enabled = false;
   camera.fov = 62; camera.near = 0.1; camera.updateProjectionMatrix();
   camera.rotation.order = "YXZ";
   place();
@@ -67,7 +67,7 @@ export function exitWalk() {
   camera.fov = saved.fov; camera.near = 0.5; camera.updateProjectionMatrix();
   camera.position.copy(saved.pos); controls.target.copy(saved.target);
   camera.up.set(0, 1, 0); camera.lookAt(controls.target);
-  view.orbit = true; controls.enabled = true;
+  view.orbit = true; view.tilt = true; controls.enabled = true;
   controls.update();
 }
 

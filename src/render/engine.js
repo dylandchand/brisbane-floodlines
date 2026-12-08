@@ -1,8 +1,9 @@
 // Render engine: WebGPU renderer (WebGL2 fallback), camera, orbit controls, post pipeline, frame timing.
 // Knows nothing about floods; world, water and sky modules add themselves to `scene`.
 import * as THREE from "three/webgpu";
-import { pass, mrt, output, normalView, vec4, screenUV, mix, float } from "three/tsl";
+import { pass, mrt, output, normalView, vec4, vec2, screenUV, mix, float, uniform, smoothstep, abs, convertToTexture } from "three/tsl";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
+import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export const params = new URLSearchParams(location.search);
@@ -10,10 +11,15 @@ export const params = new URLSearchParams(location.search);
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
 export let renderer, controls, pipeline, quality;
-// orbit: false while walking, so OrbitControls stops steering the camera (walk.js does instead).
-export const view = { orbit: true };
+// orbit: false while walking or flying the tour, so OrbitControls stops steering the camera.
+// tilt: false while walking (no miniature effect at eye level).
+export const view = { orbit: true, tilt: true };
+// The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low", tilt-shift.
+export const settings = { quality: "auto", tilt: true };
 
-// Quality tier: "high" on desktop, "low" on phones or when asked with ?quality=low.
+// Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
+// what is built (shadow map size, props density, whether the scene pass has an AO pipeline at all). Within it,
+// the render level (high / medium / low) can change at any time: pixel ratio, ambient occlusion, tilt-shift.
 function pickQuality() {
   const q = params.get("quality");
   if (q === "low" || q === "high") return q;
@@ -24,7 +30,8 @@ function pickQuality() {
 export async function initEngine(container) {
   quality = pickQuality();
   renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has("webgl") });
-  renderer.setPixelRatio(Math.min(quality === "low" ? 1.5 : 2, devicePixelRatio));
+  level = quality === "low" ? "medium" : "high";
+  renderer.setPixelRatio(pixelRatioFor(level));
   // Khronos PBR Neutral keeps the diorama's colours true; AgX greyed them out.
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -52,10 +59,26 @@ export async function initEngine(container) {
 // One scene pass writing colour, view normals and an AO mask; GTAO reads depth + normals; AO darkens the image
 // wherever the mask is 1. Thin see-through effects (rain) write 0 to the mask, because GTAO would read them as
 // deep creases against the ground far behind and paint them dark.
+// Outputs are built once and swapped as the level or tilt-shift changes:
+//   ao / plain        with and without ambient occlusion
+//   aoTilt / plainTilt  the same with tilt-shift: the top and bottom of the frame blurred, so the suburb
+//                     reads as a miniature. Its strength (uTilt) rises with camera distance; it is off at
+//                     street level, and the blur passes aren't run at all while it is off.
+const uTilt = uniform(0);
+const outputs = {};
+let level, outKey = "";
+
+function tiltShift(src) {
+  const sharp = convertToTexture(src);
+  const blurred = gaussianBlur(sharp, vec2(1), 5, { resolutionScale: 0.5 });
+  const band = smoothstep(0.12, 0.46, abs(screenUV.y.sub(0.5))).mul(uTilt);
+  return mix(sharp, blurred, band);
+}
+
 function buildPipeline() {
   pipeline = new THREE.RenderPipeline(renderer);
   const scenePass = pass(scene, camera);
-  if (quality === "low") { pipeline.outputNode = scenePass; return; }
+  if (quality === "low") { outputs.plain = scenePass; pipeline.outputNode = scenePass; return; }   // phones
   scenePass.setMRT(mrt({ output, normal: normalView, aoMask: vec4(1) }));
   const color = scenePass.getTextureNode("output");
   const aoPass = ao(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
@@ -64,7 +87,67 @@ function buildPipeline() {
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
   const occl = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, scenePass.getTextureNode("aoMask").r);
-  pipeline.outputNode = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)), color.a);
+  outputs.ao = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)), color.a);
+  outputs.plain = color;
+  outputs.aoTilt = tiltShift(outputs.ao);
+  outputs.plainTilt = tiltShift(outputs.plain);
+  chooseOutput(false);
+}
+
+function chooseOutput(tilt) {
+  if (quality === "low") return;
+  const key = (level === "low" ? "plain" : "ao") + (tilt ? "Tilt" : "");
+  if (key === outKey) return;
+  outKey = key;
+  pipeline.outputNode = outputs[key];
+  pipeline.needsUpdate = true;
+}
+
+function pixelRatioFor(l) {
+  const cap = quality === "low" ? { high: 1.5, medium: 1.5, low: 1 }[l] : { high: 2, medium: 1.25, low: 1 }[l];
+  return Math.min(cap, devicePixelRatio);
+}
+
+function applyLevel(l) {
+  level = l;
+  renderer.setPixelRatio(pixelRatioFor(l));
+  outKey = ""; chooseOutput(uTilt.value > 0.01);
+  settle = 0;
+}
+
+// "auto" starts at the device tier's best level and steps down while frames stay slow; a level picks it outright.
+export function setQuality(q) {
+  settings.quality = q;
+  applyLevel(q === "auto" ? (quality === "low" ? "medium" : "high") : q);
+}
+export const renderLevel = () => level;
+
+// Auto quality: after a settling period, judge 2-second windows of real frame time. Windows with a long
+// stall (tab in the background, a breakpoint, a hitch while loading) or a hidden page don't count. Two slow
+// windows in a row (under 40 fps) drop one level. It never steps back up by itself, so it can't oscillate.
+let settle = 0, winT = 0, winN = 0, winStall = false, slow = 0, lastNow = 0;
+function judgeFrame(now) {
+  const real = lastNow ? (now - lastNow) / 1000 : 0;
+  lastNow = now;
+  if (settings.quality !== "auto" || level === "low" || document.hidden) { winT = winN = 0; return; }
+  if ((settle += real) < 4) return;
+  if (real > 0.25) winStall = true;
+  winT += real; winN++;
+  if (winT < 2) return;
+  const fpsW = winN / winT, stalled = winStall;
+  winT = winN = 0; winStall = false;
+  if (stalled) return;
+  slow = fpsW < 40 ? slow + 1 : 0;
+  if (slow >= 2) { slow = 0; applyLevel(level === "high" ? "medium" : "low"); }
+}
+
+// Tilt-shift strength: fades in as the camera pulls back past street-block distances.
+function updateTilt(dt) {
+  const on = settings.tilt && view.tilt && level !== "low";
+  const want = on ? THREE.MathUtils.smoothstep(camera.position.distanceTo(controls.target), 260, 720) * 0.9 : 0;
+  uTilt.value += (want - uTilt.value) * Math.min(1, dt * 3);
+  if (want === 0 && uTilt.value < 0.01) uTilt.value = 0;
+  chooseOutput(uTilt.value > 0);
 }
 
 export const backendName = () => (renderer.backend.isWebGPUBackend ? "WebGPU" : "WebGL 2");
@@ -73,6 +156,8 @@ export const backendName = () => (renderer.backend.isWebGPUBackend ? "WebGPU" : 
 let frames = 0, acc = 0, fps = 0;
 export function render(dt) {
   if (view.orbit) controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
+  judgeFrame(performance.now());
+  updateTilt(dt);
   pipeline.render();
   frames++; acc += dt;
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }

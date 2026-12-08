@@ -1,6 +1,6 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { initEngine, render, backendName, currentFps, quality } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings } from "./render/engine.js";
 import { initSky } from "./render/sky.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
@@ -8,6 +8,7 @@ import { app, initUI, readouts, sampleProbe, applyPaint } from "./ui/panels.js";
 import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
+import { initSettings, updateSettings } from "./ui/settings.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
@@ -18,6 +19,7 @@ try {
   initHud();
   initWalkHud();
   initTour();
+  initSettings();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -47,6 +49,7 @@ function frame(now) {
   if (app.playing && fdt > 0) sim.tick(app.speed * fdt);
   updateWalkHud(fdt);
   updateTour(fdt);
+  updateSettings(fdt);
   world.updateRain();
   render(fdt);
   updateHud();
@@ -54,7 +57,7 @@ function frame(now) {
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
   if (++frames % 10 === 0) {
     readouts();
-    perf.textContent = `${backendName()} · ${quality} quality · ${Math.round(currentFps())} fps`;
+    perf.textContent = `${backendName()} · ${renderLevel()} quality${settings.quality === "auto" ? " (auto)" : ""} · ${Math.round(currentFps())} fps`;
   }
 }
 requestAnimationFrame(frame);
