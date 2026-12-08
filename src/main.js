@@ -9,6 +9,7 @@ import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
+import { initLabels, updateLabels } from "./ui/labels.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
@@ -20,6 +21,7 @@ try {
   initWalkHud();
   initTour();
   initSettings();
+  initLabels();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -52,6 +54,7 @@ function frame(now) {
   updateSettings(fdt);
   world.updateRain();
   render(fdt);
+  updateLabels();
   updateHud();
   rateClock += fdt;
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }

@@ -55,17 +55,18 @@ function material(zlo, zhi) {
   const bush = mix(color("#56633a"), color("#7d7150"), broad);
   col = mix(col, bush, smoothstep(uHill, uHill.add(3), elev).mul(uUrban.oneMinus()));
   // City paving wherever the CBD has no park, and building pads a shade darker.
-  const paving = mix(color("#cfc9bb"), color("#bdb6a6"), broad).mul(fine.mul(0.05).add(1));
+  const paving = mix(color("#b8b2a4"), color("#a69f90"), broad).mul(fine.mul(0.05).add(1));
   col = mix(col, paving, uUrban.mul(smoothstep(0.35, 0.65, urb.r).oneMinus()));
-  col = mix(col, color("#a8a398"), uUrban.mul(smoothstep(0.5, 0.8, urb.g)));
+  col = mix(col, color("#99948a"), uUrban.mul(smoothstep(0.5, 0.8, urb.g)));
   // River and creek banks: sand at the edge, mud below.
   const ch = cell.g;
   col = mix(col, color("#c3ae86"), smoothstep(0.06, 0.24, ch));
   col = mix(col, mix(color("#6b5940"), color("#8a775a"), fine.mul(0.5).add(0.5)), smoothstep(0.3, 0.55, ch));
   // Streets: footpath, kerb, asphalt.
   const rd = cell.r;
-  col = mix(col, color("#d9d2c2"), smoothstep(0.38, 0.42, rd));
-  col = mix(col, color("#c8c1b2"), smoothstep(0.6, 0.62, rd));
+  // (On the CBD the footpath band runs along every building, so it is a darker city stone.)
+  col = mix(col, mix(color("#d9d2c2"), color("#aaa395"), uUrban), smoothstep(0.38, 0.42, rd));
+  col = mix(col, mix(color("#c8c1b2"), color("#9a9487"), uUrban), smoothstep(0.6, 0.62, rd));
   col = mix(col, color("#55585c").mul(fine.mul(0.06).add(1)), smoothstep(0.68, 0.71, rd));
   // House pads and user-built levees (contour brown).
   col = mix(col, color("#b9b2a2"), smoothstep(0.55, 0.75, cell.a));

@@ -5,6 +5,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { attribute, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, fract, floor, step, smoothstep, mix, sin, dot, abs } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 
@@ -14,6 +15,8 @@ const CONCRETE = ["#d6cfbf", "#c9bea8", "#ddd6c8", "#b9b09d", "#c2b193", "#cfc2a
 const BRICK = ["#b98a6e", "#c49a7c", "#a9785e"].map(C);
 const ROOF = C("#a5a197"), ROOF_TALL = C("#8e8c86");
 const SINK = 4;                                  // walls continue this far below the base, hiding slope gaps
+const FLOOR = 3.5;                               // storey height for window rows, as in tools/cbd/build.mjs
+const FACADE = { plain: -1, glass: 0, punched: 1, brick: 2 };
 
 const WET = C("#d6127e");
 let mesh = null, data = null, roofs = new Map(), shown = new Map();   // building index → roof vertex ranges; wet state shown
@@ -38,10 +41,73 @@ function pointIn(p, pts) {
   return c;
 }
 
-function colourFor(b, r) {
-  if (b.h >= 45) return pickFrom(r, GLASS);
-  if (b.h < 14 && r() < 0.25) return pickFrom(r, BRICK);
-  return pickFrom(r, CONCRETE);
+function styleFor(b, r) {
+  if (b.open) return [pickFrom(r, CONCRETE), FACADE.plain];
+  if (b.h >= 45) return [pickFrom(r, GLASS), FACADE.glass];
+  if (b.h < 14 && r() < 0.25) return [pickFrom(r, BRICK), FACADE.brick];
+  return [pickFrom(r, CONCRETE), FACADE.punched];
+}
+
+// Facades are painted in the shader, so windows cost no geometry. Each vertex carries `facade` =
+// (ground height, roof height, style). Rows follow the storey height from the ground; the ground floor is a
+// shopfront; a parapet stays solid; curtain-wall towers get glass bands with mullions, the rest punched
+// windows. Window detail fades to its average tone with distance, before it can shimmer.
+function facadeMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3");
+  const base = fa.x, top = fa.y, style = fa.z, p = positionWorld, n = normalWorld;
+  const band = (lo, hi, x, e = 0.03) => smoothstep(lo - e, lo, x).mul(smoothstep(hi, hi + e, x).oneMinus());
+  const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
+  const u = dot(p.xz, vec2(n.z.negate(), n.x));                       // distance along the wall
+  const f = p.y.sub(base).div(FLOOR), fy = fract(f), row = floor(f);
+  const isGlass = step(-0.5, style).mul(step(0.5, style).oneMinus());
+  const isBrick = step(1.5, style);
+  const ground = step(0, f).mul(step(1, f).oneMinus()), upper = step(1, f);
+  const below = step(p.y, top.sub(1.1));                               // under the parapet
+  // Curtain wall: glass from sill to the next slab, mullions every 1.6 m.
+  const gu = fract(u.div(1.6)), gcol = floor(u.div(1.6));
+  const glass = band(0.2, 0.95, fy, 0.02).mul(band(0.04, 0.96, gu, 0.02));
+  // Punched windows: 3.2 m bays (brick 2.6 m, taller and narrower).
+  const bay = mix(float(3.2), float(2.6), isBrick), pu = fract(u.div(bay)), pcol = floor(u.div(bay));
+  const punched = band(0.32, 0.84, fy).mul(mix(band(0.2, 0.8, pu), band(0.3, 0.7, pu), isBrick));
+  // Shopfronts: a tall glazed band in 4 m bays, except on brick terraces.
+  const shop = band(0.06, 0.78, fy).mul(band(0.05, 0.95, fract(u.div(4)))).mul(isBrick.oneMinus());
+  const raw = mix(punched, glass, isGlass).mul(upper).add(shop.mul(ground));
+  const dist = cameraPosition.sub(p).length();
+  const fade = smoothstep(450, 1500, dist).oneMinus();
+  const avg = mix(float(0.42), float(0.68), isGlass);
+  const win = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(0, f));
+  // Each pane a slightly different tone (blinds, lights, reflections).
+  const id = row.mul(37.13).add(mix(pcol, gcol, isGlass).mul(11.71));
+  const tone = fract(sin(id).mul(43758.5453)).mul(0.45).add(0.75);
+  const glassTint = wall.mul(0.42), paneDark = vec3(0.13, 0.15, 0.17);
+  const pane = mix(paneDark, glassTint, isGlass).mul(tone);
+  m.colorNode = mix(wall, pane, win);
+  m.roughnessNode = mix(float(0.82), float(0.18), win);
+  m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
+  return m;
+}
+
+// Plant rooms on the roofs of taller buildings: one box near the middle of the footprint, if it fits.
+function roofPlant(b, ox, oz, top, ground, r) {
+  if (b.open || b.h < 24 || r() < 0.25) return null;
+  const ring = b.rings[0];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, a = 0;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const x0 = ring[j], y0 = ring[j + 1], x1 = ring[i], y1 = ring[i + 1], cr = x0 * y1 - x1 * y0;
+    a += cr; cx += (x0 + x1) * cr; cy += (y0 + y1) * cr;
+    minX = Math.min(minX, x1); maxX = Math.max(maxX, x1); minY = Math.min(minY, y1); maxY = Math.max(maxY, y1);
+  }
+  if (Math.abs(a) < 400) return null;
+  cx /= 3 * a; cy /= 3 * a;
+  const pts = []; for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i], ring[i + 1]));
+  const s = 0.16 + r() * 0.12;
+  let w = Math.min(12, Math.max(3, s * (maxX - minX))), d = Math.min(12, Math.max(3, s * (maxY - minY)));
+  const fits = () => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([sx, sy]) => pointIn(new THREE.Vector2(cx + sx * w / 2, cy + sy * d / 2), pts));
+  if (!fits()) { w /= 2; d /= 2; if (!fits()) return null; }
+  const hh = 2 + r() * 2, g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
+  g.translate(cx - ox, top + hh / 2, cy - oz);
+  return { g, top: top + hh };
 }
 
 export function buildCity(scene) {
@@ -52,7 +118,7 @@ export function buildCity(scene) {
   let offset = 0;
   data.buildings.forEach((b, k) => {
     if (b.hidden) return;
-    const r = rng(7001 + k * 131), wall = colourFor(b, r), roof = b.h >= 45 ? ROOF_TALL : ROOF;
+    const r = rng(7001 + k * 131), [wall, style] = styleFor(b, r), roof = b.h >= 45 ? ROOF_TALL : ROOF;
     const bottom = b.open ? Math.max(b.mh || 0, b.h - 0.6) : b.mh || 0, grounded = bottom === 0;
     const depth = b.h - bottom + (grounded ? SINK : 0);
     if (depth <= 0.2) return;
@@ -68,20 +134,99 @@ export function buildCity(scene) {
       for (let v = grp.start; v < grp.start + grp.count; v++) { col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const ground = b.base * W.vex, top = ground + b.h;
+    g.setAttribute("facade", facadeAttr(n, ground, top, style));
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
     offset += n;
     g.clearGroups();
     delete g.attributes.uv;
     parts.push(g);
+    const plant = roofPlant(b, ox, oz, top, ground, r);
+    if (plant) {
+      const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = roof.clone().multiplyScalar(0.86);
+      for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
+      pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
+      pg.setAttribute("facade", facadeAttr(pn, ground, plant.top, FACADE.plain));
+      pg.clearGroups(); delete pg.attributes.uv;
+      parts.push(pg); offset += pn;
+    }
   });
+  indexWalls(ox, oz);
   if (!parts.length) return;
   const merged = mergeGeometries(parts);
   for (const g of parts) g.dispose();
-  mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }));
+  mesh = new THREE.Mesh(merged, facadeMaterial());
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   linkParts();
+}
+
+// Walls for walk mode: every footprint edge that reaches the ground, in 10 m buckets.
+const BUCKET = 10;
+let walls = null;
+function indexWalls(ox, oz) {
+  walls = { ox, oz, map: new Map(), rings: [] };
+  data.buildings.forEach(b => {
+    if (b.open || (b.mh || 0) > 2) return;                 // canopies and raised parts don't block a walker
+    for (const r of b.rings.slice(0, b.n || 1)) {
+      const id = walls.rings.length, ring = [];
+      for (let k = 0; k < r.length; k += 2) ring.push(r[k] - ox, r[k + 1] - oz);
+      walls.rings.push(ring);
+      for (let k = 0; k < ring.length; k += 2) {
+        const m = (k + 2) % ring.length, x0 = ring[k], z0 = ring[k + 1], x1 = ring[m], z1 = ring[m + 1];
+        for (let i = Math.floor(Math.min(x0, x1) / BUCKET); i <= Math.floor(Math.max(x0, x1) / BUCKET); i++)
+          for (let j = Math.floor(Math.min(z0, z1) / BUCKET); j <= Math.floor(Math.max(z0, z1) / BUCKET); j++) {
+            const key = i * 100003 + j;
+            if (!walls.map.has(key)) walls.map.set(key, []);
+            walls.map.get(key).push(x0, z0, x1, z1, id);
+          }
+      }
+    }
+  });
+}
+
+// Push a walker (p.x, p.z, radius r, in world metres) out of any building it overlaps.
+export function pushOut(p, r) {
+  if (!walls || S.scene !== "cbd") return;
+  const i0 = Math.floor(p.x / BUCKET), j0 = Math.floor(p.z / BUCKET), near = new Set();
+  let segs = [];
+  for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
+    const s = walls.map.get(i * 100003 + j);
+    if (s) segs = segs.concat(s);
+  }
+  if (!segs.length) return;
+  const closest = () => {
+    let best = null, bd = Infinity;
+    for (let k = 0; k < segs.length; k += 5) {
+      const x0 = segs[k], z0 = segs[k + 1], dx = segs[k + 2] - x0, dz = segs[k + 3] - z0;
+      const t = Math.max(0, Math.min(1, ((p.x - x0) * dx + (p.z - z0) * dz) / (dx * dx + dz * dz || 1)));
+      const cx = x0 + dx * t, cz = z0 + dz * t, d = Math.hypot(p.x - cx, p.z - cz);
+      near.add(segs[k + 4]);
+      if (d < bd) { bd = d; best = [cx, cz, d]; }
+    }
+    return best;
+  };
+  let c = closest();
+  // Inside a footprint (placed there, or stepped through a corner): jump out across the nearest wall.
+  const inside = [...near].some(id => {
+    const g = walls.rings[id]; let a = false;
+    for (let k = 0, m = g.length - 2; k < g.length; m = k, k += 2)
+      if ((g[k + 1] > p.z) !== (g[m + 1] > p.z) && p.x < g[k] + (g[m] - g[k]) * (p.z - g[k + 1]) / (g[m + 1] - g[k + 1])) a = !a;
+    return a;
+  });
+  if (inside) { const ux = (c[0] - p.x) / (c[2] || 1), uz = (c[1] - p.z) / (c[2] || 1); p.x = c[0] + ux * r * 1.05; p.z = c[1] + uz * r * 1.05; return; }
+  for (let pass = 0; pass < 2 && c && c[2] < r; pass++) {
+    const ux = (p.x - c[0]) / (c[2] || 1), uz = (p.z - c[1]) / (c[2] || 1);
+    p.x = c[0] + ux * r; p.z = c[1] + uz * r;
+    c = closest();
+  }
+}
+
+function facadeAttr(n, ground, top, style) {
+  const a = new Float32Array(n * 3);
+  for (let v = 0; v < n; v++) { a[v * 3] = ground; a[v * 3 + 1] = top; a[v * 3 + 2] = style; }
+  return new THREE.BufferAttribute(a, 3);
 }
 
 // A wet-count building whose outline is drawn by its parts lights up those parts' roofs.

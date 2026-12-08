@@ -9,6 +9,7 @@ import { buildGround, refreshGround } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
 import { buildCity, setCityData, paintCity } from "./city.js";
+import { buildBridges } from "./bridges.js";
 import { buildWater, updateWater as paintWater, setWaterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 
@@ -63,6 +64,7 @@ export function buildWorld(probe) {
   ground = buildGround(scene);
   buildHouses(scene);
   buildCity(scene);
+  buildBridges(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
   if (!rain) { buildRain(scene); rain = true; }
@@ -80,6 +82,7 @@ export function setVex(v, probe) {
   refreshGround();
   buildHouses(scene);
   buildCity(scene);
+  buildBridges(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   paintWater();
   placePin(probe);

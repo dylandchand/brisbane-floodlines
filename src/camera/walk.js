@@ -1,13 +1,14 @@
 // Walk mode: a person standing in the model. Eyes 1.65 m above the drawn ground; drag to look, WASD or the
 // arrow keys (or the touch stick) to move, Shift to run. Water slows you in proportion to its depth; past
-// chest height you are swimming and the modelled current carries you. House walls block you; fences, tanks
+// chest height you are swimming and the modelled current carries you. House and building walls block you; fences, tanks
 // and trees don't (they are scenery). Depth and velocity are read from the same model fields the water is
 // drawn from, so what you see at your feet and what the gauge says agree.
 import { camera, controls, view } from "../render/engine.js";
 import { S } from "../sim/solver.js";
 import { flow } from "../sim/client.js";
-import { W, groundAt, sampleCells, tileSpan } from "../world/layout.js";
+import { W, groundAt, sampleCells } from "../world/layout.js";
 import { occupied } from "../world/houses.js";
+import { pushOut } from "../world/city.js";
 
 const EYE = 1.65, RADIUS = 0.35, WALK = 1.4, RUN = 4, SWIM_DEPTH = 1.3, LOOK = 0.0045;
 
@@ -22,7 +23,7 @@ const velAt = (x, z) => {
   return [sampleCells(x, z, c => flow.vel[c * 2]), sampleCells(x, z, c => flow.vel[c * 2 + 1])];
 };
 
-// Push the walker's circle out of any house walls, and keep them on the tile.
+// Push the walker's circle out of any house or CBD building walls, and keep them on the tile.
 function collide() {
   for (const o of occupied) {
     const dx = walker.x - o.x, dz = walker.z - o.z;
@@ -34,9 +35,10 @@ function collide() {
     walker.x = o.x + lx * o.cs + lz * o.sn;
     walker.z = o.z - lx * o.sn + lz * o.cs;
   }
-  const lim = tileSpan() / 2 - 3;
-  walker.x = Math.max(-lim, Math.min(lim, walker.x));
-  walker.z = Math.max(-lim, Math.min(lim, walker.z));
+  pushOut(walker, RADIUS);
+  const lx = S.NX * S.DX / 2 - 3, lz = S.NY * S.DX / 2 - 3;
+  walker.x = Math.max(-lx, Math.min(lx, walker.x));
+  walker.z = Math.max(-lz, Math.min(lz, walker.z));
 }
 
 function sense() {

@@ -15,7 +15,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
-- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. Checkpoint 3 done: scores against Council's maps (`src/sim/validate.js`), printed by `npm run test:cbd`. The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
+- Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. Checkpoint 3 done: scores against Council's maps (`src/sim/validate.js`), printed by `npm run test:cbd`. Checkpoint 4 done: window facades and roof plant, bridges and viaducts, landmark labels, walk mode in CBD streets, calmer city paving. The CBD is now the default scene; the sample suburb is one click away and keeps the tour.
 
 ### Brisbane CBD tile
 
@@ -41,6 +41,11 @@ This repo is public. Keep personal details, private links and credentials out of
 - CBD presets have no rain, because the Council extents they are checked against leave out overland flow. Peaks: 2022 3.85 m (BCC story map), 2011 4.46 m (QRA historical factsheet), 1974 5.45 m (BoM Brisbane lower brochure, Edward St gauge).
 - **Held-river stability.** At θ = 1 and Courant 0.7, the wide 3 m-deep strip under the Kangaroo Point cliffs (cells around 305, 345) grew metre-high spikes beside the held river: 7.1 m surface at a 3.85 m stage. Halving dt fixed it, and so did θ = 0.7 with Courant 0.6. Either alone did not. So the CBD sets `S.theta = 0.7` (de Almeida et al. 2012 face-flow smoothing) and `S.cfl = 0.6`; the sample and DEMs keep 1 and 0.7, and their test numbers are unchanged. `npm run test:cbd` fails if any land surface stands more than 5 cm above the river in a river-only run.
 - **Worker budget.** It is 24 ms a tick on grids over 100k cells, 12 ms otherwise. The worker doesn't block drawing, so the CBD water redraws at about 40 Hz and runs about 60–95× real time (2022 peak in about 2 minutes at 20 min/s).
+- **Rendering (checkpoint 4).**
+  - Facades: no window geometry. Each building vertex carries `facade` = (ground, roof, style); the shader draws storeys at 3.5 m from the ground, a shopfront on the ground floor, a solid parapet, and either curtain-wall glass (towers 45 m and up, 1.6 m mullions) or punched windows (3.2 m bays; brick 2.6 m). Detail fades to its average tone between 450 and 1,500 m so it can't shimmer.
+  - Bridges: OSM gives the line and class, not the height. Ways sharing end points are chained; free ends land on the ground; the deck rises at up to 8% to clear land by 6.5 m (foot 4 m) and the river by 10 m (foot 9 m; the Story Bridge, OSM "Bradfield Highway", 30 m). Piers every 38 m where the deck stands 3 m clear. The model ignores decks.
+  - Walk mode collides with footprint edges (10 m buckets) rather than 5 m cells, so walls stop you where they are drawn; being placed inside a building moves you out across the nearest wall.
+  - On the CBD the road texture's footpath band runs along every building, so footpath and kerb use darker stone there (`uUrban`); with the old colours every building had a white rim.
 - **Wet buildings.** `loadCbd(meta, buf, buildings)` turns each blocking outline (not parts, canopies or overhangs) into a house: its building cells, plus the ring of open cells around them, from 8-way neighbours. 1,082 of the outlines resolve on the 5 m grid. `city.js` paints roofs magenta (`paintCity`), lighting up the parts of outlines that are drawn by parts.
 - **`src/sim/validate.js`.** Exports `EVENTS`, `bathtub(level)`, `peakTracker()` (deepest water per cell) and `score(wet, event)`.
   - **What is scored:** open land only (no river or building cells). A cell is wet in the model when its peak depth passes 5 cm, and wet in Council's map when the cell centre falls inside the extent.
@@ -104,17 +109,20 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/world/ground.js` | Terrain mesh at 2× grid resolution; TSL material reads a kind texture (road, channel, levee, roof) | yes |
 | `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced | yes |
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative | yes |
+| `src/world/city.js` | CBD buildings: OSM footprints extruded into one merged mesh; TSL facade material (windows by storey, shopfronts, curtain walls) from a per-vertex `facade` attribute; roof plant; `paintCity` (magenta wet roofs); `pushOut` (walk-mode walls) | yes |
+| `src/world/bridges.js` | CBD bridges and viaducts from OSM bridge ways: chained, decks with estimated heights, piers; `bridgeLabels` | yes |
 | `src/world/index.js` | World facade: build, refresh, vex, pin, camera framing, `cellAtPointer` | yes |
 | `src/water/field.js` | Per-cell float texture (surface height, depth, velocity); dry cells beside water borrow the highest wet neighbour so the surface meets the bank | yes |
 | `src/water/surface.js` | Water grid at 2× resolution lifted on the GPU from the field; two materials: realistic (silty floodwater, flow-map ripples, foam, rain rings) and depth map (true cells in legend bands) | yes |
 | `src/water/rain.js` | GPU rain streaks in a camera-following box; sets `uRain` for the water's rings | yes |
 | `src/ui/panels.js` | Model controls, readouts, sparkline, tools, `loadFile`, `showSample`; page state in `app` | yes |
-| `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk`, WASD + Shift, wading drag, swimming drift, collision with house boxes (`occupied` in houses.js), eyes 1.65 m up | yes |
+| `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk`, WASD + Shift, wading drag, swimming drift, collision with house boxes (`occupied` in houses.js) and CBD footprints (`pushOut` in city.js), eyes 1.65 m up | yes |
 | `src/ui/hud.js` | Map furniture: drawer, panel fold, legend placement, zoom, compass (resets the view), drop-anywhere | yes |
-| `src/ui/walkhud.js` | Walk button and placing, drag-to-look, depth gauge with ARR hazard class, mini-map (click to jump), touch stick; `walkAt(x, z, yaw)` | yes |
+| `src/ui/walkhud.js` | Walk button and placing, drag-to-look, depth gauge with ARR hazard class, mini-map (click to jump; on the CBD a 600 m window that follows you), touch stick; `walkAt(x, z, yaw)` | yes |
 | `src/camera/tour.js` | Tour camera: `orbitPose`, Catmull-Rom `flyTo` with ease, autoRotate at a stop, `liftView` (view offset + matching fov so the subject clears the card) | yes |
 | `src/ui/tour.js` | Guided tour of the sample: 6 stations (intro, bank, backswamp, creek, one house, peak), story cards, and the scripted 2022 replay | yes |
 | `src/audio/sound.js` | Procedural Web Audio (off by default): rain from `S.rain`, running water from flow near the listener | AudioContext only |
+| `src/ui/labels.js` | CBD landmark labels: named towers over 100 m (within 800 m of the camera) and bridges (1,700 m), HTML tags projected each frame, decluttered by rank; hidden in walk mode and the tour | yes |
 | `src/ui/settings.js` | Settings card (quality, tilt-shift, sound, volume) and the sound button; remembers quality, tilt and volume in localStorage | yes |
 | `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
 
