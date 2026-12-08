@@ -10,8 +10,8 @@
 //                De Roo 2000): 1 is a perfect match, and it punishes both kinds of error
 //   bias         (hits + false alarms) / (hits + misses): below 1 the model floods too little
 // Misses are split by what would have had to happen for the cell to be wet:
-//   above        its ground is above the event's City gauge peak (the river ran higher upstream than the
-//                gauge, or the map includes ground the river never reached at that level)
+//   above        its ground is above the river's peak surface beside it: the event's City gauge peak, carried
+//                along the river's slope where the tile has one (peakSurface)
 //   cutOff       below the peak but with no surface path to the river (water came another way: drains)
 //   reachable    below the peak and connected, yet the model left it dry (timing or the 5 cm threshold)
 import { S, KIND } from "./solver.js";
@@ -23,15 +23,25 @@ export const EVENTS = [
   { year: 1974, bit: 4, peak: 5.45, preset: "Jan 1974" },
 ];
 
-// "Bathtub" fill: every open cell lower than `level` that connects to the river through open cells (4-way).
-// The simplest possible flood map, and the baseline the dynamic model has to beat.
+// The peak river surface beside each cell for a City gauge reading (flat unless the tile has a river slope).
+export function peakSurface(level) {
+  const n = S.NX * S.NY, out = new Float32Array(n);
+  if (!S.riverKm || !S.profile) return out.fill(level);
+  const [up, down] = S.profile(level);
+  for (let c = 0; c < n; c++) { const d = S.riverKm[c]; out[c] = level + d * (d > 0 ? up : down); }
+  return out;
+}
+
+// "Bathtub" fill: every open cell lower than the river's surface beside it (at gauge reading `level`) that
+// connects to the river through open cells (4-way). The simplest possible flood map, and the baseline the
+// dynamic model has to beat.
 export function bathtub(level) {
-  const { NX, NY, kind } = S, n = NX * NY, ground = c => S.z0[c], wet = new Uint8Array(n), stack = [];
+  const { NX, NY, kind } = S, n = NX * NY, ground = c => S.z0[c], wet = new Uint8Array(n), stack = [], top = peakSurface(level);
   for (let c = 0; c < n; c++) if (kind[c] === KIND.CHANNEL) { wet[c] = 1; stack.push(c); }
   while (stack.length) {
     const c = stack.pop(), i = c % NX, j = (c / NX) | 0;
     for (const e of [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, j > 0 ? c - NX : -1, j < NY - 1 ? c + NX : -1])
-      if (e >= 0 && !wet[e] && kind[e] !== KIND.BUILDING && ground(e) < level) { wet[e] = 1; stack.push(e); }
+      if (e >= 0 && !wet[e] && kind[e] !== KIND.BUILDING && ground(e) < top[e]) { wet[e] = 1; stack.push(e); }
   }
   return wet;
 }
@@ -51,6 +61,7 @@ export function peakTracker() {
 export function score(wet, ev, reach = bathtub(ev.peak)) {
   const { kind, floods, z0, DX } = S, n = kind.length;
   let hit = 0, miss = 0, fa = 0, above = 0, cutOff = 0, reachable = 0;
+  const top = peakSurface(ev.peak);
   for (let c = 0; c < n; c++) {
     if (kind[c] === KIND.CHANNEL || kind[c] === KIND.BUILDING) continue;
     const mapped = floods[c] & ev.bit, w = wet[c];
@@ -58,7 +69,7 @@ export function score(wet, ev, reach = bathtub(ev.peak)) {
     else if (w) fa++;
     else if (mapped) {
       miss++;
-      if (z0[c] >= ev.peak) above++; else if (!reach[c]) cutOff++; else reachable++;
+      if (z0[c] >= top[c]) above++; else if (!reach[c]) cutOff++; else reachable++;
     }
   }
   const ha = k => k * DX * DX / 1e4;

@@ -19,7 +19,7 @@ export const PRESETS = [
 // Build the sample into S and fill its channels at a 1.5 m starting stage.
 export function loadSample() {
   Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
-    start: 1.5, held: null, theta: 1, cfl: 0.7, floods: null });
+    start: 1.5, held: null, riverKm: null, profile: null, theta: 1, cfl: 0.7, floods: null });
   const { z, kind, houses } = genSample(S.NX, S.NY);
   S.z = z; S.z0 = Float32Array.from(z); S.kind = kind; S.houses = houses;
   alloc();
@@ -55,10 +55,59 @@ export function loadCbd(meta, buf, buildings = null) {
     if (kind[c] === KIND.CHANNEL) held.push(c);
   }
   Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind, floods, houses: [], proc: false, scene: "cbd",
-    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), theta: 0.7, cfl: 0.6, stage: 1.0, time: 0, debt: 0 });
+    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), theta: 0.7, cfl: 0.6, stage: 1.0, time: 0, debt: 0,
+    riverKm: meta.river ? riverKm(meta.river, NX, NY, DX) : null, profile: meta.river ? riverProfile(meta.river.gauge) : null });
   if (buildings) S.houses = cbdHouses(buildings);
   alloc();
   fillChannels();
+}
+
+// The river's slope through the tile. The Brisbane River Catchment Flood Study (Milestone Report 3, BMT WBM 2015, Table 3-4) lists
+// peak levels at the City gauge, upstream at Highgate Hill (AMTD 30.91 km) and downstream at the Breakfast
+// Creek mouth (AMTD 15.46 km), recorded where a gauge read the peak and modelled everywhere. Each slope uses
+// recorded levels at both ends where there are two, otherwise the study's modelled levels at both ends, so a
+// slope never mixes a gauge with the model. None of this comes from Council's extent maps, which would be
+// circular. The table is interpolated by the City stage, flat at a high tide and held at the 1974 slope above.
+// 2022 is not in the study (it predates it), so its slope is read off between 2013 and 2011.
+const HIGHGATE_HILL = 30.91, BREAKFAST_CREEK = 15.46;   // AMTD, km
+export const PROFILE_EVENTS = [
+  // m AHD, [recorded, modelled]; null where no gauge read the peak
+  { year: 2013, city: [2.32, 2.23], up: [null, 2.62], down: [2.12, 2.06] },
+  { year: 2011, city: [4.46, 4.44], up: [null, 7.31], down: [2.50, 2.62] },
+  { year: 1974, city: [5.45, 5.60], up: [8.36, 8.79], down: [null, 3.10] },
+];
+export function profileTable(gauge) {
+  const slope = (a, b, km) => (a[0] != null && b[0] != null ? Math.abs(a[0] - b[0]) : Math.abs(a[1] - b[1])) / km;
+  return [[1.2, 0, 0], ...PROFILE_EVENTS.map(e => [e.city[0], slope(e.up, e.city, HIGHGATE_HILL - gauge), slope(e.city, e.down, gauge - BREAKFAST_CREEK)])];
+}
+function riverProfile(gauge) {
+  const T = profileTable(gauge);
+  return stage => {
+    if (stage <= T[0][0]) return [0, 0];
+    for (let k = 1; k < T.length; k++) if (stage <= T[k][0]) {
+      const [s0, u0, d0] = T[k - 1], [s1, u1, d1] = T[k], f = (stage - s0) / (s1 - s0);
+      return [u0 + f * (u1 - u0), d0 + f * (d1 - d0)];
+    }
+    const last = T[T.length - 1]; return [last[1], last[2]];
+  };
+}
+
+// Per cell, km upstream of the City gauge (negative downstream): the cell centre's nearest point on the river
+// centreline (meta.river: local metres, x east, y south; AMTD at each vertex, built by tools/cbd/build.mjs).
+function riverKm(river, NX, NY, DX) {
+  const P = river.pts, A = river.amtd, m = A.length, out = new Float32Array(NX * NY);
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const x = (i + 0.5) * DX, y = (j + 0.5) * DX;
+    let best = Infinity, at = 0;
+    for (let k = 0; k < m - 1; k++) {
+      const ax = P[2 * k], ay = P[2 * k + 1], dx = P[2 * k + 2] - ax, dy = P[2 * k + 3] - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const ex = ax + t * dx - x, ey = ay + t * dy - y, d2 = ex * ex + ey * ey;
+      if (d2 < best) { best = d2; at = A[k] + t * (A[k + 1] - A[k]); }
+    }
+    out[j * NX + i] = at - river.gauge;
+  }
+  return out;
 }
 
 // Footprints (local metres, x east, y south from the tile's north-west corner) to model cells. Only outlines

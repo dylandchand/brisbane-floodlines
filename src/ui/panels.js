@@ -131,6 +131,7 @@ function legendText() {
   const real = $("legend").dataset.mode !== "depth";
   $("legTitle").textContent = real ? "Floodwater depth" : "Water depth in each model cell";
   $("keyHouse").textContent = S.scene === "cbd" ? "Building with water at the door" : "House with water at the door";
+  $("lvlT").textContent = S.scene === "cbd" ? "River level at the City gauge" : "River level at the tile edge";
   $("legNote").textContent = real ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
 }
 

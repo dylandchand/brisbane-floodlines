@@ -17,6 +17,8 @@ export const S = {
   time: 0, hmax: 1, edgeUp: 0.25, levKind: null,
   start: 1.5,                                // stage at reset (capped at the target); null starts 0.5 m below it
   held: null,                                // cells held at the stage (the CBD river); null holds every edge cell
+  riverKm: null,                             // per cell: km upstream of the City gauge along the river (CBD), or null
+  profile: null,                             // stage => [rise per km upstream, fall per km downstream], or null (flat)
   theta: 1,                                  // face-flow smoothing (de Almeida et al. 2012); 1 = none, as on the sample
   cfl: 0.7,                                  // Courant number for the time step (the CBD needs 0.6, see terrain.js)
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
@@ -30,10 +32,48 @@ export function alloc() {
   S.kind = S.kind && S.kind.length === n ? S.kind : new Uint8Array(n);
 }
 
-// Fill river and creek channels up to the current stage.
+// Fill river and creek channels up to the current stage (along the river's slope, where it has one).
 export function fillChannels() {
   const { z, h, kind } = S;
   for (let c = 0; c < z.length; c++) if (kind[c] === KIND.CHANNEL) h[c] = Math.max(0, S.stage - z[c]);
+  holdRiver(S.stage);
+}
+
+// The river surface at cell c when the gauge reads `stage`. With a profile it rises upstream of the gauge and
+// falls downstream of it, by an amount per km that depends on the stage (terrain.js); otherwise it is flat.
+export function riverLevel(stage, c) {
+  const km = S.riverKm;
+  if (!km || !S.profile) return stage;
+  const [up, down] = S.profile(stage), d = km[c];
+  return stage + d * (d > 0 ? up : down);
+}
+
+// Hold the listed river cells at the river surface for the current stage. The river's own flow isn't
+// modelled, so faces between two held cells carry none. On a sloped river those faces would otherwise run at
+// river speed (about 2 m/s at a flood gradient), and the face-flow smoothing (θ < 1) would leak 15% of that
+// into the bank faces beside them, pushing water along the bank until it piled up above the river.
+let still = null, stillFor = null;
+function stillFaces() {
+  if (stillFor === S.held) return still;
+  const { NX, NY, held } = S, on = new Uint8Array(NX * NY), fx = [], fy = [];
+  for (const c of held) on[c] = 1;
+  for (const c of held) {
+    const i = c % NX, j = (c - i) / NX;
+    if (i < NX - 1 && on[c + 1]) fx.push(j * (NX - 1) + i);
+    if (j < NY - 1 && on[c + NX]) fy.push(c);
+  }
+  stillFor = held;
+  return (still = { fx: Int32Array.from(fx), fy: Int32Array.from(fy) });
+}
+function holdRiver(dn) {
+  const { z, h, held, riverKm: km } = S;
+  if (!held) return;
+  const { fx, fy } = stillFaces();
+  for (const f of fx) S.qx[f] = 0;
+  for (const f of fy) S.qy[f] = 0;
+  if (!km || !S.profile) { for (const c of held) h[c] = Math.max(0, dn - z[c]); return; }
+  const [up, down] = S.profile(dn);
+  for (const c of held) { const d = km[c]; h[c] = Math.max(0, dn + d * (d > 0 ? up : down) - z[c]); }
 }
 
 // Empty the land and restart the clock, keeping terrain and levees.
@@ -105,9 +145,8 @@ export function step(dt) {
   const ds = S.target - S.stage, lim = RISE * dt;
   S.stage += ds > lim ? lim : ds < -lim ? -lim : ds;
   const up = S.stage + S.edgeUp, dn = S.stage;
-  if (S.held) {
-    for (const c of S.held) h[c] = Math.max(0, dn - z[c]);
-  } else for (let i = 0; i < NX; i++) {
+  if (S.held) holdRiver(dn);
+  else for (let i = 0; i < NX; i++) {
     let c = i; h[c] = Math.max(0, up - z[c]);
     c = (NY - 1) * NX + i; h[c] = Math.max(0, dn - z[c]);
   }

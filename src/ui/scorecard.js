@@ -1,6 +1,7 @@
 // The CBD scorecard: how the model's flood so far compares with Brisbane City Council's mapped extent for
 // one event, scored the way tests/cbd-test.mjs scores it (src/sim/validate.js), next to a bathtub fill at
-// the event's gauge peak. The same picker draws Council's outline on the map (world/extent.js).
+// the event's peak, sloped along the river as the model holds it. The same picker draws Council's outline on
+// the map (world/extent.js).
 // The model's extent is the deepest water each cell has seen since the last reset, as Council's maps are.
 import { S } from "../sim/solver.js";
 import { EVENTS, bathtub, peakTracker, score } from "../sim/validate.js";
@@ -11,9 +12,9 @@ const ha = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + " ha";
 
 // What explains each event's misses, from the runs in tests/cbd-test.mjs (CLAUDE.md, "Scores").
 const WHY = {
-  2022: "Most misses above the peak are in South Brisbane, upstream of the City gauge, where the river ran higher than this model's level river. The cut-off pockets around Margaret, Albert and Alice Streets filled through the drains, which the model doesn't have.",
-  2011: "As in 2022: misses above the peak lie upstream in South Brisbane, and the low CBD pockets cut off from the river filled through the drains.",
-  1974: "The 1974 river stayed high for about a day; this run stops 1.5 hours after the peak, so some low ground is still filling. Misses above the peak are upstream, where the river ran higher than at the gauge.",
+  2022: "The river is held higher upstream, as the flood study's gauges show, which reaches most of the ground Council mapped wet in South Brisbane. Most misses left are low CBD pockets around Margaret, Albert and Alice Streets, cut off from the river; they filled through the drains, which the model doesn't have.",
+  2011: "As in 2022, the misses left are mostly low CBD pockets that filled through the drains. Some reachable ground is still filling when the test run stops, 1.5 hours after the peak.",
+  1974: "The 1974 river stayed high for about a day, so a short run leaves low ground still filling. Some of Council's 1974 extent sits above the river's peak, spread across the tile; the map was drawn from records of the time, on ground that has changed since.",
 };
 
 let year = 0, tracker = null, lastTime = 0, reach = new Map(), tubs = new Map(), forFloods = null;
@@ -68,7 +69,7 @@ export function drawScorecard() {
     $("sBar").querySelector("." + k).style.flexGrow = String(v);
     $("s_" + k).textContent = ha(v);
   }
-  $("sBar").setAttribute("aria-label", `Of ${ha(s.mapped)} Council mapped: ${ha(s.hits)} wet in the model, ${ha(s.missAbove)} above the gauge peak, ${ha(s.missCutOff)} cut off from the river, ${ha(s.missReachable)} not reached yet`);
+  $("sBar").setAttribute("aria-label", `Of ${ha(s.mapped)} Council mapped: ${ha(s.hits)} wet in the model, ${ha(s.missAbove)} above the river's peak beside it, ${ha(s.missCutOff)} cut off from the river, ${ha(s.missReachable)} not reached yet`);
   $("sMapped").textContent = ha(s.mapped);
   $("sFalse").textContent = ha(s.falseAlarms);
   const off = Math.abs(S.target - ev.peak) > 0.05 ? ` Your river is set to ${S.target.toFixed(2)} m, not this event's ${ev.peak.toFixed(2)} m.` : "";

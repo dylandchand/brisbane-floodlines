@@ -30,20 +30,21 @@ Each preset runs twice: once free-running, and once driven frame by frame the wa
 
 ## How well it matches Council's maps
 
-Each CBD preset raises the river to that event's City gauge peak and runs until 1.5 hours after it. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the peak that connects to the river.
+Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)), and runs until 1.5 hours after it. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
 
-| Event | Council mapped (ha) | Model CSI | Bathtub CSI | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
-|---|---|---|---|---|---|---|---|---|
-| Feb 2022 | 30.8 | 0.50 | 0.51 | 15.6 | 9.8 | 5.2 | 0.2 | 0.4 |
-| Jan 2011 | 44.0 | 0.45 | 0.46 | 20.5 | 9.8 | 13.4 | 0.3 | 1.2 |
-| Jan 1974 | 72.3 | 0.60 | 0.67 | 47.3 | 18.5 | 0.8 | 5.7 | 6.0 |
+| Event | Council mapped (ha) | Model CSI | Bathtub CSI | Flat river: model CSI | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
+|---|---|---|---|---|---|---|---|---|---|
+| Feb 2022 | 30.8 | 0.60 | 0.62 | 0.50 | 19.0 | 2.6 | 8.8 | 0.5 | 0.6 |
+| Jan 2011 | 44.0 | 0.61 | 0.71 | 0.45 | 28.5 | 1.8 | 8.7 | 5.0 | 2.3 |
+| Jan 1974 | 72.3 | 0.71 | 0.72 | 0.60 | 56.0 | 13.1 | 1.1 | 2.1 | 6.4 |
 
-CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1.
+CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1. "Flat river" is the same model with the river held at the gauge level across the tile, as it was before the slope.
 
-- **The dynamic model doesn't beat the bathtub.** For a slow river rise, the level sets the extent.
+- **The slope lifts every event by 0.10 to 0.16**, mostly by reaching South Brisbane, upstream of the gauge.
+- **The dynamic model doesn't beat the bathtub.** For a slow river rise, the level sets the extent. In 2011, 5 ha are still filling when the run stops.
 - **It rarely floods ground Council kept dry.**
-- **Most misses sit above the gauge peak**, in South Brisbane, upstream of the City gauge, where the real river ran higher than the level river this model holds.
-- **The rest are cut off**: low CBD pockets with no surface path to the river, which filled through the stormwater drains. The model has no drains.
+- **Most misses left in 2022 and 2011 are cut off**: low CBD pockets with no surface path to the river, which filled through the stormwater drains. The model has no drains.
+- **In 1974, 13 ha of Council's extent sit above the river's peak**, spread across the tile. The model can't explain them; the 1974 map was drawn from records of the time, on ground that has changed since.
 
 In the page, the panel's "Council's flood map" row draws the chosen map's outline and scores the run you are watching.
 
@@ -55,12 +56,24 @@ The model is the **local-inertial** form of the shallow-water equations (Bates, 
 - **Flow.** `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, with Manning's n = 0.035 everywhere. On the CBD, face flows are lightly smoothed (θ = 0.7, de Almeida and others, 2012) to keep the cells beside the held river steady.
 - **Continuity.** Depth changes by the net flow across each cell's edges, plus rain.
 - **Time step.** `dt = min(3 s, C·Δx / √(g·h_max))`, with C = 0.7 (0.6 on the CBD). Steps are never cut short to fit an animation frame, because mixing long and short steps makes this explicit scheme unstable. Leftover time carries into the next frame.
-- **Boundaries.** On the CBD, the river's own cells are held at the level you set, which moves toward your setting at 1.5 m per hour, and land at the tile edge is a wall. On the sample and on dropped tiles, every edge cell is held at the level.
+- **Boundaries.** On the CBD, the river's own cells are held at the level you set for the City gauge, which moves toward your setting at 1.5 m per hour, and land at the tile edge is a wall. In a flood the held river slopes: higher upstream of the gauge, lower downstream (see below). The river's own flow isn't modelled, so faces between two river cells carry none. On the sample and on dropped tiles, every edge cell is held at the level.
 - **Buildings.** Each CBD footprint the 5 m grid resolves is a solid wall. A building counts as wet when water deeper than 15 cm reaches the ring of cells around it.
 
 ### The CBD tile
 
 `npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
+
+### The river's slope
+
+A flood runs downhill, so the river stands higher in South Brisbane than at the City gauge. The held river follows the gradient between gauges in the Brisbane River Catchment Flood Study (Milestone Report 3, BMT WBM 2015, Table 3-4), not anything fitted to Council's maps:
+
+| Event | City gauge (m AHD) | Rise upstream, to Highgate Hill (m/km) | Fall downstream, to Breakfast Creek (m/km) |
+|---|---|---|---|
+| Jan 2013 | 2.32 | 0.048 (modelled) | 0.028 (recorded) |
+| Jan 2011 | 4.46 | 0.351 (modelled) | 0.270 (recorded) |
+| Jan 1974 | 5.45 | 0.356 (recorded) | 0.344 (modelled) |
+
+Each slope uses gauge records at both ends where there are two, and the study's modelled levels at both ends otherwise. The slope is read off this table at the current City level (flat at a 1.2 m high tide, held at the 1974 slope above it), so 2022, which the study predates, falls between 2013 and 2011. Distance along the river is measured on the OpenStreetMap centreline, placed using the study's bridge distances (AMTD); the City gauge sits at 22.73 km. At the 2011 peak the tile's west edge, 3.3 km upstream, is held 1.2 m above the gauge.
 
 ### Bring in your own terrain
 
@@ -99,7 +112,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 ## Limits
 
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
-- On the CBD the river is held flat at the City gauge level across the tile. In 2011 and 2022 it ran higher upstream, so the model misses ground in South Brisbane. The river isn't routed from the catchment and dams, and the tide doesn't move.
+- On the CBD the river's surface is held, not routed from the catchment and dams. Its slope is a straight line between gauges; the real profile steps at bends and rock ledges. 2022's slope is interpolated, because the flood study predates it. The tide doesn't move.
 - Runs stop 1.5 hours after the peak. Real floods stayed high far longer (1974 for about a day).
 - No stormwater pipes, backflow valves, flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
 - Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated. Water passes under every bridge.
@@ -114,12 +127,11 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 ## Roadmap
 
-1. A sloped river surface from a published flood profile, so the river can run higher upstream.
-2. Council's stormwater network, so drains can fill the cut-off pockets.
-3. Building heights from the classified LiDAR point cloud.
-4. A flux limiter for mass conservation, and a volume balance in the page.
-5. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-6. A shareable view link, and a slow-motion replay of the flood front.
+1. Council's stormwater network, so drains can fill the cut-off pockets.
+2. Building heights from the classified LiDAR point cloud.
+3. A flux limiter for mass conservation, and a volume balance in the page.
+4. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
+5. A shareable view link, and a slow-motion replay of the flood front.
 
 ## Data and licences
 
@@ -127,5 +139,6 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0. The CBD files derived from them (`public/data/cbd/`) are shared under the ODbL; see [their licence note](public/data/cbd/LICENCE.md).
 - Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
+- River slope and bridge distances: Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015).
 
 The code is under the [MIT licence](LICENSE).

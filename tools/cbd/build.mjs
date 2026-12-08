@@ -4,7 +4,7 @@
 //   buildings.json  footprints in local metres (x east from the west edge, y south from the north edge) with
 //                   height, base (m AHD), height source and name
 //   features.json   bridges (decks that water passes under) and mapped trees
-//   meta.json       area, grid, layout of grid.bin, sources and licences
+//   meta.json       area, grid, layout of grid.bin, river centreline with AMTD, sources and licences
 // Also writes data-raw/cbd/preview.png, a plan view for checking the result by eye.
 import fs from "fs";
 import { AREA, NX, NY, toLocal } from "./area.mjs";
@@ -241,13 +241,65 @@ fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
 const trees = osm.trees.map(([lon, lat]) => toLocal(lon, lat).map(r1)).filter(([x, y]) => x > 0 && y > 0 && x < W1 && y < H1);
 fs.writeFileSync(new URL("features.json", OUT), JSON.stringify({ bridges, trees }));
 
+
+// ---- River centreline and river distance (AMTD) ----
+// The Brisbane River's OSM ways, chained in flow order and measured along the line. AMTD (adopted middle
+// thread distance: km upstream of the mouth) is anchored to the bridge AMTDs printed in the Brisbane River
+// Catchment Flood Study (Milestone Report 3, BMT WBM 2015, structure sheets), by the mean offset where each
+// bridge crosses the line. The model uses it to slope the held river (src/sim/terrain.js).
+const AMTD_BRIDGES = { "Bradfield Highway": 21.74, "Pacific Motorway": 24.09, "Goodwill Bridge": 24.26, "Kurilpa Bridge": 25.705, "William Jolly Bridge": 26.035 };
+const GAUGE = toLocal(153.0330, -27.4710);   // Brisbane City gauge 540198, Thornton Street ferry, Kangaroo Point
+const river = (() => {
+  const parts = [...osm.ways.values()].filter(w => w.tags.waterway === "river" && w.tags.name === "Brisbane River")
+    .map(w => wayCoords(osm, w)).filter(Boolean).map(c => c.map(([lon, lat]) => toLocal(lon, lat)));
+  const key = p => p[0].toFixed(1) + "," + p[1].toFixed(1);
+  let line = parts.shift();
+  for (let k; parts.length && (k = parts.findIndex(w => key(w[0]) === key(line[line.length - 1]) || key(w[w.length - 1]) === key(line[0]))) >= 0;) {
+    const w = parts.splice(k, 1)[0];
+    line = key(w[0]) === key(line[line.length - 1]) ? line.concat(w.slice(1)) : w.concat(line.slice(1));
+  }
+  const s = [0];
+  for (let i = 1; i < line.length; i++) s.push(s[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
+  // Where a polyline (flat x,y list) first crosses the river line: distance along the line, or null.
+  const cross = pts => {
+    for (let a = 2; a < pts.length; a += 2) for (let i = 1; i < line.length; i++) {
+      const [px, py] = [pts[a - 2], pts[a - 1]], [qx, qy] = [pts[a], pts[a + 1]], [ax, ay] = line[i - 1], [bx, by] = line[i];
+      const d = (qx - px) * (by - ay) - (qy - py) * (bx - ax);
+      if (!d) continue;
+      const t = ((ax - px) * (by - ay) - (ay - py) * (bx - ax)) / d, u = ((ax - px) * (qy - py) - (ay - py) * (qx - px)) / d;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return s[i - 1] + u * (s[i] - s[i - 1]);
+    }
+    return null;
+  };
+  const nearest = ([x, y]) => {
+    let best = [Infinity, 0];
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = line[i - 1], dx = line[i][0] - ax, dy = line[i][1] - ay, L2 = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(x - ax - t * dx, y - ay - t * dy);
+      if (d < best[0]) best = [d, s[i - 1] + t * (s[i] - s[i - 1])];
+    }
+    return best[1];
+  };
+  const fits = [];
+  for (const [name, amtd] of Object.entries(AMTD_BRIDGES)) {
+    const at = bridges.filter(b => b.name === name).map(b => cross(b.pts)).find(v => v != null);
+    if (at != null) fits.push([name, amtd, at]);
+  }
+  const a0 = fits.reduce((m, [, amtd, at]) => m + amtd + at / 1000, 0) / fits.length;
+  for (const [name, amtd, at] of fits) log(`river: ${name} AMTD ${amtd} in the report, ${(a0 - at / 1000).toFixed(3)} on the OSM line`);
+  const gauge = +(a0 - nearest(GAUGE) / 1000).toFixed(3);
+  log(`river: ${line.length} points, City gauge at AMTD ${gauge} km`);
+  return { pts: line.flatMap(p => p.map(r1)), amtd: s.map(v => +(a0 - v / 1000).toFixed(4)), gauge,
+    source: "OpenStreetMap centreline; AMTD anchored to bridge AMTDs in the Brisbane River Catchment Flood Study, Milestone Report 3 (BMT WBM 2015)" };
+})();
+
 const src = {}; for (const b of keep) src[b.src] = (src[b.src] || 0) + 1;
 const meta = {
   name: "Brisbane CBD", built: new Date().toISOString().slice(0, 10),
   crs: "EPSG:7856 (GDA2020 / MGA zone 56)", origin: { east: AREA.E0, north: AREA.N0 + AREA.H }, width: AREA.W, height: AREA.H,
   NX, NY, DX: R, grid: { z: "Int16 cm AHD", kind: "Uint8", floods: "Uint8 bits", order: "z, kind, floods; rows from north" },
   kinds: KIND, floods: { 2022: { bit: 1, peak: 3.85 }, 2011: { bit: 2, peak: 4.46 }, 1974: { bit: 4, peak: 5.45 } },
-  buildings: { count: keep.length, sources: src },
+  buildings: { count: keep.length, sources: src }, river,
   sources: [
     { what: "Ground", from: "Queensland LiDAR Data - Brisbane 2019 Project, 1 m DEM (2014 SE Queensland project where 2019 shows construction pits)", by: "State of Queensland", licence: "CC BY 4.0" },
     { what: "Buildings, roads, parks, bridges, trees", from: "OpenStreetMap", by: "OpenStreetMap contributors", licence: "ODbL 1.0" },
