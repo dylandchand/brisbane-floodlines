@@ -146,7 +146,8 @@ export function buildHouses(scene) {
       B.fence.add(new THREE.Vector3(c.x, groundAt(c.x, c.z) - 0.1, c.z), th, v(0.08, 1.9, fz + 13), FENCES.steel);
     }
 
-    occupied.push({ x: L.x, z: L.z, cs, sn, hw: w / 2 + 3, hd: d / 2 + 2.5, dx, front: L.front });
+    // hw/hd pad the lot for tree placement; bw/bd are the walls themselves, for walk-mode collision.
+    occupied.push({ x: L.x, z: L.z, cs, sn, hw: w / 2 + 3, hd: d / 2 + 2.5, bw: w / 2 + 0.4, bd: d / 2 + 0.4, dx, front: L.front });
   }
 
   const meshes = Object.fromEntries(Object.entries(B).map(([k, b]) => [k, b.build(k !== "drive", true)]));

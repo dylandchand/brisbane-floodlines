@@ -10,6 +10,8 @@ export const params = new URLSearchParams(location.search);
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
 export let renderer, controls, pipeline, quality;
+// orbit: false while walking, so OrbitControls stops steering the camera (walk.js does instead).
+export const view = { orbit: true };
 
 // Quality tier: "high" on desktop, "low" on phones or when asked with ?quality=low.
 function pickQuality() {
@@ -70,7 +72,7 @@ export const backendName = () => (renderer.backend.isWebGPUBackend ? "WebGPU" : 
 // Frame timing for the on-screen readout.
 let frames = 0, acc = 0, fps = 0;
 export function render(dt) {
-  controls.update();
+  if (view.orbit) controls.update();
   pipeline.render();
   frames++; acc += dt;
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }

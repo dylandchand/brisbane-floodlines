@@ -25,7 +25,7 @@ function closeDrawer() {
 }
 
 // ---------- panel fold ----------
-function setFold(folded) {
+export function setFold(folded) {
   $("panel").classList.toggle("folded", folded);
   $("foldBtn").setAttribute("aria-expanded", String(!folded));
   $("foldBtn").setAttribute("aria-label", folded ? "Show controls" : "Hide controls");

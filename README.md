@@ -2,6 +2,8 @@
 
 A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D river suburb. You can raise the river, add rain, build a levee, and watch where the water goes, one street at a time. You can also drop in a LiDAR elevation tile to flood real terrain.
 
+Press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet.
+
 It is a teaching and exploration tool, **not a flood map**. See [Limits](#limits).
 
 ## Run it
@@ -57,6 +59,8 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
 | `src/ui/panels.js` | Model controls, readouts and tools |
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
+| `src/camera/walk.js` | Walk mode: first-person movement, wading, swimming, house collision |
+| `src/ui/walkhud.js` | Walk mode furniture: depth and hazard gauge, mini-map, touch stick |
 | `src/main.js` | Startup and the frame loop |
 | `tests/solver-test.mjs` | Headless solver test (Node) |
 
@@ -70,6 +74,8 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
 - 6 m cells smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
+- Walk mode reads depth and speed blended from the nearest 6 m cells, not the current at one spot. House walls stop you; fences, trees and cars don't.
+- The walk gauge's hazard classes (H1–H6) follow Australian Rainfall and Runoff (Smith and others, 2014). They describe the water, not whether a person would be safe in it. Never walk or drive into floodwater.
 - The model has not yet been checked against a real recorded flood. That comparison is the next step.
 
 ## Roadmap

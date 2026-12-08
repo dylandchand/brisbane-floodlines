@@ -9,7 +9,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
-- Visual overhaul in progress on branch `visual-overhaul` (plan: Phases 0–5, below). Phases 0, 1 and 2 are done (Vite, worker, WebGPU renderer, diorama world, water), plus the full-screen map layout pulled forward from Phase 5. Next is Phase 3 (walk mode).
+- Visual overhaul in progress on branch `visual-overhaul` (plan: Phases 0–5, below). Phases 0–3 are done (Vite, worker, WebGPU renderer, diorama world, water, walk mode), plus the full-screen map layout pulled forward from Phase 5. Next is Phase 4 (guided tour).
 
 Last test run (1.5–4 simulated hours each, 160×160 cells at 6 m, about 0.3–1 ms per step, no NaNs; the frame-paced runs give identical numbers):
 
@@ -25,7 +25,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 
 ## How the site is built
 
-`index.html` is laid out like a web map: the 3D view (`#view`) fills the window and everything else floats over it as cards. Brand card with the menu button (top left), scenario chips (top), the simulation panel (left; a bottom sheet on phones, folding to the clock and figures), the legend (top right, moved into the panel below 1180 px), the tools bar with the levee crest control (bottom centre), compass and zoom (bottom right), and an attribution line (terrain note, renderer and fps, "About and limits"). The write-up ("how it works", "bring in your own street" with the DEM drop zone, limits) lives in a side drawer opened from the menu. A DEM can also be dropped anywhere on the page. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
+`index.html` is laid out like a web map: the 3D view (`#view`) fills the window and everything else floats over it as cards. Brand card with the menu button (top left), scenario chips (top), the simulation panel (left; a bottom sheet on phones, folding to the clock and figures), the legend (top right, moved into the panel below 1180 px), the tools bar with the levee crest control (bottom centre), the walk button, compass and zoom (bottom right), and an attribution line (terrain note, renderer and fps, "About and limits"). The write-up ("how it works", "bring in your own street" with the DEM drop zone, limits) lives in a side drawer opened from the menu. A DEM can also be dropped anywhere on the page. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
 
 | Module | Role | DOM? |
 |---|---|---|
@@ -45,7 +45,9 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/water/surface.js` | Water grid at 2× resolution lifted on the GPU from the field; two materials: realistic (silty floodwater, flow-map ripples, foam, rain rings) and depth map (true cells in legend bands) | yes |
 | `src/water/rain.js` | GPU rain streaks in a camera-following box; sets `uRain` for the water's rings | yes |
 | `src/ui/panels.js` | Model controls, readouts, sparkline, tools, `loadFile`, `showSample`; page state in `app` | yes |
+| `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk`, WASD + Shift, wading drag, swimming drift, collision with house boxes (`occupied` in houses.js), eyes 1.65 m up | yes |
 | `src/ui/hud.js` | Map furniture: drawer, panel fold, legend placement, zoom, compass (resets the view), drop-anywhere | yes |
+| `src/ui/walkhud.js` | Walk button and placing, drag-to-look, depth gauge with ARR hazard class, mini-map (click to jump), touch stick | yes |
 | `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
 
 - Libraries: three.js r187 from npm (`three/webgpu`, `three/tsl`, `three/addons/...`), bundled by Vite. geotiff.js 2.1.3 is still loaded lazily from jsdelivr `dist-browser/geotiff.js` (global `GeoTIFF`) only when a .tif is dropped.
@@ -53,7 +55,8 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 - Quality tiers: `high` on desktop, `low` on phones (coarse pointer, small screen) or `?quality=low`. Low skips GTAO, halves the shadow map and thins the trees.
 - Lighting notes (r187 WebGPU): keep `sun.shadow.bias` at 0, because even −0.0004 erased every tree and house shadow; `normalBias` 0.5 handles acne. `PCFSoftShadowMap` doesn't exist in WebGPU; use `PCFShadowMap` + `shadow.radius`. Use `pmrem.fromScene` (the async form is deprecated). Keep the fill (hemisphere + environment) low on clear days or shadows vanish; `setWeather` raises it with rain.
 - TSL / WGSL gotchas: `smoothstep(lo, hi, x)` is undefined in WGSL when lo ≥ hi (it produced speckled garbage on the water), so write falling edges as `smoothstep(lo, hi, x).oneMinus()`. Water colours are sRGB hex but light in linear space, so dark browns go nearly black and the sky reflection turns them grey; keep the floodwater around `#907e56`. The scene pass writes an `aoMask` MRT target (1 by default); see-through effects such as rain write 0 via `material.mrtNode`, because GTAO paints thin geometry in front of far ground dark. Custom quads need `side: DoubleSide` unless their winding is checked.
-- Browser checks: a hidden Browser pane runs the page as a background tab (a few fps, slow sim). Show the pane before judging speed or waiting for a flood to build.
+- Browser checks: a hidden Browser pane runs the page as a background tab (a few fps, slow sim). Show the pane before judging speed or waiting for a flood to build. Even when shown, the page is throttled between tool calls and during long `javascript_exec` awaits, so simulated time runs far behind the panel's "× real time" figure and screenshots can show a stale frame; trust the panel's figure, not the elapsed time.
+- Walk mode: `engine.view.orbit = false` stops OrbitControls driving the camera. Entering forces true scale (restored on exit), folds the panel, hides the chips, tools and legend (`body.walking`), turns off the magenta wet roofs (`world.setRoofFlags`) and lowers water specular (`uWalk`), because at eye level the grazing sky reflection washes the silt out. A world rebuild (`world.rebuilds` "before") ends walk mode.
 - Keep `solver.js` and `terrain.js` free of DOM and three.js so the test and the worker can import them. `summary()` drives both the panel figures and the test, so they can't drift apart.
 - State lives in the object `S`: `NX, NY, DX, z, z0, h, qx, qy, kind, houses, proc, stage, target, rain (m/s), time, hmax, edgeUp, levKind, debt`.
 - In the view, house cells are drawn at ground level (`z − HOUSE_H`) with a procedural house on top. The model still sees the raised block. Roofs turn magenta when the house has water at the door. Height exaggeration (`W.vex`) stretches terrain and water only; houses, trees and cars keep their true size.
@@ -92,7 +95,7 @@ Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided t
 0. Done: Vite, sim worker, WebGPU renderer with WebGL 2 fallback.
 1. Done: diorama world (sky, sun and shadows, GTAO, splat ground, procedural houses, trees, cars, street lights).
 2. Done: water (field texture, smoothed GPU surface, silty floodwater with flow ripples, foam, sky reflection, rain streaks and rings, Depth map toggle showing the true cells).
-3. Walk mode: first person, collision from `S.kind`, wading, depth at your feet, mini-map, touch controls.
+3. Done: walk mode (first person, house collision, wading and swimming, depth and hazard gauge, mini-map, touch stick).
 4. Guided tour: stations, narrative cards, camera splines, a scripted 2022 time-lapse.
 5. UI and polish: full-bleed map layout (done early, 8 Dec 2026), quality tiers by frame time, tilt-shift, optional audio, refreshed "how it works" and limits.
 

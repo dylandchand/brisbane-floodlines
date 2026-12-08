@@ -6,6 +6,7 @@ import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
 import { app, initUI, readouts, sampleProbe, applyPaint } from "./ui/panels.js";
 import { initHud, updateHud } from "./ui/hud.js";
+import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
@@ -14,6 +15,7 @@ try {
   initSky();
   initUI();
   initHud();
+  initWalkHud();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -41,6 +43,7 @@ function frame(now) {
   last = now;
   applyPaint();
   if (app.playing && fdt > 0) sim.tick(app.speed * fdt);
+  updateWalkHud(fdt);
   world.updateRain();
   render(fdt);
   updateHud();

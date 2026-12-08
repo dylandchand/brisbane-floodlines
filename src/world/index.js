@@ -46,7 +46,11 @@ export function frame() {
   fitSky(span, new THREE.Vector3(0, 0, 0));
 }
 
+// Fires "before" each rebuild (a DEM dropped, back to the sample) so walk mode can step out first.
+export const rebuilds = new EventTarget();
+
 export function buildWorld(probe) {
+  rebuilds.dispatchEvent(new Event("before"));
   ground = buildGround(scene);
   buildHouses(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
@@ -55,7 +59,7 @@ export function buildWorld(probe) {
   if (!pin) { pin = makePin(); scene.add(pin); }
   frame();
   placePin(probe);
-  paintRoofs();
+  paintRoofs(roofFlags);
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -68,17 +72,23 @@ export function setVex(v, probe) {
   buildProps(scene, quality === "low" ? 0.45 : 1);
   paintWater();
   placePin(probe);
-  paintRoofs();
+  paintRoofs(roofFlags);
 }
 
 export function updateWater() { paintWater(); }
-export function updateHouses() { paintRoofs(); }
+export function updateHouses() { paintRoofs(roofFlags); }
+// Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
+let roofFlags = true;
+export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); }
 export { setWaterMode, updateRain };
 
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;
   pin.position.set(cellX(probe.i), (groundCell(c) + S.h[c]) * W.vex, cellZ(probe.j));
 }
+
+// Ground point under a pointer event (world coordinates), or null.
+export function pointAtPointer(e) { return pick(e, [ground])?.point || null; }
 
 // Grid cell under a pointer event, or null.
 export function cellAtPointer(e) {

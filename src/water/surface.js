@@ -16,6 +16,7 @@ import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField } from "./field.js";
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
+export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the silt out
 const uVex = uniform(1);
 let mesh, mats = {}, mode = "real";
 
@@ -77,7 +78,7 @@ function realistic(tex) {
   const foam = clamp(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), 0, 1);
   m.colorNode = mix(col, color("#ece6d4"), foam);
   m.roughnessNode = mix(float(0.07), float(0.55), foam);
-  m.specularIntensityNode = float(0.9);
+  m.specularIntensityNode = mix(float(0.9), float(0.45), uWalk);
   const fade = smoothstep(0.003, 0.03, h);
   m.opacityNode = max(mix(float(0.25), float(0.95), smoothstep(0, 0.35, h)), foam).mul(fade);   // a film of water reads as a wet sheen; silty water is opaque by 35 cm
   m.envMapIntensity = 1.1;                // water mirrors the sky far more than lawn does

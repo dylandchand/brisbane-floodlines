@@ -103,6 +103,9 @@
   </div>
 
   <div class="mapctl">
+    <button class="card icon walkbtn" id="walkBtn" aria-label="Walk at street level: pick a spot to stand" aria-pressed="false" title="Walk at street level">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>
+    </button>
     <button class="card icon compass" id="compass" aria-label="Reset the view">
       <svg viewBox="0 0 24 24" aria-hidden="true"><g id="needle"><path class="n" d="M12 3l3.5 9h-7z"/><path class="s" d="M12 21l-3.5-9h7z"/></g></svg>
     </button>
@@ -110,6 +113,28 @@
       <button class="icon" id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button class="icon" id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
     </div>
+  </div>
+
+  <div class="walkui" id="walkUi" hidden>
+    <div class="card gauge" aria-live="polite">
+      <svg class="person" viewBox="0 0 40 100" aria-hidden="true">
+        <g class="fig"><circle cx="20" cy="19" r="6.5"/><rect x="13" y="28" width="14" height="30" rx="3"/><rect x="13.5" y="56" width="5.5" height="44" rx="2"/><rect x="21" y="56" width="5.5" height="44" rx="2"/><rect x="8" y="29" width="4.5" height="27" rx="2"/><rect x="27.5" y="29" width="4.5" height="27" rx="2"/></g>
+        <rect id="gWater" class="wl" x="0" y="100" width="40" height="0"/>
+        <line id="gLine" class="wline" x1="0" x2="40" y1="100" y2="100"/>
+      </svg>
+      <div class="gtext">
+        <span class="lab">At your feet</span>
+        <b id="gDepth">Dry</b>
+        <span id="gFlow" class="small"></span>
+        <span class="haz" id="gHaz" hidden></span>
+      </div>
+      <button class="btn" id="walkExit">Back to map</button>
+    </div>
+    <div class="card mini">
+      <canvas id="mini" aria-label="Mini-map: your position and the flood. Click to jump there."></canvas>
+    </div>
+    <div class="stick" id="stick" aria-hidden="true"><i id="stickKnob"></i></div>
+    <p class="pill walkhint">WASD or arrow keys to walk<span class="sep" aria-hidden="true">·</span>Shift to run<span class="sep" aria-hidden="true">·</span>drag to look<span class="sep" aria-hidden="true">·</span>Esc to leave</p>
   </div>
 
   <div class="pill status" id="status" aria-live="polite"></div>
@@ -150,7 +175,7 @@
     <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
     <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code>. The page runs as many steps as fit in 12 ms per frame and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
     <li><b>Sources</b><span>The river level is held at the tile's edges and rises toward your target at 1.5 m per hour. Rain lands on every cell. Water reaching an edge leaves the tile.</span></li>
-    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own 6 m cells instead. The solver runs in a background worker so drawing never waits for it.</span></li>
+    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available): the ground painted from the model's cells and a drawn house on each of the model's house blocks. In the model, houses are raised blocks, so water flows around them. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own 6 m cells instead. The solver runs in a background worker so drawing never waits for it. Walk mode puts you in the street at eye height, reading depth and flow from the same cells.</span></li>
   </ol>
 </div>
 </section>
@@ -189,6 +214,8 @@
         <li>Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's 6 m cells and do not change how water flows.</li>
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
         <li>6 m cells smooth away kerbs and gutters, and very shallow cells are clamped at zero, so volume is not perfectly conserved.</li>
+        <li>In walk mode, depth and speed at your feet are blended from the nearest 6 m cells: an average over the cell, not the current at one spot. House walls stop you; fences, trees and cars don't. Swimming drift is a rough nudge along the modelled flow, not a model of a person in water.</li>
+        <li>The walk gauge's hazard classes (H1–H6) are the Australian Rainfall and Runoff guideline (Smith and others, 2014), from depth, speed and the two multiplied. They describe the water, not whether you would be safe in it. Never walk or drive into floodwater.</li>
       </ul>
     </div>
     <div>
