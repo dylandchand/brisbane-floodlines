@@ -1,0 +1,110 @@
+// Map furniture around the model controls, in the manner of a web map: the about drawer, the folding panel
+// (a bottom sheet on phones), the legend's home, zoom buttons, a compass that resets the view, and dropping
+// an elevation file anywhere on the page.
+import { camera, controls } from "../render/engine.js";
+import * as world from "../world/index.js";
+import { loadFile, showSample } from "./panels.js";
+
+const $ = id => document.getElementById(id);
+const narrow = matchMedia("(max-width: 1180px)"), phone = matchMedia("(max-width: 720px)");
+
+// ---------- drawer ----------
+let lastFocus = null;
+function openDrawer(hash) {
+  lastFocus = document.activeElement;
+  $("drawer").hidden = $("scrim").hidden = false;
+  $("menuBtn").setAttribute("aria-expanded", "true");
+  if (hash) document.querySelector(hash)?.scrollIntoView({ block: "start" });
+  $("drawerClose").focus();
+}
+function closeDrawer() {
+  if ($("drawer").hidden) return;
+  $("drawer").hidden = $("scrim").hidden = true;
+  $("menuBtn").setAttribute("aria-expanded", "false");
+  lastFocus?.focus();
+}
+
+// ---------- panel fold ----------
+function setFold(folded) {
+  $("panel").classList.toggle("folded", folded);
+  $("foldBtn").setAttribute("aria-expanded", String(!folded));
+  $("foldBtn").setAttribute("aria-label", folded ? "Show controls" : "Hide controls");
+}
+
+// The legend sits on the map when there's room, otherwise inside the panel.
+function placeLegend() { $(narrow.matches ? "legSlotPanel" : "legSlotMap").append($("legend")); }
+
+// ---------- zoom ----------
+let zoomAnim = 0;
+function zoom(factor) {
+  cancelAnimationFrame(zoomAnim);
+  const t = controls.target, off = camera.position.clone().sub(t), d0 = off.length();
+  const d1 = Math.min(controls.maxDistance, Math.max(controls.minDistance, d0 * factor));
+  off.normalize();
+  const start = performance.now();
+  const step = now => {
+    const k = Math.min(1, (now - start) / 260), e = 1 - (1 - k) ** 3;
+    camera.position.copy(t).addScaledVector(off, d0 + (d1 - d0) * e);
+    if (k < 1) zoomAnim = requestAnimationFrame(step);
+  };
+  zoomAnim = requestAnimationFrame(step);
+}
+
+// ---------- file drop anywhere ----------
+async function load(f) { if (await loadFile(f)) closeDrawer(); }
+
+function wireDrop() {
+  let depth = 0;
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
+  addEventListener("dragenter", e => { if (hasFiles(e)) { depth++; $("veil").hidden = false; } });
+  addEventListener("dragleave", e => { if (hasFiles(e) && --depth <= 0) { depth = 0; $("veil").hidden = true; } });
+  addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+  addEventListener("drop", e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); depth = 0; $("veil").hidden = true; $("drop").classList.remove("over");
+    const f = e.dataTransfer.files[0];
+    if (f) load(f);
+  });
+  const drop = $("drop");
+  drop.addEventListener("dragover", () => drop.classList.add("over"));
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  $("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) load(f); });
+  $("backSample").addEventListener("click", () => { showSample(); closeDrawer(); });
+}
+
+export function initHud() {
+  $("menuBtn").addEventListener("click", () => openDrawer());
+  $("aboutLink").addEventListener("click", () => openDrawer("#lim"));
+  $("drawerClose").addEventListener("click", closeDrawer);
+  $("scrim").addEventListener("click", closeDrawer);
+  addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+  for (const a of document.querySelectorAll(".drawer-nav a")) a.addEventListener("click", e => {
+    e.preventDefault();
+    document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+
+  $("foldBtn").addEventListener("click", () => setFold(!$("panel").classList.contains("folded")));
+  setFold(phone.matches);                       // phones start with the map in view
+  phone.addEventListener("change", e => setFold(e.matches));
+
+  placeLegend();
+  narrow.addEventListener("change", placeLegend);
+
+  // On phones the tools and compass float just above the bottom sheet, wherever its edge is.
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty("--sheet-h", phone.matches ? $("panel").offsetHeight + "px" : "0px");
+  }).observe($("panel"));
+
+  $("zoomIn").addEventListener("click", () => zoom(0.7));
+  $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));
+  $("compass").addEventListener("click", () => world.frame());
+
+  wireDrop();
+}
+
+// Once a frame: turn the compass needle so it points to map north (−z).
+let lastAz = NaN;
+export function updateHud() {
+  const az = Math.round(controls.getAzimuthalAngle() * 573) / 10;   // degrees, to a tenth
+  if (az !== lastAz) { lastAz = az; $("needle").style.transform = `rotate(${az}deg)`; }
+}

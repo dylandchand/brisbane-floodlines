@@ -1,4 +1,5 @@
-// Page controls and readouts: presets, sliders, playback, tools, probe and sparkline, DEM drop zone.
+// Model controls and readouts: presets, sliders, playback, tools, probe and sparkline, loading terrain.
+// The map furniture around them (drawer, sheet, zoom, compass, file drop) lives in hud.js.
 // Model edits go through the worker client (sim); drawing goes through the world facade.
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
@@ -92,7 +93,7 @@ function setRain(v) { sim.setRain(v / 3.6e6); $("rain").value = v; $("rainO").te
 function reset() { sim.reset(); resetSamples(); world.updateWater(); world.placePin(app.probe); readouts(); }
 
 const HINT = { look: "Drag to orbit, scroll or pinch to zoom", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe" };
-function pressOnly(group, btn) { for (const x of group.children) x.setAttribute("aria-pressed", x === btn); }
+function pressOnly(group, btn) { for (const x of group.querySelectorAll("button")) x.setAttribute("aria-pressed", x === btn); }
 
 function wireControls() {
   $("presets").addEventListener("click", e => {
@@ -114,6 +115,7 @@ function wireControls() {
     const b = e.target.closest("button"); if (!b) return;
     app.tool = b.dataset.t; pressOnly($("tools"), b);
     controls.enabled = app.tool !== "levee";
+    $("crestBox").hidden = app.tool !== "levee";
     $("hint").textContent = HINT[app.tool];
   });
 
@@ -151,7 +153,7 @@ export function applyPaint() {
 // ---------- DEM import ----------
 const status = t => { $("status").textContent = t; };
 
-async function loadFile(f) {
+export async function loadFile(f) {
   try {
     status("Reading " + f.name + "…");
     const g = resample(await readDem(f, status));
@@ -167,13 +169,14 @@ async function loadFile(f) {
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
     status("Loaded. Raise the water level or add rain.");
     setTimeout(() => status(""), 5000);
-    $("view").scrollIntoView({ behavior: "smooth", block: "center" });
+    return true;
   } catch (err) {
     status("Couldn't load that file: " + err.message + ".");
+    return false;
   }
 }
 
-function showSample() {
+export function showSample() {
   sim.loadSample();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
@@ -181,20 +184,10 @@ function showSample() {
   $("terrainNote").textContent = SAMPLE_NOTE;
 }
 
-function wireDrop() {
-  $("file").addEventListener("change", e => { const f = e.target.files[0]; if (f) loadFile(f); });
-  const drop = $("drop");
-  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); const f = e.dataTransfer.files[0]; if (f) loadFile(f); });
-  $("backSample").addEventListener("click", () => { showSample(); $("view").scrollIntoView({ behavior: "smooth", block: "center" }); });
-}
-
 export function initUI() {
   $("crestO").textContent = "6.0 m AHD";
   $("vexO").textContent = "true scale";
   $("terrainNote").textContent = SAMPLE_NOTE;
   wireControls();
-  wireDrop();
   showSample();
 }

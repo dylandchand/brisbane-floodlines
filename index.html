@@ -11,43 +11,38 @@
 </head>
 <body>
 
-<section class="band" style="padding-bottom:20px">
-<div class="wrap">
-  <div class="hd">
-    <h1>Flood a street</h1>
-    <p>A real shallow-water model runs in this tab. Raise the river, add rain, build a levee, and watch where water goes, one street at a time.</p>
-  </div>
-  <div class="app">
-    <div>
-      <div class="view" id="view"><div class="status" id="status" aria-live="polite"></div><div class="hint" id="hint">Drag to orbit, scroll or pinch to zoom</div><div class="perf" id="perf" aria-hidden="true"></div></div>
-      <div class="leg">
-        <span>Water depth</span>
-        <span class="ramp" role="img" aria-label="Water depth colours from pale blue at 0 m to dark blue at 3 m and deeper">
-          <i style="background:#cfeaf3"></i><i style="background:#8cc6e3"></i><i style="background:#4a97cf"></i><i style="background:#2161a8"></i><i style="background:#0e3770"></i>
-          <small>0</small><small>0.3</small><small>1</small><small>2</small><small>3+ m</small>
-        </span>
-        <span><span class="dotk" style="background:var(--mag)"></span>Depth probe</span>
-        <span><span class="dotk sq" style="background:var(--mag)"></span>House with water at the door</span>
-        <span><span class="dotk sq" style="background:var(--brown)"></span>Levee</span>
-      </div>
-      <p class="note" id="terrainNote"></p>
+<main class="map" id="view" aria-label="3D flood map"></main>
+
+<div class="hud">
+  <header class="card brand">
+    <button class="icon" id="menuBtn" aria-label="About this model" aria-controls="drawer" aria-expanded="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="brand-t">
+      <h1>Flood a street</h1>
+      <p>A real shallow-water model, running live in this tab</p>
     </div>
+  </header>
 
-    <aside class="panel" aria-label="Simulation controls">
+  <nav class="scen" id="presets" aria-label="Scenario"></nav>
+
+  <aside class="card panel" id="panel" aria-label="Simulation">
+    <div class="panel-top">
       <div class="clock"><b id="clk">0:00</b><span>into the event<span class="sep" aria-hidden="true">·</span><span id="rate">paused</span></span></div>
-      <div class="figs">
-        <div class="fg"><b id="fArea">0 ha</b><span>land under water</span></div>
-        <div class="fg hot"><b id="fHouse">0</b><span id="fHouseL">houses with water at the door</span></div>
-        <div class="fg"><b id="fDeep">0 m</b><span>deepest water on land</span></div>
-      </div>
-      <div class="probe"><div><b id="pDepth">0.00 m</b><span>at the probe</span></div><canvas id="spark" aria-label="Depth at the probe over the last three hours"></canvas></div>
+      <button class="icon fold" id="foldBtn" aria-controls="panelBody" aria-expanded="true" aria-label="Hide controls">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
+      </button>
+    </div>
+    <div class="figs">
+      <div class="fg"><b id="fArea">0 ha</b><span>land under water</span></div>
+      <div class="fg hot"><b id="fHouse">0</b><span id="fHouseL">houses with water at the door</span></div>
+      <div class="fg"><b id="fDeep">0 m</b><span>deepest water on land</span></div>
+    </div>
+    <div class="probe"><div><b id="pDepth">0.00 m</b><span>at the probe</span></div><canvas id="spark" aria-label="Depth at the probe over the last three hours"></canvas></div>
 
+    <div class="panel-body" id="panelBody">
       <hr>
-      <div class="grp">
-        <span class="lab">Scenario</span>
-        <div class="chips" id="presets"></div>
-        <p class="small" id="presetNote"></p>
-      </div>
+      <p class="small" id="presetNote"></p>
       <div class="grp">
         <label for="lvl">River level at the tile edge <output id="lvlO"></output></label>
         <input type="range" id="lvl" min="0" max="7" step="0.1" value="3.9">
@@ -65,31 +60,74 @@
         <button class="btn main" id="play">Pause</button>
         <button class="btn" id="reset">Reset water</button>
       </div>
-
       <hr>
-      <div class="grp">
-        <span class="lab">Tool</span>
-        <div class="seg" id="tools"><button data-t="look" aria-pressed="true">Look around</button><button data-t="levee">Build levee</button><button data-t="probe">Move probe</button></div>
-      </div>
-      <div class="grp">
-        <label for="crest">Levee crest <output id="crestO"></output></label>
-        <input type="range" id="crest" min="1" max="12" step="0.5" value="6">
-      </div>
       <div class="grp">
         <label for="vex">Height exaggeration <output id="vexO"></output></label>
         <input type="range" id="vex" min="1" max="4" step="0.5" value="1">
       </div>
-      <div class="row"><button class="btn" id="clrLev">Clear levees</button></div>
-    </aside>
-  </div>
-</div>
-</section>
+      <div id="legSlotPanel"></div>
+    </div>
+  </aside>
 
-<section class="band how">
-<div class="wrap howg">
+  <div id="legSlotMap">
+    <div class="card legend" id="legend">
+      <span class="lab">Water depth</span>
+      <span class="ramp" role="img" aria-label="Water depth colours from pale blue at 0 m to dark blue at 3 m and deeper">
+        <i style="background:#cfeaf3"></i><i style="background:#8cc6e3"></i><i style="background:#4a97cf"></i><i style="background:#2161a8"></i><i style="background:#0e3770"></i>
+        <small>0</small><small>0.3</small><small>1</small><small>2</small><small>3+ m</small>
+      </span>
+      <span class="keys">
+        <span><span class="dotk" style="background:var(--mag)"></span>Depth probe</span>
+        <span><span class="dotk sq" style="background:var(--mag)"></span>House with water at the door</span>
+        <span><span class="dotk sq" style="background:var(--brown)"></span>Levee</span>
+      </span>
+    </div>
+  </div>
+
+  <div class="dock">
+    <div class="pill hint" id="hint" aria-live="polite">Drag to orbit, scroll or pinch to zoom</div>
+    <div class="card tools" role="toolbar" aria-label="Tool">
+      <div class="toolset" id="tools">
+        <button data-t="look" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Look around</button>
+        <button data-t="levee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M5 18l3-7h8l3 7M8 11V8h8v3"/></svg>Build levee</button>
+        <button data-t="probe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9"/><circle cx="12" cy="7" r="4"/></svg>Move probe</button>
+      </div>
+      <div class="crest" id="crestBox" hidden>
+        <label for="crest">Levee crest <output id="crestO"></output></label>
+        <input type="range" id="crest" min="1" max="12" step="0.5" value="6">
+        <button class="btn" id="clrLev">Clear levees</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="mapctl">
+    <button class="card icon compass" id="compass" aria-label="Reset the view">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><g id="needle"><path class="n" d="M12 3l3.5 9h-7z"/><path class="s" d="M12 21l-3.5-9h7z"/></g></svg>
+    </button>
+    <div class="card zoom">
+      <button class="icon" id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="icon" id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    </div>
+  </div>
+
+  <div class="pill status" id="status" aria-live="polite"></div>
+  <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button></footer>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <div class="drawer-hd">
+    <h2 id="drawerTitle">Flood a street</h2>
+    <button class="icon" id="drawerClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <p class="lede">A real shallow-water model runs in this tab. Raise the river, add rain, build a levee, and watch where water goes, one street at a time. It is a teaching tool, not a flood map.</p>
+  <nav class="drawer-nav" aria-label="Sections"><a href="#how">How it works</a><a href="#real">Your own street</a><a href="#lim">Limits</a></nav>
+
+<section class="sec how" id="how">
+<div class="howg">
   <div class="cell">
     <h2>Two cells explain the whole model</h2>
-    <p style="color:var(--mute);margin:0 0 16px;max-width:52ch">The ground is a grid of cells. Water flows across each shared edge, pushed by the difference in water surface and held back by friction.</p>
+    <p class="sub">The ground is a grid of cells. Water flows across each shared edge, pushed by the difference in water surface and held back by friction.</p>
     <svg viewBox="0 0 440 250" role="img" aria-label="Two neighbouring cells with water surfaces at different heights and a flow arrow between them">
       <rect x="20" y="150" width="190" height="80" fill="#c9b48e"/>
       <rect x="230" y="175" width="190" height="55" fill="#c9b48e"/>
@@ -115,11 +153,11 @@
 </div>
 </section>
 
-<section class="band real" id="real">
-<div class="wrap realg">
+<section class="sec real" id="real">
+<div class="realg">
   <div>
     <h2>Bring in your own street</h2>
-    <p style="margin:0 0 14px;max-width:62ch">Queensland's LiDAR elevation data is free once it is more than three years old, and Brisbane's mainland was surveyed in the 2014 SE Queensland project. Elevations are in metres AHD, the same datum the river gauges use.</p>
+    <p class="sub">Queensland's LiDAR elevation data is free once it is more than three years old, and Brisbane's mainland was surveyed in the 2014 SE Queensland project. Elevations are in metres AHD, the same datum the river gauges use.</p>
     <ol class="steps">
       <li>Open <a href="https://elevation.fsdf.org.au/">ELVIS</a>, Geoscience Australia's elevation portal, and draw a box about 1 km across around your street.</li>
       <li>Choose a Queensland 1 m DEM and download it as GeoTIFF. It arrives as a zip.</li>
@@ -128,15 +166,15 @@
     <p class="small" style="margin-top:12px">Your file stays in this browser tab; nothing is uploaded. Large tiles are averaged down to about 160 cells across, so 1 km becomes roughly 6 m cells.</p>
   </div>
   <div class="drop" id="drop">
-    <b>Drop a DEM file here</b>
+    <b>Drop a DEM file here, or anywhere on the map</b>
     <input type="file" id="file" accept=".tif,.tiff,.asc">
     <button class="btn" id="backSample">Back to the sample suburb</button>
   </div>
 </div>
 </section>
 
-<section class="band lim">
-<div class="wrap">
+<section class="sec lim" id="lim">
+<div>
   <h2>What this prototype does not prove</h2>
   <div class="limg">
     <div>
@@ -161,6 +199,9 @@
   </div>
 </div>
 </section>
+</div>
+
+<div class="veil" id="veil" hidden><b>Drop the elevation file to flood it</b></div>
 
 <script type="module" src="/src/main.js"></script>
 </body>

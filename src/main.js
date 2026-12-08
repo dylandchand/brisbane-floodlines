@@ -5,6 +5,7 @@ import { initSky } from "./render/sky.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
 import { app, initUI, readouts, sampleProbe, applyPaint } from "./ui/panels.js";
+import { initHud, updateHud } from "./ui/hud.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
@@ -12,6 +13,7 @@ try {
   await initEngine(view);
   initSky();
   initUI();
+  initHud();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -39,6 +41,7 @@ function frame(now) {
   applyPaint();
   if (app.playing && fdt > 0) sim.tick(app.speed * fdt);
   render(fdt);
+  updateHud();
   rateClock += fdt;
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
   if (++frames % 10 === 0) {

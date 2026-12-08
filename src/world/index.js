@@ -21,8 +21,8 @@ function makePin() {
   return g;
 }
 
-// Where the camera starts: the sample suburb, or the middle of a dropped DEM.
-function frame() {
+// Where the camera starts (and where the compass sends it back): the sample suburb, or the middle of a dropped DEM.
+export function frame() {
   const span = tileSpan();
   let target;
   if (S.proc && S.houses.length) {

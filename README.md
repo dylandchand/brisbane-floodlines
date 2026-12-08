@@ -55,7 +55,8 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion), sky, sun and shadows |
 | `src/world/` | Ground, houses, trees, cars and street lights, all generated from the model grid |
 | `src/water/surface.js` | The water surface |
-| `src/ui/panels.js` | Controls, readouts, tools, drop zone |
+| `src/ui/panels.js` | Model controls, readouts and tools |
+| `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
 | `src/main.js` | Startup and the frame loop |
 | `tests/solver-test.mjs` | Headless solver test (Node) |
 

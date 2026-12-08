@@ -25,7 +25,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 
 ## How the site is built
 
-`index.html` holds the markup, with sections in this order: header + app (3D view, control panel), "how it works", "bring in your own street" (DEM drop zone), limits and roadmap. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
+`index.html` is laid out like a web map: the 3D view (`#view`) fills the window and everything else floats over it as cards. Brand card with the menu button (top left), scenario chips (top), the simulation panel (left; a bottom sheet on phones, folding to the clock and figures), the legend (top right, moved into the panel below 1180 px), the tools bar with the levee crest control (bottom centre), compass and zoom (bottom right), and an attribution line (terrain note, renderer and fps, "About and limits"). The write-up ("how it works", "bring in your own street" with the DEM drop zone, limits) lives in a side drawer opened from the menu. A DEM can also be dropped anywhere on the page. All CSS is in `styles.css`. Modules, layered so each one depends only on the ones above it:
 
 | Module | Role | DOM? |
 |---|---|---|
@@ -42,7 +42,8 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative | yes |
 | `src/world/index.js` | World facade: build, refresh, vex, pin, camera framing, `cellAtPointer` | yes |
 | `src/water/surface.js` | Per-cell water mesh with depth colours (Phase 2 replaces it) | yes |
-| `src/ui/panels.js` | Controls, readouts, sparkline, tools, drop zone; page state in `app` | yes |
+| `src/ui/panels.js` | Model controls, readouts, sparkline, tools, `loadFile`, `showSample`; page state in `app` | yes |
+| `src/ui/hud.js` | Map furniture: drawer, panel fold, legend placement, zoom, compass (resets the view), drop-anywhere | yes |
 | `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging | yes |
 
 - Libraries: three.js r187 from npm (`three/webgpu`, `three/tsl`, `three/addons/...`), bundled by Vite. geotiff.js 2.1.3 is still loaded lazily from jsdelivr `dist-browser/geotiff.js` (global `GeoTIFF`) only when a .tif is dropped.
@@ -89,7 +90,7 @@ Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided t
 2. Water: shaded surface, flow ripples, foam fronts, reflections; rain and ripple rings; analysis overlay showing the true cells.
 3. Walk mode: first person, collision from `S.kind`, wading, depth at your feet, mini-map, touch controls.
 4. Guided tour: stations, narrative cards, camera splines, a scripted 2022 time-lapse.
-5. UI and polish: full-bleed HUD, quality tiers by frame time, tilt-shift, optional audio, refreshed "how it works" and limits.
+5. UI and polish: full-bleed map layout (done early, 8 Dec 2026), quality tiers by frame time, tilt-shift, optional audio, refreshed "how it works" and limits.
 
 Model roadmap, after or alongside:
 
