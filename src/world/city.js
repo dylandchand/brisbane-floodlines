@@ -5,7 +5,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { S } from "../sim/solver.js";
+import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 
 const C = s => new THREE.Color(s);
@@ -15,7 +15,8 @@ const BRICK = ["#b98a6e", "#c49a7c", "#a9785e"].map(C);
 const ROOF = C("#a5a197"), ROOF_TALL = C("#8e8c86");
 const SINK = 4;                                  // walls continue this far below the base, hiding slope gaps
 
-let mesh = null, data = null;
+const WET = C("#d6127e");
+let mesh = null, data = null, roofs = new Map(), shown = new Map();   // building index → roof vertex ranges; wet state shown
 export const city = { get data() { return data; } };
 export function setCityData(d) { data = d; }
 
@@ -47,6 +48,8 @@ export function buildCity(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (S.scene !== "cbd" || !data) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, parts = [];
+  roofs = new Map(); shown = new Map();
+  let offset = 0;
   data.buildings.forEach((b, k) => {
     if (b.hidden) return;
     const r = rng(7001 + k * 131), wall = colourFor(b, r), roof = b.h >= 45 ? ROOF_TALL : ROOF;
@@ -65,6 +68,9 @@ export function buildCity(scene) {
       for (let v = grp.start; v < grp.start + grp.count; v++) { col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const cap = g.groups.find(grp => grp.materialIndex === 0);
+    if (cap) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
+    offset += n;
     g.clearGroups();
     delete g.attributes.uv;
     parts.push(g);
@@ -75,4 +81,36 @@ export function buildCity(scene) {
   mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }));
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+  linkParts();
+}
+
+// A wet-count building whose outline is drawn by its parts lights up those parts' roofs.
+let drawnFor = new Map();
+function linkParts() {
+  drawnFor = new Map();
+  const parts = [];
+  data.buildings.forEach((b, k) => { if (b.part && roofs.has(k)) parts.push(k); });
+  data.buildings.forEach((b, k) => {
+    if (!b.hidden) { if (roofs.has(k)) drawnFor.set(k, [k]); return; }
+    const outer = b.rings.slice(0, b.n || 1).map(r => { const v = []; for (let i = 0; i < r.length; i += 2) v.push(new THREE.Vector2(r[i], r[i + 1])); return v; });
+    drawnFor.set(k, parts.filter(p => { const r = data.buildings[p].rings[0], pt = new THREE.Vector2(r[0], r[1]); return outer.some(o => pointIn(pt, o)); }));
+  });
+}
+
+// Roofs of buildings with water at the door turn magenta (a map annotation; walk mode turns it off).
+export function paintCity(on) {
+  if (!mesh) return;
+  const col = mesh.geometry.attributes.color, a = col.array;
+  let changed = false;
+  for (const hs of S.houses) {
+    const wet = on && houseWet(hs);
+    if ((shown.get(hs.b) || false) === wet) continue;
+    shown.set(hs.b, wet);
+    for (const d of drawnFor.get(hs.b) || []) {
+      const r = roofs.get(d), c = wet ? WET : r.col;
+      for (let v = r.start; v < r.start + r.count; v++) { a[v * 3] = c.r; a[v * 3 + 1] = c.g; a[v * 3 + 2] = c.b; }
+    }
+    changed = true;
+  }
+  if (changed) col.needsUpdate = true;
 }

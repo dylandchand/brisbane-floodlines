@@ -48,6 +48,7 @@ export const pickFrom = (r, list) => list[Math.floor(r() * list.length) % list.l
 
 // For each house: centre, the street it faces, and how far its front yard runs before the footpath.
 export function houseLots() {
+  if (S.scene === "cbd") return [];          // CBD buildings are drawn by city.js, not as procedural houses
   const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
   return S.houses.map((hs, k) => {
     const x = cellX(hs.i), z = cellZ(hs.j);

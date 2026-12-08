@@ -4,7 +4,9 @@ import { S, advance, resetWater, raiseLevee, clearLevees } from "./solver.js";
 import { loadSample, loadCbd } from "./terrain.js";
 import { applyDem } from "./dem-import.js";
 
-const FRAME_BUDGET_MS = 12;   // solver wall time per tick; advance() never cuts a step short within it
+// Solver wall time per tick; advance() never cuts a step short within it. The worker doesn't block drawing,
+// so big grids (the CBD) take two frames' worth and the water redraws at about 40 Hz instead of 60.
+const budget = () => (S.NX * S.NY > 100000 ? 24 : 12);
 let epoch = 0;
 
 // Cell-centred velocity (m/s) from the face flows, for drawing ripples and foam. Shallow cells use a floor
@@ -38,7 +40,7 @@ self.onmessage = ({ data: m }) => {
     case "levee": for (const [i, j] of m.cells) raiseLevee(i, j, m.crest); break;
     case "clearLevees": clearLevees(); break;
     case "tick": {
-      const done = m.want > 0 ? advance(m.want, FRAME_BUDGET_MS) : 0;
+      const done = m.want > 0 ? advance(m.want, budget()) : 0;
       const h = S.h.slice(), vel = velocities();
       self.postMessage({ type: "frame", epoch, h, vel, done, time: S.time, stage: S.stage }, [h.buffer, vel.buffer]);
       break;

@@ -19,7 +19,7 @@ export const PRESETS = [
 // Build the sample into S and fill its channels at a 1.5 m starting stage.
 export function loadSample() {
   Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
-    start: 1.5, held: null, floods: null });
+    start: 1.5, held: null, theta: 1, cfl: 0.7, floods: null });
   const { z, kind, houses } = genSample(S.NX, S.NY);
   S.z = z; S.z0 = Float32Array.from(z); S.kind = kind; S.houses = houses;
   alloc();
@@ -28,18 +28,24 @@ export function loadSample() {
 
 // Scenarios for the CBD: the City gauge peak of each event, reached from a 1 m tide at 1.5 m an hour. No
 // rain in the event presets, because the Council extents they are checked against leave out overland flow.
+// No storm preset either: with no pipes and closed land edges, CBD rain can only pond in low ground (a
+// 90 mm/h test left 11 m in one hollow), which says nothing true about a city storm.
 export const CBD_PRESETS = [
   { n: "High tide", lvl: 1.2, rain: 0, note: "A normal spring high tide at the City gauge, no rain." },
   { n: "Feb 2022", lvl: 3.85, rain: 0, note: "The river rises to the Feb 2022 City gauge peak, 3.85 m AHD (Brisbane City Council). River only, as in Council's map." },
-  { n: "Jan 2011", lvl: 4.46, rain: 0, note: "The river rises to the Jan 2011 City gauge peak, 4.46 m AHD. River only, as in Council's map." },
-  { n: "Jan 1974", lvl: 5.45, rain: 0, note: "The river rises to the Jan 1974 City gauge peak, 5.45 m AHD, on today's ground and buildings." },
-  { n: "Storm only", lvl: 1.2, rain: 90, note: "An intense storm on a high tide: no pipes in this model, so all rain runs over the ground." },
+  { n: "Jan 2011", lvl: 4.46, rain: 0, note: "The river rises to the Jan 2011 City gauge peak, 4.46 m AHD (Queensland Reconstruction Authority). River only, as in Council's map." },
+  { n: "Jan 1974", lvl: 5.45, rain: 0, note: "The river rises to the Jan 1974 City gauge peak, 5.45 m AHD (Bureau of Meteorology), on today's ground and buildings." },
 ];
 export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }, 3: { year: 1974, bit: 4 } };   // preset index → Council extent
 
 // Build the CBD tile into S from meta.json and the bytes of grid.bin: per cell, ground (Int16 cm), kind
 // (Uint8) and Council flood-extent bits (Uint8). Building cells become walls; river cells are held at the stage.
-export function loadCbd(meta, buf) {
+// Holding the river makes it a stiff boundary: the wide 3 m-deep strip under the Kangaroo Point cliffs grew
+// metre-high ripples at the usual time step. Face-flow smoothing (θ = 0.7) with a Courant number of 0.6
+// keeps it within a centimetre of the river (either alone does not); the sample keeps θ = 1 and 0.7.
+// With buildings.json, each building the grid resolves becomes a "house" for the wet count: its cells, and the
+// ring of open cells around them (wet when any is deeper than 0.15 m, as on the sample). The worker skips it.
+export function loadCbd(meta, buf, buildings = null) {
   const { NX, NY, DX } = meta, n = NX * NY;
   if (buf.byteLength !== n * 4) throw new Error(`grid.bin is ${buf.byteLength} bytes, expected ${n * 4}`);
   const zcm = new Int16Array(buf, 0, n), kind = new Uint8Array(buf.slice(n * 2, n * 3)), floods = new Uint8Array(buf.slice(n * 3, n * 4));
@@ -49,9 +55,57 @@ export function loadCbd(meta, buf) {
     if (kind[c] === KIND.CHANNEL) held.push(c);
   }
   Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind, floods, houses: [], proc: false, scene: "cbd",
-    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), stage: 1.0, time: 0, debt: 0 });
+    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), theta: 0.7, cfl: 0.6, stage: 1.0, time: 0, debt: 0 });
+  if (buildings) S.houses = cbdHouses(buildings);
   alloc();
   fillChannels();
+}
+
+// Footprints (local metres, x east, y south from the tile's north-west corner) to model cells. Only outlines
+// that block water count: not building:part pieces, open canopies or overhangs.
+function cbdHouses(buildings) {
+  const { NX, NY, DX, kind } = S, out = [], owner = new Int32Array(NX * NY).fill(-1);
+  buildings.forEach((b, k) => {
+    if (b.part || b.open || b.mh) return;
+    const cells = [];
+    fillCells(b.rings, NX, NY, DX, c => { if (kind[c] === KIND.BUILDING && owner[c] < 0) { owner[c] = k; cells.push(c); } });
+    if (!cells.length) return;
+    const ring = new Set();
+    let si = 0, sj = 0;
+    for (const c of cells) {
+      const i = c % NX, j = (c / NX) | 0;
+      si += i; sj += j;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj, e = jj * NX + ii;
+        if (ii < 0 || jj < 0 || ii >= NX || jj >= NY) continue;
+        if (kind[e] !== KIND.BUILDING && kind[e] !== KIND.CHANNEL) ring.add(e);
+      }
+    }
+    if (!ring.size) return;                    // inside a solid block: no door on open ground
+    out.push({ cells, ring: [...ring], i: Math.round(si / cells.length), j: Math.round(sj / cells.length), b: k, name: b.name || "" });
+  });
+  return out;
+}
+
+// Cells whose centres fall inside the rings (even-odd, so holes are left out).
+function fillCells(rings, NX, NY, DX, hit) {
+  let y0 = Infinity, y1 = -Infinity;
+  for (const r of rings) for (let k = 1; k < r.length; k += 2) { y0 = Math.min(y0, r[k]); y1 = Math.max(y1, r[k]); }
+  const xs = [];
+  for (let j = Math.max(0, Math.floor(y0 / DX)); j <= Math.min(NY - 1, Math.ceil(y1 / DX)); j++) {
+    const y = (j + 0.5) * DX;
+    xs.length = 0;
+    for (const r of rings) {
+      const n = r.length / 2;
+      for (let k = 0; k < n; k++) {
+        const ax = r[2 * k], ay = r[2 * k + 1], m = (k + 1) % n, bx = r[2 * m], by = r[2 * m + 1];
+        if ((ay > y) !== (by > y)) xs.push(ax + (bx - ax) * (y - ay) / (by - ay));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2)
+      for (let i = Math.max(0, Math.ceil(xs[k] / DX - 0.5)); i <= Math.min(NX - 1, Math.floor(xs[k + 1] / DX - 0.5)); i++) hit(j * NX + i);
+  }
 }
 
 function genSample(NX, NY) {

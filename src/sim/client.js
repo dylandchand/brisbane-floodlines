@@ -39,8 +39,8 @@ export const sim = {
   onFrame(fn) { frameHandler = fn; },
   tick,
   loadSample() { loadSample(); send({ type: "sample" }, true); tick(0); },
-  loadCbd(meta, buf, target) {
-    loadCbd(meta, buf); S.target = target; resetWater();
+  loadCbd(meta, buf, buildings, target) {
+    loadCbd(meta, buf, buildings); S.target = target; resetWater();
     const copy = buf.slice(0);
     epoch++;
     worker.postMessage({ type: "cbd", meta, buf: copy, target, epoch }, [copy]);

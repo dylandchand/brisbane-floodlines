@@ -17,6 +17,8 @@ export const S = {
   time: 0, hmax: 1, edgeUp: 0.25, levKind: null,
   start: 1.5,                                // stage at reset (capped at the target); null starts 0.5 m below it
   held: null,                                // cells held at the stage (the CBD river); null holds every edge cell
+  theta: 1,                                  // face-flow smoothing (de Almeida et al. 2012); 1 = none, as on the sample
+  cfl: 0.7,                                  // Courant number for the time step (the CBD needs 0.6, see terrain.js)
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
 };
 
@@ -43,17 +45,26 @@ export function resetWater() {
 }
 
 // One explicit step of length dt seconds.
+let qxOld = null, qyOld = null;
 export function step(dt) {
   const { NX, NY, DX, z, h, qx, qy } = S;
 
-  // Face flows: q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))
+  // Face flows: q = (q* − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3)). With θ < 1, q* blends the face's
+  // last flow with its two neighbours along the flow direction, q* = θ·q + (1 − θ)/2·(q₋ + q₊), which damps
+  // the checkerboard ripples this scheme grows in deep, low-friction water (de Almeida et al. 2012).
+  const th = S.theta, side = (1 - th) / 2, smooth = th < 1;
+  if (smooth) {
+    if (qxOld?.length !== qx.length) { qxOld = new Float32Array(qx.length); qyOld = new Float32Array(qy.length); }
+    qxOld.set(qx); qyOld.set(qy);
+  }
   for (let j = 0; j < NY; j++) {
     const r = j * NX, rf = j * (NX - 1);
     for (let i = 0; i < NX - 1; i++) {
       const a = r + i, b = a + 1, f = rf + i, za = z[a], zb = z[b], ea = za + h[a], eb = zb + h[b];
       const hf = (ea > eb ? ea : eb) - (za > zb ? za : zb);
       if (hf <= 1e-3) { qx[f] = 0; continue; }
-      const q = qx[f];
+      let q = qx[f];
+      if (smooth) q = th * qxOld[f] + side * ((i > 0 ? qxOld[f - 1] : qxOld[f]) + (i < NX - 2 ? qxOld[f + 1] : qxOld[f]));
       qx[f] = (q - G * hf * dt * (eb - ea) / DX) / (1 + G * dt * N2 * Math.abs(q) / (hf * hf * Math.cbrt(hf)));
     }
   }
@@ -63,7 +74,8 @@ export function step(dt) {
       const a = r + i, b = a + NX, za = z[a], zb = z[b], ea = za + h[a], eb = zb + h[b];
       const hf = (ea > eb ? ea : eb) - (za > zb ? za : zb);
       if (hf <= 1e-3) { qy[a] = 0; continue; }
-      const q = qy[a];
+      let q = qy[a];
+      if (smooth) q = th * qyOld[a] + side * ((j > 0 ? qyOld[a - NX] : qyOld[a]) + (j < NY - 2 ? qyOld[a + NX] : qyOld[a]));
       qy[a] = (q - G * hf * dt * (eb - ea) / DX) / (1 + G * dt * N2 * Math.abs(q) / (hf * hf * Math.cbrt(hf)));
     }
   }
@@ -108,8 +120,8 @@ export function step(dt) {
   S.time += dt;
 }
 
-// Stable step from the wave speed: dt = min(3, 0.7·Δx/√(g·hmax)).
-export const stepDt = () => Math.min(3, 0.7 * S.DX / Math.sqrt(G * S.hmax));
+// Stable step from the wave speed: dt = min(3, cfl·Δx/√(g·hmax)), cfl 0.7 unless the scene sets it.
+export const stepDt = () => Math.min(3, S.cfl * S.DX / Math.sqrt(G * S.hmax));
 
 // Advance by `want` simulated seconds within `budgetMs` of wall time; returns seconds actually simulated.
 // Steps are never cut short to land exactly on a frame boundary: a full step followed by a short leftover

@@ -8,7 +8,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js
 import { buildGround, refreshGround } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
-import { buildCity, setCityData } from "./city.js";
+import { buildCity, setCityData, paintCity } from "./city.js";
 import { buildWater, updateWater as paintWater, setWaterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 
@@ -87,10 +87,10 @@ export function setVex(v, probe) {
 }
 
 export function updateWater() { paintWater(); }
-export function updateHouses() { paintRoofs(roofFlags); }
+export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;
-export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); }
+export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); }
 export { setWaterMode, updateRain, setCityData };
 
 export function placePin(probe) {

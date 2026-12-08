@@ -5,6 +5,7 @@ import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
+import { bathtub } from "../sim/validate.js";
 import { controls, renderer } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import * as world from "../world/index.js";
@@ -35,12 +36,14 @@ export function sampleProbe() {
 }
 
 // Sample: start at the house whose door sits lowest. CBD: the open ground nearest the middle that Council
-// mapped as flooded in 2022. DEM: start at the centre.
+// mapped as flooded in 2022, that the river can reach over the surface, half a metre below the peak.
+// DEM: start at the centre.
 function findProbe() {
   if (S.scene === "cbd") {
     let best = null, bd = Infinity;
+    const reach = bathtub(3.85);
     for (let c = 0; c < S.NX * S.NY; c++) {
-      if (!(S.floods[c] & 1) || S.kind[c] === 1 || S.kind[c] === 5) continue;
+      if (!(S.floods[c] & 1) || !reach[c] || S.z0[c] > 3.35 || S.kind[c] === 1 || S.kind[c] === 5) continue;
       const i = c % S.NX, j = (c / S.NX) | 0, d = (i - S.NX / 2) ** 2 + (j - S.NY / 2) ** 2;
       if (d < bd) { bd = d; best = { i, j }; }
     }
@@ -82,8 +85,8 @@ export function readouts() {
   const r = summary();
   $("fArea").textContent = r.wetHa.toFixed(1) + " ha";
   $("fDeep").textContent = r.deepest.toFixed(2) + " m";
-  if (r.housesTotal) { $("fHouse").textContent = r.housesWet + " of " + r.housesTotal; $("fHouseL").textContent = "houses with water at the door"; }
-  else { $("fHouse").textContent = "–"; $("fHouseL").textContent = S.scene === "cbd" ? "building count comes next" : "no houses in a bare-earth DEM"; }
+  if (r.housesTotal) { $("fHouse").textContent = r.housesWet + " of " + r.housesTotal; $("fHouseL").textContent = (S.scene === "cbd" ? "buildings" : "houses") + " with water at the door"; }
+  else { $("fHouse").textContent = "–"; $("fHouseL").textContent = "no houses in a bare-earth DEM"; }
   $("clk").textContent = fmtT(S.time);
   $("rate").textContent = app.playing ? (app.rate > 0 ? Math.round(app.rate) + "× real time" : "starting") : "paused";
   $("lvlO").textContent = S.target.toFixed(1) + " m AHD";
@@ -120,6 +123,12 @@ export function setProbe(at) { app.probe = at; resetSamples(); world.placePin(at
 export function clearLevees() { if (sim.clearLevees()) { world.refreshTerrain(); return true; } return false; }
 export { reset as resetWater };
 
+function legendText() {
+  const real = $("legend").dataset.mode !== "depth";
+  $("legTitle").textContent = real ? "Floodwater depth" : "Water depth in each model cell";
+  $("legNote").textContent = real ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
+}
+
 const HINT = { look: "Drag to orbit, scroll or pinch to zoom", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe" };
 function pressOnly(group, btn) { for (const x of group.querySelectorAll("button")) x.setAttribute("aria-pressed", x === btn); }
 
@@ -140,8 +149,7 @@ function wireControls() {
     const m = b.dataset.m;
     pressOnly($("waterMode"), b);
     $("legend").dataset.mode = m;
-    $("legTitle").textContent = m === "real" ? "Floodwater depth" : "Water depth in each model cell";
-    $("legNote").textContent = m === "real" ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
+    legendText();
     world.setWaterMode(m);
   });
   $("tools").addEventListener("click", e => {
@@ -198,7 +206,7 @@ export async function loadFile(f) {
     lv.value = Math.round((edgeMin + 0.5) * 10) / 10;
     sim.loadDem(g, +lv.value);
     setRain(0); app.preset = -1; drawPresets();
-    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
     status("Loaded. Raise the water level or add rain.");
     setTimeout(() => status(""), 5000);
@@ -214,7 +222,7 @@ export function showSample() {
   sim.loadSample();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
-  findProbe(); resetSamples(); world.buildWorld(app.probe); readouts();
+  findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
   $("terrainNote").textContent = SAMPLE_NOTE;
 }
 
@@ -236,9 +244,9 @@ export async function showCbd() {
     world.setCityData(d);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     app.preset = 1;
-    sim.loadCbd(d.meta, d.grid, CBD_PRESETS[1].lvl);
+    sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl);
     setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets();
-    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;

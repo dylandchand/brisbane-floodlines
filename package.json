@@ -10,6 +10,7 @@
     "build": "vite build",
     "preview": "vite preview --port 4173",
     "test": "node tests/solver-test.mjs",
+    "test:cbd": "node tests/cbd-test.mjs",
     "cbd:fetch": "node tools/cbd/fetch.mjs",
     "cbd:build": "node tools/cbd/build.mjs"
   },
