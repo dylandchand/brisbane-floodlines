@@ -1,5 +1,6 @@
 // Flood solver: 2D local-inertial shallow water (Bates et al. 2010, as in LISFLOOD-FP).
 // Pure model code: no DOM, no three.js. The page and tests/solver-test.mjs both import it.
+import { stepDrains, resetDrains } from "./drains.js";
 
 export const G = 9.81;
 export const MANNING = 0.035;
@@ -22,6 +23,7 @@ export const S = {
   theta: 1,                                  // face-flow smoothing (de Almeida et al. 2012); 1 = none, as on the sample
   cfl: 0.7,                                  // Courant number for the time step (the CBD needs 0.6, see terrain.js)
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
+  drains: null,                              // CBD: the stormwater network (drains.js), or null
 };
 
 export function alloc() {
@@ -82,12 +84,16 @@ export function resetWater() {
   S.time = 0; S.debt = 0;
   S.stage = S.start != null ? Math.min(S.start, S.target) : S.target - 0.5;
   fillChannels();
+  if (S.drains) resetDrains(S.drains);
 }
 
 // One explicit step of length dt seconds.
 let qxOld = null, qyOld = null;
 export function step(dt) {
   const { NX, NY, DX, z, h, qx, qy } = S;
+
+  // The pipes first (sub-stepped inside), so what the gullies take in or give back moves with this step's flows.
+  if (S.drains) stepDrains(S.drains, S, dt);
 
   // Face flows: q = (q* − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3)). With θ < 1, q* blends the face's
   // last flow with its two neighbours along the flow direction, q* = θ·q + (1 − θ)/2·(q₋ + q₊), which damps

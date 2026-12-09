@@ -17,6 +17,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.
 - Brisbane CBD tile, on branch `cbd` (plan: checkpoints 1–5 under "Brisbane CBD" below). Checkpoint 1 done: the offline pipeline and a first look (real ground, OSM buildings at their heights, the river held at the gauge level). Checkpoint 2 done: the events run on the real tile, with buildings counted wet and painted magenta, and `npm run test:cbd`. Checkpoint 3 done: scores against Council's maps (`src/sim/validate.js`), printed by `npm run test:cbd`. Checkpoint 4 done: window facades and roof plant, bridges and viaducts, landmark labels, walk mode in CBD streets, calmer city paving. Checkpoint 5 done: Council's extent drawn on the map, a live scorecard in the panel, the drawer rewritten for the CBD ("How well it matches" with the measured scores, limits, data credits), and the README. All five checkpoints are done; `cbd` is not merged or pushed yet. The CBD is now the default scene; the sample suburb is one click away and keeps the tour. (`cbd` was later merged into `main`, pushed and deployed.)
 - Sloped river, on branch `river-slope` (committed 9 Dec 2026, not merged or pushed): the CBD's held river rises upstream of the City gauge and falls downstream, from published gauge peaks (see "River slope" below). Model CSI rose 0.10–0.16 per event.
+- Drains, on branch `drains` (from `river-slope`; plan: checkpoints 1–4 under "Stormwater network" below). Checkpoint 1 done (not committed): Council's network fetched and built into `public/data/cbd/drains.json`, with levels filled, outlets joined to the river and the Margaret Street valves. Checkpoint 2 done (not committed): the pipe model in `src/sim/drains.js`, run from `step()`, loaded on the CBD in the page and worker, and `npm run test:drains`. Checkpoint 3 done (not committed): `npm run test:cbd` runs with drains and valves per preset, and reports pocket by pocket; model CSI 0.76 (2022) and 0.75 (2011) now beats the bathtub. Checkpoint 4 done (not committed): pipes in the Depth map view, spilling drains and valve rings, drain controls and readout in the panel, and the scorecard notes, drawer, limits and README rewritten. All four checkpoints are done; `drains` is not merged or pushed.
 
 ### Brisbane CBD tile
 
@@ -49,6 +50,30 @@ This repo is public. Keep personal details, private links and credentials out of
   - **Bank leak.** With a sloped river, faces between held cells ran at about 2.2 m/s, and θ = 0.7 smoothing blended 15% of those fluxes into the bank faces beside them. That drove steady 2.3 m/s currents along the bank and humps 0.27–0.65 m above the highest held level. So faces between two held cells are zeroed every step (the river's own flow isn't modelled). The sample is unchanged.
   - `validate.js` uses the sloped surface too: `peakSurface(level)` per cell, the bathtub fills below it, and a miss is "above" when ground is above it.
   - `npm run test:cbd` now checks land against the *highest* held level, with 10 cm tolerance: overland flow from upstream can stand above the river beside it, and flow into the closed west edge left a 5 cm run-up puddle in 2022.
+- **Stormwater network** (branch `drains`). Plan:
+  1. Done: data. `npm run cbd:fetch drains` (any part name fetches only that part) downloads Council's `Stormwater_{Pipe,Gully,Manhole,Junction,End_Structure}_Existing` layers (same ArcGIS org as the flood extents) in EPSG:7856 with 50 m to spare, into `data-raw/cbd/drains-*.geojson`. `tools/cbd/drains.mjs` (called by build.mjs) writes `drains.json` (about 260 KB, columns): nodes (x, y, cell, type, invert, ground, levelFrom, river cell, valve, grate m², lintel m) and pipes (a, b, d, w for box sections, len, ia, ib, gully, sized, line). The preview draws pipes, outlets (magenta) and valved outlets (ringed).
+  2. Done: pipe model in `src/sim/drains.js` (see "Pipe model" below); tests for stability and volume.
+  3. Done: rescore with drains. `CBD_PRESETS[k].valves`: shut for High tide and 2022, open for 2011 and 1974 (fitted after 2011); `setPreset` passes it to `sim.setDrains`. Results under "Scores" below.
+  4. Done: the page (see "Drains on the page" below).
+  - **Drains on the page:**
+    - The worker's frame carries `drains: { H, toRiver, toSurface, fromSurface }` (node levels transferred); the client copies them onto the mirror `S.drains`. `fetchCbd` loads `drains.json`; `sim.loadCbd(…, drains)` builds the network on both threads.
+    - `src/world/pipes.js`: pipes as `LineSegments2` (three's wide lines, `Line2NodeMaterial`, 2.5 CSS px × pixel ratio; plain WebGPU lines are 1 px and vanished), positions rewritten each frame on the CPU at the drawn water surface of their cell or the ground, + 0.35 m; one colour per pipe from its fill (grey #46555d empty, blue #2f7fc1 filling, navy #0e3770 full). Shown in the Depth map view only. Magenta rings over gullies whose pit stands above the street water (spilling), ink rings at valved outlets (brown when open); instanced, radius 0.9% of the camera distance (at least 2.5 m). Hidden in walk mode (`setRoofFlags`) and when drains are off.
+    - Panel (CBD only, `#drainBox`): drains On/Off, valves Shut/Open, "62 km of pipe", and a line with river inflow, spilled volume and drains spilling now. Presets set the valves. Legend keys for spilling drains, valves and (Depth map) pipes.
+    - Checked in the browser on 9 Dec 2026 (WebGPU, desktop): rings over South Brisbane's pocket at 2:12 with 56 drains spilling, live CSI 0.70 rising; Realistic hides pipes; valve rings turn brown; sample hides the box. Not rechecked at phone width or with `?webgl`.
+  - **Records:** pipes are drawn upstream to downstream (1,004 of 1,004 checked against USASSETID). Inverts of 0 or 999 mean unknown; only 776 of 2,816 drain pipes have a usable upstream invert, manholes 553 of 1,094. Council SL matches LiDAR (median 0.00 m), so levels are AHD. Diameters are strings ("375 MM"); gully grates "900 * 600" mm, lintels in m. Asset-ID topology is patchy; geometry is used instead.
+  - **Build rules:** keep DRAIN and GULLY CONNECT; drop ROOF WATER, FOUL WATER, RISING MAIN, retired, and bridge-deck drainage (pipes more than half over the river, or with both ends more than 20 m out over it or off the tile; the Story Bridge had 14). Ends snap at 0.5 m; a pipe end or structure partway along another pipe splits it (202 T-junctions, 46 through-structures). Structures snap to nodes within 1.5 m; loose street and field gullies within 10 m of a node get an assumed 225 mm lead (155; `sized` 2). Node invert: own IL, else lowest pipe-end IL, else ground − recorded depth, else interpolated along the network (length-weighted, capped at 0.6 m cover over the largest pipe), else cover only. Nodes in river cells take the nearest land's ground. Outlets: end structures and dangling ends within 15 m of river, joined to the nearest river cell within 40 m. Valves: outlets within 300 m of Margaret Street's river end (OSM, nearest point to a river cell; local 1438, 907) and on the same bank.
+  - **Result (9 Dec 2026):** 2,517 pipe lengths (62.5 km), 2,738 nodes (1,139 gullies, 973 manholes, 68 outlets, 92 edge), 114 connected groups, 61 reaching an outlet; 819 of 1,139 gullies drain to the river. Node inverts: 669 own record, 122 pipe record, 32 depth, 1,657 interpolated, 258 cover only. Outlet inverts −1.3 to 11.2 m (median 0.5). 5 valved outlets.
+  - **Pockets:** of the cut-off misses, 8.3 of 8.8 ha (2022) and 8.3 of 8.7 ha (2011) have pits joined to a river outlet. The 2011 CBD pocket (5.1 ha, ground to 2.8 m) reaches 7 outlets, 4 valved; the 2022 South Brisbane pocket (4.3 ha) reaches 5, none valved.
+  - **Pipe model** (`src/sim/drains.js`, pure; `S.drains`, built by `loadCbd(meta, buf, buildings, drainsJson)`; null on the sample and DEMs):
+    - `step(dt)` calls `stepDrains(S.drains, S, dt)` first, so gully exchange moves with that step's face flows. `resetWater` empties the pipes.
+    - Pipes: whole-pipe local-inertial flow, `Q = (Q − g·A·dt·ΔH/L) / (1 + g·dt·n²·|Q|/(R^(4/3)·A))`, n = 0.013, A and R of the circle or box at depth max(H) − max(invert) (full pipes run under pressure). Pipes under 5 m count as 5 m for the gradient (SWMM's conduit lengthening; T-junction splits left sub-metre pieces).
+    - Nodes store volume: a pit (0.3 m wider than its largest pipe all round, at least 1 m²) plus half of each pipe, read back to a level through a 5 cm table. Water is conserved exactly except where a node can't give what its pipes take (`lost`, 0.7 m³ in 2022).
+    - Gullies: in by the lesser of weir (Cw 1.66 on three grate sides plus the kerb lintel) and orifice (Co 0.6, half the grate plus a 0.15 m kerb opening); out by orifice when the pit stands above the street water. Grates 50% blocked, kerb openings 20%. Capped at half the volume that would level pit and street. A gully in a building or river cell drains the nearest open cell within 10 m. Manholes, joints and junctions are sealed (lids that lift are left out).
+    - Outlets are held at the river level in their linked cell (not below their invert); `toRiver` counts what leaves (negative = the river backing up). `D.valves` makes valved outlets one-way; `D.on` turns the network off. `sim.setDrains({ on, valves })` sets both in the page and worker.
+    - Sub-steps: at most `dtMax = 0.5/ω`, ω² = max over nodes of Σ g·A_full/(L·A_pit); 0.34 s on the CBD, so one or two per surface step. Cost lost in run-to-run noise: 4.9–5.1 ms a step with pipes, 4.8–5.5 without.
+    - `npm run test:drains` (about 5 minutes): a made-up 20 × 10 tile (a pond drains through one gully to 1%; a 3 m river backs up the pipe and fills land to 2.999 m, never above; a valve keeps it out), then the CBD 2022 rise with valves on: no NaNs, pipe volume equal to the ledger (in − out − to river + lost) to under a litre, no land more than 10 cm above the highest held river (0.05 m), no backflow through valved outlets, and halving the sub-step changes land wet by 0.0% and river inflow by 0.2%.
+    - First look, 2022, valves on, to 1.5 h after the peak: 24.6 ha land wet (19.6 without pipes); the river put 27,400 m³ into the pipes and the gullies spilled 20,200 m³ onto the streets. Scored in checkpoint 3.
+  - **Backflow valves:** Council says 66 devices at 16 river locations; its map (PDF, December 2020, no text layer; read by rendering it with pdf.js) lists "5. Margaret Street, CBD" on the CBD's eastern bank as the only one in the tile (11, Ryan Street, West End, is outside). Planned devices in the City Plan layers: none in the tile.
 - **Held-river stability.** At θ = 1 and Courant 0.7, the wide 3 m-deep strip under the Kangaroo Point cliffs (cells around 305, 345) grew metre-high spikes beside the held river: 7.1 m surface at a 3.85 m stage. Halving dt fixed it, and so did θ = 0.7 with Courant 0.6. Either alone did not. So the CBD sets `S.theta = 0.7` (de Almeida et al. 2012 face-flow smoothing) and `S.cfl = 0.6`; the sample and DEMs keep 1 and 0.7, and their test numbers are unchanged. `npm run test:cbd` fails if any land surface stands more than 10 cm above the highest held river level in a river-only run.
 - **Worker budget.** It is 24 ms a tick on grids over 100k cells, 12 ms otherwise. The worker doesn't block drawing, so the CBD water redraws at about 40 Hz and runs about 60–95× real time (2022 peak in about 2 minutes at 20 min/s).
 - **Rendering (checkpoint 4).**
@@ -65,27 +90,31 @@ This repo is public. Keep personal details, private links and credentials out of
   - **Score fields:** hits, misses, false alarms, CSI = hits / (hits + misses + false alarms), and bias.
   - **Misses are split three ways:** above the river's peak beside the cell, cut off (below the peak with no surface path to the river), and reachable.
   - **Probe:** the CBD probe starts at the 2022 Council-extent cell nearest the middle that the bathtub reaches, with ground below 3.35 m.
-- `npm run test:cbd`, 8 Dec 2026 (sloped river), about 10 minutes. From a 1 m tide to 1.5 h after the peak; a 400 × 420 grid; 4.8–5.5 ms a step; no NaNs; the 2022 frame-paced run is identical. River is the City gauge; flat-river figures in brackets:
+- `npm run test:cbd`, 9 Dec 2026 (sloped river, drains), about 10 minutes; `-- --no-drains` for the surface alone. From a 1 m tide to 1.5 h after the peak; a 400 × 420 grid; 6.4–6.8 ms a step with two test runs sharing the machine (4.8–5.5 alone); no NaNs; the 2022 frame-paced run is identical. River is the City gauge; without drains in brackets:
 
-  | Preset | River (m AHD) | Hours | Land wet | Deepest | Buildings wet |
-  |---|---|---|---|---|---|
-  | High tide | 1.2 | 1.6 | 2.3 ha | 0.77 m | 4/1082 |
-  | Feb 2022 | 3.85 | 3.4 | 19.6 ha (16.0) | 4.16 m (3.77) | 37/1082 (27) |
-  | Jan 2011 | 4.46 | 3.8 | 30.8 ha (21.6) | 5.03 m (4.38) | 71/1082 (42) |
-  | Jan 1974 | 5.45 | 4.5 | 62.3 ha (53.1) | 6.04 m (5.37) | 238/1082 (193) |
+  | Preset | River (m AHD) | Valves | Hours | Land wet | Deepest | Buildings wet | River into pipes | Gullies spilled |
+  |---|---|---|---|---|---|---|---|---|
+  | High tide | 1.2 | shut | 1.6 | 2.3 ha (2.3) | 0.77 m | 4/1082 (4) | 2,200 m³ | 0 |
+  | Feb 2022 | 3.85 | shut | 3.4 | 24.6 ha (19.6) | 4.16 m | 72/1082 (37) | 27,400 m³ | 20,200 m³ |
+  | Jan 2011 | 4.46 | open | 3.8 | 37.4 ha (30.8) | 5.03 m | 123/1082 (71) | 61,700 m³ | 50,600 m³ |
+  | Jan 1974 | 5.45 | open | 4.5 | 64.0 ha (62.3) | 6.04 m | 255/1082 (238) | 91,900 m³ | 78,900 m³ |
 
   A "Storm only" CBD preset (90 mm/h) was dropped. With no pipes and closed land edges, it ponded 11.2 m in one hollow and wetted 863 buildings, which says nothing true about a city storm.
-- **Scores**, from `npm run test:cbd` on 8 Dec 2026, sloped river. Model peak extent over a run ending 1.5 h after the gauge peak, against Council's map, in hectares of open land:
+- **Scores**, from `npm run test:cbd` on 9 Dec 2026, sloped river with drains. Model peak extent over a run ending 1.5 h after the gauge peak, against Council's map, in hectares of open land:
 
-  | Event | Mapped | Model CSI | Bias | Hits | Misses | False | Bathtub CSI | Misses above peak | Cut off | Reachable | Flat river: model / bathtub CSI |
-  |---|---|---|---|---|---|---|---|---|---|---|---|
-  | 2022 | 30.8 | 0.60 | 0.64 | 19.0 | 11.9 | 0.6 | 0.62 | 2.6 | 8.8 | 0.5 | 0.50 / 0.51 |
-  | 2011 | 44.0 | 0.61 | 0.70 | 28.5 | 15.5 | 2.3 | 0.71 | 1.8 | 8.7 | 5.0 | 0.45 / 0.46 |
-  | 1974 | 72.3 | 0.71 | 0.86 | 56.0 | 16.3 | 6.4 | 0.72 | 13.1 | 1.1 | 2.1 | 0.60 / 0.67 |
+  | Event | Mapped | Model CSI | Bias | Hits | Misses | False | Bathtub CSI | Misses above peak | Cut off | Reachable | No drains: model CSI | Flat river: model / bathtub CSI |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | 2022 | 30.8 | 0.76 | 0.80 | 23.9 | 6.9 | 0.7 | 0.62 | 2.6 | 4.0 | 0.3 | 0.60 | 0.50 / 0.51 |
+  | 2011 | 44.0 | 0.75 | 0.85 | 34.8 | 9.2 | 2.6 | 0.71 | 1.8 | 6.6 | 0.8 | 0.61 | 0.45 / 0.46 |
+  | 1974 | 72.3 | 0.72 | 0.89 | 57.2 | 15.1 | 6.8 | 0.72 | 13.1 | 1.0 | 1.1 | 0.71 | 0.60 / 0.67 |
 
-  - **Reading:** the slope lifts model CSI by 0.10–0.16, false alarms stay small (0.6–6.4 ha). Misses above the peak fell from 9.8 to 2.6 ha (2022) and 9.8 to 1.8 ha (2011). Some 2011 "cut off" ground (13.4 to 8.7 ha) was reachable from upstream at the higher level.
-  - The model still doesn't beat the bathtub; in 2011 it trails it (0.61 vs 0.71) with 5.0 ha reachable but still filling at the end of the run.
-  - **What's left:** cut-off pockets (8.8 ha 2022, 8.7 ha 2011) need drains. 1974's 13.1 ha above the peak are spread across the tile (4.7 ha within 0.5 m, 2.8 ha more than 2 m above), not upstream, so no straight slope explains them.
+  - **Reading, drains:** model CSI rises 0.16 (2022) and 0.14 (2011) and beats the bathtub for the first time (0.76 vs 0.62, 0.75 vs 0.71); 1974 barely moves (0.71 to 0.72; its misses are above the peak, not cut off). False alarms hardly change (0.6 to 0.7, 2.3 to 2.6, 6.4 to 6.8 ha): the water the pipes bring up lands where Council mapped it. 2011's reachable misses fall from 5.0 to 0.8 ha: pipes also fill ground that the surface was still reaching.
+  - **Pockets, 2022** (valves shut), wet in the model with drains (none were wet without): South Brisbane (185, 1135) 3.6 of 4.3 ha (84%, 5 open outlets); (95, 1620) 74%; Botanic Gardens hollow (1380, 1300) 42% (one 600 mm pipe, 81 m, to an open outlet). Dry: three CBD pockets near Margaret Street, (1330, 995) 0.74 ha, (1310, 1200) 0.42 ha, (1160, 900) 0.30 ha. Their ground (median 3.4–3.5 m) is only 0.3–0.5 m below the peak, and with the valves shut their nearest open outlets are 1.4–2.0 km of pipe away at North Quay. Opening the valves wets (1330, 995) to 21% in the same run, the others stay dry. Council mapped them wet; the model can't say whether a valve leaked, rain fell, or something else did it.
+  - **Pockets, 2011** (valves open): the CBD pocket (1105, 815, 5.1 ha, around Albert, Charlotte and Margaret Streets) 17%; (1395, 1295) 39%; (1355, 540) 38%. Held at the 2011 peak for 8 hours, they keep filling (CBD pocket 17% at 1.5 h, 29% at 3.5 h, 46% at 7.5 h; the others 73–77%): the pipes are delivering water too slowly, not missing a path. The test's hydrograph is short (1.5 m an hour up, 1.5 h at the peak); a real flood rises more slowly and stays high longer, so pipe-fed pockets get less time here than they did.
+  - **Before drains** (8 Dec, surface only, same run otherwise): 2022 CSI 0.60, 2011 0.61, 1974 0.71; cut off 8.8, 8.7, 1.1 ha.
+  - **What's left:** the slow fill of pipe-fed pockets under a short hydrograph (a real gauge hydrograph would test it), the three dry CBD pockets in 2022, and 1974's 13.1 ha above the peak, spread across the tile (4.7 ha within 0.5 m, 2.8 ha more than 2 m above), not upstream, so no straight slope explains them.
+  - **Reading, slope (before drains):** the slope lifts model CSI by 0.10–0.16, false alarms stay small (0.6–6.4 ha). Misses above the peak fell from 9.8 to 2.6 ha (2022) and 9.8 to 1.8 ha (2011). Some 2011 "cut off" ground (13.4 to 8.7 ha) was reachable from upstream at the higher level.
+  - Before drains the model didn't beat the bathtub; in 2011 it trailed it (0.61 vs 0.71) with 5.0 ha reachable but still filling at the end of the run.
   - **Flat-river reading (before the slope):** misses above the peak (9.8–18.5 ha) sat mostly in South Brisbane, upstream of the City gauge. Cut off: low CBD pockets around Margaret, Albert and Alice Streets, and a hollow in the Botanic Gardens. Water came up the stormwater drains (the Council portal has `stormwater-manhole-existing`, and probably pipes).
 - **First comparison (before scoring).**
   - At the 2022 peak, the model (16.3 ha) matches the bathtub (16.2 ha). Council's 2022 extent covers 35.4 ha of land (30.8 ha open), and the bathtub reaches about half of it (CSI 0.51; 2011 0.46; 1974 0.67).
@@ -111,6 +140,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 |---|---|---|
 | `src/sim/solver.js` | State `S`, `step`, `stepDt`, `advance`, `resetWater`, `summary`, levee edits | no |
 | `src/sim/terrain.js` | Sample suburb (`loadSample`), `PRESETS`, `HOUSE_H` | no |
+| `src/sim/drains.js` | CBD stormwater pipes: `initDrains`, `stepDrains` (called from `step`), `resetDrains`, `drainVolume` | no |
 | `src/sim/dem-import.js` | `parseAsc`, `readDem` (lazy geotiff.js), `resample`, `applyDem` | File API only |
 | `src/sim/worker.js` | Owns the authoritative water; runs `advance(want, 12 ms)` per tick, posts `h` and cell velocities back (transferred) | no |
 | `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain. `flow.vel` holds the drawing-only velocities | no |
@@ -133,6 +163,7 @@ Checked in a browser on 8 Dec 2026, in light and dark themes, at desktop and pho
 | `src/camera/tour.js` | Tour camera: `orbitPose`, Catmull-Rom `flyTo` with ease, autoRotate at a stop, `liftView` (view offset + matching fov so the subject clears the card) | yes |
 | `src/ui/tour.js` | Guided tour of the sample: 6 stations (intro, bank, backswamp, creek, one house, peak), story cards, and the scripted 2022 replay | yes |
 | `src/audio/sound.js` | Procedural Web Audio (off by default): rain from `S.rain`, running water from flow near the listener | AudioContext only |
+| `src/world/pipes.js` | CBD stormwater pipes (wide lines shaded by fill, Depth map only), rings on spilling drains and valved outlets | yes |
 | `src/world/extent.js` | Council's flood extent overlay: texture from `S.floods`, `uExtent`, `showExtent(year)`, `extentOverlay(col, p)` used by ground and water | yes |
 | `src/ui/scorecard.js` | Live score against Council's map (picker, CSI, bathtub, stacked bar of misses); `compareWith(year)`, `trackFrame()`, `drawScorecard()` | yes |
 | `src/ui/labels.js` | CBD landmark labels: named towers over 100 m (within 800 m of the camera) and bridges (1,700 m), HTML tags projected each frame, decluttered by rank; hidden in walk mode and the tour | yes |
@@ -177,6 +208,7 @@ Drop a .tif or .asc. The page box-averages it down to about 160 cells across, fi
   - the 1% AEP planning extent
 - Brisbane City gauge peaks: 2022 was 3.85 m AHD around 9am on 28 Feb 2022 (BCC historical flooding story map). 2011 (4.46 m) and 1974 (5.45 m) are confirmed as recorded City peaks in BRCFS Milestone Report 3, Table 3-4.
 - Brisbane River Catchment Flood Study, Comprehensive Hydraulic Assessment, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, Sept 2015; a 25 MB PDF from the QRA site): gauge peak levels (Table 3-4) and bridge AMTDs (structure sheets). Source of the river slope.
+- Brisbane City Council stormwater network: ArcGIS org `services2.arcgis.com/dEKgZETqwmDAh1rP`, layers `Stormwater_*_Existing` (CC BY 4.0, like the flood extents). Backflow devices: brisbane.qld.gov.au "Backflow devices and dams" and its locations map PDF.
 - Prior art: Deluge (WebGPU local-inertial solver, more than 1M cells) and Celeris-WebGPU (Boussinesq coastal waves).
 
 ## Next steps, in order
@@ -194,7 +226,7 @@ Visual overhaul (branch `visual-overhaul`; look: living diorama; walk + guided t
 
 Model roadmap, after or alongside:
 
-1. Done (branch `cbd`): the Brisbane CBD tile, Council's 2022, 2011 and 1974 extents overlaid and scored. Done (branch `river-slope`): a sloped river surface from the BRCFS gauge peaks. Next for the score: Council's stormwater network.
+1. Done (branch `cbd`): the Brisbane CBD tile, Council's 2022, 2011 and 1974 extents overlaid and scored. Done (branch `river-slope`): a sloped river surface from the BRCFS gauge peaks. In progress (branch `drains`): Council's stormwater network.
 2. Add a flux limiter for mass conservation, and report a volume balance in the UI.
 3. Move the solver to WebGPU compute (ping-pong buffers), aiming for 1–2 m cells, with the CPU path kept as a fallback.
 4. A shareable view in the URL hash, and a slow-motion replay of the flood front. (Building footprints came with the CBD tile; real heights need the classified LiDAR point cloud.)

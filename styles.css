@@ -121,6 +121,8 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .legend[data-mode=depth] .ramp i:nth-child(5){background:#0e3770}
 .dotk{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:6px}
 .dotk.sq{border-radius:2px}
+.dotk.ring{background:none;box-shadow:inset 0 0 0 2.5px var(--c)}
+.dotk.pipe{border-radius:1px;height:3px;width:14px;vertical-align:2px;background:linear-gradient(90deg,#6f7c83 0 33%,#2f7fc1 33% 66%,#0e3770 66%)}
 #legSlotPanel .legend{background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0 0}
 #legSlotPanel .legnote{max-width:none}
 #legSlotPanel .keys{grid-auto-flow:column;justify-content:start;gap:4px 14px;flex-wrap:wrap;display:flex}

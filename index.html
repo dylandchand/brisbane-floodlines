@@ -78,6 +78,12 @@
         <label for="rain">Rain <output id="rainO"></output></label>
         <input type="range" id="rain" min="0" max="100" step="5" value="30">
       </div>
+      <div class="grp" id="drainBox" hidden>
+        <span class="lab">Stormwater drains <output id="drainO"></output></span>
+        <div class="seg mini" id="drainSeg" role="group" aria-label="Stormwater drains"><button data-d="1" aria-pressed="true">On</button><button data-d="0">Off</button></div>
+        <div class="seg mini" id="valveSeg" role="group" aria-label="Backflow valves at Margaret Street"><button data-v="1" aria-pressed="true">Valves shut</button><button data-v="0">Valves open</button></div>
+        <p class="small" id="drainNote"></p>
+      </div>
       <div class="grp">
         <span class="lab">Speed</span>
         <div class="seg" id="speed"><button data-s="60">1 min/s</button><button data-s="300" aria-pressed="true">5 min/s</button><button data-s="1200">20 min/s</button></div>
@@ -108,6 +114,9 @@
         <span><span class="dotk" style="background:var(--mag)"></span>Depth probe</span>
         <span><span class="dotk sq" style="background:var(--mag)"></span><span id="keyHouse">House with water at the door</span></span>
         <span><span class="dotk sq" style="background:var(--brown)"></span>Levee</span>
+        <span id="keySpill" hidden><span class="dotk ring" style="--c:var(--mag)"></span>Drain spilling onto the street</span>
+        <span id="keyValve" hidden><span class="dotk ring" style="--c:var(--ink)"></span>Backflow valve (brown when open)</span>
+        <span id="keyPipe" hidden><span class="dotk pipe"></span>Stormwater pipe: grey empty, blue filling, navy full</span>
         <span id="keyExtent" hidden><span class="dotk ext"></span><span id="keyExtentT">Council's flood extent</span></span>
       </span>
     </div>
@@ -237,7 +246,8 @@
     <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
     <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code> (0.6 on the CBD, with a little face-flow smoothing that keeps the cells beside the held river steady). The worker runs as many steps as fit in 12 ms per frame (24 ms on the CBD) and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
     <li><b>Sources</b><span>On the CBD the river's own cells are held at the level you set for the City gauge, so water reaches the streets only where the river does, and land at the tile edge is a wall. In a flood the river slopes: it is held higher upstream of the gauge (South Brisbane) and lower downstream, by the gradient between gauges in the 2013, 2011 and 1974 peaks of the Brisbane River Catchment Flood Study, read off at the level you set. At the 2011 peak the west edge of the tile stands 1.2 m above the gauge. On the sample and on dropped tiles, every edge cell is held instead. The level rises toward your target at 1.5 m per hour. Rain lands on every cell.</span></li>
-    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available). The ground is painted from the model's cells. CBD buildings are their OpenStreetMap footprints, extruded, with windows painted on. On the sample, a drawn house sits on each of the model's house blocks. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own cells instead. The solver runs in a background worker so drawing never waits for it.</span></li>
+    <li><b>Drains</b><span>On the CBD, Council's stormwater network runs underneath: 62 km of pipe, 1,139 street drains and 68 outlets to the river. Each pipe carries water by the same push-and-drag rule, written for the whole pipe and under pressure when it runs full (concrete friction, n = 0.013). Street drains take water in through their grates and kerb openings, and push it back out when the water in the pipes stands higher than the street. Outlets meet the river at its level, so a high river backs up the pipes into streets it can't reach over the surface. The backflow valves at Margaret Street let water out only; Council fitted them after 2011, so the 2011 and 1974 presets run with them open. Manholes are sealed.</span></li>
+    <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available). The ground is painted from the model's cells. CBD buildings are their OpenStreetMap footprints, extruded, with windows painted on. On the sample, a drawn house sits on each of the model's house blocks. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own cells instead, with the pipes drawn over them, shaded by how full they run. Magenta rings mark street drains spilling water out. The solver runs in a background worker so drawing never waits for it.</span></li>
     <li><b>Ways in</b><span>The guided tour of the sample suburb replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned. Walk mode puts you in the street at eye height, reading depth, flow and the flood hazard class from the same cells. Sound, off until you turn it on, is filtered noise: rain as loud as the model's rain rate, running water as loud as the modelled flow near you.</span></li>
   </ol>
 </div>
@@ -248,23 +258,23 @@
   <p class="sub">Brisbane City Council publishes where the 2022, 2011 and 1974 river floods reached. Each CBD preset raises the river to that event's City gauge peak, runs until 1.5 hours after it, and records the deepest water every cell saw. Only open land is scored: the river and building footprints are left out on both sides.</p>
   <div class="tblwrap">
   <table class="tbl">
-    <caption>Measured by <code>npm run test:cbd</code>, 8 December 2026. Areas are hectares of open land.</caption>
-    <thead><tr><th scope="col">Event</th><th scope="col">Council mapped</th><th scope="col">Model CSI</th><th scope="col">Bathtub CSI</th><th scope="col">Flat river: model CSI</th><th scope="col">Wet in both</th><th scope="col">Missed: above the peak</th><th scope="col">Missed: cut off</th><th scope="col">Missed: reachable</th><th scope="col">Model only</th></tr></thead>
+    <caption>Measured by <code>npm run test:cbd</code>, 9 December 2026. Areas are hectares of open land.</caption>
+    <thead><tr><th scope="col">Event</th><th scope="col">Council mapped</th><th scope="col">Model CSI</th><th scope="col">Bathtub CSI</th><th scope="col">No drains: model CSI</th><th scope="col">Wet in both</th><th scope="col">Missed: above the peak</th><th scope="col">Missed: cut off</th><th scope="col">Missed: reachable</th><th scope="col">Model only</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Feb 2022</th><td>30.8</td><td>0.60</td><td>0.62</td><td>0.50</td><td>19.0</td><td>2.6</td><td>8.8</td><td>0.5</td><td>0.6</td></tr>
-      <tr><th scope="row">Jan 2011</th><td>44.0</td><td>0.61</td><td>0.71</td><td>0.45</td><td>28.5</td><td>1.8</td><td>8.7</td><td>5.0</td><td>2.3</td></tr>
-      <tr><th scope="row">Jan 1974</th><td>72.3</td><td>0.71</td><td>0.72</td><td>0.60</td><td>56.0</td><td>13.1</td><td>1.1</td><td>2.1</td><td>6.4</td></tr>
+      <tr><th scope="row">Feb 2022</th><td>30.8</td><td>0.76</td><td>0.62</td><td>0.60</td><td>23.9</td><td>2.6</td><td>4.0</td><td>0.3</td><td>0.7</td></tr>
+      <tr><th scope="row">Jan 2011</th><td>44.0</td><td>0.75</td><td>0.71</td><td>0.61</td><td>34.8</td><td>1.8</td><td>6.6</td><td>0.8</td><td>2.6</td></tr>
+      <tr><th scope="row">Jan 1974</th><td>72.3</td><td>0.72</td><td>0.72</td><td>0.71</td><td>57.2</td><td>13.1</td><td>1.0</td><td>1.1</td><td>6.8</td></tr>
     </tbody>
   </table>
   </div>
   <ul class="readout">
     <li><b>CSI</b>, the critical success index, is the area wet in both maps divided by the area wet in either. A perfect match scores 1.</li>
-    <li><b>The river slopes.</b> It is held higher upstream of the City gauge and lower downstream, by the gradient between gauges in the Brisbane River Catchment Flood Study, not by anything fitted to these maps. Holding it flat, as this model first did, scored the "Flat river" column: the slope lifts every event by 0.10 to 0.16.</li>
-    <li><b>A bathtub fill</b> wets every patch of ground below the river's peak beside it that connects to the river. It is the simplest possible flood map, and the model does not beat it. For a slow river rise, the level sets the extent. In 2011 the model trails it, with 5 hectares still filling when the run stops 1.5 hours after the peak.</li>
-    <li><b>The model rarely floods ground Council kept dry</b>: 0.6 to 6.4 hectares.</li>
-    <li><b>Most of the remaining misses are cut off</b> (2022 and 2011): low CBD pockets around Margaret, Albert and Alice Streets, and a hollow in the Botanic Gardens, with no surface path to the river. Water came up the stormwater drains, which the model doesn't have.</li>
+    <li><b>A bathtub fill</b> wets every patch of ground below the river's peak beside it that connects to the river over the surface. It is the simplest possible flood map, and the baseline to beat. With the drains, the model beats it in 2022 (0.76 against 0.62) and 2011 (0.75 against 0.71), and ties it in 1974.</li>
+    <li><b>The drains did it.</b> Without them the model scored the "No drains" column: low pockets with no surface path to the river stayed dry, and Council mapped them wet. The pipes fill most of South Brisbane's 4.3 hectare pocket in 2022 (84%), and part of the Botanic Gardens hollow. They add almost nothing where Council kept ground dry: "Model only" rises by 0.1 to 0.4 hectares.</li>
+    <li><b>The river slopes.</b> It is held higher upstream of the City gauge and lower downstream, by the gradient between gauges in the Brisbane River Catchment Flood Study, not by anything fitted to these maps. Held flat, as this model first did, it scored 0.50, 0.45 and 0.60 before the drains.</li>
+    <li><b>What's still cut off.</b> In 2022, three small CBD pockets near Margaret Street (1.5 hectares) stay dry: with the backflow valves shut, their nearest open outlets are 1.4 to 2 km of pipe away. Council mapped them wet; the model can't say whether a valve leaked, rain fell or something else filled them. In 2011 the low CBD pocket around Albert, Charlotte and Margaret Streets (5 hectares) is only 17% wet when the run stops. Held at the peak for 8 hours, it reaches 46% and is still filling: the pipes bring water too slowly for a run this short.</li>
     <li><b>In 1974, 13 hectares sit above the river's peak</b>, spread across the tile rather than upstream: a third within 0.5 m of it, a fifth more than 2 m above it. The model can't say why. The 1974 map was drawn from records of the time, and the ground has been built up and dug out since.</li>
-    <li><b>What would move the score</b>: Council's stormwater network, and runs that hold the peak as long as the real floods did.</li>
+    <li><b>What would move the score</b>: runs that rise and hold the peak as long as the real floods did, from the gauge records.</li>
   </ul>
   <p class="small">Pick a map in the panel's "Council's flood map" row to draw its outline and score the run you are watching.</p>
 </section>
@@ -298,8 +308,10 @@
       <ul>
         <li>It is not a flood map. For a real property, Brisbane City Council's FloodWise Property Report is the authority.</li>
         <li>On the CBD the river's surface is held, not routed down from the catchment and dams. Its slope is a straight line between the gauges upstream and downstream of the City, taken from the Brisbane River Catchment Flood Study's 2013, 2011 and 1974 peaks; the real profile steps at bends and rock ledges. 2022 isn't in that study, so its slope is read off between 2013 and 2011. The tide doesn't move.</li>
-        <li>Preset levels are the City gauge peaks: 2022 3.85 m AHD (Brisbane City Council), 2011 4.46 m (Queensland Reconstruction Authority), 1974 5.45 m (Bureau of Meteorology). Runs stop 1.5 hours after the peak. Real floods stayed high far longer (1974 for about a day), so some low ground is still filling when the run ends.</li>
-        <li>No stormwater pipes, backflow valves, flood gates, pumps or basements. In 2011 and 2022, low CBD streets cut off from the river filled through the drains; here they stay dry. CBD presets have no rain, because Council's maps leave out overland flow, and with no pipes a city storm only ponds in hollows.</li>
+        <li>Preset levels are the City gauge peaks: 2022 3.85 m AHD (Brisbane City Council), 2011 4.46 m (Queensland Reconstruction Authority), 1974 5.45 m (Bureau of Meteorology). Runs stop 1.5 hours after the peak. Real floods stayed high far longer (1974 for about a day), so some low ground, and pockets the pipes fill slowly, are still filling when the run ends.</li>
+        <li>The stormwater network is Council's records, gaps and all. Only about 3 in 10 pipe levels are recorded; the rest are filled in along the network or set at the usual cover below the ground. 155 street drains with no mapped pipe are joined to the nearest pit by an assumed 225 mm pipe, and some 300 private and roof drains are left out. Groups of pipes that never reach the river, or run off the tile, only store water.</li>
+        <li>Street drains are taken as half blocked (grates) and a fifth blocked (kerb openings), the usual design allowances; on the day it may have been better or worse. Manholes are sealed, though real lids can lift. Which outlets carry the Margaret Street valves is a guess from Council's map, which shows only the area, and the valves are either shut or open: they never leak or jam.</li>
+        <li>No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.</li>
         <li>Buildings are solid walls drawn from OpenStreetMap footprints on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 heights are guesses (no height or storey count was tagged). Windows are painted on. Bridge deck heights are estimated, because OpenStreetMap doesn't record them, and water passes under every bridge.</li>
         <li>The river bed is made up, because LiDAR doesn't see through water: a 1 in 6 bank down to 9.8 m. With the river held at a level, its depth barely matters.</li>
         <li>The scores compare extent only, not depth or timing. Council's maps are reconstructions with errors of their own.</li>
@@ -315,7 +327,7 @@
     <div>
       <h3>Where it goes next</h3>
       <ul>
-        <li>Council's stormwater network, so drains can fill the cut-off pockets.</li>
+        <li>The river's real rise and fall from the gauge records, so pipe-fed pockets get as long to fill as they did.</li>
         <li>Building heights from the classified LiDAR point cloud instead of OpenStreetMap tags and guesses.</li>
         <li>Move the solver to WebGPU compute so 1–2 m cells (around a million) still run live. Hackathon projects such as Deluge already do this.</li>
         <li>A shareable view link, and a slow-motion replay of the flood front.</li>
@@ -331,6 +343,7 @@
     <li><b>Ground</b><span>Queensland LiDAR Data, Brisbane 2019 Project, 1 m DEM, with the SE Queensland 2014 Project where 2019 shows construction pits. © State of Queensland, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</span></li>
     <li><b>Buildings, roads, parks, bridges, trees</b><span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. The CBD files built from them are shared under the same licence.</span></li>
     <li><b>Flood extents</b><span>Flood Awareness, Historic, Brisbane River (and Creek) Floods, February 2022, January 2011 and January 1974. Brisbane City Council, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</span></li>
+    <li><b>Stormwater network</b><span>Stormwater pipes, gullies, manholes, junctions and end structures (existing). Brisbane City Council, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Backflow valve locations from Council's "Backflow devices and dams" map (December 2020).</span></li>
     <li><b>Gauge peaks</b><span>Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).</span></li>
     <li><b>River slope</b><span>Peak levels at the City, Highgate Hill and Breakfast Creek in the Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015, Table 3-4), and its bridge distances (AMTD), used to measure along the OpenStreetMap river centreline.</span></li>
     <li><b>Model</b><span>The local-inertial scheme of Bates, Horritt and Fewtrell (2010), as in LISFLOOD-FP, with the face-flow smoothing of de Almeida and others (2012).</span></li>

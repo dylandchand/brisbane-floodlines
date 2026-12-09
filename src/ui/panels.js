@@ -94,9 +94,33 @@ export function readouts() {
   $("lvlO").textContent = S.target.toFixed(1) + " m AHD";
   $("stageO").textContent = S.stage.toFixed(2) + " m AHD";
   $("pDepth").textContent = probeDepth().toFixed(2) + " m";
+  drainReadout();
   world.updateHouses();
   drawSpark();
   drawScorecard();
+}
+
+// ---------- the stormwater network (CBD) ----------
+const m3 = v => (v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v)).toLocaleString("en-AU") + " m³";
+function drawDrains() {
+  const D = S.drains;
+  $("drainBox").hidden = !D;
+  for (const k of ["keySpill", "keyValve"]) $(k).hidden = !D || !D.on;
+  $("keyPipe").hidden = !D || !D.on || $("legend").dataset.mode !== "depth";
+  if (!D) return;
+  for (const b of $("drainSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(!!+b.dataset.d === D.on));
+  for (const b of $("valveSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(!!+b.dataset.v === D.valves));
+  $("valveSeg").hidden = !D.on;
+  drainReadout();
+}
+function drainReadout() {
+  const D = S.drains; if (!D) return;
+  $("drainO").textContent = D.on ? `${Math.round(D.km)} km of pipe` : "off";
+  if (!D.on) { $("drainNote").textContent = "The pipes are left out: water reaches land over the surface only."; return; }
+  const inn = -D.toRiver, spilling = world.spillingCount();
+  $("drainNote").textContent = inn > 1 || D.toSurface > 1
+    ? `${inn >= 0 ? `The river has pushed ${m3(inn)} into the pipes` : `The pipes have carried ${m3(-inn)} to the river`}; ${m3(D.toSurface)} has spilled out of street drains${spilling ? `, ${spilling} spilling now` : ""}.`
+    : `Council's network: pipes, street drains and river outlets. The ${D.valves ? "shut" : "open"} backflow valves are at Margaret Street.`;
 }
 
 // ---------- controls ----------
@@ -115,7 +139,7 @@ export function setPreset(k) {
   app.preset = k;
   const p = presets()[k];
   if (S.proc || S.scene === "cbd") setLvl(p.lvl);
-  if (S.scene === "cbd") compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0);
+  if (S.scene === "cbd") { compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); }
   setRain(p.rain); drawPresets(); readouts();
 }
 export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : "Play"; }
@@ -144,6 +168,8 @@ function wireControls() {
   });
   $("lvl").addEventListener("input", e => { sim.setTarget(+e.target.value); app.preset = -1; drawPresets(); readouts(); });
   $("rain").addEventListener("input", e => { setRain(+e.target.value); app.preset = -1; drawPresets(); });
+  $("drainSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sim.setDrains({ on: !!+b.dataset.d }); drawDrains(); } });
+  $("valveSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sim.setDrains({ valves: !!+b.dataset.v }); drawDrains(); } });
   $("play").addEventListener("click", () => { setPlaying(!app.playing); readouts(); });
   $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSpeed(+b.dataset.s); });
   $("reset").addEventListener("click", reset);
@@ -157,6 +183,7 @@ function wireControls() {
     $("legend").dataset.mode = m;
     legendText();
     world.setWaterMode(m);
+    drawDrains();
   });
   $("tools").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
@@ -212,7 +239,7 @@ export async function loadFile(f) {
     lv.value = Math.round((edgeMin + 0.5) * 10) / 10;
     sim.loadDem(g, +lv.value);
     setRain(0); app.preset = -1; drawPresets();
-    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
     status("Loaded. Raise the water level or add rain.");
     setTimeout(() => status(""), 5000);
@@ -228,7 +255,7 @@ export function showSample() {
   sim.loadSample();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
-  findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
+  findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
   $("terrainNote").textContent = SAMPLE_NOTE;
 }
 
@@ -238,8 +265,8 @@ let cbdFiles = null;
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
   const get = async (f, as) => { const r = await fetch(DATA + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[as](); };
-  const [meta, grid, buildings, features] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json")]);
-  return (cbdFiles = { meta, grid, buildings, features });
+  const [meta, grid, buildings, features, drains] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json")]);
+  return (cbdFiles = { meta, grid, buildings, features, drains });
 }
 
 export async function showCbd() {
@@ -250,9 +277,9 @@ export async function showCbd() {
     world.setCityData(d);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     app.preset = 1;
-    sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl);
+    sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl, d.drains);
     setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
-    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;

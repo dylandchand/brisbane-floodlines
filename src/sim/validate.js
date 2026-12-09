@@ -56,6 +56,24 @@ export function peakTracker() {
   };
 }
 
+// Patches of a mask (8-way connected), largest first, each an array of cells; those under minHa left out.
+export function patches(mask, minHa = 0) {
+  const { NX, NY, DX } = S, lab = new Uint8Array(mask.length), out = [];
+  for (let c0 = 0; c0 < mask.length; c0++) {
+    if (!mask[c0] || lab[c0]) continue;
+    const cells = [], st = [c0]; lab[c0] = 1;
+    while (st.length) {
+      const c = st.pop(), i = c % NX, j = (c / NX) | 0; cells.push(c);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = i + di, jj = j + dj, e = jj * NX + ii;
+        if (ii >= 0 && jj >= 0 && ii < NX && jj < NY && mask[e] && !lab[e]) { lab[e] = 1; st.push(e); }
+      }
+    }
+    if (cells.length * DX * DX / 1e4 >= minHa) out.push(cells);
+  }
+  return out.sort((a, b) => b.length - a.length);
+}
+
 // Score a wet mask (Uint8Array, 1 = wet) against one event's Council extent. Areas in hectares.
 // `reach` (the bathtub fill at the event's peak) can be passed in when scoring repeatedly.
 export function score(wet, ev, reach = bathtub(ev.peak)) {

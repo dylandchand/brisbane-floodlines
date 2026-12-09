@@ -201,10 +201,24 @@
    "from": "Flood Awareness - Historic (Brisbane River and Creek)",
    "by": "Brisbane City Council",
    "licence": "CC BY 4.0"
+  },
+  {
+   "what": "Stormwater pipes, gullies, manholes, junctions and outlets",
+   "from": "Stormwater - Pipe / Gully / Manhole / Junction / End Structure - Existing",
+   "by": "Brisbane City Council",
+   "licence": "CC BY 4.0"
+  },
+  {
+   "what": "Backflow valve location",
+   "from": "Backflow device locations map (December 2020), location 5, Margaret Street",
+   "by": "Brisbane City Council",
+   "licence": "used for one location only"
   }
  ],
  "madeUp": [
   "River bed below the water line (LiDAR does not see through water)",
-  "Heights of buildings with no OSM height or levels tag"
+  "Heights of buildings with no OSM height or levels tag",
+  "Stormwater invert levels where Council records none (interpolated along the network, or minimum cover)",
+  "Which outlets near Margaret Street have backflow valves"
  ]
 }

@@ -32,7 +32,8 @@ self.onmessage = ({ data: m }) => {
   if (m.epoch !== undefined) epoch = m.epoch;
   switch (m.type) {
     case "sample": loadSample(); break;
-    case "cbd": loadCbd(m.meta, m.buf); S.target = m.target; resetWater(); break;
+    case "cbd": loadCbd(m.meta, m.buf, null, m.drains); S.target = m.target; resetWater(); break;
+    case "drains": if (S.drains) Object.assign(S.drains, m.v); break;
     case "dem": applyDem(m.grid); S.target = m.target; resetWater(); break;
     case "target": S.target = m.v; break;
     case "rain": S.rain = m.v; break;
@@ -41,8 +42,10 @@ self.onmessage = ({ data: m }) => {
     case "clearLevees": clearLevees(); break;
     case "tick": {
       const done = m.want > 0 ? advance(m.want, budget()) : 0;
-      const h = S.h.slice(), vel = velocities();
-      self.postMessage({ type: "frame", epoch, h, vel, done, time: S.time, stage: S.stage }, [h.buffer, vel.buffer]);
+      const h = S.h.slice(), vel = velocities(), D = S.drains;
+      // The pipes: each node's water level, and what has crossed the network's boundaries so far.
+      const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
+      self.postMessage({ type: "frame", epoch, h, vel, drains, done, time: S.time, stage: S.stage }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
       break;
     }
   }

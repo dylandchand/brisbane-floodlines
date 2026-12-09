@@ -1,6 +1,6 @@
 # Flood a Street
 
-A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, and the buildings are OpenStreetMap footprints at their mapped heights. Raise the river to the February 2022, January 2011 or January 1974 gauge peak, watch where the water goes, and score the result live against Brisbane City Council's maps of where those floods reached.
+A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Raise the river to the February 2022, January 2011 or January 1974 gauge peak, watch where the water goes, and score the result live against Brisbane City Council's maps of where those floods reached.
 
 Build a levee, move the depth probe, or press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
 
@@ -24,26 +24,27 @@ Tests run headless in Node:
 ```sh
 npm test             # every sample preset, free-running and frame-paced; about a minute
 npm run test:cbd     # every CBD preset, plus the scores against Council's maps; about ten minutes
+npm run test:drains  # the stormwater pipe model: made-up tiles with known answers, then the CBD; about five minutes
 ```
 
 Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible.
 
 ## How well it matches Council's maps
 
-Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)), and runs until 1.5 hours after it. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
+Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)), and runs until 1.5 hours after it, with Council's stormwater network underneath (see [Drains](#drains)). The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
 
-| Event | Council mapped (ha) | Model CSI | Bathtub CSI | Flat river: model CSI | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
-|---|---|---|---|---|---|---|---|---|---|
-| Feb 2022 | 30.8 | 0.60 | 0.62 | 0.50 | 19.0 | 2.6 | 8.8 | 0.5 | 0.6 |
-| Jan 2011 | 44.0 | 0.61 | 0.71 | 0.45 | 28.5 | 1.8 | 8.7 | 5.0 | 2.3 |
-| Jan 1974 | 72.3 | 0.71 | 0.72 | 0.60 | 56.0 | 13.1 | 1.1 | 2.1 | 6.4 |
+| Event | Council mapped (ha) | Model CSI | Bathtub CSI | No drains: model CSI | Flat river, no drains: model CSI | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Feb 2022 | 30.8 | 0.76 | 0.62 | 0.60 | 0.50 | 23.9 | 2.6 | 4.0 | 0.3 | 0.7 |
+| Jan 2011 | 44.0 | 0.75 | 0.71 | 0.61 | 0.45 | 34.8 | 1.8 | 6.6 | 0.8 | 2.6 |
+| Jan 1974 | 72.3 | 0.72 | 0.72 | 0.71 | 0.60 | 57.2 | 13.1 | 1.0 | 1.1 | 6.8 |
 
-CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1. "Flat river" is the same model with the river held at the gauge level across the tile, as it was before the slope.
+CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1. "No drains" is the same model without the pipes; "Flat river" also holds the river at the gauge level across the tile, as it was before the slope. Measured 9 December 2026.
 
+- **With the drains, the model beats the bathtub** in 2022 and 2011 and ties it in 1974. The river backs up the pipes and spills from street drains into low ground it can't reach over the surface: most of South Brisbane's 4.3 ha pocket in 2022, part of the Botanic Gardens hollow.
+- **It rarely floods ground Council kept dry**, and the drains add only 0.1 to 0.4 ha of it.
 - **The slope lifts every event by 0.10 to 0.16**, mostly by reaching South Brisbane, upstream of the gauge.
-- **The dynamic model doesn't beat the bathtub.** For a slow river rise, the level sets the extent. In 2011, 5 ha are still filling when the run stops.
-- **It rarely floods ground Council kept dry.**
-- **Most misses left in 2022 and 2011 are cut off**: low CBD pockets with no surface path to the river, which filled through the stormwater drains. The model has no drains.
+- **What's still cut off.** In 2022, three small CBD pockets near Margaret Street (1.5 ha) stay dry with the backflow valves shut; their nearest open outlets are 1.4 to 2 km of pipe away. In 2011 the low CBD around Albert, Charlotte and Margaret Streets fills slowly through the pipes: 17% wet when the run stops, 46% after 8 hours at the peak, still rising.
 - **In 1974, 13 ha of Council's extent sit above the river's peak**, spread across the tile. The model can't explain them; the 1974 map was drawn from records of the time, on ground that has changed since.
 
 In the page, the panel's "Council's flood map" row draws the chosen map's outline and scores the run you are watching.
@@ -75,6 +76,17 @@ A flood runs downhill, so the river stands higher in South Brisbane than at the 
 
 Each slope uses gauge records at both ends where there are two, and the study's modelled levels at both ends otherwise. The slope is read off this table at the current City level (flat at a 1.2 m high tide, held at the 1974 slope above it), so 2022, which the study predates, falls between 2013 and 2011. Distance along the river is measured on the OpenStreetMap centreline, placed using the study's bridge distances (AMTD); the City gauge sits at 22.73 km. At the 2011 peak the tile's west edge, 3.3 km upstream, is held 1.2 m above the gauge.
 
+### Drains
+
+Council's stormwater network (`npm run cbd:fetch drains`, built by `tools/cbd/drains.mjs` into `public/data/cbd/drains.json`) runs under the CBD: 62.5 km of pipe, 1,139 street drains, 973 manholes and 68 outlets to the river. Only about 3 in 10 pipe levels are recorded, so the rest are filled in along the network.
+
+- **Pipes** carry water by the same local-inertial rule as the surface, written for a whole pipe and pressurised when full (Manning's n = 0.013). They run in their own short sub-steps inside each surface step.
+- **Street drains** take water in through the grate and kerb opening (the lesser of weir and orifice flow, with the usual design blockage allowances) and push it back out when the pipe water stands above the street. Manholes are sealed.
+- **Outlets** meet the river at its held level. The backflow valves at Margaret Street, the only ones Council lists in the tile, let water out only; Council fitted them after 2011, so the 2011 and 1974 presets run with them open.
+- **Water is conserved** to under a litre over the 2022 run (`npm run test:drains`), and halving the pipes' sub-step changes the result by 0.2%.
+
+In the page, the panel turns the drains and valves on and off, and the Depth map view draws the pipes, shaded by how full they run.
+
 ### Bring in your own terrain
 
 Drop a GeoTIFF (`.tif`) or ESRI ASCII grid (`.asc`) onto the page. It is averaged down to about 160 cells across, and nodata cells become walls. Your file stays in the browser tab; nothing is uploaded.
@@ -88,11 +100,12 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `index.html`, `styles.css` | The page |
 | `src/sim/solver.js` | The model: state, time step, frame pacing, summary figures. No DOM. |
 | `src/sim/terrain.js` | The sample suburb, the CBD loader and the scenario presets. No DOM. |
+| `src/sim/drains.js` | The stormwater pipe model, coupled to the surface. No DOM. |
 | `src/sim/validate.js` | Scoring against Council's mapped extents, and the bathtub baseline. No DOM. |
 | `src/sim/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
-| `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`) and Council's extent overlay (`extent.js`) |
+| `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
 | `src/ui/panels.js` | Model controls, readouts and tools |
 | `src/ui/scorecard.js` | The live score against Council's map |
@@ -114,7 +127,8 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
 - On the CBD the river's surface is held, not routed from the catchment and dams. Its slope is a straight line between gauges; the real profile steps at bends and rock ledges. 2022's slope is interpolated, because the flood study predates it. The tide doesn't move.
 - Runs stop 1.5 hours after the peak. Real floods stayed high far longer (1974 for about a day).
-- No stormwater pipes, backflow valves, flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
+- The stormwater network is Council's records, gaps and all: about 7 in 10 pipe levels are filled in, 155 unconnected street drains get an assumed pipe, and pipe groups that never reach the river only store water. Drain blockage is the usual design allowance, manholes are sealed, and which outlets carry the Margaret Street valves is a guess from Council's map. Valves are either shut or open; they never leak or jam.
+- No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
 - Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated. Water passes under every bridge.
 - The scores compare extent only, not depth or timing, and Council's maps are reconstructions with errors of their own.
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
@@ -127,7 +141,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 ## Roadmap
 
-1. Council's stormwater network, so drains can fill the cut-off pockets.
+1. The river's real rise and fall from the gauge records, so pipe-fed pockets get as long to fill as they did.
 2. Building heights from the classified LiDAR point cloud.
 3. A flux limiter for mass conservation, and a volume balance in the page.
 4. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
@@ -139,6 +153,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0. The CBD files derived from them (`public/data/cbd/`) are shared under the ODbL; see [their licence note](public/data/cbd/LICENCE.md).
 - Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
+- Stormwater network: Brisbane City Council, stormwater pipes, gullies, manholes, junctions and end structures (existing), CC BY 4.0. Backflow valve locations: Council's "Backflow devices and dams" map (December 2020).
 - River slope and bridge distances: Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015).
 
 The code is under the [MIT licence](LICENSE).

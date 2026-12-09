@@ -23,6 +23,7 @@ worker.onmessage = ({ data: m }) => {
   inFlight = false;
   if (m.epoch !== epoch) { tick(0); return; }
   S.h = m.h; S.time = m.time; S.stage = m.stage; flow.vel = m.vel;
+  if (m.drains && S.drains?.nn === m.drains.H.length) Object.assign(S.drains, m.drains);
   frameHandler(m.done);
 };
 
@@ -39,11 +40,11 @@ export const sim = {
   onFrame(fn) { frameHandler = fn; },
   tick,
   loadSample() { loadSample(); send({ type: "sample" }, true); tick(0); },
-  loadCbd(meta, buf, buildings, target) {
-    loadCbd(meta, buf, buildings); S.target = target; resetWater();
+  loadCbd(meta, buf, buildings, target, drains = null) {
+    loadCbd(meta, buf, buildings, drains); S.target = target; resetWater();
     const copy = buf.slice(0);
     epoch++;
-    worker.postMessage({ type: "cbd", meta, buf: copy, target, epoch }, [copy]);
+    worker.postMessage({ type: "cbd", meta, buf: copy, target, drains, epoch }, [copy]);
     tick(0);
   },
   loadDem(grid, target) {
@@ -53,6 +54,8 @@ export const sim = {
   },
   setTarget(v) { S.target = v; send({ type: "target", v }); },
   setRain(v) { S.rain = v; send({ type: "rain", v }); },
+  // Stormwater network switches: { on, valves } (either may be left out).
+  setDrains(v) { if (S.drains) Object.assign(S.drains, v); send({ type: "drains", v }); },
   reset() { resetWater(); send({ type: "reset" }, true); tick(0); },
   levee(cells, crest) {
     let changed = false;

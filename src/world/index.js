@@ -10,8 +10,9 @@ import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
 import { buildCity, setCityData, paintCity } from "./city.js";
 import { buildBridges } from "./bridges.js";
-import { buildWater, updateWater as paintWater, setWaterMode } from "../water/surface.js";
+import { buildWater, updateWater as paintWater, setWaterMode as waterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
+import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
 
 let ground, pin, rain = false;
 
@@ -67,6 +68,7 @@ export function buildWorld(probe) {
   buildBridges(scene);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
+  buildPipes(scene);
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); }
   frame();
@@ -93,8 +95,9 @@ export function updateWater() { paintWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;
-export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); }
-export { setWaterMode, updateRain, setCityData };
+export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
+export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
+export { updateRain, setCityData, updatePipes, spillingCount };
 
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;

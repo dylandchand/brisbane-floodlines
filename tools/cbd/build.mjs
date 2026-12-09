@@ -4,6 +4,7 @@
 //   buildings.json  footprints in local metres (x east from the west edge, y south from the north edge) with
 //                   height, base (m AHD), height source and name
 //   features.json   bridges (decks that water passes under) and mapped trees
+//   drains.json     Council's stormwater network: nodes and pipes with invert levels, outlets, valves (drains.mjs)
 //   meta.json       area, grid, layout of grid.bin, river centreline with AMTD, sources and licences
 // Also writes data-raw/cbd/preview.png, a plan view for checking the result by eye.
 import fs from "fs";
@@ -11,6 +12,7 @@ import { AREA, NX, NY, toLocal } from "./area.mjs";
 import { readOsm, areas, wayCoords } from "./osm.mjs";
 import { fillRings, strokeLine, clipRing, pointInRings, ringArea } from "./raster.mjs";
 import { png } from "./png.mjs";
+import { buildDrains, NODE } from "./drains.mjs";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
 fs.mkdirSync(OUT, { recursive: true });
@@ -293,6 +295,20 @@ const river = (() => {
     source: "OpenStreetMap centreline; AMTD anchored to bridge AMTDs in the Brisbane River Catchment Flood Study, Milestone Report 3 (BMT WBM 2015)" };
 })();
 
+// ---- Stormwater network (drains.mjs). The backflow valves are placed from where Margaret Street meets the river.
+const margaret = (() => {
+  const pts = [...osm.ways.values()].filter(w => w.tags.name === "Margaret Street" && w.tags.highway)
+    .flatMap(w => wayCoords(osm, w) || []).map(([lon, lat]) => toLocal(lon, lat));
+  let best = null, bd = Infinity;
+  for (const [x, y] of pts) for (let c = 0; c < N; c++) if (kind[c] === KIND.CHANNEL) {
+    const d = Math.hypot((c % NX + 0.5) * R - x, (((c / NX) | 0) + 0.5) * R - y); if (d < bd) { bd = d; best = [x, y]; }
+  }
+  return best;
+})();
+const drains = buildDrains({ raw: RAW, ground, kind, margaret });
+for (const line of drains.log) log(line);
+fs.writeFileSync(new URL("drains.json", OUT), JSON.stringify(drains.json));
+
 const src = {}; for (const b of keep) src[b.src] = (src[b.src] || 0) + 1;
 const meta = {
   name: "Brisbane CBD", built: new Date().toISOString().slice(0, 10),
@@ -304,11 +320,14 @@ const meta = {
     { what: "Ground", from: "Queensland LiDAR Data - Brisbane 2019 Project, 1 m DEM (2014 SE Queensland project where 2019 shows construction pits)", by: "State of Queensland", licence: "CC BY 4.0" },
     { what: "Buildings, roads, parks, bridges, trees", from: "OpenStreetMap", by: "OpenStreetMap contributors", licence: "ODbL 1.0" },
     { what: "Flood extents Feb 2022, Jan 2011, Jan 1974", from: "Flood Awareness - Historic (Brisbane River and Creek)", by: "Brisbane City Council", licence: "CC BY 4.0" },
+    { what: "Stormwater pipes, gullies, manholes, junctions and outlets", from: "Stormwater - Pipe / Gully / Manhole / Junction / End Structure - Existing", by: "Brisbane City Council", licence: "CC BY 4.0" },
+    { what: "Backflow valve location", from: "Backflow device locations map (December 2020), location 5, Margaret Street", by: "Brisbane City Council", licence: "used for one location only" },
   ],
-  madeUp: ["River bed below the water line (LiDAR does not see through water)", "Heights of buildings with no OSM height or levels tag"],
+  madeUp: ["River bed below the water line (LiDAR does not see through water)", "Heights of buildings with no OSM height or levels tag",
+    "Stormwater invert levels where Council records none (interpolated along the network, or minimum cover)", "Which outlets near Margaret Street have backflow valves"],
 };
 fs.writeFileSync(new URL("meta.json", OUT), JSON.stringify(meta, null, 1));
-for (const f of ["grid.bin", "buildings.json", "features.json", "meta.json"]) log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
+for (const f of ["grid.bin", "buildings.json", "features.json", "drains.json", "meta.json"]) log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
 log(`buildings: ${keep.length} (${Object.entries(src).map(([k, v]) => `${v} ${k}`).join(", ")}); ${bridges.length} bridge ways; ${trees.length} trees`);
 
 // ---- Preview: kinds in survey colours, buildings shaded by height, the 2022 extent edge in magenta ----
@@ -324,4 +343,11 @@ for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
   if (edge) col = [214, 18, 126];
   rgb[p] = col[0]; rgb[p + 1] = col[1]; rgb[p + 2] = col[2];
 }
+// Stormwater on top: pipes in ink (gully connections lighter), outlets magenta, valved outlets ink rings.
+const dot = (x, y, r, col) => { for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { if (dx * dx + dy * dy > r * r) continue; const X = Math.round(x * S2 / R) + dx, Y = Math.round(y * S2 / R) + dy; if (X < 0 || Y < 0 || X >= w || Y >= h) continue; const p = (Y * w + X) * 3; rgb[p] = col[0]; rgb[p + 1] = col[1]; rgb[p + 2] = col[2]; } };
+for (const p of drains.pipes) {
+  const col = /GULLY/.test(p.type) ? [90, 120, 140] : [19, 36, 46];
+  for (let i = 1; i < p.c.length; i++) { const [x0, y0] = p.c[i - 1], [x1, y1] = p.c[i], n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1); for (let s = 0; s <= n; s++) dot(x0 + (x1 - x0) * s / n, y0 + (y1 - y0) * s / n, p.d >= 0.9 ? 1 : 0, col); }
+}
+for (const n of drains.nodes) if (n.type === NODE.OUTLET) { if (n.valve) dot(n.x, n.y, 5, [19, 36, 46]); dot(n.x, n.y, 3, [214, 18, 126]); }
 fs.writeFileSync(new URL("preview.png", RAW), png(w, h, rgb));

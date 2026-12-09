@@ -2,6 +2,7 @@
 // 130 houses. The CBD: a real tile built offline by tools/cbd/build.mjs. Pure: writes into the solver state,
 // no DOM and no fetching (the page or the test reads the files and hands the bytes over).
 import { S, KIND, alloc, fillChannels } from "./solver.js";
+import { initDrains } from "./drains.js";
 
 export const HOUSE_H = 3.2;                 // houses are 3×3 cell blocks raised this far above the ground
 export const WALL = 10;                     // CBD building cells stand this far above the ground: walls to the water
@@ -19,7 +20,7 @@ export const PRESETS = [
 // Build the sample into S and fill its channels at a 1.5 m starting stage.
 export function loadSample() {
   Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
-    start: 1.5, held: null, riverKm: null, profile: null, theta: 1, cfl: 0.7, floods: null });
+    start: 1.5, held: null, riverKm: null, profile: null, theta: 1, cfl: 0.7, floods: null, drains: null });
   const { z, kind, houses } = genSample(S.NX, S.NY);
   S.z = z; S.z0 = Float32Array.from(z); S.kind = kind; S.houses = houses;
   alloc();
@@ -30,11 +31,13 @@ export function loadSample() {
 // rain in the event presets, because the Council extents they are checked against leave out overland flow.
 // No storm preset either: with no pipes and closed land edges, CBD rain can only pond in low ground (a
 // 90 mm/h test left 11 m in one hollow), which says nothing true about a city storm.
+// `valves`: whether the Margaret Street backflow valves are shut against the river. Council fitted them after
+// 2011, so 2011 and 1974 run without them, on today's pipes otherwise.
 export const CBD_PRESETS = [
-  { n: "High tide", lvl: 1.2, rain: 0, note: "A normal spring high tide at the City gauge, no rain." },
-  { n: "Feb 2022", lvl: 3.85, rain: 0, note: "The river rises to the Feb 2022 City gauge peak, 3.85 m AHD (Brisbane City Council). River only, as in Council's map." },
-  { n: "Jan 2011", lvl: 4.46, rain: 0, note: "The river rises to the Jan 2011 City gauge peak, 4.46 m AHD (Queensland Reconstruction Authority). River only, as in Council's map." },
-  { n: "Jan 1974", lvl: 5.45, rain: 0, note: "The river rises to the Jan 1974 City gauge peak, 5.45 m AHD (Bureau of Meteorology), on today's ground and buildings." },
+  { n: "High tide", lvl: 1.2, rain: 0, valves: true, note: "A normal spring high tide at the City gauge, no rain." },
+  { n: "Feb 2022", lvl: 3.85, rain: 0, valves: true, note: "The river rises to the Feb 2022 City gauge peak, 3.85 m AHD (Brisbane City Council). River only, as in Council's map." },
+  { n: "Jan 2011", lvl: 4.46, rain: 0, valves: false, note: "The river rises to the Jan 2011 City gauge peak, 4.46 m AHD (Queensland Reconstruction Authority). River only, as in Council's map, and without the backflow valves fitted since." },
+  { n: "Jan 1974", lvl: 5.45, rain: 0, valves: false, note: "The river rises to the Jan 1974 City gauge peak, 5.45 m AHD (Bureau of Meteorology), on today's ground, buildings and drains, without backflow valves." },
 ];
 export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }, 3: { year: 1974, bit: 4 } };   // preset index → Council extent
 
@@ -45,7 +48,8 @@ export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }
 // keeps it within a centimetre of the river (either alone does not); the sample keeps θ = 1 and 0.7.
 // With buildings.json, each building the grid resolves becomes a "house" for the wet count: its cells, and the
 // ring of open cells around them (wet when any is deeper than 0.15 m, as on the sample). The worker skips it.
-export function loadCbd(meta, buf, buildings = null) {
+// `drains` is drains.json (the stormwater network), or null to leave the pipes out.
+export function loadCbd(meta, buf, buildings = null, drains = null) {
   const { NX, NY, DX } = meta, n = NX * NY;
   if (buf.byteLength !== n * 4) throw new Error(`grid.bin is ${buf.byteLength} bytes, expected ${n * 4}`);
   const zcm = new Int16Array(buf, 0, n), kind = new Uint8Array(buf.slice(n * 2, n * 3)), floods = new Uint8Array(buf.slice(n * 3, n * 4));
@@ -60,6 +64,7 @@ export function loadCbd(meta, buf, buildings = null) {
   if (buildings) S.houses = cbdHouses(buildings);
   alloc();
   fillChannels();
+  S.drains = drains ? initDrains(drains, S) : null;
 }
 
 // The river's slope through the tile. The Brisbane River Catchment Flood Study (Milestone Report 3, BMT WBM 2015, Table 3-4) lists

@@ -56,6 +56,7 @@ function frame(now) {
   updateTour(fdt);
   updateSettings(fdt);
   world.updateRain();
+  world.updatePipes();
   render(fdt);
   updateLabels();
   updateHud();
