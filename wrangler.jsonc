@@ -1,9 +1,9 @@
 // Cloudflare Workers: serves the built static site (dist/) as Workers static assets, no server code.
-// Deploy with `npm run deploy` (builds first). The site goes to flood-a-street.<your-subdomain>.workers.dev.
+// Deploy with `npm run deploy` (builds first). The site goes to brisbane-floodlines.<your-subdomain>.workers.dev.
 // No account ID here: wrangler uses the logged-in account, which keeps this public file free of it.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "flood-a-street",
+  "name": "brisbane-floodlines",
   "compatibility_date": "2026-04-26",
   "assets": {
     "directory": "./dist",

@@ -1,4 +1,4 @@
-# Flood a Street
+# Brisbane Floodlines
 
 A browser flood simulator. A real 2D shallow-water model (one depth and flow per 5 m square, averaged top to bottom, as most city flood models work) runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Play back the February 2022, January 2011 or January 1974 flood in one to ten minutes, following the river as it was recorded, and score the result live against Brisbane City Council's maps of where those floods reached. Or switch to the live model and raise the river yourself.
 

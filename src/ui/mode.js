@@ -12,7 +12,7 @@ import { compareWith, comparingYear } from "./scorecard.js";
 import { setFold } from "./hud.js";
 
 const $ = id => document.getElementById(id);
-const KEY = "flood-a-street:view";
+const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
 const phone = matchMedia("(max-width: 720px)");
 const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 

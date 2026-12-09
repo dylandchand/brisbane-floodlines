@@ -1,4 +1,4 @@
-# Flood a Street
+# Brisbane Floodlines
 
 A browser flood simulator: a real 2D (depth-averaged) shallow-water model running live in a web page, drawn over a 3D model of Brisbane's CBD (and a made-up sample suburb), in the spirit of verne.sh (a real model, computed live, explorable, honest about its limits). Started 8 Dec 2026.
 
@@ -12,6 +12,7 @@ This repo is public. Keep personal details, private links and credentials out of
   - `public/_headers` caches `/assets/*` for a year (fingerprinted) and `/data/*` for a day.
   - wrangler is pinned to 4.86.0, the last release that runs on Node 20 (4.87+ needs Node 22).
   - First deployed 8 Dec 2026 from branch `cbd` at checkpoint 3.
+  - Renamed from "Flood a Street" to "Brisbane Floodlines" on 9 Dec 2026: page, docs, package, worker name `brisbane-floodlines` (new workers.dev address), GitHub repo `brisbane-floodlines` (GitHub redirects the old name). The localStorage keys keep the old `flood-a-street:` prefix so saved choices survive. The local folder is still `flood-a-street`.
 - Vite is pinned to 6.4.6 because this machine has Node 20.11 and Vite 7+ needs Node 20.19 or later. three is pinned to 0.187.0. Pin new dependencies to releases at least two weeks old.
 - `tests/solver-test.mjs` imports `src/sim/solver.js` and `src/sim/terrain.js` and runs every preset twice: free-running, and frame-paced through `advance()` the way the worker drives it. Run: `npm test`.
 - Visual overhaul on branch `visual-overhaul` (plan: Phases 0–5, below) is complete: Vite, worker, WebGPU renderer, diorama world, water, walk mode, guided tour, and UI polish (map layout, adaptive quality, tilt-shift, sound, settings). Merged into `main` and pushed on 8 Dec 2026 (fast-forward to e7c1034). Next is the model roadmap, starting with a real Brisbane tile.

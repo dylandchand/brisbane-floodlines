@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flood a Street</title>
+<title>Brisbane Floodlines</title>
 <meta name="claude:search" content="A browser flood simulator: a real shallow-water model floods a 3D Brisbane CBD (State LiDAR ground, OpenStreetMap buildings at their heights) as the river rises to the 2022, 2011 and 1974 gauge peaks, scored live against Brisbane City Council's mapped flood extents. Draw levees, probe depth, walk the streets at eye level, try a made-up sample suburb with a guided tour, or drop in a LiDAR elevation tile. Looks like a survey flood map in 3D with blue depth shading.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
     <div class="brand-t">
-      <h1>Flood a street</h1>
+      <h1>Brisbane Floodlines</h1>
       <p><span class="full-only">A real shallow-water model: recorded floods, or run it live</span><span class="simple-only">Where the Brisbane River reached in 2022, 2011 and 1974</span></p>
     </div>
     <button class="btn tourbtn" id="tourBtn" aria-label="Take the guided tour">
@@ -277,7 +277,7 @@
 <div class="scrim" id="scrim" hidden></div>
 <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
   <div class="drawer-hd">
-    <h2 id="drawerTitle">Flood a street</h2>
+    <h2 id="drawerTitle">Brisbane Floodlines</h2>
     <button class="icon" id="drawerClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <p class="lede">A real shallow-water model runs in this tab, over Brisbane's CBD as it stands today: the State's LiDAR ground, OpenStreetMap buildings at their mapped heights, and the 2022, 2011 and 1974 floods played back as the model ran them, with the river following the levels recorded at the gauge. Switch to the live model to build a levee or set the river yourself. You can set either against Council's maps of where those floods reached. It is a teaching tool, not a flood map.</p>

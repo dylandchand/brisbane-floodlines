@@ -1,9 +1,9 @@
 {
-  "name": "flood-a-street",
+  "name": "brisbane-floodlines",
   "private": true,
   "description": "Browser flood simulator: a live 2D shallow-water model over a walkable 3D suburb.",
   "license": "MIT",
-  "repository": "github:dylandchand/flood-a-street",
+  "repository": "github:dylandchand/brisbane-floodlines",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -15,7 +15,7 @@ import { AREA, bboxLonLat } from "./area.mjs";
 
 const OUT = new URL("../../data-raw/cbd/", import.meta.url);
 fs.mkdirSync(OUT, { recursive: true });
-const HEAD = { "User-Agent": "flood-a-street-data-fetch/0.1" };
+const HEAD = { "User-Agent": "brisbane-floodlines-data-fetch/0.1" };
 
 async function get(url, file) {
   const res = await fetch(url, { headers: HEAD });

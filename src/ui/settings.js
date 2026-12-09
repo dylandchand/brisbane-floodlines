@@ -5,7 +5,7 @@ import { setSound, setVolume, soundOn, updateSound } from "../audio/sound.js";
 import { setPhoto } from "../world/index.js";
 
 const $ = id => document.getElementById(id);
-const KEY = "flood-a-street:settings";
+const KEY = "flood-a-street:settings";        // the project's old name; kept so saved settings survive the rename
 
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
