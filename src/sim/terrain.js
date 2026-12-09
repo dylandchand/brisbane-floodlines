@@ -19,7 +19,7 @@ export const PRESETS = [
 
 // Build the sample into S and fill its channels at a 1.5 m starting stage.
 export function loadSample() {
-  Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
+  Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", record: null, edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
     start: 1.5, held: null, riverKm: null, profile: null, theta: 1, cfl: 0.7, floods: null, drains: null });
   const { z, kind, houses } = genSample(S.NX, S.NY);
   S.z = z; S.z0 = Float32Array.from(z); S.kind = kind; S.houses = houses;
@@ -41,6 +41,21 @@ export const CBD_PRESETS = [
 ];
 export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }, 3: { year: 1974, bit: 4 } };   // preset index → Council extent
 
+// A gauge record from gauge.json (one event) as a replay for S.record. It starts at the last reading at or
+// below `from` before the peak (the river already that high in the held cells, the land dry) and is scored up
+// to `after` seconds past the peak; past the end of the record the last reading holds. Times are seconds of
+// simulated time; `clock0` is the real time (ms since 1970) at simulated time 0, for the page's clock.
+export function gaugeReplay(e, { from = 2.0, after = 12 * 3600 } = {}) {
+  const L = e.levels, k = L.indexOf(Math.max(...L));
+  let i0 = 0;
+  for (let i = k; i >= 0; i--) if (L[i] <= from) { i0 = i; break; }
+  const t0 = i0 * e.step;
+  return {
+    levels: Float32Array.from(L), step: e.step, t0,
+    clock0: Date.parse(e.start) + t0 * 1000, peak: (k - i0) * e.step, peakLevel: L[k], end: (k - i0) * e.step + after,
+  };
+}
+
 // Build the CBD tile into S from meta.json and the bytes of grid.bin: per cell, ground (Int16 cm), kind
 // (Uint8) and Council flood-extent bits (Uint8). Building cells become walls; river cells are held at the stage.
 // Holding the river makes it a stiff boundary: the wide 3 m-deep strip under the Kangaroo Point cliffs grew
@@ -58,7 +73,7 @@ export function loadCbd(meta, buf, buildings = null, drains = null) {
     z[c] = zcm[c] / 100 + (kind[c] === KIND.BUILDING ? WALL : 0);
     if (kind[c] === KIND.CHANNEL) held.push(c);
   }
-  Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind, floods, houses: [], proc: false, scene: "cbd",
+  Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind, floods, houses: [], proc: false, scene: "cbd", record: null,
     edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), theta: 0.7, cfl: 0.6, stage: 1.0, time: 0, debt: 0,
     riverKm: meta.river ? riverKm(meta.river, NX, NY, DX) : null, profile: meta.river ? riverProfile(meta.river.gauge) : null });
   if (buildings) S.houses = cbdHouses(buildings);

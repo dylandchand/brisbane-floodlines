@@ -25,26 +25,28 @@ Tests run headless in Node:
 npm test             # every sample preset, free-running and frame-paced; about a minute
 npm run test:cbd     # every CBD preset, plus the scores against Council's maps; about ten minutes
 npm run test:drains  # the stormwater pipe model: made-up tiles with known answers, then the CBD; about five minutes
+npm run test:record  # 2022, 2011 and 1974 following the recorded river, scored; 30 to 65 minutes each (npm run test:record -- 2011)
 ```
 
 Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible.
 
 ## How well it matches Council's maps
 
-Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)), and runs until 1.5 hours after it, with Council's stormwater network underneath (see [Drains](#drains)). The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
+Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)) and Council's stormwater network underneath (see [Drains](#drains)). It can do so two ways. **Gauge record** replays the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it: 42 hours for 2022 and 2011, 66 for 1974 (see [Gauge records](#gauge-records)). **Quick rise** climbs 1.5 m an hour and stops 1.5 hours after the peak. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
 
-| Event | Council mapped (ha) | Model CSI | Bathtub CSI | No drains: model CSI | Flat river, no drains: model CSI | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Feb 2022 | 30.8 | 0.76 | 0.62 | 0.60 | 0.50 | 23.9 | 2.6 | 4.0 | 0.3 | 0.7 |
-| Jan 2011 | 44.0 | 0.75 | 0.71 | 0.61 | 0.45 | 34.8 | 1.8 | 6.6 | 0.8 | 2.6 |
-| Jan 1974 | 72.3 | 0.72 | 0.72 | 0.71 | 0.60 | 57.2 | 13.1 | 1.0 | 1.1 | 6.8 |
+| Event | Council mapped (ha) | Model CSI, gauge record | Model CSI, quick rise | Bathtub CSI | No drains, quick rise | Flat river, no drains, quick rise | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Feb 2022 | 30.8 | 0.79 | 0.76 | 0.62 | 0.60 | 0.50 | 24.9 | 2.6 | 2.9 | 0.3 | 0.7 |
+| Jan 2011 | 44.0 | 0.85 | 0.75 | 0.71 | 0.61 | 0.45 | 40.4 | 1.8 | 1.6 | 0.1 | 3.5 |
+| Jan 1974 | 72.3 | 0.73 | 0.72 | 0.72 | 0.71 | 0.60 | 57.9 | 12.9 | 0.8 | 0.6 | 7.3 |
 
-CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1. "No drains" is the same model without the pipes; "Flat river" also holds the river at the gauge level across the tile, as it was before the slope. Measured 9 December 2026.
+CSI (the critical success index) is the area wet in both maps over the area wet in either. A perfect match scores 1. "No drains" is the same model without the pipes; "Flat river" also holds the river at the gauge level across the tile, as it was before the slope. The areas are from the gauge record runs. Measured 9 December 2026 with `npm run test:record` and `npm run test:cbd`.
 
-- **With the drains, the model beats the bathtub** in 2022 and 2011 and ties it in 1974. The river backs up the pipes and spills from street drains into low ground it can't reach over the surface: most of South Brisbane's 4.3 ha pocket in 2022, part of the Botanic Gardens hollow.
+- **With the drains, the model beats the bathtub** in 2022 and 2011 and ties it in 1974. The river backs up the pipes and spills from street drains into low ground it can't reach over the surface: over the gauge record, 90% of South Brisbane's 4.3 ha pocket in 2022 and 84% of the Botanic Gardens hollow.
+- **Time matters.** The quick rise spends under two hours within half a metre of the peak; the recorded rivers spent 12 hours there in 2022, 22 in 2011 and 30 in 1974. In 2011 the low CBD around Albert, Charlotte and Margaret Streets (5.1 ha) ends 81% wet over the gauge record against 17% in the quick rise, and CSI rises from 0.75 to 0.85.
 - **It rarely floods ground Council kept dry**, and the drains add only 0.1 to 0.4 ha of it.
 - **The slope lifts every event by 0.10 to 0.16**, mostly by reaching South Brisbane, upstream of the gauge.
-- **What's still cut off.** In 2022, three small CBD pockets near Margaret Street (1.5 ha) stay dry with the backflow valves shut; their nearest open outlets are 1.4 to 2 km of pipe away. In 2011 the low CBD around Albert, Charlotte and Margaret Streets fills slowly through the pipes: 17% wet when the run stops, 46% after 8 hours at the peak, still rising.
+- **What's still cut off.** In 2022, three small CBD pockets near Margaret Street (1.5 ha) stay dry with the backflow valves shut, even over the 42-hour record; their nearest open outlets are 1.4 to 2 km of pipe away.
 - **In 1974, 13 ha of Council's extent sit above the river's peak**, spread across the tile. The model can't explain them; the 1974 map was drawn from records of the time, on ground that has changed since.
 
 In the page, the panel's "Council's flood map" row draws the chosen map's outline and scores the run you are watching.
@@ -57,7 +59,7 @@ The model is the **local-inertial** form of the shallow-water equations (Bates, 
 - **Flow.** `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, with Manning's n = 0.035 everywhere. On the CBD, face flows are lightly smoothed (θ = 0.7, de Almeida and others, 2012) to keep the cells beside the held river steady.
 - **Continuity.** Depth changes by the net flow across each cell's edges, plus rain.
 - **Time step.** `dt = min(3 s, C·Δx / √(g·h_max))`, with C = 0.7 (0.6 on the CBD). Steps are never cut short to fit an animation frame, because mixing long and short steps makes this explicit scheme unstable. Leftover time carries into the next frame.
-- **Boundaries.** On the CBD, the river's own cells are held at the level you set for the City gauge, which moves toward your setting at 1.5 m per hour, and land at the tile edge is a wall. In a flood the held river slopes: higher upstream of the gauge, lower downstream (see below). The river's own flow isn't modelled, so faces between two river cells carry none. On the sample and on dropped tiles, every edge cell is held at the level.
+- **Boundaries.** On the CBD, the river's own cells are held at the level you set for the City gauge, which moves toward your setting at 1.5 m per hour (or follows the gauge record), and land at the tile edge is a wall. In a flood the held river slopes: higher upstream of the gauge, lower downstream (see below). The river's own flow isn't modelled, so faces between two river cells carry none. On the sample and on dropped tiles, every edge cell is held at the level.
 - **Buildings.** Each CBD footprint the 5 m grid resolves is a solid wall. A building counts as wet when water deeper than 15 cm reaches the ring of cells around it.
 
 ### The CBD tile
@@ -86,6 +88,14 @@ Council's stormwater network (`npm run cbd:fetch drains`, built by `tools/cbd/dr
 - **Water is conserved** to under a litre over the 2022 run (`npm run test:drains`), and halving the pipes' sub-step changes the result by 0.2%.
 
 In the page, the panel turns the drains and valves on and off, and the Depth map view draws the pipes, shaded by how full they run.
+
+### Gauge records
+
+The panel's "Gauge record" switch drives the river from the level recorded at the City during each flood (`npm run cbd:fetch gauge`, built by `tools/cbd/gauge.mjs` into `public/data/cbd/gauge.json`, about 20 KB), and the clock shows the date and time.
+
+- **2022 and 2011:** Seqwater's Brisbane City gauge (143838A), from the Bureau of Meteorology's Water Data Online, already in metres AHD and every 10 minutes. The records peak at exactly the published 3.85 m and 4.46 m.
+- **1974:** the Port Office tide gauge (046006B), hourly, measured from its own low-tide datum. Maritime Safety Queensland doesn't publish that datum's height, and says to work it out from a benchmark: the gauge's benchmark, PSM 10210, is 5.185 m AHD in the State's survey control register, so AHD = reading − 1.254 m. The record then peaks at 5.43 m, 2 cm under the published 5.45 m. Missing hours are filled in linearly.
+- **Replay:** from the last reading at or below 2.0 m before the peak (1974 starts at 1.80 m) to 12 hours after it. Low ground joined to the river starts filled to the river's level: starting it dry sent a small wave up the bank.
 
 ### Bring in your own terrain
 
@@ -125,8 +135,8 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 ## Limits
 
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
-- On the CBD the river's surface is held, not routed from the catchment and dams. Its slope is a straight line between gauges; the real profile steps at bends and rock ledges. 2022's slope is interpolated, because the flood study predates it. The tide doesn't move.
-- Runs stop 1.5 hours after the peak. Real floods stayed high far longer (1974 for about a day).
+- On the CBD the river's surface is held, not routed from the catchment and dams. Its slope is a straight line between gauges; the real profile steps at bends and rock ledges. 2022's slope is interpolated, because the flood study predates it. The slope depends only on the level, so it is the same on the rise as on the fall.
+- Quick rise stops 1.5 hours after the peak and the tide doesn't move; real floods stayed high far longer. The gauge record fixes both, but starts at 2 m with low ground beside the river already filled, and its 1974 levels are converted from the Port Office gauge's own datum (the record peaks 2 cm under the published level).
 - The stormwater network is Council's records, gaps and all: about 7 in 10 pipe levels are filled in, 155 unconnected street drains get an assumed pipe, and pipe groups that never reach the river only store water. Drain blockage is the usual design allowance, manholes are sealed, and which outlets carry the Margaret Street valves is a guess from Council's map. Valves are either shut or open; they never leak or jam.
 - No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
 - Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated. Water passes under every bridge.
@@ -141,11 +151,10 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 ## Roadmap
 
-1. The river's real rise and fall from the gauge records, so pipe-fed pockets get as long to fill as they did.
-2. Building heights from the classified LiDAR point cloud.
-3. A flux limiter for mass conservation, and a volume balance in the page.
-4. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-5. A shareable view link, and a slow-motion replay of the flood front.
+1. Building heights from the classified LiDAR point cloud.
+2. A flux limiter for mass conservation, and a volume balance in the page.
+3. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
+4. A shareable view link, and a slow-motion replay of the flood front.
 
 ## Data and licences
 
@@ -154,6 +163,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
 - Stormwater network: Brisbane City Council, stormwater pipes, gullies, manholes, junctions and end structures (existing), CC BY 4.0. Backflow valve locations: Council's "Backflow devices and dams" map (December 2020).
+- Gauge records: Feb 2022 and Jan 2011, gauge 143838A Brisbane River at Brisbane City, through the Bureau of Meteorology's Water Data Online; © Queensland Bulk Water Supply Authority (Seqwater), CC BY 3.0 AU. Jan 1974, Port Office tide gauge 046006B; Maritime Safety Queensland, CC BY 4.0. Benchmark PSM 10210 from the State's survey control register; © State of Queensland, CC BY 4.0.
 - River slope and bridge distances: Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015).
 
 The code is under the [MIT licence](LICENSE).

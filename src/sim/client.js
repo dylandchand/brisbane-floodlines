@@ -57,6 +57,11 @@ export const sim = {
   // Stormwater network switches: { on, valves } (either may be left out).
   setDrains(v) { if (S.drains) Object.assign(S.drains, v); send({ type: "drains", v }); },
   reset() { resetWater(); send({ type: "reset" }, true); tick(0); },
+  // Follow a gauge record ({ levels, step, t0 } from gaugeReplay), or null for the target; resets the water.
+  setRecord(r) {
+    S.record = r; resetWater();
+    send({ type: "record", v: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0 } }, true); tick(0);
+  },
   levee(cells, crest) {
     let changed = false;
     for (const [i, j] of cells) if (raiseLevee(i, j, crest)) changed = true;

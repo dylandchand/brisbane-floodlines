@@ -5,6 +5,7 @@
 //                   height, base (m AHD), height source and name
 //   features.json   bridges (decks that water passes under) and mapped trees
 //   drains.json     Council's stormwater network: nodes and pipes with invert levels, outlets, valves (drains.mjs)
+//   gauge.json      river level records at the City for 2022, 2011 and 1974, m AHD (gauge.mjs)
 //   meta.json       area, grid, layout of grid.bin, river centreline with AMTD, sources and licences
 // Also writes data-raw/cbd/preview.png, a plan view for checking the result by eye.
 import fs from "fs";
@@ -12,6 +13,7 @@ import { AREA, NX, NY, toLocal } from "./area.mjs";
 import { readOsm, areas, wayCoords } from "./osm.mjs";
 import { fillRings, strokeLine, clipRing, pointInRings, ringArea } from "./raster.mjs";
 import { png } from "./png.mjs";
+import { buildGauge } from "./gauge.mjs";
 import { buildDrains, NODE } from "./drains.mjs";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
@@ -308,6 +310,9 @@ const margaret = (() => {
 const drains = buildDrains({ raw: RAW, ground, kind, margaret });
 for (const line of drains.log) log(line);
 fs.writeFileSync(new URL("drains.json", OUT), JSON.stringify(drains.json));
+const gauge = buildGauge(RAW);
+for (const line of gauge.log) log(line);
+fs.writeFileSync(new URL("gauge.json", OUT), JSON.stringify(gauge.json));
 
 const src = {}; for (const b of keep) src[b.src] = (src[b.src] || 0) + 1;
 const meta = {
@@ -321,13 +326,16 @@ const meta = {
     { what: "Buildings, roads, parks, bridges, trees", from: "OpenStreetMap", by: "OpenStreetMap contributors", licence: "ODbL 1.0" },
     { what: "Flood extents Feb 2022, Jan 2011, Jan 1974", from: "Flood Awareness - Historic (Brisbane River and Creek)", by: "Brisbane City Council", licence: "CC BY 4.0" },
     { what: "Stormwater pipes, gullies, manholes, junctions and outlets", from: "Stormwater - Pipe / Gully / Manhole / Junction / End Structure - Existing", by: "Brisbane City Council", licence: "CC BY 4.0" },
+    { what: "River level records, Feb 2022 and Jan 2011", from: "Gauge 143838A Brisbane R at Brisbane City, Water Course Level, via the Bureau of Meteorology's Water Data Online", by: "Queensland Bulk Water Supply Authority (trading as Seqwater)", licence: "CC BY 3.0 AU" },
+    { what: "River level record, Jan 1974", from: "Port Office Brisbane River tide gauge 046006B, archived interval recordings", by: "Maritime Safety Queensland", licence: "CC BY 4.0" },
+    { what: "Port Office benchmark level (PSM 10210)", from: "Queensland survey control register", by: "State of Queensland", licence: "CC BY 4.0" },
     { what: "Backflow valve location", from: "Backflow device locations map (December 2020), location 5, Margaret Street", by: "Brisbane City Council", licence: "used for one location only" },
   ],
   madeUp: ["River bed below the water line (LiDAR does not see through water)", "Heights of buildings with no OSM height or levels tag",
     "Stormwater invert levels where Council records none (interpolated along the network, or minimum cover)", "Which outlets near Margaret Street have backflow valves"],
 };
 fs.writeFileSync(new URL("meta.json", OUT), JSON.stringify(meta, null, 1));
-for (const f of ["grid.bin", "buildings.json", "features.json", "drains.json", "meta.json"]) log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
+for (const f of ["grid.bin", "buildings.json", "features.json", "drains.json", "gauge.json", "meta.json"]) log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
 log(`buildings: ${keep.length} (${Object.entries(src).map(([k, v]) => `${v} ${k}`).join(", ")}); ${bridges.length} bridge ways; ${trees.length} trees`);
 
 // ---- Preview: kinds in survey colours, buildings shaded by height, the 2022 extent edge in magenta ----

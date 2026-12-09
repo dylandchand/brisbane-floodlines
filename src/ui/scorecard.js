@@ -10,11 +10,11 @@ import { showExtent } from "../world/extent.js";
 const $ = id => document.getElementById(id);
 const ha = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + " ha";
 
-// What explains each event's misses, from the runs in tests/cbd-test.mjs (CLAUDE.md, "Scores").
+// What explains each event's misses, from the runs in tests/cbd-test.mjs and tests/record-test.mjs (CLAUDE.md, "Scores").
 const WHY = {
-  2022: "The river backs up the stormwater pipes and spills from street drains into low ground it can't reach over the surface, filling most of South Brisbane's pocket. With the Margaret Street valves shut, three small CBD pockets stay dry; Council mapped them wet.",
-  2011: "With no backflow valves yet, the river comes up the drains into the low CBD around Albert, Charlotte and Margaret Streets, but slowly: the pocket is still filling when the test run stops, 1.5 hours after the peak.",
-  1974: "The 1974 river stayed high for about a day, so a short run leaves low ground still filling. Some of Council's 1974 extent sits above the river's peak, spread across the tile; the map was drawn from records of the time, on ground that has changed since.",
+  2022: "The river backs up the stormwater pipes and spills from street drains into low ground it can't reach over the surface, filling most of South Brisbane's pocket. With the Margaret Street valves shut, three small CBD pockets stay dry, even over the full gauge record; Council mapped them wet.",
+  2011: "With no backflow valves yet, the river comes up the drains into the low CBD around Albert, Charlotte and Margaret Streets, but slowly: in the quick rise the pocket is still filling when the run stops. Over the gauge record, with 22 hours near the peak, it ends about 80% wet.",
+  1974: "The 1974 river stayed high for about a day, so the quick rise leaves low ground still filling; the gauge record gives it that day. Some of Council's 1974 extent sits above the river's peak, spread across the tile; the map was drawn from records of the time, on ground that has changed since.",
 };
 
 let year = 0, tracker = null, lastTime = 0, reach = new Map(), tubs = new Map(), forFloods = null;

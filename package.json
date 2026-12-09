@@ -14,7 +14,8 @@
     "test:drains": "node tests/drains-test.mjs",
     "cbd:fetch": "node tools/cbd/fetch.mjs",
     "cbd:build": "node tools/cbd/build.mjs",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && wrangler deploy",
+    "test:record": "node tests/record-test.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

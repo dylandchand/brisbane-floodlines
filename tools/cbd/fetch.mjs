@@ -6,6 +6,9 @@
 //   floods   Brisbane City Council historic flood extents (2022, 2011, 1974), clipped to the box
 //   drains   Brisbane City Council stormwater network: pipes, gullies, manholes, junctions and outlets
 //            (end structures), in the tile's own grid (EPSG:7856), with 50 m to spare around it
+//   gauge    river level records at the City for the three floods: Feb 2022 and Jan 2011 from Seqwater's
+//            gauge 143838A "Brisbane R at Brisbane City" (Bureau of Meteorology Water Data Online, m AHD); Jan 1974
+//            from the Port Office tide gauge 046006B (Maritime Safety Queensland, hourly, m above LAT)
 // Name parts to fetch only those (node tools/cbd/fetch.mjs drains); with none, everything is fetched.
 import fs from "fs";
 import { AREA, bboxLonLat } from "./area.mjs";
@@ -76,4 +79,14 @@ if (part("drains")) for (const [file, layer] of Object.entries(DRAINS)) {
   }
   fs.writeFileSync(new URL(`drains-${file}.geojson`, OUT), JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`drains-${file}.geojson: ${features.length} features`);
+}
+
+// River level records at the City gauge (see gauge.mjs for how they are turned into m AHD).
+const KIWIS = "http://www.bom.gov.au/waterdata/services?service=kisters&type=QueryServices&format=json&request=getTimeseriesValues&returnfields=Timestamp,Value,Quality%20Code";
+const LEVEL = 382020010;   // 143838A, Water Course Level, CombinedProv.Merged.AsStored.1
+if (part("gauge")) {
+  fs.mkdirSync(new URL("gauge/", OUT), { recursive: true });
+  for (const [year, from, to] of [[2011, "2011-01-08", "2011-01-20"], [2022, "2022-02-24", "2022-03-06"]])
+    await get(`${KIWIS}&ts_id=${LEVEL}&from=${from}T00:00:00%2B10:00&to=${to}T00:00:00%2B10:00`, `gauge/bc-${year}.json`);
+  await get("https://www.data.qld.gov.au/dataset/5e98e38b-c45c-479b-88c2-26e51fc04b9a/resource/57d26334-8b4c-45fa-a35f-5e0aa109ad50/download/r046006b_port-office-brisbane-river_1974_60min.csv", "gauge/po-1974.csv");
 }

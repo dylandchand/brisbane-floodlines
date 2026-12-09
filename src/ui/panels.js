@@ -3,7 +3,7 @@
 // Model edits go through the worker client (sim); drawing goes through the world facade.
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
-import { PRESETS, CBD_PRESETS, SAMPLE_NOTE } from "../sim/terrain.js";
+import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
 import { controls, renderer } from "../render/engine.js";
@@ -19,6 +19,8 @@ export const app = {
   playing: true, speed: 300, rate: 0,
   probe: { i: 110, j: 116 }, samples: [], lastSample: 0,
   tool: "look", preset: 1, paintQueue: null, lastPaint: null,
+  record: false,              // CBD: event presets follow their gauge record instead of the quick rise
+  replay: null, replayYear: 0, // the record the river is following now (gaugeReplay), and its event
 };
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
@@ -89,15 +91,62 @@ export function readouts() {
   $("fDeep").textContent = r.deepest.toFixed(2) + " m";
   if (r.housesTotal) { $("fHouse").textContent = r.housesWet + " of " + r.housesTotal; $("fHouseL").textContent = (S.scene === "cbd" ? "buildings" : "houses") + " with water at the door"; }
   else { $("fHouse").textContent = "–"; $("fHouseL").textContent = "no houses in a bare-earth DEM"; }
-  $("clk").textContent = fmtT(S.time);
+  clockText();
   $("rate").textContent = app.playing ? (app.rate > 0 ? Math.round(app.rate) + "× real time" : "starting") : "paused";
-  $("lvlO").textContent = S.target.toFixed(1) + " m AHD";
+  $("lvlO").textContent = (app.replay ? S.stage : S.target).toFixed(app.replay ? 2 : 1) + " m AHD";
+  if (app.replay) { $("lvl").value = S.stage; recordNote(); }
   $("stageO").textContent = S.stage.toFixed(2) + " m AHD";
   $("pDepth").textContent = probeDepth().toFixed(2) + " m";
   drainReadout();
   world.updateHouses();
   drawSpark();
   drawScorecard();
+}
+
+// ---------- the gauge record (CBD event presets) ----------
+// With the record on, the clock shows the real time and date, and how far it is from the gauge peak.
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const local = ms => new Date(ms + 10 * 3600e3);   // Brisbane, UTC+10 all year
+const dayTime = d => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+const dayDate = d => `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+const hm = t => { const m = Math.round(t / 60), h = Math.floor(m / 60); return h ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`; };
+function clockText() {
+  const r = app.replay;
+  if (!r) { $("clk").textContent = fmtT(S.time); $("clkL").textContent = "into the event"; return; }
+  const d = local(r.clock0 + S.time * 1000), to = r.peak - S.time;
+  $("clk").textContent = dayTime(d);
+  $("clkL").textContent = `${dayDate(d)} ${d.getUTCFullYear()}, ${Math.abs(to) < 300 ? "at the gauge peak" : `${hm(Math.abs(to))} ${to > 0 ? "before" : "after"} the peak`}`;
+}
+const GAUGE_NAME = { 2022: "Seqwater's Brisbane City gauge", 2011: "Seqwater's Brisbane City gauge", 1974: "the Port Office tide gauge (hourly)" };
+function recordNote() {
+  const r = app.replay, pk = local(r.clock0 + r.peak * 1000), to = r.peak - S.time;
+  const eta = to > 0 && app.playing && app.rate > 0 ? ` At this speed the peak is about ${Math.max(1, Math.round(to / app.rate / 60))} min away.` : "";
+  $("lvlHow").textContent = `From ${GAUGE_NAME[app.replayYear]}, peaking at ${r.peakLevel.toFixed(2)} m at ${dayTime(pk)} on ${dayDate(pk)}.${eta}`;
+}
+// Follow the record when it is on and the preset is a historic event; otherwise the quick rise. Changing
+// what the river follows restarts the water (the clock means something else).
+function applyRecord() {
+  const p = app.preset >= 0 ? presets()[app.preset] : null;
+  const year = S.scene === "cbd" && p && cbdFiles?.gauge ? EVENTS.find(e => e.preset === p.n)?.year || 0 : 0;
+  const want = app.record ? year : 0;
+  if (want !== app.replayYear) {
+    app.replayYear = want;
+    app.replay = want ? gaugeReplay(cbdFiles.gauge.events[want]) : null;
+    sim.setRecord(app.replay);
+    if (!app.replay) setLvl(p ? p.lvl : S.target);
+    resetSamples(); world.updateWater(); world.placePin(app.probe);
+  }
+  drawRecord(year);
+}
+function drawRecord(year) {
+  const shown = S.scene === "cbd" && !!cbdFiles?.gauge;
+  $("recSeg").hidden = !shown;
+  for (const b of $("recSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(!!+b.dataset.r === (app.record && !!year)));
+  const recBtn = $("recSeg").querySelector('[data-r="1"]');
+  recBtn.disabled = shown && !year;
+  recBtn.title = shown && !year ? "Gauge records are for the 2022, 2011 and 1974 floods" : "";
+  $("lvl").disabled = !!app.replay;
+  if (!app.replay) $("lvlHow").textContent = "It moves toward your setting at 1.5 m an hour.";
 }
 
 // ---------- the stormwater network (CBD) ----------
@@ -139,7 +188,7 @@ export function setPreset(k) {
   app.preset = k;
   const p = presets()[k];
   if (S.proc || S.scene === "cbd") setLvl(p.lvl);
-  if (S.scene === "cbd") { compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); }
+  if (S.scene === "cbd") { compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); applyRecord(); }
   setRain(p.rain); drawPresets(); readouts();
 }
 export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : "Play"; }
@@ -168,6 +217,7 @@ function wireControls() {
   });
   $("lvl").addEventListener("input", e => { sim.setTarget(+e.target.value); app.preset = -1; drawPresets(); readouts(); });
   $("rain").addEventListener("input", e => { setRain(+e.target.value); app.preset = -1; drawPresets(); });
+  $("recSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b && !b.disabled) { app.record = !!+b.dataset.r; applyRecord(); readouts(); } });
   $("drainSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sim.setDrains({ on: !!+b.dataset.d }); drawDrains(); } });
   $("valveSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sim.setDrains({ valves: !!+b.dataset.v }); drawDrains(); } });
   $("play").addEventListener("click", () => { setPlaying(!app.playing); readouts(); });
@@ -238,6 +288,7 @@ export async function loadFile(f) {
     lv.min = Math.floor(g.min); lv.max = Math.ceil(g.min + (g.max - g.min) * 0.7); lv.step = 0.1;
     lv.value = Math.round((edgeMin + 0.5) * 10) / 10;
     sim.loadDem(g, +lv.value);
+    app.replay = null; app.replayYear = 0; drawRecord(0);
     setRain(0); app.preset = -1; drawPresets();
     findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
@@ -253,6 +304,7 @@ export async function loadFile(f) {
 export function showSample() {
   showScene("sample");
   sim.loadSample();
+  app.replay = null; app.replayYear = 0; drawRecord(0);
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
   findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
@@ -265,8 +317,8 @@ let cbdFiles = null;
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
   const get = async (f, as) => { const r = await fetch(DATA + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[as](); };
-  const [meta, grid, buildings, features, drains] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json")]);
-  return (cbdFiles = { meta, grid, buildings, features, drains });
+  const [meta, grid, buildings, features, drains, gauge] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json")]);
+  return (cbdFiles = { meta, grid, buildings, features, drains, gauge });
 }
 
 export async function showCbd() {
@@ -278,8 +330,9 @@ export async function showCbd() {
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     app.preset = 1;
     sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl, d.drains);
+    app.replay = null; app.replayYear = 0;
     setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
-    findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
+    findProbe(); resetSamples(); world.buildWorld(app.probe); applyRecord(); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;

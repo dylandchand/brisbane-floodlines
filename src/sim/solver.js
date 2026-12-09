@@ -24,7 +24,18 @@ export const S = {
   cfl: 0.7,                                  // Courant number for the time step (the CBD needs 0.6, see terrain.js)
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
   drains: null,                              // CBD: the stormwater network (drains.js), or null
+  record: null,                              // a gauge record the stage follows instead of easing to the target:
+                                             // { levels (m), step (s), t0 (s into the record at time 0) }, or null
 };
+
+// The stage a gauge record gives at simulated time t (linear between readings, held past either end).
+export function recordLevel(r, t) {
+  const x = (r.t0 + t) / r.step, n = r.levels.length;
+  if (x <= 0) return r.levels[0];
+  if (x >= n - 1) return r.levels[n - 1];
+  const k = Math.floor(x), f = x - k;
+  return r.levels[k] + (r.levels[k + 1] - r.levels[k]) * f;
+}
 
 export function alloc() {
   const n = S.NX * S.NY;
@@ -82,9 +93,29 @@ function holdRiver(dn) {
 export function resetWater() {
   alloc();
   S.time = 0; S.debt = 0;
-  S.stage = S.start != null ? Math.min(S.start, S.target) : S.target - 0.5;
+  S.stage = S.record ? recordLevel(S.record, 0) : S.start != null ? Math.min(S.start, S.target) : S.target - 0.5;
   fillChannels();
+  if (S.record) fillBanks();
   if (S.drains) resetDrains(S.drains);
+}
+
+// A gauge record starts with the river already up (2 m), so open land below the river surface that joins it
+// (4-way, not through buildings) starts filled to that surface, as it would be after hours at that level.
+// Starting it dry sent a dam-break wave up the bank whose leading film ran 11–17 cm above the river.
+function fillBanks() {
+  const { NX, NY, z, h, kind } = S, n = NX * NY, lev = new Float32Array(n).fill(-Infinity), stack = [];
+  for (let c = 0; c < n; c++) if (kind[c] === KIND.CHANNEL) { lev[c] = z[c] + h[c]; stack.push(c); }
+  while (stack.length) {
+    const c = stack.pop(), i = c % NX, j = (c / NX) | 0;
+    for (const e of [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, j > 0 ? c - NX : -1, j < NY - 1 ? c + NX : -1]) {
+      if (e < 0 || kind[e] === KIND.BUILDING || kind[e] === KIND.CHANNEL) continue;
+      // The river surface beside the cell, but never above the water it fills from (land beyond the river's
+      // upstream end would otherwise get a level higher than any river cell).
+      const top = Math.min(riverLevel(S.stage, e), lev[c]);
+      if (z[e] >= top || top <= lev[e]) continue;
+      lev[e] = top; h[e] = top - z[e]; stack.push(e);
+    }
+  }
 }
 
 // One explicit step of length dt seconds.
@@ -146,10 +177,10 @@ export function step(dt) {
     }
   }
 
-  // Boundaries: stage eases toward the target. Either the listed river cells are held at the stage (land at
-  // the tile edge is then a closed wall), or every edge cell is (top edge a little higher).
-  const ds = S.target - S.stage, lim = RISE * dt;
-  S.stage += ds > lim ? lim : ds < -lim ? -lim : ds;
+  // Boundaries: stage follows the gauge record, or eases toward the target. Either the listed river cells are
+  // held at the stage (land at the tile edge is then a closed wall), or every edge cell is (top edge higher).
+  if (S.record) S.stage = recordLevel(S.record, S.time + dt);
+  else { const ds = S.target - S.stage, lim = RISE * dt; S.stage += ds > lim ? lim : ds < -lim ? -lim : ds; }
   const up = S.stage + S.edgeUp, dn = S.stage;
   if (S.held) holdRiver(dn);
   else for (let i = 0; i < NX; i++) {

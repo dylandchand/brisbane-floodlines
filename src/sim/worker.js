@@ -34,6 +34,7 @@ self.onmessage = ({ data: m }) => {
     case "sample": loadSample(); break;
     case "cbd": loadCbd(m.meta, m.buf, null, m.drains); S.target = m.target; resetWater(); break;
     case "drains": if (S.drains) Object.assign(S.drains, m.v); break;
+    case "record": S.record = m.v; resetWater(); break;
     case "dem": applyDem(m.grid); S.target = m.target; resetWater(); break;
     case "target": S.target = m.v; break;
     case "rain": S.rain = m.v; break;

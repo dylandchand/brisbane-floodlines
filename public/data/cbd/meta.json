@@ -1,6 +1,6 @@
 {
  "name": "Brisbane CBD",
- "built": "2026-12-08",
+ "built": "2026-12-09",
  "crs": "EPSG:7856 (GDA2020 / MGA zone 56)",
  "origin": {
   "east": 501570,
@@ -206,6 +206,24 @@
    "what": "Stormwater pipes, gullies, manholes, junctions and outlets",
    "from": "Stormwater - Pipe / Gully / Manhole / Junction / End Structure - Existing",
    "by": "Brisbane City Council",
+   "licence": "CC BY 4.0"
+  },
+  {
+   "what": "River level records, Feb 2022 and Jan 2011",
+   "from": "Gauge 143838A Brisbane R at Brisbane City, Water Course Level, via the Bureau of Meteorology's Water Data Online",
+   "by": "Queensland Bulk Water Supply Authority (trading as Seqwater)",
+   "licence": "CC BY 3.0 AU"
+  },
+  {
+   "what": "River level record, Jan 1974",
+   "from": "Port Office Brisbane River tide gauge 046006B, archived interval recordings",
+   "by": "Maritime Safety Queensland",
+   "licence": "CC BY 4.0"
+  },
+  {
+   "what": "Port Office benchmark level (PSM 10210)",
+   "from": "Queensland survey control register",
+   "by": "State of Queensland",
    "licence": "CC BY 4.0"
   },
   {
