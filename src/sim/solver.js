@@ -1,6 +1,6 @@
 // Flood solver: 2D local-inertial shallow water (Bates et al. 2010, as in LISFLOOD-FP).
 // Pure model code: no DOM, no three.js. The page and tests/solver-test.mjs both import it.
-import { stepDrains, resetDrains } from "./drains.js";
+import { stepDrains, resetDrains, setDrainLevels } from "./drains.js";
 
 export const G = 9.81;
 export const MANNING = 0.035;
@@ -43,6 +43,25 @@ export function alloc() {
   S.qx = new Float32Array((S.NX - 1) * S.NY);
   S.qy = new Float32Array(S.NX * (S.NY - 1));
   S.kind = S.kind && S.kind.length === n ? S.kind : new Uint8Array(n);
+}
+
+// Cell-centred velocity (m/s, interleaved east, south) from the face flows, for drawing ripples and foam and
+// for recordings. Shallow cells use a floor depth so a film of water doesn't produce absurd speeds.
+export function cellVelocities() {
+  const { NX, NY, h, qx, qy } = S, v = new Float32Array(NX * NY * 2);
+  for (let j = 0; j < NY; j++) {
+    const rf = j * (NX - 1);
+    for (let i = 0; i < NX; i++) {
+      const c = j * NX + i, d = h[c];
+      if (d < 0.01) continue;
+      const fx = (i > 0 ? qx[rf + i - 1] : 0) + (i < NX - 1 ? qx[rf + i] : 0);
+      const fy = (j > 0 ? qy[c - NX] : 0) + (j < NY - 1 ? qy[c] : 0);
+      const k = 0.5 / Math.max(d, 0.05);
+      v[c * 2] = Math.max(-6, Math.min(6, fx * k));
+      v[c * 2 + 1] = Math.max(-6, Math.min(6, fy * k));
+    }
+  }
+  return v;
 }
 
 // Fill river and creek channels up to the current stage (along the river's slope, where it has one).
@@ -97,6 +116,16 @@ export function resetWater() {
   fillChannels();
   if (S.record) fillBanks();
   if (S.drains) resetDrains(S.drains);
+}
+
+// Start from a recorded moment (the page's player handing over to the live model): depths, the clock, and
+// the drain levels, with every face and pipe flow at rest. The river is held from the stage at that time.
+export function loadState({ h, time, drains = null }) {
+  alloc();
+  S.h.set(h); S.time = time; S.debt = 0;
+  if (S.record) S.stage = recordLevel(S.record, time);
+  fillChannels();
+  if (S.drains && drains) setDrainLevels(S.drains, drains);
 }
 
 // A gauge record starts with the river already up (2 m), so open land below the river surface that joins it

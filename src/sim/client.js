@@ -1,7 +1,8 @@
 // Main-thread side of the simulation. The worker holds the authoritative water depths; this thread keeps a
 // mirror of the same solver state (terrain, kinds, houses, levees) by running the same deterministic edits,
 // and swaps in the worker's depths each frame. View, collision and readouts all read the mirror `S`.
-import { S, resetWater, raiseLevee, clearLevees } from "./solver.js";
+import { S, resetWater, raiseLevee, clearLevees, fillChannels, loadState } from "./solver.js";
+import { DEPTH, VEL_STEP } from "./replay.js";
 import { loadSample, loadCbd } from "./terrain.js";
 import { applyDem } from "./dem-import.js";
 
@@ -28,12 +29,53 @@ worker.onmessage = ({ data: m }) => {
 };
 
 // Ask for `want` simulated seconds. Only one request is in flight; time owed meanwhile is batched.
+// While a recording plays, the worker sits idle and the player advances instead.
 function tick(want) {
+  if (rec) { playTick(want); return; }
   owed += want;
   if (inFlight) return;
   inFlight = true;
   worker.postMessage({ type: "tick", want: owed, epoch });
   owed = 0;
+}
+
+// ---------- recorded runs (replay.js) ----------
+// The player fills the same mirror fields a worker frame does (S.h, S.time, S.stage, flow.vel, the drain
+// levels and totals), interpolating linearly between the two recorded frames around the playback time, and
+// holds the river cells from the recorded stage as the model does. Everything that draws or reads the water
+// works unchanged.
+let rec = null, pt = 0, ph = null, pv = null, peakK = -1, peak = null;
+const lerp = (a, b, f) => a + (b - a) * f;
+
+// Show playback time t if its frames are decoded (returns false, and starts decoding, if not).
+function showAt(t) {
+  const { step, frames: F, chunk } = rec.header, x = Math.max(0, Math.min(t / step, F - 1));
+  const k = Math.floor(x), k2 = Math.min(F - 1, k + 1), f = x - k, a = rec.frame(k), b = rec.frame(k2);
+  rec.prefetch(k + chunk);
+  if (!a || !b) return false;
+  const H = rec.header, cells = rec.cells, N = cells.length;
+  S.time = t; S.stage = lerp(H.stage[k], H.stage[k2], f);
+  S.h = ph;
+  fillChannels();                                   // river cells from the stage, along the slope
+  for (let i = 0; i < N; i++) {
+    const c = cells[i];
+    ph[c] = lerp(DEPTH[a.d[i]], DEPTH[b.d[i]], f);
+    pv[2 * c] = lerp(a.u[i], b.u[i], f) * VEL_STEP; pv[2 * c + 1] = lerp(a.v[i], b.v[i], f) * VEL_STEP;
+  }
+  flow.vel = pv;
+  const D = S.drains;
+  if (D && D.nn === H.nn) {
+    for (let n = 0; n < D.nn; n++) D.H[n] = lerp(a.H[n], b.H[n], f) / 100;
+    D.toRiver = lerp(H.toRiver[k], H.toRiver[k2], f); D.toSurface = lerp(H.toSurface[k], H.toSurface[k2], f);
+    D.fromSurface = lerp(H.fromSurface[k], H.fromSurface[k2], f);
+  }
+  return true;
+}
+function playTick(want) {
+  const t = Math.min(rec.duration, pt + want);
+  if (!showAt(t)) return;                           // still decoding: hold the last frame, don't advance
+  const done = t - pt; pt = t;
+  frameHandler(done);
 }
 
 export const sim = {
@@ -61,6 +103,54 @@ export const sim = {
   setRecord(r) {
     S.record = r; resetWater();
     send({ type: "record", v: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0 } }, true); tick(0);
+  },
+  // Play a recording (openReplay's result) from time t; the worker stops being ticked until stopPlay().
+  async play(r, t = 0) {
+    rec = r; pt = Math.max(0, Math.min(t, r.duration)); peakK = -1;
+    const n = S.NX * S.NY;
+    ph = new Float32Array(n); pv = new Float32Array(2 * n); peak = new Float32Array(n);
+    epoch++;                                        // drop any worker frame in flight
+    await r.ready(Math.floor(pt / r.header.step));
+    await r.ready(Math.min(r.header.frames - 1, Math.floor(pt / r.header.step) + 1));
+    if (rec !== r) return;
+    showAt(pt); frameHandler(0);
+  },
+  stopPlay() { rec = null; ph = pv = peak = null; },
+  // Hand the recording's current moment to the live model, which carries on from there following the gauge
+  // record r (gaugeReplay), so an edit (a levee, rain, the drains) takes effect mid-flood.
+  goLive(r) {
+    if (!rec) return;
+    const h = S.h.slice(), D = S.drains, time = pt;
+    const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
+    rec = null; ph = pv = peak = null;
+    S.record = r; loadState({ h, time, drains });
+    send({ type: "state", h: h.slice(), time, drains, record: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0 } }, true);
+    tick(0);
+  },
+  get recording() { return rec; },
+  get playTime() { return pt; },
+  get atEnd() { return !!rec && pt >= rec.duration; },
+  // Jump to playback time t (waits for its frames).
+  async seek(t) {
+    const r = rec; if (!r) return;
+    const T = Math.max(0, Math.min(t, r.duration)), k = Math.floor(T / r.header.step);
+    pt = T;
+    if (!showAt(T)) { await r.ready(k); await r.ready(Math.min(r.header.frames - 1, k + 1)); if (rec !== r || pt !== T) return; showAt(T); }
+    frameHandler(0);
+  },
+  // Deepest water each cell has seen up to the playback time (m, full grid), from the recorded frames and the
+  // water shown now; null when no recording plays or its frames are still decoding.
+  recordedPeak() {
+    if (!rec) return null;
+    const k = Math.min(rec.header.frames - 1, Math.floor(pt / rec.header.step));
+    if (k !== peakK) {
+      const p = rec.peakTo(k); if (!p) return null;
+      peak.fill(0);
+      const cells = rec.cells;
+      for (let i = 0; i < cells.length; i++) peak[cells[i]] = DEPTH[p[i]];
+      peakK = k;
+    }
+    return peak;
   },
   levee(cells, crest) {
     let changed = false;

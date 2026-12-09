@@ -3,7 +3,10 @@
 // the event's peak, sloped along the river as the model holds it. The same picker draws Council's outline on
 // the map (world/extent.js).
 // The model's extent is the deepest water each cell has seen since the last reset, as Council's maps are.
+// While a recording plays, that comes from the recorded frames up to the playback time, so it stays right
+// after jumping around the timeline.
 import { S } from "../sim/solver.js";
+import { sim } from "../sim/client.js";
 import { EVENTS, bathtub, peakTracker, score } from "../sim/validate.js";
 import { showExtent } from "../world/extent.js";
 
@@ -13,8 +16,8 @@ const ha = v => (v < 10 ? v.toFixed(1) : Math.round(v)) + " ha";
 // What explains each event's misses, from the runs in tests/cbd-test.mjs and tests/record-test.mjs (CLAUDE.md, "Scores").
 const WHY = {
   2022: "The river backs up the stormwater pipes and spills from street drains into low ground it can't reach over the surface, filling most of South Brisbane's pocket. With the Margaret Street valves shut, three small CBD pockets stay dry, even over the full gauge record; Council mapped them wet.",
-  2011: "With no backflow valves yet, the river comes up the drains into the low CBD around Albert, Charlotte and Margaret Streets, but slowly: in the quick rise the pocket is still filling when the run stops. Over the gauge record, with 22 hours near the peak, it ends about 80% wet.",
-  1974: "The 1974 river stayed high for about a day, so the quick rise leaves low ground still filling; the gauge record gives it that day. Some of Council's 1974 extent sits above the river's peak, spread across the tile; the map was drawn from records of the time, on ground that has changed since.",
+  2011: "With no backflow valves yet, the river comes up the drains into the low CBD around Albert, Charlotte and Margaret Streets, but slowly: in the live model's quick rise the pocket is still filling when the run stops. In the recording, with 22 hours near the peak, it ends about 80% wet.",
+  1974: "The 1974 river stayed high for about a day, so the live model's quick rise leaves low ground still filling; the recording gives it that day. Some of Council's 1974 extent sits above the river's peak, spread across the tile; the map was drawn from records of the time, on ground that has changed since.",
 };
 
 let year = 0, tracker = null, lastTime = 0, reach = new Map(), tubs = new Map(), forFloods = null;
@@ -35,6 +38,8 @@ export function compareWith(y) {
 export function trackFrame() {
   if (S.scene !== "cbd") return;
   if (!tracker || tracker.peak.length !== S.h.length || S.time < lastTime) tracker = peakTracker();
+  const rp = sim.recordedPeak();
+  if (rp) tracker.peak.set(rp);
   tracker.update();
   lastTime = S.time;
 }

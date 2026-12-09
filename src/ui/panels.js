@@ -11,6 +11,7 @@ import { setWeather } from "../render/sky.js";
 import * as world from "../world/index.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
+import { openReplay } from "../sim/replay.js";
 
 const $ = id => document.getElementById(id);
 
@@ -19,8 +20,10 @@ export const app = {
   playing: true, speed: 300, rate: 0,
   probe: { i: 110, j: 116 }, samples: [], lastSample: 0,
   tool: "look", preset: 1, paintQueue: null, lastPaint: null,
-  record: false,              // CBD: event presets follow their gauge record instead of the quick rise
-  replay: null, replayYear: 0, // the record the river is following now (gaugeReplay), and its event
+  record: true,               // CBD: event presets play their recording (the gauge-record run) instead of the live model
+  replay: null, replayYear: 0, // the gauge record of the recording playing now (gaugeReplay, for the clock), and its event
+  len: 180,                    // a recording plays the whole flood in this many seconds
+  handoff: false,              // an edit took a recording live: the live model carries on from that moment
 };
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
@@ -103,8 +106,10 @@ export function readouts() {
   drawScorecard();
 }
 
-// ---------- the gauge record (CBD event presets) ----------
-// With the record on, the clock shows the real time and date, and how far it is from the gauge peak.
+// ---------- recorded floods (CBD event presets) ----------
+// The 2022, 2011 and 1974 presets play a recording of the model run with the river following its gauge record
+// (tools/cbd/record.mjs), as a timelapse of the whole flood. The clock shows the real time and date, and how
+// far it is from the gauge peak. "Live model" runs the quick rise live instead.
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const local = ms => new Date(ms + 10 * 3600e3);   // Brisbane, UTC+10 all year
 const dayTime = d => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
@@ -121,32 +126,75 @@ const GAUGE_NAME = { 2022: "Seqwater's Brisbane City gauge", 2011: "Seqwater's B
 function recordNote() {
   const r = app.replay, pk = local(r.clock0 + r.peak * 1000), to = r.peak - S.time;
   const eta = to > 0 && app.playing && app.rate > 0 ? ` At this speed the peak is about ${Math.max(1, Math.round(to / app.rate / 60))} min away.` : "";
-  $("lvlHow").textContent = `From ${GAUGE_NAME[app.replayYear]}, peaking at ${r.peakLevel.toFixed(2)} m at ${dayTime(pk)} on ${dayDate(pk)}.${eta}`;
+  const how = app.handoff ? `Live from ${app.handoff}, following` : "Recorded with the river following";
+  $("lvlHow").textContent = `${how} ${GAUGE_NAME[app.replayYear]}, which peaked at ${r.peakLevel.toFixed(2)} m at ${dayTime(pk)} on ${dayDate(pk)}.${eta}`;
 }
-// Follow the record when it is on and the preset is a historic event; otherwise the quick rise. Changing
-// what the river follows restarts the water (the clock means something else).
-function applyRecord() {
+const recordings = new Map();   // year → openReplay promise
+const inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+function loadRecording(year) {
+  if (!recordings.has(year)) {
+    recordings.set(year, (async () => {
+      const r = await fetch(DATA + `replay-${year}.bin`);
+      if (!r.ok) throw new Error(`replay-${year}.bin: ${r.status}`);
+      return openReplay(await r.arrayBuffer(), inflate);
+    })().catch(err => { recordings.delete(year); throw err; }));
+  }
+  return recordings.get(year);
+}
+// Play the recording when it is on and the preset is a historic event; otherwise the live model. Switching
+// to live starts the water again from the preset's start.
+// from: where a recording starts playing (back from a live hand-off, the live run's moment).
+async function applyRecord(from = 0) {
   const p = app.preset >= 0 ? presets()[app.preset] : null;
   const year = S.scene === "cbd" && p && cbdFiles?.gauge ? EVENTS.find(e => e.preset === p.n)?.year || 0 : 0;
-  const want = app.record ? year : 0;
-  if (want !== app.replayYear) {
+  const want = app.record ? year : 0, now = sim.recording ? app.replayYear : S.record ? -1 : 0;
+  if (!app.handoff && want !== now) {
     app.replayYear = want;
     app.replay = want ? gaugeReplay(cbdFiles.gauge.events[want]) : null;
-    sim.setRecord(app.replay);
-    if (!app.replay) setLvl(p ? p.lvl : S.target);
+    if (S.record) sim.setRecord(null);              // leaving a live run that followed the gauge record
+    if (want) {
+      // The recording was made with the preset's drains and valves, no rain and no levees.
+      sim.setDrains({ on: true, valves: p.valves }); drawDrains(); setRain(p.rain);
+      const cleared = clearLevees();
+      status(`Loading the ${p.n} recording…`);
+      try {
+        const r = await loadRecording(want);
+        if (app.replayYear !== want) return;
+        await sim.play(r, from);
+        if ($("status").textContent.startsWith("Loading")) status(cleared ? "Levees cleared: the recording was made without them." : "");
+        setPlaying(true);
+      } catch (err) {
+        if (app.replayYear !== want) return;
+        status(`Couldn't load the recording (${err.message}); running the live model.`);
+        app.replayYear = 0; app.replay = null; app.record = false;
+        sim.stopPlay(); sim.reset();
+      }
+    } else {
+      if (sim.recording) { sim.stopPlay(); sim.reset(); }
+      setLvl(p ? p.lvl : S.target);
+    }
     resetSamples(); world.updateWater(); world.placePin(app.probe);
   }
-  drawRecord(year);
+  drawRecord(year); drawSpeed(); readouts();
 }
 function drawRecord(year) {
   const shown = S.scene === "cbd" && !!cbdFiles?.gauge;
   $("recSeg").hidden = !shown;
-  for (const b of $("recSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(!!+b.dataset.r === (app.record && !!year)));
+  for (const b of $("recSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(!!+b.dataset.r === (app.record && !app.handoff && !!year)));
   const recBtn = $("recSeg").querySelector('[data-r="1"]');
   recBtn.disabled = shown && !year;
-  recBtn.title = shown && !year ? "Gauge records are for the 2022, 2011 and 1974 floods" : "";
+  recBtn.title = shown && !year ? "Recordings are of the 2022, 2011 and 1974 floods" : "";
   $("lvl").disabled = !!app.replay;
   if (!app.replay) $("lvlHow").textContent = "It moves toward your setting at 1.5 m an hour.";
+}
+// Speed: live, simulated minutes per second; a recording, how long the whole flood takes to play.
+const LIVE_SPEEDS = [[60, "1 min/s"], [300, "5 min/s"], [1200, "20 min/s"]], LENGTHS = [[60, "1 min"], [180, "3 min"], [600, "10 min"]];
+let liveSpeed = 300;
+function drawSpeed() {
+  const r = sim.recording;
+  $("speedL").textContent = r ? "Whole flood in" : "Speed";
+  if (r) app.speed = r.duration / app.len; else app.speed = liveSpeed;
+  $("speed").innerHTML = (r ? LENGTHS : LIVE_SPEEDS).map(([v, t]) => `<button data-${r ? "len" : "s"}="${v}" aria-pressed="${r ? v === app.len : v === liveSpeed}">${t}</button>`).join("");
 }
 
 // ---------- the stormwater network (CBD) ----------
@@ -181,20 +229,35 @@ function drawPresets() {
 function setLvl(v) { const lv = $("lvl"); lv.value = v; sim.setTarget(+lv.value); }   // the slider clamps to its range
 function setRain(v) { sim.setRain(v / 3.6e6); $("rain").value = v; $("rainO").textContent = v + " mm/h"; setWeather(v); }
 
-function reset() { sim.reset(); resetSamples(); world.updateWater(); world.placePin(app.probe); readouts(); }
+function reset() {
+  if (sim.recording) { sim.seek(0); setPlaying(true); return; }   // a recording: back to its start
+  if (app.handoff) app.handoff = "the start";      // live from a recording: start the live run over, edits kept
+  sim.reset(); resetSamples(); world.updateWater(); world.placePin(app.probe); readouts();
+}
 
 // ---------- for the guided tour (ui/tour.js), which drives the same controls a person would ----------
 export function setPreset(k) {
-  app.preset = k;
+  app.preset = k; app.handoff = false;
   const p = presets()[k];
   if (S.proc || S.scene === "cbd") setLvl(p.lvl);
   if (S.scene === "cbd") { compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); applyRecord(); }
   setRain(p.rain); drawPresets(); readouts();
 }
-export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : "Play"; }
+export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : sim.atEnd ? "Play again" : "Play"; }
 export function setSpeed(s) {
-  app.speed = s;
-  for (const b of $("speed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.s === s));
+  liveSpeed = s;
+  if (!sim.recording) app.speed = s;
+  for (const b of $("speed").querySelectorAll("button[data-s]")) b.setAttribute("aria-pressed", String(+b.dataset.s === s));
+}
+function setLen(len) { app.len = len; drawSpeed(); }
+// An edit while a recording plays (levee, rain, drains or valves): the live model takes over from this moment,
+// still following the gauge record, so the edit acts on the flood as it stands.
+function goLive() {
+  if (!sim.recording) return;
+  const d = local(app.replay.clock0 + sim.playTime * 1000);
+  sim.goLive(app.replay);
+  app.handoff = `${dayTime(d)} on ${dayDate(d)}`;
+  drawRecord(app.replayYear); drawSpeed(); readouts();
 }
 export function setProbe(at) { app.probe = at; resetSamples(); world.placePin(at); readouts(); }
 export function clearLevees() { if (sim.clearLevees()) { world.refreshTerrain(); return true; } return false; }
@@ -216,12 +279,19 @@ function wireControls() {
     const b = e.target.closest(".chip"); if (b) setPreset(+b.dataset.k);
   });
   $("lvl").addEventListener("input", e => { sim.setTarget(+e.target.value); app.preset = -1; drawPresets(); readouts(); });
-  $("rain").addEventListener("input", e => { setRain(+e.target.value); app.preset = -1; drawPresets(); });
-  $("recSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b && !b.disabled) { app.record = !!+b.dataset.r; applyRecord(); readouts(); } });
-  $("drainSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sim.setDrains({ on: !!+b.dataset.d }); drawDrains(); } });
-  $("valveSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { sim.setDrains({ valves: !!+b.dataset.v }); drawDrains(); } });
-  $("play").addEventListener("click", () => { setPlaying(!app.playing); readouts(); });
-  $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setSpeed(+b.dataset.s); });
+  $("rain").addEventListener("input", e => { goLive(); setRain(+e.target.value); app.preset = -1; drawPresets(); });
+  $("recSeg").addEventListener("click", e => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return;
+    const from = app.handoff && S.record ? S.time : 0;
+    app.record = !!+b.dataset.r; app.handoff = false; applyRecord(from);
+  });
+  $("drainSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { goLive(); sim.setDrains({ on: !!+b.dataset.d }); drawDrains(); } });
+  $("valveSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { goLive(); sim.setDrains({ valves: !!+b.dataset.v }); drawDrains(); } });
+  $("play").addEventListener("click", () => {
+    if (!app.playing && sim.atEnd) sim.seek(0);
+    setPlaying(!app.playing); readouts();
+  });
+  $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.len) setLen(+b.dataset.len); else setSpeed(+b.dataset.s); });
   $("reset").addEventListener("click", reset);
   $("clrLev").addEventListener("click", () => { if (sim.clearLevees()) world.refreshTerrain(); });
   $("crest").addEventListener("input", e => { $("crestO").textContent = (+e.target.value).toFixed(1) + " m AHD"; });
@@ -271,6 +341,7 @@ export function applyPaint() {
   const from = app.lastPaint || at, n = Math.max(Math.abs(at.i - from.i), Math.abs(at.j - from.j), 1), cells = [];
   for (let k = 0; k <= n; k++) cells.push([Math.round(from.i + (at.i - from.i) * k / n), Math.round(from.j + (at.j - from.j) * k / n)]);
   app.lastPaint = at;
+  goLive();
   if (sim.levee(cells, +$("crest").value)) world.refreshTerrain();
 }
 
@@ -287,8 +358,8 @@ export async function loadFile(f) {
     const lv = $("lvl");
     lv.min = Math.floor(g.min); lv.max = Math.ceil(g.min + (g.max - g.min) * 0.7); lv.step = 0.1;
     lv.value = Math.round((edgeMin + 0.5) * 10) / 10;
-    sim.loadDem(g, +lv.value);
-    app.replay = null; app.replayYear = 0; drawRecord(0);
+    sim.stopPlay(); sim.loadDem(g, +lv.value);
+    app.replay = null; app.replayYear = 0; app.handoff = false; drawRecord(0); drawSpeed();
     setRain(0); app.preset = -1; drawPresets();
     findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
@@ -303,8 +374,8 @@ export async function loadFile(f) {
 
 export function showSample() {
   showScene("sample");
-  sim.loadSample();
-  app.replay = null; app.replayYear = 0; drawRecord(0);
+  sim.stopPlay(); sim.loadSample();
+  app.replay = null; app.replayYear = 0; app.handoff = false; drawRecord(0); drawSpeed();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
   findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
@@ -329,8 +400,8 @@ export async function showCbd() {
     world.setCityData(d);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     app.preset = 1;
-    sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl, d.drains);
-    app.replay = null; app.replayYear = 0;
+    sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl, d.drains);
+    app.replay = null; app.replayYear = 0; app.handoff = false;
     setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
     findProbe(); resetSamples(); world.buildWorld(app.probe); applyRecord(); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;

@@ -15,7 +15,9 @@
     "cbd:fetch": "node tools/cbd/fetch.mjs",
     "cbd:build": "node tools/cbd/build.mjs",
     "deploy": "vite build && wrangler deploy",
-    "test:record": "node tests/record-test.mjs"
+    "test:record": "node tests/record-test.mjs",
+    "test:replay": "node tests/replay-test.mjs",
+    "cbd:record": "node tools/cbd/record.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

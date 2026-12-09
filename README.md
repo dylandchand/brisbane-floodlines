@@ -1,6 +1,6 @@
 # Flood a Street
 
-A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Raise the river to the February 2022, January 2011 or January 1974 gauge peak, watch where the water goes, and score the result live against Brisbane City Council's maps of where those floods reached.
+A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Play back the February 2022, January 2011 or January 1974 flood in one to ten minutes, following the river as it was recorded, and score the result live against Brisbane City Council's maps of where those floods reached. Or switch to the live model and raise the river yourself.
 
 Build a levee, move the depth probe, or press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
 
@@ -26,15 +26,16 @@ npm test             # every sample preset, free-running and frame-paced; about 
 npm run test:cbd     # every CBD preset, plus the scores against Council's maps; about ten minutes
 npm run test:drains  # the stormwater pipe model: made-up tiles with known answers, then the CBD; about five minutes
 npm run test:record  # 2022, 2011 and 1974 following the recorded river, scored; 30 to 65 minutes each (npm run test:record -- 2011)
+npm run test:replay  # the recording format round trip, and a live hand-off from the 2022 peak; under a minute
 ```
 
 Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible.
 
 ## How well it matches Council's maps
 
-Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)) and Council's stormwater network underneath (see [Drains](#drains)). It can do so two ways. **Gauge record** replays the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it: 42 hours for 2022 and 2011, 66 for 1974 (see [Gauge records](#gauge-records)). **Quick rise** climbs 1.5 m an hour and stops 1.5 hours after the peak. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
+Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)) and Council's stormwater network underneath (see [Drains](#drains)). It can do so two ways. **Recorded flood** (the page's default) follows the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it: 42 hours for 2022 and 2011, 66 for 1974 (see [Gauge records](#gauge-records) and [Recordings](#recordings)). The **live model**'s quick rise climbs 1.5 m an hour and stops 1.5 hours after the peak. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
 
-| Event | Council mapped (ha) | Model CSI, gauge record | Model CSI, quick rise | Bathtub CSI | No drains, quick rise | Flat river, no drains, quick rise | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
+| Event | Council mapped (ha) | Model CSI, recorded flood | Model CSI, quick rise | Bathtub CSI | No drains, quick rise | Flat river, no drains, quick rise | Wet in both | Missed above the peak | Missed, cut off | Missed, reachable | Model only |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Feb 2022 | 30.8 | 0.79 | 0.76 | 0.62 | 0.60 | 0.50 | 24.9 | 2.6 | 2.9 | 0.3 | 0.7 |
 | Jan 2011 | 44.0 | 0.85 | 0.75 | 0.71 | 0.61 | 0.45 | 40.4 | 1.8 | 1.6 | 0.1 | 3.5 |
@@ -91,11 +92,17 @@ In the page, the panel turns the drains and valves on and off, and the Depth map
 
 ### Gauge records
 
-The panel's "Gauge record" switch drives the river from the level recorded at the City during each flood (`npm run cbd:fetch gauge`, built by `tools/cbd/gauge.mjs` into `public/data/cbd/gauge.json`, about 20 KB), and the clock shows the date and time.
+The recorded floods drive the river from the level recorded at the City during each flood (`npm run cbd:fetch gauge`, built by `tools/cbd/gauge.mjs` into `public/data/cbd/gauge.json`, about 20 KB), and the clock shows the date and time.
 
 - **2022 and 2011:** Seqwater's Brisbane City gauge (143838A), from the Bureau of Meteorology's Water Data Online, already in metres AHD and every 10 minutes. The records peak at exactly the published 3.85 m and 4.46 m.
 - **1974:** the Port Office tide gauge (046006B), hourly, measured from its own low-tide datum. Maritime Safety Queensland doesn't publish that datum's height, and says to work it out from a benchmark: the gauge's benchmark, PSM 10210, is 5.185 m AHD in the State's survey control register, so AHD = reading − 1.254 m. The record then peaks at 5.43 m, 2 cm under the published 5.45 m. Missing hours are filled in linearly.
 - **Replay:** from the last reading at or below 2.0 m before the peak (1974 starts at 1.80 m) to 12 hours after it. Low ground joined to the river starts filled to the river's level: starting it dry sent a small wave up the bank.
+
+### Recordings
+
+Following the gauge record live takes 30 to 50 minutes in the browser, so each event is run once ahead of time and played back. `npm run cbd:record` (or `npm run cbd:record -- 2011`) runs the same code as `npm run test:record`, with the presets' drains and valves, and writes `public/data/cbd/replay-2022.bin`, `replay-2011.bin` and `replay-1974.bin` (1.3, 1.8 and 3.3 MB). Each saves the water every 10 simulated minutes: depth on a square-root scale to 8 m (about 0.5 cm in shallow water, 5 cm at 6 m), flow speed to 0.05 m/s, and the level in every drain pit. Only cells that ever get wet are stored, and every 2 hours of the event is compressed separately, so the page decodes only what it shows and can jump anywhere. The format (`src/sim/replay.js`) names its tile and grid, so it isn't tied to this one.
+
+The page blends between saved frames, so orbiting, walk mode, the probe, the Depth map and the live score work as they do in the live model, and a recording ends on the same scores. A timeline under the clock shows the river level across the event; click or drag to jump. Building a levee or changing the rain, drains or valves hands the moment you are watching to the live model, which carries on following the same record.
 
 ### Bring in your own terrain
 
@@ -113,12 +120,14 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/sim/drains.js` | The stormwater pipe model, coupled to the surface. No DOM. |
 | `src/sim/validate.js` | Scoring against Council's mapped extents, and the bathtub baseline. No DOM. |
 | `src/sim/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
-| `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame |
+| `src/sim/replay.js` | The recording format: writing, reading and decoding saved floods. No DOM. |
+| `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame. `client.js` also plays recordings. |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
 | `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
 | `src/ui/panels.js` | Model controls, readouts and tools |
 | `src/ui/scorecard.js` | The live score against Council's map |
+| `src/ui/timeline.js` | The playback timeline under the clock |
 | `src/ui/labels.js` | Landmark labels on the CBD |
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
 | `src/camera/walk.js` | Walk mode: first-person movement, wading, swimming, wall collision |
@@ -127,7 +136,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/audio/sound.js` | Procedural rain and running-water sound, driven by the model (off until you turn it on) |
 | `src/ui/settings.js` | Settings: quality, tilt-shift, sound |
 | `src/main.js` | Startup and the frame loop |
-| `tools/cbd/` | Fetching and building the CBD tile |
+| `tools/cbd/` | Fetching and building the CBD tile, and recording its floods |
 | `tests/` | Headless solver tests (Node) |
 
 three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN only when you drop a `.tif`. Every house, tree and car is generated in code from a fixed seed; there are no downloaded models or textures.
@@ -136,7 +145,8 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 - **It is not a flood map.** For a real property in Brisbane, use Brisbane City Council's FloodWise Property Report.
 - On the CBD the river's surface is held, not routed from the catchment and dams. Its slope is a straight line between gauges; the real profile steps at bends and rock ledges. 2022's slope is interpolated, because the flood study predates it. The slope depends only on the level, so it is the same on the rise as on the fall.
-- Quick rise stops 1.5 hours after the peak and the tide doesn't move; real floods stayed high far longer. The gauge record fixes both, but starts at 2 m with low ground beside the river already filled, and its 1974 levels are converted from the Port Office gauge's own datum (the record peaks 2 cm under the published level).
+- Quick rise stops 1.5 hours after the peak and the tide doesn't move; real floods stayed high far longer. The recorded floods fix both, but start at 2 m with low ground beside the river already filled, and its 1974 levels are converted from the Port Office gauge's own datum (the record peaks 2 cm under the published level).
+- A recording is one run with the presets' drains and valves and no levees, saved every 10 minutes and blended in between, with depth and speed rounded as above. Editing hands over to the live model with the water in place but none yet moving.
 - The stormwater network is Council's records, gaps and all: about 7 in 10 pipe levels are filled in, 155 unconnected street drains get an assumed pipe, and pipe groups that never reach the river only store water. Drain blockage is the usual design allowance, manholes are sealed, and which outlets carry the Margaret Street valves is a guess from Council's map. Valves are either shut or open; they never leak or jam.
 - No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
 - Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated. Water passes under every bridge.
@@ -154,7 +164,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 1. Building heights from the classified LiDAR point cloud.
 2. A flux limiter for mass conservation, and a volume balance in the page.
 3. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-4. A shareable view link, and a slow-motion replay of the flood front.
+4. A shareable view link.
 
 ## Data and licences
 

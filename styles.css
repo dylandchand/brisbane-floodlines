@@ -80,6 +80,9 @@ button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-line
 .sw{width:10px;height:10px;border-radius:2px;flex:none}
 .score .hit{background:#2161a8}.score .above{background:#c2ab7c}.score .cut{background:#7d7464}.score .reach{background:#b6c3c7}
 .dotk.ext{border-radius:2px;background:#c9c4b6;box-shadow:inset 0 0 0 2px #13242e}
+.timeline{margin:-2px 0 2px;border-radius:6px}
+.timeline:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.timeline canvas{width:100%;height:46px;display:block;cursor:pointer;touch-action:none}
 .probe{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
 .probe b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .probe span{font-size:12.5px;color:var(--mute);display:block}

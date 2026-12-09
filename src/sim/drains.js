@@ -143,6 +143,13 @@ function volumeOf(D, n, H) {
   return t[lo0 + i] * (1 - f) + t[lo0 + i + 1] * f;
 }
 
+// Fill the network to given node levels (a recorded moment), with every pipe at rest; totals carry over.
+export function setDrainLevels(D, { H, toRiver = 0, toSurface = 0, fromSurface = 0 }) {
+  D.Q.fill(0);
+  for (let n = 0; n < D.nn; n++) { D.H[n] = Math.max(D.floor[n], H[n]); D.V[n] = volumeOf(D, n, D.H[n]); }
+  D.toRiver = toRiver; D.toSurface = toSurface; D.fromSurface = fromSurface; D.lost = 0;
+}
+
 // Water held in the pipes and pits now (m³).
 export function drainVolume(D) { let v = 0; for (let n = 0; n < D.nn; n++) if (D.type[n] !== TYPE.OUTLET) v += D.V[n]; return v; }
 

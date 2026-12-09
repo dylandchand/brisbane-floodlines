@@ -4,7 +4,8 @@ import { initEngine, render, backendName, currentFps, renderLevel, settings } fr
 import { initSky } from "./render/sky.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
-import { app, initUI, readouts, sampleProbe, applyPaint } from "./ui/panels.js";
+import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying } from "./ui/panels.js";
+import { initTimeline, updateTimeline } from "./ui/timeline.js";
 import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
@@ -24,6 +25,7 @@ try {
   initSettings();
   initLabels();
   initScorecard();
+  initTimeline();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -51,7 +53,11 @@ function frame(now) {
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
   last = now;
   applyPaint();
-  if (app.playing && fdt > 0) sim.tick(app.speed * fdt);
+  // A recording plays at 1 simulated minute a second while walking, so the water doesn't race past you.
+  const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, 60) : app.speed;
+  if (app.playing && fdt > 0) sim.tick(speed * fdt);
+  if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
+  updateTimeline();
   updateWalkHud(fdt);
   updateTour(fdt);
   updateSettings(fdt);

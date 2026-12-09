@@ -36,6 +36,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
       </button>
     </div>
+    <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Playback time" aria-valuemin="0" hidden><canvas id="tlCanvas" aria-hidden="true"></canvas></div>
     <div class="figs">
       <div class="fg"><b id="fArea">0 ha</b><span>land under water</span></div>
       <div class="fg hot"><b id="fHouse">0</b><span id="fHouseL">houses with water at the door</span></div>
@@ -71,7 +72,7 @@
       </section>
       <div class="grp">
         <label for="lvl"><span id="lvlT">River level at the tile edge</span> <output id="lvlO"></output></label>
-        <div class="seg mini" id="recSeg" role="group" aria-label="How the river rises" hidden><button data-r="0" aria-pressed="true">Quick rise</button><button data-r="1">Gauge record</button></div>
+        <div class="seg mini" id="recSeg" role="group" aria-label="Recorded flood or live model" hidden><button data-r="1" aria-pressed="true">Recorded flood</button><button data-r="0">Live model</button></div>
         <input type="range" id="lvl" min="0" max="7" step="0.1" value="3.9">
         <p class="small">Level now <output id="stageO"></output>. <span id="lvlHow">It moves toward your setting at 1.5 m an hour.</span></p>
       </div>
@@ -86,7 +87,7 @@
         <p class="small" id="drainNote"></p>
       </div>
       <div class="grp">
-        <span class="lab">Speed</span>
+        <span class="lab" id="speedL">Speed</span>
         <div class="seg" id="speed"><button data-s="60">1 min/s</button><button data-s="300" aria-pressed="true">5 min/s</button><button data-s="1200">20 min/s</button></div>
       </div>
       <div class="row">
@@ -246,7 +247,7 @@
     <li><b>Water</b><span>Each cell holds a depth <code>h</code>; each edge holds a flow <code>q</code> in m²/s. Water surface is <code>z + h</code>.</span></li>
     <li><b>Push and drag</b><span>Flow speeds up down the water-surface slope and slows with Manning friction (n = 0.035). This is the local-inertial scheme behind LISFLOOD-FP (Bates and others, 2010), chosen because it stays stable when water runs onto dry ground.</span></li>
     <li><b>Time step</b><span>Set by how fast a wave can cross a cell: <code>dt = 0.7 Δx / √(g h)</code> (0.6 on the CBD, with a little face-flow smoothing that keeps the cells beside the held river steady). The worker runs as many steps as fit in 12 ms per frame (24 ms on the CBD) and shows the real speed it reached. Steps are never cut short to fit a frame, because mixing long and short steps makes this scheme unstable; leftover time carries into the next frame.</span></li>
-    <li><b>Sources</b><span>On the CBD the river's own cells are held at the level you set for the City gauge, so water reaches the streets only where the river does, and land at the tile edge is a wall. In a flood the river slopes: it is held higher upstream of the gauge (South Brisbane) and lower downstream, by the gradient between gauges in the 2013, 2011 and 1974 peaks of the Brisbane River Catchment Flood Study, read off at the level you set. At the 2011 peak the west edge of the tile stands 1.2 m above the gauge. On the sample and on dropped tiles, every edge cell is held instead. The level rises toward your target at 1.5 m per hour. With "Gauge record" on, the 2022, 2011 and 1974 presets follow the river as it was recorded instead, from the last reading at 2 m before the peak: Seqwater's Brisbane City gauge for 2022 and 2011, the Port Office tide gauge for 1974, and the clock shows the date and time. Rain lands on every cell.</span></li>
+    <li><b>Sources</b><span>On the CBD the river's own cells are held at the level you set for the City gauge, so water reaches the streets only where the river does, and land at the tile edge is a wall. In a flood the river slopes: it is held higher upstream of the gauge (South Brisbane) and lower downstream, by the gradient between gauges in the 2013, 2011 and 1974 peaks of the Brisbane River Catchment Flood Study, read off at the level you set. At the 2011 peak the west edge of the tile stands 1.2 m above the gauge. On the sample and on dropped tiles, every edge cell is held instead. In the live model the level rises toward your target at 1.5 m per hour. The 2022, 2011 and 1974 presets open as recorded floods instead: the model run once ahead of time with the river following the level recorded at the gauge, from the last reading at 2 m before the peak (Seqwater's Brisbane City gauge for 2022 and 2011, the Port Office tide gauge for 1974), saved every 10 minutes and played back in 1, 3 or 10 minutes. The clock shows the date and time. Building a levee or changing the rain, drains or valves hands the moment you are watching to the live model, which carries on from there following the same record. Rain lands on every cell.</span></li>
     <li><b>Drains</b><span>On the CBD, Council's stormwater network runs underneath: 62 km of pipe, 1,139 street drains and 68 outlets to the river. Each pipe carries water by the same push-and-drag rule, written for the whole pipe and under pressure when it runs full (concrete friction, n = 0.013). Street drains take water in through their grates and kerb openings, and push it back out when the water in the pipes stands higher than the street. Outlets meet the river at its level, so a high river backs up the pipes into streets it can't reach over the surface. The backflow valves at Margaret Street let water out only; Council fitted them after 2011, so the 2011 and 1974 presets run with them open. Manholes are sealed.</span></li>
     <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available). The ground is painted from the model's cells. CBD buildings are their OpenStreetMap footprints, extruded, with windows painted on. On the sample, a drawn house sits on each of the model's house blocks. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own cells instead, with the pipes drawn over them, shaded by how full they run. Magenta rings mark street drains spilling water out. The solver runs in a background worker so drawing never waits for it.</span></li>
     <li><b>Ways in</b><span>The guided tour of the sample suburb replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned. Walk mode puts you in the street at eye height, reading depth, flow and the flood hazard class from the same cells. Sound, off until you turn it on, is filtered noise: rain as loud as the model's rain rate, running water as loud as the modelled flow near you.</span></li>
@@ -256,11 +257,11 @@
 
 <section class="sec match" id="match">
   <h2>How well it matches Council's maps</h2>
-  <p class="sub">Brisbane City Council publishes where the 2022, 2011 and 1974 river floods reached. Each CBD preset raises the river to that event's City gauge peak and records the deepest water every cell saw. With "Gauge record" on, the river follows the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it (42 hours for 2022 and 2011, 66 for 1974). With "Quick rise" it climbs 1.5 m an hour and the run stops 1.5 hours after the peak. Only open land is scored: the river and building footprints are left out on both sides.</p>
+  <p class="sub">Brisbane City Council publishes where the 2022, 2011 and 1974 river floods reached. Each CBD preset raises the river to that event's City gauge peak and records the deepest water every cell saw. The recorded floods follow the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it (42 hours for 2022 and 2011, 66 for 1974); the scorecard ends a recording on the scores below. The live model's quick rise climbs 1.5 m an hour and the run stops 1.5 hours after the peak. Only open land is scored: the river and building footprints are left out on both sides.</p>
   <div class="tblwrap">
   <table class="tbl">
-    <caption>Measured by <code>npm run test:record</code> (gauge record) and <code>npm run test:cbd</code> (quick rise), 9 December 2026. The areas are from the gauge record runs, in hectares of open land.</caption>
-    <thead><tr><th scope="col">Event</th><th scope="col">Council mapped</th><th scope="col">Model CSI, gauge record</th><th scope="col">Model CSI, quick rise</th><th scope="col">Bathtub CSI</th><th scope="col">No drains, quick rise</th><th scope="col">Wet in both</th><th scope="col">Missed: above the peak</th><th scope="col">Missed: cut off</th><th scope="col">Missed: reachable</th><th scope="col">Model only</th></tr></thead>
+    <caption>Measured by <code>npm run test:record</code> (recorded floods) and <code>npm run test:cbd</code> (live quick rise), 9 December 2026. The areas are from the recorded floods, in hectares of open land.</caption>
+    <thead><tr><th scope="col">Event</th><th scope="col">Council mapped</th><th scope="col">Model CSI, recorded flood</th><th scope="col">Model CSI, quick rise</th><th scope="col">Bathtub CSI</th><th scope="col">No drains, quick rise</th><th scope="col">Wet in both</th><th scope="col">Missed: above the peak</th><th scope="col">Missed: cut off</th><th scope="col">Missed: reachable</th><th scope="col">Model only</th></tr></thead>
     <tbody>
       <tr><th scope="row">Feb 2022</th><td>30.8</td><td>0.79</td><td>0.76</td><td>0.62</td><td>0.60</td><td>24.9</td><td>2.6</td><td>2.9</td><td>0.3</td><td>0.7</td></tr>
       <tr><th scope="row">Jan 2011</th><td>44.0</td><td>0.85</td><td>0.75</td><td>0.71</td><td>0.61</td><td>40.4</td><td>1.8</td><td>1.6</td><td>0.1</td><td>3.5</td></tr>
@@ -310,7 +311,8 @@
       <ul>
         <li>It is not a flood map. For a real property, Brisbane City Council's FloodWise Property Report is the authority.</li>
         <li>On the CBD the river's surface is held, not routed down from the catchment and dams. Its slope is a straight line between the gauges upstream and downstream of the City, taken from the Brisbane River Catchment Flood Study's 2013, 2011 and 1974 peaks; the real profile steps at bends and rock ledges. 2022 isn't in that study, so its slope is read off between 2013 and 2011. The slope depends only on the level, so it is the same on the rise as on the fall.</li>
-        <li>Quick rise takes each preset to its City gauge peak: 2022 3.85 m AHD (Brisbane City Council), 2011 4.46 m (Queensland Reconstruction Authority), 1974 5.45 m (Bureau of Meteorology). It climbs 1.5 m an hour, the tide doesn't move, and the run stops 1.5 hours after the peak, so pockets the pipes fill slowly are still filling. Gauge record replays the recorded river instead, tides included: Seqwater's City gauge for 2022 and 2011, and for 1974 the Port Office tide gauge, converted from its own low-tide datum with its benchmark's surveyed height. That record peaks at 5.43 m, 2 cm under the published 5.45 m. A replay starts at 2 m with low ground beside the river already filled to the river's level.</li>
+        <li>The live model's quick rise takes each preset to its City gauge peak: 2022 3.85 m AHD (Brisbane City Council), 2011 4.46 m (Queensland Reconstruction Authority), 1974 5.45 m (Bureau of Meteorology). It climbs 1.5 m an hour, the tide doesn't move, and the run stops 1.5 hours after the peak, so pockets the pipes fill slowly are still filling. The recorded floods follow the recorded river instead, tides included: Seqwater's City gauge for 2022 and 2011, and for 1974 the Port Office tide gauge, converted from its own low-tide datum with its benchmark's surveyed height. That record peaks at 5.43 m, 2 cm under the published 5.45 m. A recording starts at 2 m with low ground beside the river already filled to the river's level.</li>
+        <li>A recording is one run of the model, with the presets' drains and valves (shut in 2022, open in 2011 and 1974) and no levees, saved every 10 minutes and blended in between. Depths are stored to about 0.5 cm in shallow water and 5 cm at 6 m, and speeds to 0.05 m/s. A levee, rain or a change to the drains switches to the live model from that moment, with water in the streets and pipes but none yet moving.</li>
         <li>The stormwater network is Council's records, gaps and all. Only about 3 in 10 pipe levels are recorded; the rest are filled in along the network or set at the usual cover below the ground. 155 street drains with no mapped pipe are joined to the nearest pit by an assumed 225 mm pipe, and some 300 private and roof drains are left out. Groups of pipes that never reach the river, or run off the tile, only store water.</li>
         <li>Street drains are taken as half blocked (grates) and a fifth blocked (kerb openings), the usual design allowances; on the day it may have been better or worse. Manholes are sealed, though real lids can lift. Which outlets carry the Margaret Street valves is a guess from Council's map, which shows only the area, and the valves are either shut or open: they never leak or jam.</li>
         <li>No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.</li>
@@ -331,7 +333,7 @@
       <ul>
         <li>Building heights from the classified LiDAR point cloud instead of OpenStreetMap tags and guesses.</li>
         <li>Move the solver to WebGPU compute so 1–2 m cells (around a million) still run live. Hackathon projects such as Deluge already do this.</li>
-        <li>A shareable view link, and a slow-motion replay of the flood front.</li>
+        <li>A shareable view link.</li>
       </ul>
     </div>
   </div>
