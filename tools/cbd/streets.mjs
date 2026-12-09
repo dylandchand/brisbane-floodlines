@@ -1,0 +1,186 @@
+// The CBD's drawn street layout, for the ground shader only (the model never sees it): carriageways from
+// OpenStreetMap centrelines at their kerb-to-kerb width (roads.mjs), kerb returns rounded at corners,
+// footpaths out to the building line, pedestrian malls and park paths. Written as distance fields, so the
+// page draws crisp, anti-aliased kerbs at any zoom from a 1 m texture.
+//
+//   public/data/cbd/streets.webp  1 m, RGB, lossless, north up, the tile's exact box (no alpha: browsers may
+//                                 premultiply it, which would wreck the data in the other channels):
+//     R  signed distance to the kerb line, −4 … +12 m (inside the carriageway negative), (d + 4) / 16 × 255
+//     G  signed distance to the edge of footpath and paved paths, −4 … +4 m, (d + 4) / 8 × 255
+//     B  asphalt tone 64–255 (each street a little lighter or darker, blurred over 8 m); 0 on railway
+//        corridors at grade, which the shader leaves as they are (tracks are a separate job)
+//
+// Rules (computed at 0.5 m, averaged to 1 m):
+//   - carriageways: every drivable way not in a tunnel or on a bridge (bridges are drawn as decks), stroked at
+//     half its kerb-to-kerb width, distances exact from the centrelines; then closed by 3 m (dilate, erode),
+//     which rounds kerb returns at corners and fills medians narrower than 6 m;
+//   - footpaths: within 3 m of the kerb, or anywhere between the kerb and a building less than 11 m away
+//     (CBD footpaths run to the building line); plus pedestrian streets and areas (malls, plazas), and
+//     footways, cycleways and paths at 2.5 m (sidewalks mapped as their own ways at 3 m);
+//   - none of it on the river or on railway corridors (railway=rail or light_rail, 7 m wide).
+import fs from "fs";
+import sharp from "sharp";
+import { AREA } from "./area.mjs";
+import { readOsm, areas, wayCoords } from "./osm.mjs";
+import { fillRings, strokeLine } from "./raster.mjs";
+import { carriageway } from "./roads.mjs";
+import { toLocal } from "./area.mjs";
+
+const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
+const P = 0.5, W = AREA.W / P, H = AREA.H / P, N = W * H;
+const osm = readOsm(new URL("osm.xml", RAW));
+const local = c => { const out = []; for (const [lon, lat] of c) out.push(...toLocal(lon, lat)); return out; };
+const off = t => (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
+const bridge = t => t.bridge && t.bridge !== "no";
+
+// ---- Squared Euclidean distance transform (Felzenszwalb & Huttenlocher), in pixels ----
+const INF = 1e20;
+function edt1(f, n, d, v, z) {
+  let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+  for (let q = 1; q < n; q++) {
+    let s;
+    do { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); } while (s <= z[k] && --k >= 0);
+    k++; v[k] = q; z[k] = s; z[k + 1] = INF;
+  }
+  k = 0;
+  for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; d[q] = (q - p) * (q - p) + f[p]; }
+}
+// Distance (m) from each pixel to the nearest pixel where mask is 1.
+function distTo(mask) {
+  const g = new Float64Array(N), n = Math.max(W, H);
+  const f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  for (let p = 0; p < N; p++) g[p] = mask[p] ? 0 : INF;
+  for (let i = 0; i < W; i++) {
+    for (let j = 0; j < H; j++) f[j] = g[j * W + i];
+    edt1(f, H, d, v, z);
+    for (let j = 0; j < H; j++) g[j * W + i] = d[j];
+  }
+  const out = new Float32Array(N);
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) f[i] = g[j * W + i];
+    edt1(f, W, d, v, z);
+    for (let i = 0; i < W; i++) out[j * W + i] = Math.sqrt(d[i]) * P;
+  }
+  return out;
+}
+// Signed distance (m) to the edge of mask: negative inside.
+function sdf(mask) {
+  const inv = new Uint8Array(N); for (let p = 0; p < N; p++) inv[p] = mask[p] ? 0 : 1;
+  const a = distTo(mask), b = distTo(inv), out = new Float32Array(N);
+  for (let p = 0; p < N; p++) out[p] = mask[p] ? -(b[p] - P / 2) : a[p] - P / 2;
+  return out;
+}
+
+// ---- Masks ----
+const grid = fs.readFileSync(new URL("grid.bin", OUT)), GX = AREA.W / AREA.DX, GY = AREA.H / AREA.DX;
+const kind = grid.subarray(GX * GY * 2, GX * GY * 3);
+const river = new Uint8Array(N);
+for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (kind[Math.floor(j * P / AREA.DX) * GX + Math.floor(i * P / AREA.DX)] === 1) river[j * W + i] = 1;
+
+// Separable box blur, twice (about a Gaussian), radius in pixels.
+function blur(a, rad) {
+  const tmp = new Float32Array(N);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let j = 0; j < H; j++) { let s = 0; const row = j * W;
+      for (let i = -rad; i < W; i++) { if (i + rad < W) s += a[row + i + rad]; if (i - rad - 1 >= 0) s -= a[row + i - rad - 1]; if (i >= 0) tmp[row + i] = s / (2 * rad + 1); } }
+    for (let i = 0; i < W; i++) { let s = 0;
+      for (let j = -rad; j < H; j++) { if (j + rad < H) s += tmp[(j + rad) * W + i]; if (j - rad - 1 >= 0) s -= tmp[(j - rad - 1) * W + i]; if (j >= 0) a[j * W + i] = s / (2 * rad + 1); } }
+  }
+}
+// Exact signed distance (m) to a union of tubes around polylines, { pts, hw }, clamped above at hi. Computed
+// from the lines themselves, not a pixel mask, so straight kerbs come out straight (a mask's staircase made
+// half-metre jogs every few metres on streets a few degrees off the grid).
+function tubes(list, hi = 12) {
+  const f = new Float32Array(N).fill(hi);
+  for (const { pts, hw } of list) for (let k = 0; k + 3 < pts.length; k += 2) {
+    const ax = pts[k], ay = pts[k + 1], bx = pts[k + 2], by = pts[k + 3], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
+    const m = hw + hi;
+    const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - m) / P)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx) + m) / P));
+    const j0 = Math.max(0, Math.floor((Math.min(ay, by) - m) / P)), j1 = Math.min(H - 1, Math.floor((Math.max(ay, by) + m) / P));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = (i + 0.5) * P, py = (j + 0.5) * P;
+      const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2));
+      const ex = ax + t * dx - px, ey = ay + t * dy - py, d = Math.sqrt(ex * ex + ey * ey) - hw, q = j * W + i;
+      if (d < f[q]) f[q] = d;
+    }
+  }
+  return f;
+}
+
+const rail = new Uint8Array(N), road = new Uint8Array(N), mall = new Uint8Array(N);
+const toneSum = new Float32Array(N), toneN = new Float32Array(N);
+const DRIVE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
+  "service", "busway", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
+let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+const roadLines = [], pathLines = [];
+for (const w of osm.ways.values()) {
+  const t = w.tags, hw = t.highway;
+  if (off(t) || bridge(t)) continue;
+  if ((t.railway === "rail" || t.railway === "light_rail")) {
+    const c = wayCoords(osm, w); if (c) strokeLine(local(c), 3.5, W, H, P, (i, j) => { rail[j * W + i] = 1; });
+    continue;
+  }
+  if (!hw || t.area === "yes") continue;
+  const c = wayCoords(osm, w); if (!c) continue;
+  const pts = local(c);
+  if (DRIVE.has(hw) && !(hw === "service" && t.service && t.service !== "alley")) {
+    const { k } = carriageway(t), tone = 0.35 + rnd() * 0.3 + (hw.startsWith("motorway") || hw.startsWith("trunk") ? 0.15 : 0);
+    roadLines.push({ pts, hw: k / 2 });
+    strokeLine(pts, k / 2 + 1, W, H, P, (i, j) => { const p = j * W + i; road[p] = 1; toneSum[p] += tone; toneN[p]++; });
+  } else if (hw === "pedestrian") pathLines.push({ pts, hw: 4 });
+  else if (["footway", "cycleway", "path", "steps", "corridor"].includes(hw) && t.footway !== "crossing")
+    pathLines.push({ pts, hw: t.footway === "sidewalk" ? 1.5 : 1.25 });
+}
+for (const a of areas(osm, t => (t.highway === "pedestrian" && t.area === "yes") || t["area:highway"] === "pedestrian"))
+  fillRings([...a.outer, ...a.inner].map(local), W, H, P, (i, j) => { mall[j * W + i] = 1; });
+const wet = new Uint8Array(N); for (let p = 0; p < N; p++) wet[p] = river[p] || rail[p] ? 1 : 0;
+const dWet = sdf(wet);                           // negative on river and railway corridors
+
+// Kerb line: the exact union of carriageway tubes, with kerb returns rounded at corners by closing it by 3 m.
+// Closing needs a distance transform (pixels), so it is used only where it moves the kerb by more than the
+// pixel error (fillets at corners and filled medians); straight kerbs keep the exact distance.
+const R = 3, U = tubes(roadLines);
+const grown = new Uint8Array(N); for (let p = 0; p < N; p++) grown[p] = U[p] < R ? 1 : 0;
+const dG = sdf(grown), dK = new Float32Array(N);
+for (let p = 0; p < N; p++) dK[p] = Math.max(Math.min(U[p], dG[p] + R + 0.35), -dWet[p]);
+blur(dK, 1);
+const closed = new Uint8Array(N); for (let p = 0; p < N; p++) closed[p] = dK[p] < 0 ? 1 : 0;
+
+// Footpath edge: within 3 m of the kerb, or between kerb and a building less than 11 m away (CBD footpaths run
+// to the building line), or on a mapped path or mall; never on the carriageway, river or railway.
+const blocked = new Uint8Array(N);
+for (const b of JSON.parse(fs.readFileSync(new URL("buildings.json", OUT)))) if (!b.open) fillRings(b.rings, W, H, P, (i, j) => { blocked[j * W + i] = 1; });
+const dB = distTo(blocked), Pt = tubes(pathLines, 4), Pm = sdf(mall), dF = new Float32Array(N);
+for (let p = 0; p < N; p++)
+  dF[p] = Math.max(Math.min(dK[p] - 3, (dK[p] + dB[p] - 11) / 2, Pt[p], Pm[p]), -dK[p], -dWet[p]);
+blur(dF, 1);
+const foot = new Uint8Array(N); for (let p = 0; p < N; p++) foot[p] = dF[p] < 0 ? 1 : 0;
+
+// Asphalt tone: per street, spread a little past the kerb and blurred over 8 m so junctions blend.
+const tone = new Float32Array(N);
+for (let p = 0; p < N; p++) tone[p] = toneN[p] ? toneSum[p] / toneN[p] : 0.5;
+blur(tone, 8);
+
+// ---- Output at 1 m (2 × 2 means) ----
+const SW = W / 2, SH = H / 2, out = Buffer.alloc(SW * SH * 3);
+const q = (v, lo, hi) => Math.max(0, Math.min(255, Math.round((v - lo) / (hi - lo) * 255)));
+for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) {
+  const ps = [2 * j * W + 2 * i, 2 * j * W + 2 * i + 1, (2 * j + 1) * W + 2 * i, (2 * j + 1) * W + 2 * i + 1];
+  const m = a => (a[ps[0]] + a[ps[1]] + a[ps[2]] + a[ps[3]]) / 4, o = (j * SW + i) * 3;
+  out[o] = q(m(dK), -4, 12); out[o + 1] = q(m(dF), -4, 4);
+  out[o + 2] = Math.round((64 + 191 * Math.max(0, Math.min(1, m(tone)))) * (1 - m(rail)));
+}
+await sharp(out, { raw: { width: SW, height: SH, channels: 3 } }).webp({ lossless: true, effort: 6 }).toFile(new URL("streets.webp", OUT).pathname.slice(1));
+
+// Preview: asphalt, kerb, footpath, rail.
+const pv = Buffer.alloc(SW * SH * 3);
+for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) {
+  const p = 2 * j * W + 2 * i, o = (j * SW + i) * 3;
+  const c = river[p] ? [70, 90, 110] : rail[p] ? [150, 90, 60] : closed[p] ? [70 + 40 * tone[p], 72 + 40 * tone[p], 78 + 40 * tone[p]] : dK[p] < 0.5 ? [240, 240, 235] : dF[p] < 0 ? [200, 195, 180] : blocked[p] ? [120, 120, 130] : [235, 238, 225];
+  pv.set(c, o);
+}
+await sharp(pv, { raw: { width: SW, height: SH, channels: 3 } }).png().toFile(new URL("streets-preview.png", RAW).pathname.slice(1));
+
+const ha = m => (m.reduce((s, v) => s + (v ? 1 : 0), 0) * P * P / 1e4).toFixed(1);
+console.log(`${roadLines.length} carriageways, ${pathLines.length} paths; carriageway ${ha(closed)} ha, footpath ${ha(foot)} ha, rail ${ha(rail)} ha`);
+console.log(`streets.webp: ${(fs.statSync(new URL("streets.webp", OUT)).size / 1024).toFixed(0)} KB`);

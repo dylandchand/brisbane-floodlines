@@ -35,7 +35,28 @@ export function buildStreets(scene) {
   if (S.scene !== "cbd" || !F?.roads) return;
   group = new THREE.Group();
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
-  const onRoad = (x, z) => { const c = cellAt(x, z); return c >= 0 && S.kind[c] === KIND.ROAD; };
+  // On the carriageway: within its kerb-to-kerb half width (rd.k, as in streets.webp) of a centreline, less
+  // 0.5 m for the channel, and not over the river or a building. Older features.json (no rd.k): road cells.
+  const BK = 20, bx = Math.ceil(width / BK), buckets = new Map();
+  for (const rd of F.roads) if (rd.k) for (let k = 0; k + 3 < rd.p.length; k += 2) {
+    const hw = rd.k / 2, x0 = Math.min(rd.p[k], rd.p[k + 2]) - hw, x1 = Math.max(rd.p[k], rd.p[k + 2]) + hw;
+    const y0 = Math.min(rd.p[k + 1], rd.p[k + 3]) - hw, y1 = Math.max(rd.p[k + 1], rd.p[k + 3]) + hw;
+    for (let j = Math.floor(y0 / BK); j <= Math.floor(y1 / BK); j++) for (let i = Math.floor(x0 / BK); i <= Math.floor(x1 / BK); i++) {
+      const key = j * bx + i; if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(rd.p[k], rd.p[k + 1], rd.p[k + 2], rd.p[k + 3], hw);
+    }
+  }
+  const onRoad = (x, z) => {
+    const c = cellAt(x, z);
+    if (c < 0 || S.kind[c] === KIND.CHANNEL || S.kind[c] === KIND.BUILDING) return false;
+    if (!buckets.size) return S.kind[c] === KIND.ROAD;
+    const lx = x + ox, ly = z + oz, list = buckets.get(Math.floor(ly / BK) * bx + Math.floor(lx / BK));
+    if (list) for (let k = 0; k < list.length; k += 5) {
+      const ax = list[k], ay = list[k + 1], dx = list[k + 2] - ax, dy = list[k + 3] - ay, L2 = dx * dx + dy * dy || 1e-9;
+      const t = Math.max(0, Math.min(1, ((lx - ax) * dx + (ly - ay) * dy) / L2));
+      if (Math.hypot(ax + t * dx - lx, ay + t * dy - ly) < list[k + 4] - 0.5) return true;
+    }
+    return false;
+  };
   const r = rng(90210);
 
   // ---------- paint: quads lying on the ground ----------
@@ -46,7 +67,8 @@ export function buildStreets(scene) {
     const y = c.map(([px, pz]) => groundAt(px, pz) + 0.05);
     pos.push(c[0][0], y[0], c[0][1], c[2][0], y[2], c[2][1], c[1][0], y[1], c[1][1], c[0][0], y[0], c[0][1], c[3][0], y[3], c[3][1], c[2][0], y[2], c[2][1]);
   };
-  const widthOf = rd => rd.w + Math.max(0, rd.l - 2) * 3;
+  // Lanes sit in the travel width (rd.t), centred between the kerbs (rd.k); see tools/cbd/roads.mjs.
+  const widthOf = rd => rd.t ?? rd.w + Math.max(0, rd.l - 2) * 3;
   for (const rd of F.roads) {
     if (rd.c === "service" || rd.l < 2 && !rd.o) continue;
     const wc = widthOf(rd), lw = wc / rd.l;

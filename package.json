@@ -19,7 +19,8 @@
     "test:replay": "node tests/replay-test.mjs",
     "cbd:record": "node tools/cbd/record.mjs",
     "cbd:photo": "node tools/cbd/photo.mjs",
-    "cbd:survey": "node --max-old-space-size=8192 tools/cbd/survey.mjs"
+    "cbd:survey": "node --max-old-space-size=8192 tools/cbd/survey.mjs",
+    "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

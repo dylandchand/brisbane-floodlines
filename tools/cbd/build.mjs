@@ -15,6 +15,7 @@ import { fillRings, strokeLine, clipRing, pointInRings, ringArea } from "./raste
 import { png } from "./png.mjs";
 import { buildGauge } from "./gauge.mjs";
 import { buildDrains, NODE } from "./drains.mjs";
+import { carriageway } from "./roads.mjs";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
 fs.mkdirSync(OUT, { recursive: true });
@@ -153,7 +154,7 @@ for (const w of osm.ways.values()) {
     if (c && DRIVE.has(hw) && !(hw === "service" && t.service && t.service !== "alley")) {
       const lanes = Math.max(1, Math.round(+t.lanes || (hw === "service" || hw === "living_street" ? 1 : 2)));
       roads.push({ c: hw.replace("_link", ""), l: lanes, o: t.oneway === "yes" || t.junction === "roundabout" || hw === "motorway" ? 1 : 0,
-        w: WIDTH[hw] ?? (hw === "busway" ? 8 : 6), p: local(c).map(r1).flat() });
+        w: WIDTH[hw] ?? (hw === "busway" ? 8 : 6), ...carriageway(t), p: local(c).map(r1).flat() });
     } else if (c && hw === "footway" && t.footway === "crossing") crossings.push(local(c).map(r1).flat());
     else if (c && hw === "footway" && t.footway === "sidewalk") walks.push(local(c).map(r1).flat());
   }

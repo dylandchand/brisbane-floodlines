@@ -69,7 +69,8 @@ export const rebuilds = new EventTarget();
 export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));
   const cbd = S.scene === "cbd";
-  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, surface: cbd ? import.meta.env.BASE_URL + "data/cbd/surface.png" : null });
+  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, surface: cbd ? import.meta.env.BASE_URL + "data/cbd/surface.png" : null,
+    streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
   buildHouses(scene);
   buildCity(scene);
   buildBridges(scene);
