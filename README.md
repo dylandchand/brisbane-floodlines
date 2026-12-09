@@ -1,6 +1,6 @@
 # Flood a Street
 
-A browser flood simulator. A real 2D shallow-water model runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Play back the February 2022, January 2011 or January 1974 flood in one to ten minutes, following the river as it was recorded, and score the result live against Brisbane City Council's maps of where those floods reached. Or switch to the live model and raise the river yourself.
+A browser flood simulator. A real 2D shallow-water model (one depth and flow per 5 m square, averaged top to bottom, as most city flood models work) runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Play back the February 2022, January 2011 or January 1974 flood in one to ten minutes, following the river as it was recorded, and score the result live against Brisbane City Council's maps of where those floods reached. Or switch to the live model and raise the river yourself.
 
 Build a levee, move the depth probe, or press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
 
@@ -125,8 +125,9 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/sim/replay.js` | The recording format: writing, reading and decoding saved floods. No DOM. |
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame. `client.js` also plays recordings. |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
-| `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
+| `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), street markings and traffic (`streets.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
+| `src/ui/mode.js` | The simple view: first-visit choice, year buttons, plain-language readout, getting-around help |
 | `src/ui/panels.js` | Model controls, readouts and tools |
 | `src/ui/scorecard.js` | The live score against Council's map |
 | `src/ui/timeline.js` | The playback timeline under the clock |
@@ -156,7 +157,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
-- Cells of 5 and 6 m smooth away kerbs and gutters. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
+- Cells of 5 and 6 m smooth away kerbs and gutters. The kerbs, footpaths and lane lines you see are drawn from OpenStreetMap for looks, with road widths estimated from lane counts, and the model doesn't see them. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
 - Sound and the tilt-shift focus are presentation only.
 - Walk mode reads depth and speed blended from the nearest cells, not the current at one spot.
 - The walk gauge's hazard classes (H1–H6) follow Australian Rainfall and Runoff (Smith and others, 2014). They describe the water, not whether a person would be safe in it. Never walk or drive into floodwater.
@@ -171,7 +172,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 ## Data and licences
 
 - Ground: Queensland LiDAR Data, Brisbane 2019 and SE Queensland 2014 projects. © State of Queensland, CC BY 4.0.
-- Aerial photo (CBD trees, lawns, asphalt, roof colours, and an optional ground drape): Queensland Digital Orthophoto, Brisbane CBD 2022, 10 cm. © State of Queensland, CC BY-NC 4.0 (non-commercial use only).
+- Aerial photo (CBD trees, lawns, roof colours, and an optional ground drape): Queensland Digital Orthophoto, Brisbane CBD 2022, 10 cm. © State of Queensland, CC BY-NC 4.0 (non-commercial use only).
 - Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0. The CBD files derived from them (`public/data/cbd/`) are shared under the ODbL; see [their licence note](public/data/cbd/LICENCE.md).
 - Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
