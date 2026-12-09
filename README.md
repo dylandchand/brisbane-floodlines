@@ -65,7 +65,7 @@ The model is the **local-inertial** form of the shallow-water equations (Bates, 
 
 ### The CBD tile
 
-`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
+`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). `npm run cbd:fetch photo` and `npm run cbd:photo` fetch the State's 2022 aerial photo (30 MB at 25 cm) and bake the optional ground drape (3.8 MB at 0.5 m, 1 MB at 1 m for phones). `npm run cbd:survey` reads the photo into the scene: 8,347 tree crowns with their sizes and colours, roof colours for 1,085 buildings, and lawn, asphalt and paving at 1 m. The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
 
 ### The river's slope
 
@@ -169,6 +169,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 ## Data and licences
 
 - Ground: Queensland LiDAR Data, Brisbane 2019 and SE Queensland 2014 projects. © State of Queensland, CC BY 4.0.
+- Aerial photo (CBD trees, lawns, asphalt, roof colours, and an optional ground drape): Queensland Digital Orthophoto, Brisbane CBD 2022, 10 cm. © State of Queensland, CC BY-NC 4.0 (non-commercial use only).
 - Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0. The CBD files derived from them (`public/data/cbd/`) are shared under the ODbL; see [their licence note](public/data/cbd/LICENCE.md).
 - Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).

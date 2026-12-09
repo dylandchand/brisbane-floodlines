@@ -134,6 +134,11 @@ const WIDTH = { motorway: 16, trunk: 14, primary: 13, secondary: 11, tertiary: 1
   primary_link: 7, secondary_link: 7, tertiary_link: 7 };
 const roadCov = cover();
 const bridges = [];
+// For drawing only (src/world/streets.js): carriageway centrelines with class, lanes, one-way and width;
+// pedestrian crossings; and footpaths along streets (for street trees and lights). Not seen by the model.
+const DRIVE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
+  "service", "busway", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
+const roads = [], crossings = [], walks = [];
 for (const w of osm.ways.values()) {
   const t = w.tags, hw = t.highway, rail = t.railway;
   const isBridge = t.bridge && t.bridge !== "no", isTunnel = (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
@@ -142,6 +147,15 @@ for (const w of osm.ways.values()) {
     if (c) bridges.push({ kind: rail ? "rail" : ["footway", "cycleway", "path", "pedestrian"].includes(hw) ? "foot" : "road",
       w: rail ? 9 : WIDTH[hw] ?? 6, layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1) });
     continue;
+  }
+  if (hw && !isTunnel && t.area !== "yes") {
+    const c = wayCoords(osm, w);
+    if (c && DRIVE.has(hw) && !(hw === "service" && t.service && t.service !== "alley")) {
+      const lanes = Math.max(1, Math.round(+t.lanes || (hw === "service" || hw === "living_street" ? 1 : 2)));
+      roads.push({ c: hw.replace("_link", ""), l: lanes, o: t.oneway === "yes" || t.junction === "roundabout" || hw === "motorway" ? 1 : 0,
+        w: WIDTH[hw] ?? (hw === "busway" ? 8 : 6), p: local(c).map(r1).flat() });
+    } else if (c && hw === "footway" && t.footway === "crossing") crossings.push(local(c).map(r1).flat());
+    else if (c && hw === "footway" && t.footway === "sidewalk") walks.push(local(c).map(r1).flat());
   }
   if (!hw || isTunnel || !(hw in WIDTH)) continue;
   const c = wayCoords(osm, w);
@@ -243,7 +257,7 @@ const keep = [...outlines, ...parts].map(b => {
 fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
 
 const trees = osm.trees.map(([lon, lat]) => toLocal(lon, lat).map(r1)).filter(([x, y]) => x > 0 && y > 0 && x < W1 && y < H1);
-fs.writeFileSync(new URL("features.json", OUT), JSON.stringify({ bridges, trees }));
+fs.writeFileSync(new URL("features.json", OUT), JSON.stringify({ bridges, trees, roads, crossings, walks }));
 
 
 // ---- River centreline and river distance (AMTD) ----
@@ -336,7 +350,7 @@ const meta = {
 };
 fs.writeFileSync(new URL("meta.json", OUT), JSON.stringify(meta, null, 1));
 for (const f of ["grid.bin", "buildings.json", "features.json", "drains.json", "gauge.json", "meta.json"]) log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
-log(`buildings: ${keep.length} (${Object.entries(src).map(([k, v]) => `${v} ${k}`).join(", ")}); ${bridges.length} bridge ways; ${trees.length} trees`);
+log(`buildings: ${keep.length} (${Object.entries(src).map(([k, v]) => `${v} ${k}`).join(", ")}); ${bridges.length} bridge ways; ${trees.length} trees; ${roads.length} roads, ${crossings.length} crossings, ${walks.length} footpaths`);
 
 // ---- Preview: kinds in survey colours, buildings shaded by height, the 2022 extent edge in magenta ----
 const S2 = 2, w = NX * S2, h = NY * S2, rgb = Buffer.alloc(w * h * 3);

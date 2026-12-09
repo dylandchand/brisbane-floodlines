@@ -1,7 +1,10 @@
 // Ground: a terrain mesh at twice the model's grid resolution, painted by a TSL material that reads the
 // model's per-cell kinds (road, channel, levee, house; park and building on the CBD) from two small textures.
 // Linear filtering gives smooth fields, so roads get rounded corners, kerbs and footpaths without extra
-// geometry. On the CBD, ground that is not park is paved (plazas, footpaths, car parks).
+// geometry. On the CBD, ground that is not park is paved (plazas, footpaths, car parks). Where the 2022 aerial
+// photo could be read (public/data/cbd/surface.png, 1 m, from tools/cbd/survey.mjs), its lawn, ground under
+// trees, asphalt and paving replace the map's guesses, in the same palette. Settings can instead drape the
+// photo itself (photo.webp, 0.5 m; 1 m on the low tier); that is off by default.
 import * as THREE from "three/webgpu";
 import { texture, uniform, positionWorld, vec2, float, color, mix, smoothstep, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
@@ -9,7 +12,10 @@ import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
-let mesh, kindTex, urbTex, uVex, uHill, uUrban;
+let mesh, kindTex, urbTex, uVex, uHill, uUrban, zRange;
+const uPhoto = uniform(0);                    // 1 drapes the aerial photo where one is loaded, 0 the map colours
+const photos = new Map();                     // url -> texture, kept across rebuilds (the CBD reloads often)
+let photoOn = false;
 
 function kindData() {
   const n = S.NX * S.NY, d = kindTex?.image.data.length === n * 4 ? kindTex.image.data : new Uint8Array(n * 4);
@@ -32,7 +38,7 @@ function urbanData() {
   return d;
 }
 
-function material(zlo, zhi) {
+function material(zlo, zhi, photo = null, surface = null) {
   uVex = uniform(W.vex);
   uHill = uniform(S.proc ? 6.5 : zlo + 0.62 * (zhi - zlo));
   uUrban = uniform(S.scene === "cbd" ? 1 : 0);
@@ -52,6 +58,7 @@ function material(zlo, zhi) {
   let col = mix(color("#4d7431"), color("#7a9443"), broad);
   col = mix(col, color("#a89c5c"), smoothstep(0.45, 0.85, patch).mul(0.55));
   col = col.mul(fine.mul(0.09).add(1));
+  const lawn = col;
   // Bushland on the higher ground.
   const bush = mix(color("#56633a"), color("#7d7150"), broad);
   col = mix(col, bush, smoothstep(uHill, uHill.add(3), elev).mul(uUrban.oneMinus()));
@@ -69,6 +76,21 @@ function material(zlo, zhi) {
   col = mix(col, mix(color("#d9d2c2"), color("#aaa395"), uUrban), smoothstep(0.38, 0.42, rd));
   col = mix(col, mix(color("#c8c1b2"), color("#9a9487"), uUrban), smoothstep(0.6, 0.62, rd));
   col = mix(col, color("#55585c").mul(fine.mul(0.06).add(1)), smoothstep(0.68, 0.71, rd));
+  const puv = vec2(p.x.div(S.NX * S.DX).add(0.5), p.z.div(S.NY * S.DX).add(0.5));
+  // Surface read from the aerial photo (CBD): R lawn, G ground under canopy, B asphalt, A read at all; the rest
+  // of what was read is paving. Unread ground (deep shadow) keeps the map's colours. Not on river banks.
+  if (surface) {
+    const sv = texture(surface, puv);
+    const under = mix(color("#56713c"), color("#6e6447"), broad).mul(fine.mul(0.08).add(1));
+    const tar = color("#5a5d61").mul(fine.mul(0.06).add(1));
+    let sc = mix(color("#b8b2a4"), color("#a69f90"), broad).mul(fine.mul(0.05).add(1));
+    sc = mix(sc, lawn, sv.r);
+    sc = mix(sc, under, sv.g);
+    sc = mix(sc, tar, sv.b);
+    col = mix(col, sc, smoothstep(0.25, 0.75, sv.a).mul(smoothstep(0.06, 0.24, ch).oneMinus()));
+  }
+  // Aerial photo drape (CBD, Settings): replaces the painted ground, under the levees.
+  if (photo) col = mix(col, texture(photo, puv).rgb, uPhoto);
   // House pads and user-built levees (contour brown).
   col = mix(col, color("#b9b2a2"), smoothstep(0.55, 0.75, cell.a));
   col = mix(col, color("#a8551b").mul(fine.mul(0.08).add(1)), smoothstep(0.3, 0.6, cell.b));
@@ -76,11 +98,42 @@ function material(zlo, zhi) {
   const m = new THREE.MeshStandardNodeMaterial();
   m.colorNode = extentOverlay(col, p).col;
   m.roughnessNode = mix(float(0.96), float(0.82), smoothstep(0.68, 0.71, rd));
+  m.userData.photo = photo; m.userData.surface = surface;
   m.metalnessNode = float(0);
   return m;
 }
 
-export function buildGround(scene) {
+function loadTex(url, srgb = true) {
+  if (photos.has(url)) return Promise.resolve(photos.get(url));
+  return new THREE.TextureLoader().loadAsync(url).then(t => {
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.flipY = false;                           // row 0 is north, like the kind textures
+    t.needsUpdate = true;
+    t.anisotropy = 8;
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+    photos.set(url, t);
+    return t;
+  });
+}
+
+// Drape the aerial photo (true) or show the map colours (false) on tiles that have a photo. The photo is only
+// fetched once it is first switched on.
+let wantPhoto = null;
+export function setGroundPhoto(on) {
+  photoOn = on; uPhoto.value = on ? 1 : 0;
+  if (on && wantPhoto && mesh && !mesh.material.userData.photo) swapIn();
+}
+function swapIn() {
+  const m = mesh, urls = [m.userData.surfaceUrl, photoOn ? wantPhoto : null];
+  Promise.all(urls.map((u, k) => u ? loadTex(u, k === 1).catch(e => { console.warn("ground texture not loaded:", u, e); return null; }) : null)).then(([s, ph]) => {
+    if (mesh !== m || (!s && !ph)) return;
+    const old = m.material;
+    m.material = material(zRange[0], zRange[1], ph, s);
+    old.dispose();
+  });
+}
+
+export function buildGround(scene, { photo: photoUrl = null, surface: surfaceUrl = null } = {}) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
   kindTex?.dispose();
   kindTex = new THREE.DataTexture(kindData(), S.NX, S.NY, THREE.RGBAFormat);
@@ -107,7 +160,12 @@ export function buildGround(scene) {
 
   let zlo = Infinity, zhi = -Infinity;
   for (const v of S.z) { if (v < zlo) zlo = v; if (v > zhi) zhi = v; }
-  mesh = new THREE.Mesh(g, material(zlo, zhi));
+  zRange = [zlo, zhi];
+  wantPhoto = photoUrl;
+  const ph = photoOn && photoUrl ? photos.get(photoUrl) : null, sf = surfaceUrl ? photos.get(surfaceUrl) : null;
+  mesh = new THREE.Mesh(g, material(zlo, zhi, ph || null, sf || null));
+  mesh.userData.surfaceUrl = surfaceUrl;
+  if ((surfaceUrl && !sf) || (photoOn && photoUrl && !ph)) swapIn();
   mesh.receiveShadow = true;
   mesh.castShadow = true;
   scene.add(mesh);

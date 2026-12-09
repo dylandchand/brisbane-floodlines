@@ -201,6 +201,7 @@
       <div class="seg mini" id="qualSeg" role="group" aria-label="Quality"><button data-q="auto">Auto</button><button data-q="high">High</button><button data-q="medium">Medium</button><button data-q="low">Low</button></div>
       <p class="small">Auto starts high and steps down if frames slow. Low drops ambient occlusion and renders fewer pixels.</p>
     </div>
+    <label class="switch"><input type="checkbox" id="photoChk"><span>Aerial photo <small>drape the State's 2022 aerial photo over the CBD's ground instead of map colours</small></span></label>
     <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>blurs the top and bottom of the overview, like a tilt-shift lens</small></span></label>
     <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain and running water, louder as the model's rain and flow grow</small></span></label>
     <div class="grp">
@@ -320,6 +321,7 @@
         <li>The river bed is made up, because LiDAR doesn't see through water: a 1 in 6 bank down to 9.8 m. With the river held at a level, its depth barely matters.</li>
         <li>The scores compare extent only, not depth or timing. Council's maps are reconstructions with errors of their own.</li>
         <li>The sample suburb is made up: a Brisbane-style river bend, not a real place. Every edge cell is held at the river level, so low ground running off the tile fills from the edge. A bare-earth DEM you drop in has no houses at all.</li>
+        <li>The CBD's trees, lawns, asphalt and roof colours are read from the State's 2022 aerial photo by simple colour rules, so they show that year (Queen's Wharf was still being built) and make mistakes: two trees with touching crowns can become one, a tree in deep shadow can be missed, and roof colours are skipped on towers, which lean in the photo. Tree heights are estimated from crown width. Ground in deep shadow falls back to the street map. Settings can drape the photo itself instead.</li>
         <li>Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's cells and do not change how water flows.</li>
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
         <li>5 and 6 m cells smooth away kerbs and gutters, and very shallow cells are clamped at zero, so volume is not perfectly conserved.</li>
@@ -344,6 +346,7 @@
   <h2>Data and credits</h2>
   <ul class="credits">
     <li><b>Ground</b><span>Queensland LiDAR Data, Brisbane 2019 Project, 1 m DEM, with the SE Queensland 2014 Project where 2019 shows construction pits. © State of Queensland, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</span></li>
+    <li><b>Aerial photo</b><span>Queensland Digital Orthophoto, Brisbane CBD 2022 (10 cm): the trees, lawns, asphalt and roof colours are read from it, and Settings can drape it at 0.5 m. © State of Queensland, <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a> (non-commercial).</span></li>
     <li><b>Buildings, roads, parks, bridges, trees</b><span>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. The CBD files built from them are shared under the same licence.</span></li>
     <li><b>Flood extents</b><span>Flood Awareness, Historic, Brisbane River (and Creek) Floods, February 2022, January 2011 and January 1974. Brisbane City Council, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</span></li>
     <li><b>Stormwater network</b><span>Stormwater pipes, gullies, manholes, junctions and end structures (existing). Brisbane City Council, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Backflow valve locations from Council's "Backflow devices and dams" map (December 2020).</span></li>

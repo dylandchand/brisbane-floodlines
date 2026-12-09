@@ -40,6 +40,24 @@ if (part("ground")) for (const [year, id] of [[2019, 70], [2014, 69]]) for (cons
   await get(`${IMG}?${q}`, `dem${year}-${k}.bsq`);
 }
 
+// Aerial photo: the State's 2022 Brisbane CBD capture (10 cm, orthorectified), at 25 cm in 500 m squares
+// (2000 × 2000 px, under the service's 4096 × 2048 cap), JPEG. Baked into the page's texture by photo.mjs.
+// Licence: CC BY-NC 4.0, © State of Queensland (QSpatial "Queensland Imagery Latest State Program" service).
+const PHOTO = "https://spatial-img.information.qld.gov.au/arcgis/rest/services/Basemaps/LatestStateProgram_AllUsers/ImageServer/exportImage";
+const PHOTO_SQ = 500, PHOTO_PX = 2000;
+if (part("photo")) {
+  fs.mkdirSync(new URL("photo/", OUT), { recursive: true });
+  for (let r = 0; r * PHOTO_SQ < AREA.H; r++) for (let c = 0; c * PHOTO_SQ < AREA.W; c++) {
+    const e0 = AREA.E0 + c * PHOTO_SQ, n1 = AREA.N0 + AREA.H - r * PHOTO_SQ;
+    const q = new URLSearchParams({
+      bbox: `${e0},${n1 - PHOTO_SQ},${e0 + PHOTO_SQ},${n1}`, bboxSR: 7856, imageSR: 7856,
+      size: `${PHOTO_PX},${PHOTO_PX}`, format: "jpg", compressionQuality: 92, interpolation: "RSP_BilinearInterpolation",
+      mosaicRule: JSON.stringify({ mosaicMethod: "esriMosaicLockRaster", lockRasterIds: [5680, 5672] }), f: "image",
+    });
+    await get(`${PHOTO}?${q}`, `photo/r${r}c${c}.jpg`);
+  }
+}
+
 // OpenStreetMap: one map call on the main API (the box is well under its limits).
 const b = bboxLonLat(30);
 if (part("osm")) await get(`https://api.openstreetmap.org/api/0.6/map?bbox=${b.west},${b.south},${b.east},${b.north}`, "osm.xml");

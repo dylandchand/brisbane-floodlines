@@ -88,9 +88,12 @@ function facadeMaterial() {
   return m;
 }
 
-// Plant rooms on the roofs of taller buildings: one box near the middle of the footprint, if it fits.
-function roofPlant(b, ox, oz, top, ground, r) {
-  if (b.open || b.h < 24 || r() < 0.25) return null;
+// Roof clutter on flat roofs: on towers (24 m and up) a plant room near the middle and a lift overrun; on
+// most roofs over 8 m a scatter of air-conditioning units; now and then a water tank on mid-rise roofs. Every
+// piece must fit inside the footprint. Returns [{ g, top, tone, col }] (col: own colour, else the roof's).
+const UNIT = C("#d9d7d0"), TANK = C("#b9b6ad");
+function roofKit(b, ox, oz, top, r) {
+  if (b.open || b.h < 8) return [];
   const ring = b.rings[0];
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, a = 0;
   for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
@@ -98,16 +101,57 @@ function roofPlant(b, ox, oz, top, ground, r) {
     a += cr; cx += (x0 + x1) * cr; cy += (y0 + y1) * cr;
     minX = Math.min(minX, x1); maxX = Math.max(maxX, x1); minY = Math.min(minY, y1); maxY = Math.max(maxY, y1);
   }
-  if (Math.abs(a) < 400) return null;
+  if (Math.abs(a) < 120) return [];
   cx /= 3 * a; cy /= 3 * a;
   const pts = []; for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i], ring[i + 1]));
-  const s = 0.16 + r() * 0.12;
-  let w = Math.min(12, Math.max(3, s * (maxX - minX))), d = Math.min(12, Math.max(3, s * (maxY - minY)));
-  const fits = () => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([sx, sy]) => pointIn(new THREE.Vector2(cx + sx * w / 2, cy + sy * d / 2), pts));
-  if (!fits()) { w /= 2; d /= 2; if (!fits()) return null; }
-  const hh = 2 + r() * 2, g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
-  g.translate(cx - ox, top + hh / 2, cy - oz);
-  return { g, top: top + hh };
+  const fits = (x, y, w, d) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([sx, sy]) => pointIn(new THREE.Vector2(x + sx * (w / 2 + 0.6), y + sy * (d / 2 + 0.6)), pts));
+  const out = [], boxes = [];
+  const clash = (x, y, w, d) => boxes.some(([bx, by, bw, bd]) => Math.abs(bx - x) < (bw + w) / 2 + 0.5 && Math.abs(by - y) < (bd + d) / 2 + 0.5);
+  const box = (x, y, w, d, hh, tone, col) => {
+    const g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
+    g.translate(x - ox, top + hh / 2, y - oz);
+    boxes.push([x, y, w, d]);
+    out.push({ g, top: top + hh, tone, col });
+  };
+  if (b.h >= 24 && r() < 0.8) {
+    const s = 0.16 + r() * 0.12;
+    let w = Math.min(12, Math.max(3, s * (maxX - minX))), d = Math.min(12, Math.max(3, s * (maxY - minY)));
+    if (!fits(cx, cy, w, d)) { w /= 2; d /= 2; }
+    if (fits(cx, cy, w, d)) {
+      box(cx, cy, w, d, 2 + r() * 2, 0.86);
+      // Lift overrun: a taller, narrower block beside it.
+      const lx = cx + (w / 2 + 2.2) * (r() < 0.5 ? -1 : 1), lw = 3 + r() * 1.5, ld = 3 + r() * 2;
+      if (fits(lx, cy, lw, ld) && !clash(lx, cy, lw, ld)) box(lx, cy, lw, ld, 3.5 + r() * 2, 0.8);
+    }
+  }
+  // Air-conditioning units: a few tries at random spots.
+  const n = Math.min(8, Math.floor(Math.abs(a) / 2 / 150)) + (r() < 0.5 ? 1 : 0);
+  for (let k = 0, made = 0; k < n * 3 && made < n; k++) {
+    const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), w = 1.2 + r() * 1.6, d = 1 + r() * 1.2;
+    if (!fits(x, y, w, d) || clash(x, y, w, d)) continue;
+    box(x, y, w, d, 0.9 + r() * 0.6, 1, UNIT); made++;
+  }
+  if (b.h < 30 && r() < 0.12) {
+    const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), rad = 1.4 + r() * 0.8;
+    if (fits(x, y, rad * 2, rad * 2) && !clash(x, y, rad * 2, rad * 2)) {
+      const g = new THREE.CylinderGeometry(rad, rad, 2.6, 12).toNonIndexed();
+      g.translate(x - ox, top + 1.3, y - oz);
+      out.push({ g, top: top + 2.6, tone: 1, col: TANK });
+    }
+  }
+  return out;
+}
+
+// Roof colour: from the aerial photo survey where it could read one (median inside the footprint), else the
+// default greys. Photo colours carry the day's light and haze, so they are lifted a little and pulled a third
+// of the way toward the default, which keeps red tiles red and pale membranes pale without looking pasted on.
+function roofColour(k, b) {
+  const base = b.h >= 45 ? ROOF_TALL : ROOF, hex = data.survey?.roofs?.[k];
+  if (!hex) return base;
+  // Pale roofs pick up the sky in the photo; take the blue cast out of anything cool-hued.
+  const c = new THREE.Color(hex), hsl = c.getHSL({});
+  if (hsl.h > 0.45 && hsl.h < 0.75) c.setHSL(hsl.h, Math.min(hsl.s, 0.06), hsl.l);
+  return c.offsetHSL(0, 0.04, 0.05).lerp(base, 0.33);
 }
 
 export function buildCity(scene) {
@@ -118,7 +162,7 @@ export function buildCity(scene) {
   let offset = 0;
   data.buildings.forEach((b, k) => {
     if (b.hidden) return;
-    const r = rng(7001 + k * 131), [wall, style] = styleFor(b, r), roof = b.h >= 45 ? ROOF_TALL : ROOF;
+    const r = rng(7001 + k * 131), [wall, style] = styleFor(b, r), roof = roofColour(k, b);
     const bottom = b.open ? Math.max(b.mh || 0, b.h - 0.6) : b.mh || 0, grounded = bottom === 0;
     const depth = b.h - bottom + (grounded ? SINK : 0);
     if (depth <= 0.2) return;
@@ -142,9 +186,8 @@ export function buildCity(scene) {
     g.clearGroups();
     delete g.attributes.uv;
     parts.push(g);
-    const plant = roofPlant(b, ox, oz, top, ground, r);
-    if (plant) {
-      const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = roof.clone().multiplyScalar(0.86);
+    for (const plant of roofKit(b, ox, oz, top, r)) {
+      const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = (plant.col || roof).clone().multiplyScalar(plant.tone);
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
       pg.setAttribute("facade", facadeAttr(pn, ground, plant.top, FACADE.plain));

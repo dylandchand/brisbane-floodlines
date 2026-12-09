@@ -388,8 +388,9 @@ let cbdFiles = null;
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
   const get = async (f, as) => { const r = await fetch(DATA + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[as](); };
-  const [meta, grid, buildings, features, drains, gauge] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json")]);
-  return (cbdFiles = { meta, grid, buildings, features, drains, gauge });
+  const [meta, grid, buildings, features, drains, gauge, survey] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+    get("survey.json", "json").catch(e => { console.warn("aerial survey not loaded:", e); return null; })]);   // drawing only
+  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey });
 }
 
 export async function showCbd() {
@@ -404,7 +405,7 @@ export async function showCbd() {
     app.replay = null; app.replayYear = 0; app.handoff = false;
     setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
     findProbe(); resetSamples(); world.buildWorld(app.probe); applyRecord(); readouts(); legendText(); drawDrains();
-    $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground © State of Queensland (LiDAR 2019), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
+    $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground and aerial photo © State of Queensland (LiDAR 2019, photo 2022), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;
   } catch (err) {

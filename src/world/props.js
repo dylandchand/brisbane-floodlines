@@ -48,6 +48,7 @@ function inLot(x, z) {
 function chooseTree(x, z, r) {
   const rd = kindAt(x, z, KIND.ROAD), ch = kindAt(x, z, KIND.CHANNEL), elev = sampleCells(x, z, groundCell);
   if (rd > 0.3 || ch > 0.42) return null;
+  if (S.scene === "cbd" && city.data?.survey) return null;   // every tree comes from the aerial photo survey
   if (S.scene === "cbd") {                          // parks only; street trees come from the OSM map
     if (kindAt(x, z, KIND.BUILDING) > 0.05) return null;
     const pk = kindAt(x, z, KIND.PARK);
@@ -62,6 +63,18 @@ function chooseTree(x, z, r) {
   if (S.proc) return elev > 6.5 ? (r() < 0.55 ? "eucalypt" : null) : r() < 0.1 ? pickFrom(r, ["eucalypt", "eucalypt", "mango"]) : null;
   const patch = Math.sin(x * 0.011) * Math.cos(z * 0.013) + Math.sin((x + z) * 0.004);
   return patch > 0.4 && r() < 0.5 ? "eucalypt" : r() < 0.05 ? "eucalypt" : null;
+}
+
+// Points every `step` m along a flat x, y polyline: f(x, y, dx, dy) with the unit direction.
+function walkLine(p, step, f) {
+  let s = typeof step === "function" ? step() / 2 : step / 2, at = 0;
+  for (let k = 2; k < p.length; k += 2) {
+    const sl = Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
+    if (!sl) continue;
+    const dx = (p[k] - p[k - 2]) / sl, dy = (p[k + 1] - p[k - 1]) / sl;
+    while (s <= at + sl) { const u = (s - at) / sl; f(p[k - 2] + u * (p[k] - p[k - 2]), p[k - 1] + u * (p[k + 1] - p[k - 1]), dx, dy); s += typeof step === "function" ? step() : step; }
+    at += sl;
+  }
 }
 
 const std = (o = {}) => new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, ...o });
@@ -86,7 +99,7 @@ export function buildProps(scene, density = 1) {
   // ---------- trees ----------
   const trunks = [], round = [], flat = [];
   const step = 6.5 / Math.sqrt(density), half = tileSpan() / 2 - 4;
-  const treeSpots = [];
+  const treeSpots = [], cbdLights = [], surveyed = [];
   for (let z = -half; z < half; z += step) for (let x = -half; x < half; x += step) {
     const px = x + (r() - 0.5) * step * 0.85, pz = z + (r() - 0.5) * step * 0.85;
     const type = chooseTree(px, pz, r);
@@ -95,10 +108,38 @@ export function buildProps(scene, density = 1) {
   // Mapped street trees on the CBD (OpenStreetMap natural=tree), in local metres from the tile's NW corner.
   if (S.scene === "cbd" && city.data) {
     const { width, height } = city.data.meta;
-    for (const [x, y] of city.data.features.trees) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+    const survey = city.data.survey?.trees;
+    // Crowns found in the 2022 aerial photo (tools/cbd/survey.mjs): position, crown radius and colour. On the
+    // low tier, small crowns are thinned. OSM trees are kept only where no crown was found within 5 m (shade).
+    const near = new Set();
+    if (survey) for (const [x, y, rad, cr, cg, cb] of survey) {
+      near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
+      if (density < 1 && rad < 3 && r() > density) continue;
+      surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb]);
+    }
+    const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
+    for (const [x, y] of city.data.features.trees) if (!survey || !covered(x, y)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+    // OSM maps few of the CBD's street trees, so plant the footpaths along streets every 10–18 m, keeping
+    // clear of mapped trees, buildings, the carriageway and the river. Lights go every 30 m on the kerb side.
+    const mapped = new Set(city.data.features.trees.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
+    const clear = (x, z) => kindAt(x, z, KIND.BUILDING) < 0.05 && kindAt(x, z, KIND.ROAD) < 0.6 && kindAt(x, z, KIND.CHANNEL) < 0.05;
+    for (const p of city.data.features.walks || []) {
+      if (!survey) walkLine(p, () => 10 + r() * 8, (x, y) => {
+        if (r() > 0.6 || mapped.has(`${Math.round(x / 6)},${Math.round(y / 6)}`)) return;
+        const px = x - width / 2, pz = y - height / 2;
+        if (clear(px, pz)) treeSpots.push([px, pz, pickFrom(r, ["brushbox", "brushbox", "jacaranda", "poinciana", "mango"]), 0.7]);
+      });
+      walkLine(p, 30, (x, y, dx, dy) => {
+        const px = x - width / 2, pz = y - height / 2;
+        if (!clear(px, pz)) return;
+        // The arm reaches toward whichever side the road is on.
+        const side = kindAt(px - dy * 4, pz + dx * 4, KIND.ROAD) >= kindAt(px + dy * 4, pz - dx * 4, KIND.ROAD) ? 1 : -1;
+        cbdLights.push([px, pz, -dy * side, dx * side]);
+      });
+    }
   }
-  for (const [px, pz, type] of treeSpots) {
-    const T = TREES[type], H = T.h[0] + r() * (T.h[1] - T.h[0]), R = T.r[0] + r() * (T.r[1] - T.r[0]);
+  for (const [px, pz, type, scale = 1] of treeSpots) {
+    const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = groundAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
     trunks.push([v(px, y - 0.2, pz), rot, v(H * 0.012 + 0.1, H * 0.66, H * 0.012 + 0.1), C(T.trunk)]);
@@ -109,9 +150,23 @@ export function buildProps(scene, density = 1) {
       list.push([v(px + Math.cos(a) * o, y + H - R * T.sy * 1.7, pz + Math.sin(a) * o), rot + 1, v(R * 0.75, R * 0.75 * T.sy, R * 0.75), tint.clone().offsetHSL(0, 0, -0.03)]);
     }
   }
+  // Surveyed crowns: height from crown width (urban shade trees run about 2–2.5 times their crown radius
+  // plus a clear trunk), colour from the photo lifted out of its own shade and pulled a little toward the
+  // palette so the city's trees read as one family. Broad crowns get a second, lower blob.
+  const LEAF = C("#5f7f45");
+  for (const [px, pz, R, cr, cg, cb] of surveyed) {
+    const H = Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = groundAt(px, pz), rot = r() * Math.PI * 2, sy = 0.72;
+    const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
+    trunks.push([v(px, y - 0.2, pz), rot, v(H * 0.013 + 0.12, H * 0.62, H * 0.013 + 0.12), C("#6a5848")]);
+    round.push([v(px, y + H - R * sy * 0.9, pz), rot, v(R, R * sy, R), tint]);
+    if (R > 3.5) {
+      const a = r() * Math.PI * 2, o = R * 0.45;
+      round.push([v(px + Math.cos(a) * o, y + H - R * sy * 1.5, pz + Math.sin(a) * o), rot + 1, v(R * 0.7, R * 0.7 * sy, R * 0.7), tint.clone().offsetHSL(0, 0, -0.035)]);
+    }
+  }
   const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0);
   group.add(instanced(trunkGeo, std({ roughness: 0.95 }), trunks));
-  const detail = density < 1 ? 1 : 2;   // finer canopies on the high tier read as foliage up close
+  const detail = density < 1 ? 1 : 2;   // finer canopies on the high tier read as foliage up close   // finer canopies on the high tier read as foliage up close
   group.add(instanced(canopyGeometry(11, detail), std({ roughness: 0.9 }), round));
   group.add(instanced(canopyGeometry(23, detail), std({ roughness: 0.9 }), flat));
 
@@ -131,6 +186,12 @@ export function buildProps(scene, density = 1) {
         break;
       }
     }
+  }
+  for (const [x, z, di, dj] of cbdLights) {
+    const y = groundAt(x, z), rot = Math.atan2(-di, -dj);
+    poles.push([v(x, y, z), 0, v(0.16, 8.5, 0.16)]);
+    arms.push([v(x + di * 0.9, y + 8.4, z + dj * 0.9), rot, v(0.1, 0.1, 1.9)]);
+    heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);
   }
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), centred = new THREE.BoxGeometry(1, 1, 1);
   group.add(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false));

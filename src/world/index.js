@@ -5,11 +5,17 @@ import { S } from "../sim/solver.js";
 import { scene, camera, controls, quality, pick } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js";
-import { buildGround, refreshGround } from "./ground.js";
+import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
 import { buildCity, setCityData, paintCity } from "./city.js";
 import { buildBridges } from "./bridges.js";
+import { buildStreets, setStreetPaint } from "./streets.js";
+import { settings } from "../render/engine.js";
+
+// Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
+export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
+const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
@@ -62,10 +68,13 @@ export const rebuilds = new EventTarget();
 
 export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));
-  ground = buildGround(scene);
+  const cbd = S.scene === "cbd";
+  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, surface: cbd ? import.meta.env.BASE_URL + "data/cbd/surface.png" : null });
   buildHouses(scene);
   buildCity(scene);
   buildBridges(scene);
+  buildStreets(scene);
+  setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
   buildPipes(scene);
@@ -85,6 +94,8 @@ export function setVex(v, probe) {
   buildHouses(scene);
   buildCity(scene);
   buildBridges(scene);
+  buildStreets(scene);
+  setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   paintWater();
   placePin(probe);

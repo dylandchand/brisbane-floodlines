@@ -2,6 +2,7 @@
 // remembered in localStorage; sound always starts off, because browsers only allow audio after a click.
 import { settings, setQuality, renderLevel } from "../render/engine.js";
 import { setSound, setVolume, soundOn, updateSound } from "../audio/sound.js";
+import { setPhoto } from "../world/index.js";
 
 const $ = id => document.getElementById(id);
 const KEY = "flood-a-street:settings";
@@ -10,7 +11,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, volume: +$("vol").value })); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, volume: +$("vol").value })); } catch { /* private mode */ }
 }
 
 function showQuality() {
@@ -34,6 +35,8 @@ export function initSettings() {
   const saved = load();
   if (["auto", "high", "medium", "low"].includes(saved.quality)) setQuality(saved.quality);
   if (typeof saved.tilt === "boolean") settings.tilt = saved.tilt;
+  if (typeof saved.drape === "boolean") setPhoto(saved.drape);
+  $("photoChk").checked = settings.photo;
   if (typeof saved.volume === "number") { $("vol").value = saved.volume; setVolume(saved.volume); }
   $("tiltChk").checked = settings.tilt;
 
@@ -44,6 +47,7 @@ export function initSettings() {
     setQuality(b.dataset.q); showQuality(); save();
   });
   $("tiltChk").addEventListener("change", e => { settings.tilt = e.target.checked; save(); });
+  $("photoChk").addEventListener("change", e => { setPhoto(e.target.checked); save(); });
   $("soundChk").addEventListener("change", e => sound(e.target.checked));
   $("vol").addEventListener("input", e => { setVolume(+e.target.value); if (!soundOn() && +e.target.value > 0) sound(true); save(); });
 

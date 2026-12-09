@@ -15,7 +15,7 @@ export let renderer, controls, pipeline, quality;
 // tilt: false while walking (no miniature effect at eye level).
 export const view = { orbit: true, tilt: true };
 // The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low", tilt-shift.
-export const settings = { quality: "auto", tilt: true };
+export const settings = { quality: "auto", tilt: true, photo: false };
 
 // Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
 // what is built (shadow map size, props density, whether the scene pass has an AO pipeline at all). Within it,
