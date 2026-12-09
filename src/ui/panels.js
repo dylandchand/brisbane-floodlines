@@ -24,6 +24,7 @@ export const app = {
   replay: null, replayYear: 0, // the gauge record of the recording playing now (gaugeReplay, for the clock), and its event
   len: 180,                    // a recording plays the whole flood in this many seconds
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
+  hold: false,                 // the first-visit choice (ui/mode.js) is up: the clock waits behind it
 };
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
@@ -243,6 +244,19 @@ export function setPreset(k) {
   if (S.scene === "cbd") { compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); applyRecord(); }
   setRain(p.rain); drawPresets(); readouts();
 }
+export function togglePlay() {
+  if (!app.playing && sim.atEnd) sim.seek(0);
+  setPlaying(!app.playing); readouts();
+}
+// The simple view's year buttons (ui/mode.js): the CBD, that event's recording, from its start.
+export async function playEvent(year) {
+  app.record = true;
+  if (S.scene !== "cbd" && !(await showCbd())) return false;
+  const k = CBD_PRESETS.findIndex(p => p.n === EVENTS.find(e => e.year === year)?.preset);
+  if (k < 0) return false;
+  if (k !== app.preset || app.handoff || (!sim.recording && app.replayYear !== year)) setPreset(k);
+  return true;
+}
 export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : sim.atEnd ? "Play again" : "Play"; }
 export function setSpeed(s) {
   liveSpeed = s;
@@ -287,10 +301,7 @@ function wireControls() {
   });
   $("drainSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { goLive(); sim.setDrains({ on: !!+b.dataset.d }); drawDrains(); } });
   $("valveSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { goLive(); sim.setDrains({ valves: !!+b.dataset.v }); drawDrains(); } });
-  $("play").addEventListener("click", () => {
-    if (!app.playing && sim.atEnd) sim.seek(0);
-    setPlaying(!app.playing); readouts();
-  });
+  $("play").addEventListener("click", togglePlay);
   $("speed").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.len) setLen(+b.dataset.len); else setSpeed(+b.dataset.s); });
   $("reset").addEventListener("click", reset);
   $("clrLev").addEventListener("click", () => { if (sim.clearLevees()) world.refreshTerrain(); });

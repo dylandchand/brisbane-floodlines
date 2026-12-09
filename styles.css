@@ -224,6 +224,61 @@ body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
 .stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:var(--card);box-shadow:var(--shadow)}
 @media (pointer:coarse){.stick{display:block}.walkhint{display:none}}
 
+/* ---------- simple view (ui/mode.js): body.simple shows the recorded floods with a few big controls ---------- */
+body:not(.simple) .simple-only{display:none!important}
+body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!important}
+.panel-full{display:contents}
+.s-pick{display:grid;gap:6px}
+.s-years{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.s-years button{display:grid;justify-items:start;padding:7px 12px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;text-align:left}
+.s-years button:hover{border-color:var(--ink)}
+.s-years b{font-size:24px;font-weight:800;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.s-years span{font-size:12.5px;color:var(--mute);line-height:1.2}
+.s-years button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.s-years button[aria-pressed=true] span{color:inherit;opacity:.75}
+.s-play{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.s-play .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;font-size:15px;font-weight:600;white-space:nowrap;padding-inline:10px}
+.s-play .btn:disabled{opacity:.45;cursor:default}
+.s-play svg{width:16px;height:16px;fill:currentColor;stroke:none}
+#sPlay .i-play,#sPlay.paused .i-pause{display:none}#sPlay.paused .i-play{display:inline}
+.s-now{display:grid;gap:4px;font-size:15px;line-height:1.4;text-wrap:pretty}
+.s-now:empty{display:none}
+.s-now p{margin:0}
+.s-now b{font-weight:800;font-variant-numeric:tabular-nums}
+.s-now .wet{color:var(--mag)}
+.s-body{display:grid;gap:14px}
+.s-row .btn{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.s-row svg{width:18px;height:18px}
+.linkbtn{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:3px;cursor:pointer}
+/* the map controls say what they do */
+.walkbtn,.compass{position:relative}
+.mlab{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);font-size:13px;font-weight:600;white-space:nowrap;color:var(--ink);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);padding:4px 10px;border-radius:999px;pointer-events:none}
+.walkbtn[aria-pressed=true] .mlab{display:none}
+/* getting around: where the tools sit in the full view */
+.navhelp{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(420px,calc(100vw - var(--side) - var(--gap) * 4));padding:12px 16px 14px;display:grid;gap:10px}
+.nh-hd{display:flex;justify-content:space-between;align-items:center;margin:-4px -8px -4px 0}
+.nh-hd h3{font-size:18px}
+.nh-list{list-style:none;margin:0;padding:0;display:grid;gap:7px;font-size:14.5px;line-height:1.35}
+.nh-list li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:10px;align-items:center}
+.nh-list svg{width:28px;height:28px;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.nh-list .hl{fill:var(--mag);stroke:none}
+.nh-list .nh-compass{stroke:none}.nh-compass .n{fill:var(--mag)}.nh-compass .s{fill:var(--mute)}
+.nh-list+.nh-list{border-top:1px solid var(--line);padding-top:9px}
+.nav-touch{display:none}
+@media (pointer:coarse){.nav-mouse{display:none}ul.nav-touch{display:grid}span.nav-touch{display:inline}}
+/* the first-visit choice */
+.welcome{position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:16px;background:rgb(5 15 20/.3)}
+.welcome-card{width:min(580px,100%);padding:22px 24px 18px;display:grid;gap:14px;background:var(--bg)}
+.welcome h2{font-size:30px}
+.welcome .lede{margin:0;color:var(--mute)}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.choice{display:grid;align-content:start;gap:4px;text-align:left;padding:14px 16px 15px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
+.choice:hover{border-color:var(--ink)}
+.choice b{font-size:18px;font-weight:800;line-height:1.2}
+.choice span{font-size:14px;color:var(--mute);line-height:1.35}
+.choice.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.choice.main span{color:inherit;opacity:.8}
+
 /* ---------- drawer: how it works, your own street, limits ---------- */
 .scrim{position:fixed;inset:0;z-index:2;background:rgb(5 15 20/.35)}
 .drawer{position:fixed;z-index:3;left:0;top:0;bottom:0;width:min(620px,100vw);overflow:auto;overscroll-behavior:contain;background:var(--bg);box-shadow:0 0 40px rgb(0 0 0/.25);padding:18px clamp(18px,3vw,32px) 40px;animation:slide .22s ease-out}
@@ -319,4 +374,18 @@ body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
   .tour h2{font-size:19px}
   .tour p{font-size:14px}
   .minimap canvas{width:104px;height:104px}
+  .s-pick .lab{display:none}
+  .s-years button{padding:5px 10px 6px}
+  .s-years b{font-size:20px}
+  .s-years span{font-size:11.5px}
+  .panel.folded .s-now p:not(:nth-child(2)){display:none}   /* folded, the sheet keeps the one line that counts */
+  .s-play .btn{min-height:42px}
+  .s-now{font-size:14px}
+  .compass .mlab{display:none}
+  .mlab{font-size:12.5px;padding:3px 9px}
+  .navhelp{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
+  .welcome{align-items:end;padding:8px}
+  .welcome-card{padding:18px 16px 14px}
+  .welcome h2{font-size:25px}
+  .choices{grid-template-columns:minmax(0,1fr)}
 }

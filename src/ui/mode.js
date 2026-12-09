@@ -1,0 +1,153 @@
+// Who is looking. The simple view is for visitors who came to see where Brisbane floods: three flood years,
+// Play, the timeline, Council's outline on or off, a couple of plain sentences about the moment on screen,
+// and help getting around. The full view is the whole model panel. A first visit asks which; the answer is
+// remembered, and Settings switches between them at any time. Switching only toggles body.simple (styles.css
+// hides what each view leaves out) and, entering the simple view, puts the page in a state it can show.
+import { S, summary } from "../sim/solver.js";
+import { sim } from "../sim/client.js";
+import { CBD_PRESETS } from "../sim/terrain.js";
+import { EVENTS } from "../sim/validate.js";
+import { app, playEvent, togglePlay, setPlaying, readouts } from "./panels.js";
+import { compareWith, comparingYear } from "./scorecard.js";
+import { setFold } from "./hud.js";
+
+const $ = id => document.getElementById(id);
+const KEY = "flood-a-street:view";
+const phone = matchMedia("(max-width: 720px)");
+const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+
+let simple = true, council = true, ready = false, chosen = null;
+export const isSimple = () => simple;
+
+// Before the panel loads, so it never shows the other view first. A first visit asks straight away, while the
+// city loads behind the question, and holds the clock until the visitor has chosen, so the flood starts when
+// they can see it.
+export function applyStoredMode() {
+  const m = stored();
+  simple = m !== "full";
+  document.body.classList.toggle("simple", simple);
+  if (m) return;
+  app.hold = true;
+  $("welcome").hidden = false;
+  $("welcome").addEventListener("click", e => { const b = e.target.closest(".choice"); if (b) choose(b.dataset.view); });
+  $("welcome").querySelector(".choice.main").focus();
+}
+
+// The CBD event whose preset is selected (0 for High tide, a custom level or another scene).
+function currentYear() {
+  const p = S.scene === "cbd" && app.preset >= 0 ? CBD_PRESETS[app.preset] : null;
+  return p ? EVENTS.find(e => e.preset === p.n)?.year || 0 : 0;
+}
+
+export async function setMode(m) {
+  simple = m === "simple";
+  try { localStorage.setItem(KEY, simple ? "simple" : "full"); } catch { /* private mode */ }
+  document.body.classList.toggle("simple", simple);
+  for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === (simple ? "simple" : "full")));
+  if (simple) await simpleState(); else showNavHelp(false);
+  drawSimple(); readouts();
+}
+
+// The simple view has no tools, no live model and no other scenes: put the levee and probe tools down and,
+// unless a recorded flood is already playing, play one (the event picked last, else 2022).
+async function simpleState() {
+  document.querySelector('#tools [data-t="look"]').click();
+  const year = currentYear();
+  if (year && sim.recording && !app.handoff) council = comparingYear() !== 0;
+  else await pick(year || 2022);
+  $("sCouncil").checked = council;
+}
+
+async function pick(year) {
+  await playEvent(year);
+  if (!council) compareWith(0);
+  drawSimple();
+}
+
+// ---------- the first-visit choice ----------
+// Chosen before the city has loaded: remember it, and initMode finishes the job.
+async function choose(m) {
+  $("welcome").hidden = true;
+  if (!ready) { chosen = m; simple = m === "simple"; document.body.classList.toggle("simple", simple); return; }
+  app.hold = false;
+  await setMode(m);
+  if (sim.recording) { await sim.seek(0); setPlaying(true); }    // from the start, now they're watching
+  if (simple) showNavHelp(true);
+}
+
+// ---------- getting around ----------
+function showNavHelp(on) {
+  $("navHelp").hidden = !on;
+  $("hint").hidden = on;                         // the same spot on the map, and the same advice
+  if (on) $("navOk").focus({ preventScroll: true });
+}
+
+// ---------- plain-language readout ----------
+let lastPlay = "", frames = 0;
+const n = v => v.toLocaleString("en-AU");
+function drawSimple() {
+  if (!simple) return;
+  const year = currentYear();
+  for (const b of $("sYears").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.y === year));
+  $("sCouncilT").textContent = year
+    ? `Hatching shows where Brisbane City Council mapped the ${year} flood, to set beside the model's water.`
+    : "Hatching shows where Brisbane City Council mapped this flood, to set beside the model's water.";
+  $("sPeak").disabled = !sim.recording;
+  if (S.scene !== "cbd") { $("sNow").textContent = ""; return; }
+  const r = summary(), rp = app.replay;
+  let trend = "";
+  if (rp) { const to = rp.peak - S.time; trend = Math.abs(to) < 1800 ? " and at its peak" : to > 0 ? " and rising" : " and falling"; }
+  const c = app.probe.j * S.NX + app.probe.i, d = S.h[c];
+  $("sNow").innerHTML =
+    `<p>The river in the city is <b>${S.stage.toFixed(2)} m</b> above sea level${trend}.</p>` +
+    `<p><b class="wet">${n(r.housesWet)}</b> of ${n(r.housesTotal)} buildings have water at the door (magenta roofs), and <b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} hectares</b> of streets and parks are under water.</p>` +
+    `<p class="small">${d < 0.02 ? "At the magenta pin it is still dry." : `At the magenta pin the water is <b>${d.toFixed(2)} m</b> deep.`}</p>`;
+}
+
+export function initMode() {
+  for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === (simple ? "simple" : "full")));
+  $("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.view); });
+  addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!$("welcome").hidden) choose("simple");
+    else if (!$("navHelp").hidden) showNavHelp(false);
+  });
+
+  $("sYears").addEventListener("click", e => { const b = e.target.closest("button"); if (b) pick(+b.dataset.y); });
+  $("sPlay").addEventListener("click", () => { togglePlay(); drawPlay(); });
+  $("sPeak").addEventListener("click", async () => {
+    const r = sim.recording; if (!r) return;
+    await sim.seek(r.header.peak); setPlaying(false); readouts(); drawSimple();
+  });
+  $("sCouncil").addEventListener("change", e => { council = e.target.checked; compareWith(council ? currentYear() : 0); });
+  $("sWalk").addEventListener("click", () => {
+    showNavHelp(false);
+    if (phone.matches) setFold(true);            // the sheet would cover the street you want to tap
+    if ($("walkBtn").getAttribute("aria-pressed") !== "true") $("walkBtn").click();
+  });
+  $("sHelp").addEventListener("click", () => { if (phone.matches) setFold(true); showNavHelp(true); });
+  $("navOk").addEventListener("click", () => showNavHelp(false));
+  $("navClose").addEventListener("click", () => showNavHelp(false));
+  $("sFull").addEventListener("click", () => setMode("full"));
+
+  ready = true;
+  if (chosen) choose(chosen);
+  else if (!$("welcome").hidden) $("welcome").querySelector(".choice.main").focus();
+  else if (simple) simpleState().then(drawSimple);
+}
+
+// The Play button's label, as it changes (the end of a recording, the timeline); every frame, cheaply.
+function drawPlay() {
+  const key = `${app.playing}|${sim.atEnd}`;
+  if (key === lastPlay) return;
+  lastPlay = key;
+  $("sPlayT").textContent = app.playing ? "Pause" : sim.atEnd ? "Play again" : "Play";
+  $("sPlay").classList.toggle("paused", !app.playing);
+}
+
+// Once a frame.
+export function updateMode() {
+  if (!simple) return;
+  drawPlay();
+  if (++frames % 10 === 0) drawSimple();
+}

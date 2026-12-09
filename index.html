@@ -20,7 +20,7 @@
     </button>
     <div class="brand-t">
       <h1>Flood a street</h1>
-      <p>A real shallow-water model: recorded floods, or run it live</p>
+      <p><span class="full-only">A real shallow-water model: recorded floods, or run it live</span><span class="simple-only">Where the Brisbane River reached in 2022, 2011 and 1974</span></p>
     </div>
     <button class="btn tourbtn" id="tourBtn" aria-label="Take the guided tour">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Tour
@@ -30,21 +30,31 @@
   <nav class="scen" id="presets" aria-label="Scenario"></nav>
 
   <aside class="card panel" id="panel" aria-label="Simulation">
+    <div class="s-pick simple-only">
+      <span class="lab" id="sPickL">Pick a flood</span>
+      <div class="s-years" id="sYears" role="group" aria-labelledby="sPickL"><button data-y="2022"><b>2022</b><span>February</span></button><button data-y="2011"><b>2011</b><span>January</span></button><button data-y="1974"><b>1974</b><span>January</span></button></div>
+    </div>
     <div class="panel-top">
-      <div class="clock"><b id="clk">0:00</b><span><span id="clkL">into the event</span><span class="sep" aria-hidden="true">·</span><span id="rate">paused</span></span></div>
+      <div class="clock"><b id="clk">0:00</b><span><span id="clkL">into the event</span><span class="sep full-only" aria-hidden="true">·</span><span id="rate" class="full-only">paused</span></span></div>
       <button class="icon fold" id="foldBtn" aria-controls="panelBody" aria-expanded="true" aria-label="Hide controls">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
       </button>
     </div>
     <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Playback time" aria-valuemin="0" hidden><canvas id="tlCanvas" aria-hidden="true"></canvas></div>
-    <div class="figs">
+    <div class="s-play simple-only">
+      <button class="btn main" id="sPlay"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg><span id="sPlayT">Pause</span></button>
+      <button class="btn" id="sPeak">Jump to the peak</button>
+    </div>
+    <div class="s-now simple-only" id="sNow" aria-live="off"></div>
+    <div class="figs full-only">
       <div class="fg"><b id="fArea">0 ha</b><span>land under water</span></div>
       <div class="fg hot"><b id="fHouse">0</b><span id="fHouseL">houses with water at the door</span></div>
       <div class="fg"><b id="fDeep">0 m</b><span>deepest water on land</span></div>
     </div>
-    <div class="probe"><div><b id="pDepth">0.00 m</b><span>at the probe</span></div><canvas id="spark" aria-label="Depth at the probe over the last three hours"></canvas></div>
+    <div class="probe full-only"><div><b id="pDepth">0.00 m</b><span>at the probe</span></div><canvas id="spark" aria-label="Depth at the probe over the last three hours"></canvas></div>
 
     <div class="panel-body" id="panelBody">
+      <div class="panel-full full-only">
       <hr>
       <div class="seg mini scene" id="sceneSeg" role="group" aria-label="Place"><button data-scene="cbd">Brisbane CBD</button><button data-scene="sample">Sample suburb</button></div>
       <p class="small" id="presetNote"></p>
@@ -99,6 +109,16 @@
         <label for="vex">Height exaggeration <output id="vexO"></output></label>
         <input type="range" id="vex" min="1" max="4" step="0.5" value="1">
       </div>
+      </div>
+      <div class="s-body simple-only">
+        <hr>
+        <label class="switch"><input type="checkbox" id="sCouncil" checked><span>Where Council mapped it <small id="sCouncilT">Hatching shows where Brisbane City Council mapped this flood, to set beside the model's water.</small></span></label>
+        <div class="grp">
+          <span class="lab">Getting around</span>
+          <div class="row s-row"><button class="btn" id="sWalk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>Walk the streets</button><button class="btn" id="sHelp">How to move around</button></div>
+        </div>
+        <p class="small">Want the live model, levees, drains and the scores against Council's maps? <button class="linkbtn" id="sFull">Explore the model</button></p>
+      </div>
       <div id="legSlotPanel"></div>
     </div>
   </aside>
@@ -111,13 +131,13 @@
         <i></i><i></i><i></i><i></i><i></i>
         <small>0</small><small>0.3</small><small>1</small><small>2</small><small>3+ m</small>
       </span>
-      <p class="legnote" id="legNote">Smoothed for looks. Depth map shows the model's own 6 m cells.</p>
+      <p class="legnote full-only" id="legNote">Smoothed for looks. Depth map shows the model's own 6 m cells.</p>
       <span class="keys">
-        <span><span class="dotk" style="background:var(--mag)"></span>Depth probe</span>
+        <span><span class="dotk" style="background:var(--mag)"></span><span class="full-only">Depth probe</span><span class="simple-only">Pin: the depth in the panel</span></span>
         <span><span class="dotk sq" style="background:var(--mag)"></span><span id="keyHouse">House with water at the door</span></span>
-        <span><span class="dotk sq" style="background:var(--brown)"></span>Levee</span>
+        <span class="full-only"><span class="dotk sq" style="background:var(--brown)"></span>Levee</span>
         <span id="keySpill" hidden><span class="dotk ring" style="--c:var(--mag)"></span>Drain spilling onto the street</span>
-        <span id="keyValve" hidden><span class="dotk ring" style="--c:var(--ink)"></span>Backflow valve (brown when open)</span>
+        <span id="keyValve" class="full-only" hidden><span class="dotk ring" style="--c:var(--ink)"></span>Backflow valve (brown when open)</span>
         <span id="keyPipe" hidden><span class="dotk pipe"></span>Stormwater pipe: grey empty, blue filling, navy full</span>
         <span id="keyExtent" hidden><span class="dotk ext"></span><span id="keyExtentT">Council's flood extent</span></span>
       </span>
@@ -126,7 +146,7 @@
 
   <div class="dock">
     <div class="pill hint" id="hint" aria-live="polite">Drag to orbit, scroll or pinch to zoom</div>
-    <div class="card tools" role="toolbar" aria-label="Tool">
+    <div class="card tools full-only" role="toolbar" aria-label="Tool">
       <div class="toolset" id="tools">
         <button data-t="look" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Look around</button>
         <button data-t="levee"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h18M5 18l3-7h8l3 7M8 11V8h8v3"/></svg>Build levee</button>
@@ -149,9 +169,11 @@
     </button>
     <button class="card icon walkbtn" id="walkBtn" aria-label="Walk at street level: pick a spot to stand" aria-pressed="false" title="Walk at street level">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>
+      <span class="mlab simple-only" aria-hidden="true">Walk the streets</span>
     </button>
     <button class="card icon compass" id="compass" aria-label="Reset the view">
       <svg viewBox="0 0 24 24" aria-hidden="true"><g id="needle"><path class="n" d="M12 3l3.5 9h-7z"/><path class="s" d="M12 21l-3.5-9h7z"/></g></svg>
+      <span class="mlab simple-only" aria-hidden="true">Reset the view</span>
     </button>
     <div class="card zoom">
       <button class="icon" id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -170,6 +192,28 @@
     <p class="tour-live" id="tourLive" aria-live="polite"></p>
     <div class="tour-run"><span id="tourRun"></span><i><b id="tourBar"></b></i></div>
     <div class="tour-nav" id="tourNav"></div>
+  </section>
+
+  <section class="card navhelp" id="navHelp" hidden aria-labelledby="navHelpT">
+    <div class="nh-hd">
+      <h3 id="navHelpT">Getting around</h3>
+      <button class="icon" id="navClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <ul class="nh-list nav-mouse">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path class="hl" d="M12 3.4V9H7.4V8A4.6 4.6 0 0 1 12 3.4z"/><path d="M12 3v6M7 9h10"/></svg><span><b>Drag</b> to look around</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path d="M7 9h10"/><rect class="hl" x="10.8" y="4.6" width="2.4" height="3.6" rx="1.2"/></svg><span><b>Scroll</b> to zoom in and out</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path class="hl" d="M12 3.4V9h4.6V8A4.6 4.6 0 0 0 12 3.4z"/><path d="M12 3v6M7 9h10"/></svg><span><b>Right-drag</b>, or Shift-drag, to move across the city</span></li>
+    </ul>
+    <ul class="nh-list nav-touch">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="hl" cx="12" cy="12" r="3"/><path d="M3 12h5M3 12l2-2M3 12l2 2M21 12h-5M21 12l-2-2M21 12l-2 2"/></svg><span><b>One finger</b> to look around</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="hl" cx="9" cy="15" r="2.5"/><circle class="hl" cx="15" cy="9" r="2.5"/><path d="M5.5 18.5L3 21M3 21h3M3 21v-3M18.5 5.5L21 3M21 3h-3M21 3v3"/></svg><span><b>Pinch</b> to zoom in and out</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="hl" cx="8.5" cy="9" r="2.5"/><circle class="hl" cx="15.5" cy="9" r="2.5"/><path d="M12 14v7M12 21l-2.5-2.5M12 21l2.5-2.5"/></svg><span><b>Two fingers</b> to move across the city</span></li>
+    </ul>
+    <ul class="nh-list">
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg><span><b>Walk the streets:</b> press the walker at the bottom right, then <span class="nav-mouse">click</span><span class="nav-touch">tap</span> where you want to stand</span></li>
+      <li><svg class="nh-compass" viewBox="0 0 24 24" aria-hidden="true"><path class="n" d="M12 3l3.5 9h-7z"/><path class="s" d="M12 21l-3.5-9h7z"/></svg><span><b>Lost?</b> The compass puts the view back</span></li>
+    </ul>
+    <button class="btn main" id="navOk">Got it</button>
   </section>
 
   <div class="walkui" id="walkUi" hidden>
@@ -197,6 +241,11 @@
   <section class="card settings" id="settings" hidden aria-label="Display and sound">
     <h3>Display and sound</h3>
     <div class="grp">
+      <span class="lab">Controls</span>
+      <div class="seg mini" id="modeSeg" role="group" aria-label="Controls"><button data-view="simple">Simple</button><button data-view="full">Full model</button></div>
+      <p class="small">Simple plays the recorded floods with a few big buttons. Full model has every control.</p>
+    </div>
+    <div class="grp">
       <span class="lab">Quality <output id="qualO"></output></span>
       <div class="seg mini" id="qualSeg" role="group" aria-label="Quality"><button data-q="auto">Auto</button><button data-q="high">High</button><button data-q="medium">Medium</button><button data-q="low">Low</button></div>
       <p class="small">Auto starts high and steps down if frames slow. Low drops ambient occlusion and renders fewer pixels.</p>
@@ -214,6 +263,17 @@
   <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button></footer>
 </div>
 
+<div class="welcome" id="welcome" hidden>
+  <section class="card welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeT">
+    <h2 id="welcomeT">See where Brisbane floods</h2>
+    <p class="lede">Brisbane's CBD in 3D, flooded as the river rose in 2022, 2011 and 1974. How would you like to look?</p>
+    <div class="choices">
+      <button class="choice main" data-view="simple"><b>Just show me the floods</b><span>Watch each flood rise and fall, with a few big buttons.</span></button>
+      <button class="choice" data-view="full"><b>Explore the model</b><span>Every control: run it live, build levees, switch the drains, and score it against Council's maps.</span></button>
+    </div>
+    <p class="small">You can switch at any time in Settings, the sliders button at the bottom right.</p>
+  </section>
+</div>
 <div class="scrim" id="scrim" hidden></div>
 <div class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
   <div class="drawer-hd">
@@ -221,7 +281,7 @@
     <button class="icon" id="drawerClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <p class="lede">A real shallow-water model runs in this tab, over Brisbane's CBD as it stands today: the State's LiDAR ground, OpenStreetMap buildings at their mapped heights, and the 2022, 2011 and 1974 floods played back as the model ran them, with the river following the levels recorded at the gauge. Switch to the live model to build a levee or set the river yourself. You can set either against Council's maps of where those floods reached. It is a teaching tool, not a flood map.</p>
-  <nav class="drawer-nav" aria-label="Sections"><a href="#how">How it works</a><a href="#match">How well it matches</a><a href="#real">Your own street</a><a href="#lim">Limits</a><a href="#data">Data</a></nav>
+  <nav class="drawer-nav" aria-label="Sections"><a href="#how">How it works</a><a href="#match">How well it matches</a><a href="#real" class="full-only">Your own street</a><a href="#lim">Limits</a><a href="#data">Data</a></nav>
 
 <section class="sec how" id="how">
 <div class="howg">
@@ -283,7 +343,7 @@
   <p class="small">Pick a map in the panel's "Council's flood map" row to draw its outline and score the run you are watching.</p>
 </section>
 
-<section class="sec real" id="real">
+<section class="sec real full-only" id="real">
 <div class="realg">
   <div>
     <h2>Bring in your own street</h2>

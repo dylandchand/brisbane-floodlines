@@ -12,8 +12,11 @@ import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
+import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
+
+applyStoredMode();   // simple or full view, before the panel fills in
 
 try {
   await initEngine(view);
@@ -26,6 +29,7 @@ try {
   initLabels();
   initScorecard();
   initTimeline();
+  initMode();
 } catch (err) {
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
@@ -55,9 +59,10 @@ function frame(now) {
   applyPaint();
   // A recording plays at 1 simulated minute a second while walking, so the water doesn't race past you.
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, 60) : app.speed;
-  if (app.playing && fdt > 0) sim.tick(speed * fdt);
+  if (app.playing && !app.hold && fdt > 0) sim.tick(speed * fdt);
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   updateTimeline();
+  updateMode();
   updateWalkHud(fdt);
   updateTour(fdt);
   updateSettings(fdt);

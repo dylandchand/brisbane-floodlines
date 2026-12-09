@@ -34,6 +34,9 @@ export function compareWith(y) {
   drawScorecard();
 }
 
+// The event being compared with (0 = off).
+export const comparingYear = () => year;
+
 // Every model frame: keep the deepest water per cell since the last reset.
 export function trackFrame() {
   if (S.scene !== "cbd") return;

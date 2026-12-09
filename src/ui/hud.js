@@ -51,17 +51,19 @@ function zoom(factor) {
 }
 
 // ---------- file drop anywhere ----------
+const simpleView = () => document.body.classList.contains("simple");
 async function load(f) { if (await loadFile(f)) closeDrawer(); }
 
 function wireDrop() {
   let depth = 0;
   const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files");
-  addEventListener("dragenter", e => { if (hasFiles(e)) { depth++; $("veil").hidden = false; } });
+  addEventListener("dragenter", e => { if (hasFiles(e) && !simpleView()) { depth++; $("veil").hidden = false; } });
   addEventListener("dragleave", e => { if (hasFiles(e) && --depth <= 0) { depth = 0; $("veil").hidden = true; } });
   addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
   addEventListener("drop", e => {
     if (!hasFiles(e)) return;
     e.preventDefault(); depth = 0; $("veil").hidden = true; $("drop").classList.remove("over");
+    if (simpleView()) return;                   // the simple view shows the CBD only
     const f = e.dataTransfer.files[0];
     if (f) load(f);
   });

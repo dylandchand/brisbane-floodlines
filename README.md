@@ -4,6 +4,8 @@ A browser flood simulator. A real 2D shallow-water model runs live in the page, 
 
 Build a levee, move the depth probe, or press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
 
+A first visit asks how you'd like to look. **Just show me the floods** opens a simple view for people who came to see where Brisbane floods: three big buttons for 2022, 2011 and 1974, Play and "Jump to the peak", the timeline, Council's mapped extent as one switch, two plain sentences about the moment on screen (the river's height, how many buildings have water at the door), and a short card on getting around with a mouse or a touch screen, with labels on the walk and reset-view buttons. **Explore the model** is the full panel described here. The choice is remembered, and Settings switches between them at any time without reloading.
+
 It is a teaching and exploration tool, **not a flood map**. See [Limits](#limits).
 
 ## Run it
@@ -65,7 +67,7 @@ The model is the **local-inertial** form of the shallow-water equations (Bates, 
 
 ### The CBD tile
 
-`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). `npm run cbd:fetch photo` and `npm run cbd:photo` fetch the State's 2022 aerial photo (30 MB at 25 cm) and bake the optional ground drape (3.8 MB at 0.5 m, 1 MB at 1 m for phones). `npm run cbd:survey` reads the photo into the scene: 8,347 tree crowns with their sizes and colours, roof colours for 1,085 buildings, and lawn, asphalt and paving at 1 m. The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
+`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). `npm run cbd:fetch photo` and `npm run cbd:photo` fetch the State's 2022 aerial photo (30 MB at 25 cm) and bake the optional ground drape (3.8 MB at 0.5 m, 1 MB at 1 m for phones). `npm run cbd:survey` reads the photo into the scene: 8,347 tree crowns with their sizes and colours, roof colours for 1,085 buildings, and lawn and ground under trees at 1 m. `npm run cbd:streets` draws the streets from OpenStreetMap: carriageways at their kerb-to-kerb width from the number of lanes, kerb returns rounded at corners, footpaths out to the building line, and malls and paths, as distance fields at 1 m so kerbs stay sharp close up. The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
 
 ### The river's slope
 
