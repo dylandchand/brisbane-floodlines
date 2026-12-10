@@ -1,23 +1,40 @@
 // The timeline under the clock while a recording plays: the river level at the gauge across the whole flood,
-// what has played so far, the peak, midnights, and the playhead. Click or drag to jump; arrow keys step ten
-// minutes (Shift: an hour), Home and End go to the ends.
+// what has played so far, the peak, midnights, and the playhead; with milestones.json, a magenta line for the
+// buildings with water at the door and a ring at each milestone (tools/cbd/milestones.mjs), and a line under it
+// naming the next one (or the last, once all have passed) that jumps there. Click or drag to jump (a click
+// beside a milestone lands on it); arrow keys step ten minutes (Shift: an hour), Home and End go to the ends.
 import { sim } from "../sim/client.js";
 import { app, setPlaying } from "./panels.js";
 
 const $ = id => document.getElementById(id);
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const local = ms => new Date(ms + 10 * 3600e3);   // Brisbane, UTC+10
-const label = (r, t) => { const d = local(r.header.clock0 + t * 1000); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} on ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const hhmm = d => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+const label = (r, t) => { const d = local(r.header.clock0 + t * 1000); return `${hhmm(d)} on ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const short = (r, t) => { const d = local(r.header.clock0 + t * 1000); return `${hhmm(d)} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 
-let box, cv, drawn = "", dragging = false;
+// This recording's milestones, if milestones.json was made from the same recording (same frame count).
+export function milestonesFor(r) {
+  const m = r && app.milestones?.events?.[r.header.event];
+  return m && m.frames === r.header.frames ? m : null;
+}
+const sentence = m => `${m.label}${m.detail ? `: ${m.detail}` : ""}`;
+
+let box, cv, drawn = "", dragging = false, nextMark = null, nextKey = "";
 
 // Seek, then refresh the Play button ("Play again" only at the end).
 const jump = t => sim.seek(t).then(() => setPlaying(app.playing));
 
 export function initTimeline() {
   box = $("timeline"); cv = $("tlCanvas");
-  const at = e => { const b = cv.getBoundingClientRect(), r = sim.recording; return r ? Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * r.duration : 0; };
-  cv.addEventListener("pointerdown", e => { if (!sim.recording) return; dragging = true; cv.setPointerCapture(e.pointerId); jump(at(e)); });
+  const at = e => {
+    const b = cv.getBoundingClientRect(), r = sim.recording;
+    if (!r) return 0;
+    const f = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), near = milestonesFor(r)?.marks.find(m => Math.abs(m.t / r.duration - f) * b.width < 6);
+    return near && !dragging ? near.t : f * r.duration;
+  };
+  cv.addEventListener("pointerdown", e => { if (!sim.recording) return; jump(at(e)); dragging = true; cv.setPointerCapture(e.pointerId); });
+  $("tlNext").addEventListener("click", () => { if (nextMark) jump(nextMark.t); });
   cv.addEventListener("pointermove", e => { if (dragging) jump(at(e)); });
   cv.addEventListener("pointerup", () => { dragging = false; });
   cv.addEventListener("pointercancel", () => { dragging = false; });
@@ -34,6 +51,7 @@ export function initTimeline() {
 export function updateTimeline() {
   const r = sim.recording;
   box.hidden = !r;
+  drawNext(r);
   if (!r) { drawn = ""; return; }
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w) return;
@@ -69,6 +87,21 @@ export function updateTimeline() {
   x.save(); x.beginPath(); x.rect(0, 0, now, h); x.clip();
   curve(); x.fillStyle = "rgba(47,127,193,.55)"; x.fill();
   x.restore();
+  // Buildings with water at the door: faint ahead, stronger where played; a ring at each milestone.
+  const ms = milestonesFor(r);
+  if (ms) {
+    const wet = ms.wet, most = Math.max(1, ...wet), Yw = v => bot - v / most * (bot - top) * 0.92;
+    const line = () => { x.beginPath(); for (let k = 0; k < wet.length; k++) x[k ? "lineTo" : "moveTo"](X(k), Yw(wet[k])); };
+    x.strokeStyle = "#d6127e"; x.lineWidth = 1.5; x.lineJoin = "round";
+    x.globalAlpha = 0.3; line(); x.stroke();
+    x.save(); x.beginPath(); x.rect(0, 0, now, h); x.clip(); x.globalAlpha = 0.9; line(); x.stroke(); x.restore();
+    const card = getComputedStyle(document.body).backgroundColor;
+    for (const m of ms.marks) {
+      const mx = m.t / r.duration * w, k = Math.round(m.t / ms.step), my = Yw(wet[Math.min(wet.length - 1, k)]);
+      x.globalAlpha = 1; x.fillStyle = card; x.strokeStyle = "#d6127e"; x.lineWidth = 1.5;
+      x.beginPath(); x.arc(mx, my, 3.2, 0, 7); x.fill(); x.stroke();
+    }
+  }
   // Peak.
   const pk = r.header.peak / r.duration * w;
   x.fillStyle = ink; x.textAlign = pk > w - 60 ? "right" : "left";
@@ -77,4 +110,16 @@ export function updateTimeline() {
   // Playhead.
   x.globalAlpha = 1; x.strokeStyle = "#d6127e"; x.lineWidth = 2;
   x.beginPath(); x.moveTo(now, top - 3); x.lineTo(now, bot); x.stroke();
+}
+
+// The line under the timeline: the next milestone, or the last once all have passed. Redrawn when it changes.
+function drawNext(r) {
+  const el = $("tlNext"), ms = milestonesFor(r);
+  if (!ms) { if (!el.hidden) { el.hidden = true; nextKey = ""; nextMark = null; } return; }
+  const t = sim.playTime, ahead = ms.marks.find(m => m.t > t + 60), m = ahead || ms.marks.at(-1);
+  const key = `${r.header.event}|${m.t}|${!!ahead}`;
+  if (key === nextKey) return;
+  nextKey = key; nextMark = m; el.hidden = false;
+  el.innerHTML = `<b>${ahead ? "Next" : "Last"}, ${short(r, m.t)}:</b> ${sentence(m)}`;
+  el.title = ahead ? "Jump to this moment" : "Jump back to this moment";
 }

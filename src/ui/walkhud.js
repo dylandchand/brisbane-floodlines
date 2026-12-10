@@ -14,6 +14,7 @@ import { stopFlights } from "./arrival.js";
 import { walkSound, toggleSound } from "./settings.js";
 import { soundOn } from "../audio/sound.js";
 import { streetNear } from "./places.js";
+import { milestonesFor } from "./timeline.js";
 
 const $ = id => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)");
@@ -224,7 +225,7 @@ function openYaw(x, z) {
 }
 
 // ---------- the time bar ----------
-let timeClock = 0;
+let timeClock = 0, marksFor = "";
 function drawTime() {
   const r = sim.recording;
   $("wClk").textContent = $("clk").textContent;
@@ -236,6 +237,17 @@ function drawTime() {
   for (const b of $("wSpeed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.w === app.walkSpeed));
   $("wSound").setAttribute("aria-pressed", String(soundOn()));
   if (!r) return;
+  const ms = milestonesFor(r), key = ms ? `${r.header.event}|${ms.marks.length}` : "";
+  if (key !== marksFor) {                            // a tick for each milestone, titled with what happens
+    marksFor = key;
+    $("wBar").querySelectorAll(".wmark").forEach(e => e.remove());
+    for (const m of ms?.marks || []) {
+      const e = document.createElement("u");
+      e.className = "wmark"; e.style.left = `${(100 * m.t / r.duration).toFixed(2)}%`;
+      e.title = `${m.label}${m.detail ? `: ${m.detail}` : ""}`;
+      $("wBar").append(e);
+    }
+  }
   $("wFill").style.width = `${(100 * sim.playTime / r.duration).toFixed(2)}%`;
   $("wPk").style.left = `${(100 * r.header.peak / r.duration).toFixed(2)}%`;
 }

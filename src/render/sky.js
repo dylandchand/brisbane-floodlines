@@ -1,11 +1,24 @@
 // Atmosphere: physical sky with clouds, sun with soft shadows fitted to the tile, image-based light, haze.
 // Rain turns the day overcast: thicker cloud, a weaker sun and flatter light.
+// While a recorded flood plays, the sun stands where it really was over Brisbane at that moment (setClock):
+// low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
+// (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
+import { uniform } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality } from "./engine.js";
+import { sunDirection } from "./solar.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
-let sky, sun, hemi, pmrem, envRT, span = 960, mood = -1, envLevel = 0.3;
+const MOON_DIR = new THREE.Vector3(-0.3, 0.85, 0.42).normalize();     // night light: high, from the south-west, behind the opening view (from in front, the water glinted)
+export const uNight = uniform(0);                                    // 0 by day … 1 at night: lit windows and lamps
+let sky, sun, hemi, pmrem, envRT, span = 960, envLevel = 0.3, weather = 0, centre = new THREE.Vector3();
+const sunDir = SUN_DIR.clone(), lightDir = SUN_DIR.clone();
+let clockMs = null, baked = "";
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const C = h => new THREE.Color(h);
+const WARM = C(0xfff1dc), LOW = C(0xffa45c), MOON = C(0x9fb6dc), HEMI_SKY = C(0xcfe3f5), HEMI_GND = C(0x5d5a44), NIGHT_SKY = C(0x3a5378), NIGHT_GND = C(0x10161c);
+const tmpC = new THREE.Color(), NIGHT_BG = C(0x0d1a29);
 
 export function initSky() {
   sky = new SkyMesh();
@@ -34,10 +47,10 @@ export function initSky() {
 }
 
 // Fit the sun's shadow camera to the terrain tile so every house and tree casts a crisp shadow.
-export function fitSky(tileSpan, centre = new THREE.Vector3()) {
-  span = tileSpan;
+export function fitSky(tileSpan, at = new THREE.Vector3()) {
+  span = tileSpan; centre.copy(at);
   const half = span * 0.72;          // covers the tile corners with the sun at 45° azimuth
-  sun.position.copy(centre).addScaledVector(SUN_DIR, span * 1.4);
+  sun.position.copy(centre).addScaledVector(lightDir, span * 1.4);
   sun.target.position.copy(centre);
   const cam = sun.shadow.camera;
   cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
@@ -53,7 +66,7 @@ function bakeEnvironment() {
   const s = new SkyMesh();
   s.scale.setScalar(1000);
   for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) s[k].value = sky[k].value;
-  s.sunPosition.value.copy(SUN_DIR);
+  s.sunPosition.value.copy(sunDir);
   envScene.add(s);
   const rt = pmrem.fromScene(envScene, 0, 1, 2000);
   envRT?.dispose();
@@ -62,18 +75,49 @@ function bakeEnvironment() {
   scene.environmentIntensity = envLevel;
 }
 
-// rain in mm/h: 0 is a clear afternoon, 60+ is heavy overcast.
+// rain in mm/h: 0 is a clear day, 60+ is heavy overcast.
 export function setWeather(rainMmH) {
-  const t = Math.min(1, rainMmH / 60);
-  const step = Math.round(t * 4) / 4;          // re-bake the environment only on coarse steps
+  weather = Math.min(1, rainMmH / 60);
+  applyLight();
+}
+
+// ms: the moment the recording shows (UTC ms), or null for the fixed afternoon sun. Cheap to call every frame.
+export function setClock(ms) {
+  if (ms === null ? clockMs === null : clockMs !== null && Math.abs(ms - clockMs) < 60e3) return;
+  clockMs = ms;
+  if (ms === null) sunDir.copy(SUN_DIR); else sunDir.fromArray(sunDirection(ms));
+  applyLight();
+}
+export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after civil twilight
+
+function applyLight() {
+  const t = weather, y = sunDir.y;
+  const day = ss(-0.1, 0.08, y), up = ss(0, 0.14, y), warm = 1 - ss(0.04, 0.42, y), night = 1 - day;
+  sky.sunPosition.value.copy(sunDir);
+  // The physical sky goes a muddy brown-black once the sun is well down; full night is a plain dark blue.
+  sky.visible = night < 0.9;
+  scene.background = sky.visible ? null : NIGHT_BG;
   sky.cloudCoverage.value = 0.25 + 0.7 * t;
   sky.cloudDensity.value = 0.35 + 0.5 * t;
   sky.turbidity.value = 3.2 + 6 * t;
+  // The light: the sun while it is up (never lower than 3°, so shadows stay on the tile), the moon after.
+  if (y > 0.02) lightDir.set(sunDir.x, Math.max(0.05, y), sunDir.z).normalize(); else lightDir.copy(MOON_DIR);
+  sun.position.copy(centre).addScaledVector(lightDir, span * 1.4);
+  sun.color.copy(WARM).lerp(LOW, warm * up);
+  if (y <= 0.02) sun.color.copy(MOON);
   // Keep the fill low on a clear day so shadows read; cloud swaps direct sun for soft sky light.
-  sun.intensity = 3.6 * (1 - 0.55 * t);
-  hemi.intensity = 0.18 + 0.32 * t;
-  envLevel = 0.3 + 0.2 * t;
+  sun.intensity = y > 0.02 ? 3.6 * (1 - 0.55 * t) * (0.25 + 0.75 * up) : 0.55 * night;
+  hemi.color.copy(HEMI_SKY).lerp(NIGHT_SKY, night);
+  hemi.groundColor.copy(HEMI_GND).lerp(NIGHT_GND, night);
+  hemi.intensity = (0.18 + 0.32 * t) * day + 0.75 * night;
+  envLevel = (0.3 + 0.2 * t) * (0.2 + 0.8 * day);
   scene.environmentIntensity = envLevel;
-  scene.fog.color.setRGB(0.79 - 0.2 * t, 0.86 - 0.18 * t, 0.9 - 0.15 * t);
-  if (step !== mood) { mood = step; bakeEnvironment(); }
+  tmpC.setRGB(0.79 - 0.2 * t, 0.86 - 0.18 * t, 0.9 - 0.15 * t).lerp(C(0x0f1c29), night);
+  if (warm * day > 0) tmpC.lerp(C(0xe2b08a), 0.35 * warm * up * (1 - t));
+  scene.fog.color.copy(tmpC);
+  renderer.toneMappingExposure = 1 + 0.45 * night;
+  uNight.value = night;
+  // Re-bake the environment only on coarse steps of weather and sun.
+  const key = `${Math.round(t * 4)}|${Math.round(Math.asin(Math.min(1, Math.max(-1, y))) / 0.1)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
+  if (key !== baked) { baked = key; bakeEnvironment(); }
 }

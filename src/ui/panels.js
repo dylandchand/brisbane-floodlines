@@ -29,6 +29,7 @@ export const app = {
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
   hold: false,                 // the first-visit choice (ui/mode.js) is up: the clock waits behind it
   lead: 0,                     // a recording opens this many seconds of playback before its peak (the simple view), or at its start
+  milestones: null,            // public/data/cbd/milestones.json: per recording, buildings wet by frame and the moments marked on the timeline
   walkSpeed: 60,               // walking, a recording plays at most this many simulated seconds a second (the walk time bar sets it)
 };
 
@@ -418,9 +419,10 @@ async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
   const get = async (f, as) => { const b = await fetchTracked(DATA + f, f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
   const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
-  const [meta, grid, buildings, features, drains, gauge, survey, places] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
-    optional("survey.json", "aerial survey"), optional("places.json", "place names")]);
-  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places });
+  const [meta, grid, buildings, features, drains, gauge, survey, places, milestones] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+    optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones")]);
+  app.milestones = milestones;
+  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places, milestones });
 }
 
 export async function showCbd() {

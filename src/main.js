@@ -1,7 +1,8 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
 import { initEngine, render, backendName, currentFps, renderLevel, settings } from "./render/engine.js";
-import { initSky } from "./render/sky.js";
+import { initSky, setClock } from "./render/sky.js";
+import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
 import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap } from "./ui/panels.js";
@@ -48,7 +49,7 @@ try {
 
 // Dev-only handle for poking at the scene from the console (stripped from production builds).
 if (import.meta.env.DEV) {
-  const engine = await import("./render/engine.js"), { S } = await import("./sim/solver.js");
+  const engine = await import("./render/engine.js");
   const field = await import("./water/field.js"), { flow } = await import("./sim/client.js");
   window.__flood = { ...engine, S, app, world, field, flow };
 }
@@ -72,6 +73,7 @@ function frame(now) {
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
   if (app.playing && !app.hold && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card and while the camera lands
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
+  setClock(settings.clock && S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // the sun of that hour
   updateTimeline();
   updateMode();
   updateArrival(fdt);

@@ -6,6 +6,8 @@ import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
+import { vec3 } from "three/tsl";
+import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
 let group;
@@ -196,7 +198,9 @@ export function buildProps(scene, density = 1) {
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), centred = new THREE.BoxGeometry(1, 1, 1);
   group.add(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false));
   group.add(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false));
-  group.add(instanced(centred, std({ color: 0xfff6dd, emissive: 0x332a18, roughness: 0.3 }), heads, false));
+  const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
+  lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).add(0.2));   // a faint glow by day, lit after dark
+  group.add(instanced(centred, lamp, heads, false));
 
   // ---------- cars: on driveways, plus some parked along the kerb ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#c9ccce", "#8d9194", "#2b2e31", "#a32a2a", "#2d4f86", "#e8e2d2"].map(C);

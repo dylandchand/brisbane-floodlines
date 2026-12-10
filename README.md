@@ -102,9 +102,9 @@ The recorded floods drive the river from the level recorded at the City during e
 
 ### Recordings
 
-Following the gauge record live takes 30 to 50 minutes in the browser, so each event is run once ahead of time and played back. `npm run cbd:record` (or `npm run cbd:record -- 2011`) runs the same code as `npm run test:record`, with the presets' drains and valves, and writes `public/data/cbd/replay-2022.bin`, `replay-2011.bin` and `replay-1974.bin` (1.3, 1.8 and 3.3 MB). Each saves the water every 10 simulated minutes: depth on a square-root scale to 8 m (about 0.5 cm in shallow water, 5 cm at 6 m), flow speed to 0.05 m/s, and the level in every drain pit. Only cells that ever get wet are stored, and every 2 hours of the event is compressed separately, so the page decodes only what it shows and can jump anywhere. The format (`src/sim/replay.js`) names its tile and grid, so it isn't tied to this one.
+Following the gauge record live takes 30 to 50 minutes in the browser, so each event is run once ahead of time and played back. `npm run cbd:record` (or `npm run cbd:record -- 2011`) runs the same code as `npm run test:record`, with the presets' drains and valves, and writes `public/data/cbd/replay-2022.bin`, `replay-2011.bin` and `replay-1974.bin` (1.3, 1.8 and 3.3 MB). Each saves the water every 10 simulated minutes: depth on a square-root scale to 8 m (about 0.5 cm in shallow water, 5 cm at 6 m), flow speed to 0.05 m/s, and the level in every drain pit. Only cells that ever get wet are stored, and every 2 hours of the event is compressed separately, so the page decodes only what it shows and can jump anywhere. The format (`src/sim/replay.js`) names its tile and grid, so it isn't tied to this one. `npm run cbd:milestones` then reads the recordings and writes `public/data/cbd/milestones.json` (8 KB): the buildings wet in each frame and the timeline's milestones.
 
-The page blends between saved frames, so orbiting, walk mode, the probe, the Depth map and the live score work as they do in the live model, and a recording ends on the same scores. A timeline under the clock shows the river level across the event; click or drag to jump. Building a levee or changing the rain, drains or valves hands the moment you are watching to the live model, which carries on following the same record.
+The page blends between saved frames, so orbiting, walk mode, the probe, the Depth map and the live score work as they do in the live model, and a recording ends on the same scores. A timeline under the clock shows the river level and the buildings with water at the door across the event, with milestones (water reaching buildings back from the river, the first main road under water, the fastest rise, the most buildings wet) and a line naming the next one; click or drag to jump. The scene is lit by the sun where it stood over Brisbane at that hour, and by night after dark (Settings turns this off). Building a levee or changing the rain, drains or valves hands the moment you are watching to the live model, which carries on following the same record.
 
 ### Bring in your own terrain
 
@@ -130,7 +130,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/ui/mode.js` | The simple view: first-visit choice, year buttons, plain-language readout, getting-around help |
 | `src/ui/panels.js` | Model controls, readouts and tools |
 | `src/ui/scorecard.js` | The live score against Council's map |
-| `src/ui/timeline.js` | The playback timeline under the clock |
+| `src/ui/timeline.js` | The playback timeline under the clock, with buildings wet and milestones |
 | `src/ui/labels.js` | Landmark labels on the CBD |
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
 | `src/camera/walk.js` | Walk mode: the swoop down and up, first-person movement, wading, swimming, wall collision |

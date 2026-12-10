@@ -21,7 +21,8 @@
     "cbd:photo": "node tools/cbd/photo.mjs",
     "cbd:survey": "node --max-old-space-size=8192 tools/cbd/survey.mjs",
     "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs",
-    "cbd:places": "node tools/cbd/places.mjs"
+    "cbd:places": "node tools/cbd/places.mjs",
+    "cbd:milestones": "node tools/cbd/milestones.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

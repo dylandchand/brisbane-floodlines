@@ -13,7 +13,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, volume: +$("vol").value })); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, clock: settings.clock, volume: +$("vol").value })); } catch { /* private mode */ }
 }
 
 function showQuality() {
@@ -45,6 +45,8 @@ export function initSettings() {
   if (["auto", "high", "medium", "low"].includes(saved.quality)) setQuality(saved.quality);
   if (typeof saved.tilt === "boolean") settings.tilt = saved.tilt;
   if (typeof saved.drape === "boolean") setPhoto(saved.drape);
+  if (typeof saved.clock === "boolean") settings.clock = saved.clock;
+  $("clockChk").checked = settings.clock;
   $("photoChk").checked = settings.photo;
   if (typeof saved.volume === "number") { $("vol").value = saved.volume; setVolume(saved.volume); }
   $("tiltChk").checked = settings.tilt;
@@ -56,6 +58,7 @@ export function initSettings() {
     setQuality(b.dataset.q); showQuality(); save();
   });
   $("tiltChk").addEventListener("change", e => { settings.tilt = e.target.checked; save(); });
+  $("clockChk").addEventListener("change", e => { settings.clock = e.target.checked; save(); });
   $("photoChk").addEventListener("change", e => { setPhoto(e.target.checked); save(); });
   $("soundChk").addEventListener("change", e => sound(e.target.checked));
   $("vol").addEventListener("input", e => { setVolume(+e.target.value); if (!soundOn() && +e.target.value > 0) sound(true); else auto = false; save(); });

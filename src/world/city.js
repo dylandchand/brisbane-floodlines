@@ -8,6 +8,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { attribute, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, fract, floor, step, smoothstep, mix, sin, dot, abs } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
+import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
 const GLASS = ["#6f8593", "#7c8f99", "#5f7480", "#8b9aa0", "#73817f", "#9aa29c"].map(C);
@@ -83,6 +84,9 @@ function facadeMaterial() {
   const glassTint = wall.mul(0.42), paneDark = vec3(0.13, 0.15, 0.17);
   const pane = mix(paneDark, glassTint, isGlass).mul(tone);
   m.colorNode = mix(wall, pane, win);
+  // After dark about one office window in seven is lit and half the shopfronts, warm; far off, a faint glow.
+  const litOn = step(mix(float(0.86), float(0.5), ground), fract(sin(id.mul(1.7).add(3.1)).mul(9137.13)));
+  m.emissiveNode = vec3(1, 0.8, 0.52).mul(win).mul(mix(float(0.02), litOn.mul(0.35), fade)).mul(uNight);   // linear light: 0.1 already reads clearly
   m.roughnessNode = mix(float(0.82), float(0.18), win);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
   return m;

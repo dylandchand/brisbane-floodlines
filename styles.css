@@ -83,6 +83,10 @@ button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-line
 .timeline{margin:-2px 0 2px;border-radius:6px}
 .timeline:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .timeline canvas{width:100%;height:46px;display:block;cursor:pointer;touch-action:none}
+.tlnext{margin:-8px 0 0;padding:2px 0;border:0;background:none;text-align:left;font-size:12.5px;line-height:1.35;color:var(--mute);cursor:pointer}
+.tlnext b{color:var(--ink);font-weight:600}
+.tlnext:hover{color:var(--ink)}
+.tlnext[hidden]{display:none}
 .probe{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
 .probe b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .probe span{font-size:12.5px;color:var(--mute);display:block}
@@ -192,6 +196,7 @@ body.walking .panel{display:none}
 .wbar::before{content:"";position:absolute;inset:-8px 0}
 .wbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ink)}
 .wbar span{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--mag);border:2px solid var(--card)}
+.wbar u{position:absolute;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--card);border:1.5px solid var(--mag);pointer-events:none}
 .walktime [hidden]{display:none}
 /* where you'll stand, while picking a spot */
 .standtip{position:absolute;left:0;top:0;max-width:260px;padding:9px 12px;display:grid;gap:4px;font-size:14px;line-height:1.35;pointer-events:none}
