@@ -68,8 +68,8 @@ function frame(now) {
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
   last = now;
   applyPaint();
-  // A recording plays at 1 simulated minute a second while walking, so the water doesn't race past you.
-  const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, 60) : app.speed;
+  // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
+  const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
   if (app.playing && !app.hold && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card and while the camera lands
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   updateTimeline();

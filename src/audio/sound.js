@@ -1,9 +1,12 @@
 // Procedural sound, off until the visitor turns it on (browsers only start audio after a click). No recordings:
 // every layer is filtered noise generated here.
 //   rain    a broad hiss and a brighter patter band, as loud as the model's rain rate
-//   water   a low rush and a gurgle whose pitch wanders, driven by the modelled flow near the listener: at your
-//           feet when walking (depth and speed), around the view's centre otherwise (how much is wet and how
-//           fast it moves), quieter as the camera pulls away
+//   water   a low rush and a gurgle whose pitch wanders, driven by the modelled flow near the listener: walking,
+//           at your feet (depth and speed) or in the street within 25 m, louder the nearer; otherwise around the
+//           view's centre (how much is wet and how fast it moves), quieter as the camera pulls away
+//   steps   walking only: a scuff on dry ground, a splash when wading (longer and louder the deeper), a slow
+//           stroke when swimming, one per stride of the walker's own movement
+//   city    walking only: a faint low hum, so a dry street isn't silent
 // It is illustrative: loudness follows the model, but the sound itself is not modelled.
 import { S } from "../sim/solver.js";
 import { flow } from "../sim/client.js";
@@ -11,7 +14,7 @@ import { camera, controls } from "../render/engine.js";
 import { gridI, gridJ } from "../world/layout.js";
 import { walker } from "../camera/walk.js";
 
-let ctx = null, master, rainG, patterG, rushG, gurgleG, gurgleBP;
+let ctx = null, master, rainG, patterG, rushG, gurgleG, gurgleBP, cityG, white;
 let on = false, volume = 0.7, clock = 0, wander = 900;
 
 function noise(seconds, brown) {
@@ -30,12 +33,14 @@ function build() {
   const filter = (type, f, q = 0.7) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
   const gain = () => { const g = ctx.createGain(); g.gain.value = 0; return g; };
   master = gain(); master.connect(ctx.destination);
-  const white = noise(3, false), brown = noise(4, true);
+  const brown = noise(4, true);
+  white = noise(3, false);
   rainG = gain();   src(white).connect(filter("highpass", 500)).connect(filter("lowpass", 6000)).connect(rainG).connect(master);
   patterG = gain(); src(white).connect(filter("bandpass", 3200, 0.9)).connect(patterG).connect(master);
   rushG = gain();   src(brown).connect(filter("lowpass", 650)).connect(rushG).connect(master);
   gurgleBP = filter("bandpass", 900, 6);
   gurgleG = gain(); src(white).connect(gurgleBP).connect(gurgleG).connect(master);
+  cityG = gain();   src(brown).connect(filter("lowpass", 260)).connect(cityG).connect(master);
   document.addEventListener("visibilitychange", () => { if (document.hidden) ctx.suspend(); else if (on) ctx.resume(); });
 }
 
@@ -55,8 +60,17 @@ export const soundOn = () => on;
 function waterLevel() {
   const n = S.NX * S.NY, vel = flow.vel.length === n * 2 ? flow.vel : null;
   if (walker.active) {
-    if (walker.depth < 0.03) return 0;
-    return Math.min(1, 0.25 + 0.6 * Math.hypot(walker.u, walker.v)) * Math.min(1, walker.depth / 0.3);
+    const feet = walker.depth < 0.03 ? 0 : Math.min(1, 0.25 + 0.6 * Math.hypot(walker.u, walker.v)) * Math.min(1, walker.depth / 0.3);
+    const ci = Math.round(gridI(walker.x)), cj = Math.round(gridJ(walker.z)), R = 5;   // 25 m on the CBD's 5 m cells
+    let sum = 0, wsum = 0;
+    for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) {
+      const i = ci + di, j = cj + dj, r = Math.hypot(di, dj);
+      if (r > R || i < 0 || j < 0 || i >= S.NX || j >= S.NY) continue;
+      const c = j * S.NX + i, w = 1 - r / (R + 1);
+      wsum += w;
+      if (S.h[c] > 0.05) sum += w * (0.35 + 0.6 * (vel ? Math.min(1.5, Math.hypot(vel[c * 2], vel[c * 2 + 1])) : 0));
+    }
+    return Math.max(feet, Math.min(1, (sum / (wsum || 1)) * 1.1));
   }
   const t = controls.target, ci = Math.round(gridI(t.x)), cj = Math.round(gridJ(t.z));
   let wet = 0, speed = 0, cells = 0;
@@ -73,9 +87,36 @@ function waterLevel() {
   return Math.min(1, cover * (0.35 + 0.6 * mean)) * near;
 }
 
-// Ten times a second is plenty for loudness that changes over seconds.
+// One footstep: a burst of filtered noise. Dry, a short scuff; wading, a splash; swimming, a slow stroke.
+function footstep(depth, swimming) {
+  const t = ctx.currentTime, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  let dur, peak, attack = 0.006;
+  if (swimming) { f.type = "lowpass"; f.frequency.value = 520; dur = 0.55; peak = 0.22; attack = 0.12; }
+  else if (depth < 0.03) { f.type = "lowpass"; f.frequency.value = 650 + Math.random() * 350; dur = 0.08; peak = 0.16; }
+  else { f.type = "bandpass"; f.Q.value = 1.1; f.frequency.value = 700 + Math.random() * 600; dur = 0.16 + Math.min(0.3, depth * 0.4); peak = 0.14 + Math.min(0.26, depth * 0.45); }
+  s.buffer = white;
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(peak, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.001, t + attack + dur);
+  s.connect(f).connect(g).connect(master);
+  s.start(t, Math.random() * 2.4, attack + dur + 0.05);
+}
+
+let lastX = null, lastZ = 0, stride = 0;
+function steps() {
+  if (!walker.active || walker.flying) { lastX = null; return; }
+  if (lastX === null) { lastX = walker.x; lastZ = walker.z; stride = 0; return; }
+  const d = Math.hypot(walker.x - lastX, walker.z - lastZ);
+  lastX = walker.x; lastZ = walker.z;
+  if (d > 5) return;                                  // a jump on the mini-map, not a step
+  stride += d;
+  if (stride >= (walker.swimming ? 1.6 : 0.78)) { stride = 0; footstep(walker.depth, walker.swimming); }
+}
+
+// Steps every frame; loudness ten times a second, plenty for something that changes over seconds.
 export function updateSound(dt) {
   if (!on || !ctx) return;
+  steps();
   clock += dt;
   if (clock < 0.1) return;
   clock = 0;
@@ -86,4 +127,5 @@ export function updateSound(dt) {
   wander = Math.min(1500, Math.max(450, wander + (Math.random() - 0.5) * 260));
   ease(gurgleBP.frequency, wander, 0.12);
   ease(gurgleG.gain, 0.22 * water * (0.55 + 0.45 * Math.random()), 0.08);
+  ease(cityG.gain, walker.active && !walker.flying ? 0.05 : 0, 0.8);
 }

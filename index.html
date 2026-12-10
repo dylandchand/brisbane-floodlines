@@ -209,6 +209,12 @@
     <p class="small">Streets, parks and suburbs in this 2 km of the city, from OpenStreetMap.</p>
   </section>
 
+  <div class="card standtip" id="standTip" hidden aria-live="polite">
+    <p id="standWhat"></p>
+    <p class="small" id="standHow">Click to stand here</p>
+    <button class="btn main" id="standGo" hidden>Stand here</button>
+  </div>
+
   <section class="card inspect" id="inspect" hidden aria-live="polite" aria-labelledby="inT">
     <div class="in-hd">
       <div><h3 id="inT"></h3><span id="inSub"></span></div>
@@ -238,7 +244,7 @@
       <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="hl" cx="8.5" cy="9" r="2.5"/><circle class="hl" cx="15.5" cy="9" r="2.5"/><path d="M12 14v7M12 21l-2.5-2.5M12 21l2.5-2.5"/></svg><span><b>Two fingers</b> to move across the city</span></li>
     </ul>
     <ul class="nh-list">
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg><span><b>Walk the streets:</b> press the walker at the bottom right, then <span class="nav-mouse">click</span><span class="nav-touch">tap</span> where you want to stand</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg><span><b>Walk the streets:</b> press the walker at the bottom right, then <span class="nav-mouse">point and click</span><span class="nav-touch">tap and press Stand here</span> where you want to stand</span></li>
       <li><svg class="nh-compass" viewBox="0 0 24 24" aria-hidden="true"><path class="n" d="M12 3l3.5 9h-7z"/><path class="s" d="M12 21l-3.5-9h7z"/></svg><span><b>Lost?</b> The compass puts the view back</span></li>
     </ul>
     <button class="btn main" id="navOk">Got it</button>
@@ -258,6 +264,16 @@
         <span class="haz" id="gHaz" hidden></span>
       </div>
       <button class="btn" id="walkExit">Back to map</button>
+    </div>
+    <div class="card walktime" id="walkTime" role="group" aria-label="Time">
+      <button class="icon wplay" id="wPlay" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg></button>
+      <div class="wclock"><b id="wClk">0:00</b><span id="wClkL" class="small"></span></div>
+      <button class="btn" id="wPeak">Jump to the peak</button>
+      <div class="seg mini" id="wSpeed" role="group" aria-label="Speed while walking"><button data-w="60" title="One simulated minute a second">1 min/s</button><button data-w="600" title="Ten simulated minutes a second">10 min/s</button></div>
+      <button class="icon wsound" id="wSound" aria-label="Sound" aria-pressed="false" title="Sound: running water, rain and your steps">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+      </button>
+      <div class="wbar" id="wBar" title="Click to jump to that moment"><i id="wFill"></i><span id="wPk" title="The gauge peak"></span></div>
     </div>
     <div class="card minimap">
       <canvas id="mini" aria-label="Mini-map: your position and the flood. Click to jump there."></canvas>
@@ -280,7 +296,7 @@
     </div>
     <label class="switch"><input type="checkbox" id="photoChk"><span>Aerial photo <small>drape the State's 2022 aerial photo over the CBD's ground instead of map colours</small></span></label>
     <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>blurs the top and bottom of the overview, like a tilt-shift lens</small></span></label>
-    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain and running water, louder as the model's rain and flow grow</small></span></label>
+    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain, running water and, walking, your steps; louder as the model's rain and flow grow. Walking turns it on unless you've turned it off.</small></span></label>
     <div class="grp">
       <label for="vol">Volume</label>
       <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7">
@@ -341,7 +357,7 @@
     <li><b>Sources</b><span>On the CBD the river's own cells are held at the level you set for the City gauge, so water reaches the streets only where the river does, and land at the tile edge is a wall. In a flood the river slopes: it is held higher upstream of the gauge (South Brisbane) and lower downstream, by the gradient between gauges in the 2013, 2011 and 1974 peaks of the Brisbane River Catchment Flood Study, read off at the level you set. At the 2011 peak the west edge of the tile stands 1.2 m above the gauge. On the sample and on dropped tiles, every edge cell is held instead. In the live model the level rises toward your target at 1.5 m per hour. The 2022, 2011 and 1974 presets open as recorded floods instead: the model run once ahead of time with the river following the level recorded at the gauge, from the last reading at 2 m before the peak (Seqwater's Brisbane City gauge for 2022 and 2011, the Port Office tide gauge for 1974), saved every 10 minutes and played back in 1, 3 or 10 minutes. The clock shows the date and time. Building a levee or changing the rain, drains or valves hands the moment you are watching to the live model, which carries on from there following the same record. Rain lands on every cell.</span></li>
     <li><b>Drains</b><span>On the CBD, Council's stormwater network runs underneath: 62 km of pipe, 1,139 street drains and 68 outlets to the river. Each pipe carries water by the same push-and-drag rule, written for the whole pipe and under pressure when it runs full (concrete friction, n = 0.013). Street drains take water in through their grates and kerb openings, and push it back out when the water in the pipes stands higher than the street. Outlets meet the river at its level, so a high river backs up the pipes into streets it can't reach over the surface. The backflow valves at Margaret Street let water out only; Council fitted them after 2011, so the 2011 and 1974 presets run with them open. Manholes are sealed.</span></li>
     <li><b>Picture</b><span>three.js on WebGPU (WebGL 2 where WebGPU isn't available). The ground is painted from the model's cells. CBD buildings are their OpenStreetMap footprints, extruded, with windows painted on. On the sample, a drawn house sits on each of the model's house blocks. The water surface is smoothed between cells; its ripples drift with the modelled flow, and foam marks fast water and the shoreline. The legend's Depth map switch shows the model's own cells instead, with the pipes drawn over them, shaded by how full they run. Magenta rings mark street drains spilling water out. The solver runs in a background worker so drawing never waits for it.</span></li>
-    <li><b>Ways in</b><span>The guided tour of the sample suburb replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned. Walk mode puts you in the street at eye height, reading depth, flow and the flood hazard class from the same cells. Sound, off until you turn it on, is filtered noise: rain as loud as the model's rain rate, running water as loud as the modelled flow near you.</span></li>
+    <li><b>Ways in</b><span>The guided tour of the sample suburb replays a 2022-like flood from a clean start and pauses the model at each stop, so the figures on every card are computed, not canned. Walk mode puts you in the street at eye height, reading depth, flow and the flood hazard class from the same cells; a figure shows where you'll land first, and a click on a building, the river or deep water moves you to the nearest open ground you can stand on. Sound, off until you turn it on or start walking, is filtered noise: rain as loud as the model's rain rate, running water as loud as the modelled flow near you, and your footsteps, splashing when you wade.</span></li>
   </ol>
 </div>
 </section>
@@ -417,7 +433,7 @@
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
         <li>5 and 6 m cells smooth away kerbs and gutters, and very shallow cells are clamped at zero, so volume is not perfectly conserved.</li>
         <li>In walk mode, depth and speed at your feet are blended from the nearest cells: an average over the cell, not the current at one spot. Walls stop you; fences, trees and cars don't. Swimming drift is a rough nudge along the modelled flow, not a model of a person in water.</li>
-        <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise, not a recording or a model of real floodwater.</li>
+        <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise, not a recording or a model of real floodwater; the footsteps and the low city hum in walk mode are scenery. The camera's swoop into and out of the street is presentation too.</li>
         <li>The walk gauge's hazard classes (H1–H6) are the Australian Rainfall and Runoff guideline (Smith and others, 2014), from depth, speed and the two multiplied. They describe the water, not whether you would be safe in it. Never walk or drive into floodwater.</li>
       </ul>
     </div>

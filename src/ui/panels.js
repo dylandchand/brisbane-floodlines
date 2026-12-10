@@ -29,6 +29,7 @@ export const app = {
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
   hold: false,                 // the first-visit choice (ui/mode.js) is up: the clock waits behind it
   lead: 0,                     // a recording opens this many seconds of playback before its peak (the simple view), or at its start
+  walkSpeed: 60,               // walking, a recording plays at most this many simulated seconds a second (the walk time bar sets it)
 };
 
 // Where a recording opens: its start, or (the simple view) a little before the peak, with water already in the

@@ -176,7 +176,28 @@ body.touring .labels{display:none}
 .walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
 .roundbtn svg{width:22px;height:22px}
 .roundbtn[aria-pressed=true],.roundbtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
-#soundBtn .on{display:none}#soundBtn[aria-pressed=true] .on{display:inline}#soundBtn[aria-pressed=true] .off{display:none}
+#soundBtn .on,#wSound .on{display:none}#soundBtn[aria-pressed=true] .on,#wSound[aria-pressed=true] .on{display:inline}#soundBtn[aria-pressed=true] .off,#wSound[aria-pressed=true] .off{display:none}
+/* the time bar while walking: top middle of the map; on phones along the bottom */
+body.walking .panel{display:none}
+.walktime{position:absolute;top:var(--gap);left:50%;transform:translateX(-50%);display:grid;grid-template-columns:auto minmax(0,1fr) auto auto auto;align-items:center;column-gap:10px;row-gap:6px;padding:8px 10px 10px 8px;width:max-content;max-width:calc(100vw - 420px)}
+.wplay{width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--bg)}
+.wplay svg{width:18px;height:18px;fill:currentColor;stroke:none}
+.wplay .i-play,.wplay.paused .i-pause{display:none}.wplay.paused .i-play{display:inline}
+.wclock{display:grid;line-height:1.2;min-width:0}
+.wclock b{font-size:20px;font-variant-numeric:tabular-nums}
+.wclock span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.walktime .btn{min-height:34px;padding:5px 12px;font-size:13.5px;white-space:nowrap}
+.wsound[aria-pressed=true]{background:var(--ink);color:var(--bg);border-radius:50%}
+.wbar{grid-column:1/-1;position:relative;height:6px;border-radius:3px;background:var(--line);cursor:pointer;margin:2px 2px 0}
+.wbar::before{content:"";position:absolute;inset:-8px 0}
+.wbar i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ink)}
+.wbar span{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--mag);border:2px solid var(--card)}
+.walktime [hidden]{display:none}
+/* where you'll stand, while picking a spot */
+.standtip{position:absolute;left:0;top:0;max-width:260px;padding:9px 12px;display:grid;gap:4px;font-size:14px;line-height:1.35;pointer-events:none}
+.standtip p span{display:block;color:var(--mute);font-size:13px}
+.standtip .btn{pointer-events:auto;margin-top:4px;min-height:38px}
+body.walking .standtip{display:none}
 /* settings: a small card beside the map controls */
 .settings{position:absolute;right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--gap) + 22px);width:300px;padding:14px 16px 16px;display:grid;gap:14px}
 .settings h3{font-size:16px}
@@ -416,6 +437,13 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .gtext b{font-size:18px}
   .person{width:26px;height:64px}
   .minimap{top:auto;bottom:calc(var(--sheet-h) + var(--gap))}   /* bottom right, opposite the stick */
+  .walktime{top:auto;bottom:0;left:0;right:0;transform:none;width:auto;max-width:none;border-radius:16px 16px 0 0;border-bottom:0;grid-template-columns:auto minmax(0,1fr) auto auto;padding:8px 12px calc(10px + env(safe-area-inset-bottom)) 10px}
+  .walktime .seg{grid-column:1/-1;grid-row:3}
+  .wclock b{font-size:18px}
+  .wclock span{white-space:normal;font-size:12px;line-height:1.25}
+  body.walking .minimap{bottom:calc(var(--wt-h,0px) + var(--gap))}
+  body.walking .stick{bottom:calc(var(--wt-h,0px) + 24px)}
+  .standtip{max-width:min(260px,calc(100vw - 16px))}
   .tourbtn{min-height:34px;padding:4px 10px 4px 8px}
   .settings{right:var(--gap);left:var(--gap);width:auto;bottom:calc(var(--sheet-h) + var(--gap))}
   .walkhint{display:none}   /* no room beside the sheet; narrow desktop windows only, touch never shows it */

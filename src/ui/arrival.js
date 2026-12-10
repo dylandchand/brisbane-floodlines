@@ -56,6 +56,9 @@ function takeOver() {
   settle();
 }
 
+// Walking in (ui/walkhud.js) ends any landing or flight, as a drag would.
+export const stopFlights = () => takeOver();
+
 export function initArrival() {
   const cv = renderer.domElement;
   cv.addEventListener("pointerdown", takeOver);

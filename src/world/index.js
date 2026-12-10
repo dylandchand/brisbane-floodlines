@@ -2,9 +2,9 @@
 // and frames the camera. The UI talks to this, not to the individual modules.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
-import { scene, camera, controls, quality, pick } from "../render/engine.js";
+import { scene, camera, controls, quality, pick, pointerRay } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
-import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js";
+import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
@@ -19,6 +19,7 @@ const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "lo
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
+import { buildStand, showStand, updateStand } from "./stand.js";
 
 let ground, pin, rain = false;
 
@@ -88,6 +89,8 @@ export function buildWorld(probe) {
   buildPipes(scene);
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); }
+  buildStand(scene);
+  tops = null;
   frame();
   placePin(probe);
   paintRoofs(roofFlags);
@@ -116,7 +119,7 @@ export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
-export { updateRain, setCityData, updatePipes, spillingCount };
+export { updateRain, setCityData, updatePipes, spillingCount, showStand, updateStand };
 
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;
@@ -151,6 +154,53 @@ export function inspectAt(e) {
       if (ii >= 0 && jj >= 0 && ii < S.NX && jj < S.NY) house = houseAt(jj * S.NX + ii);
     }
   return { i, j, x: p.x, z: p.z, house };
+}
+
+// Where a pointer points on the ground, cheaply enough to follow the mouse every frame: a march along the camera
+// ray over the drawn ground, with each building or house standing as a block to its roof (CBD buildings at
+// their drawn height, sample houses about 5 m). Returns the same shape as inspectAt, or null off the tile.
+let tops = null, topsVex = 0, topMax = 0;
+function roofTops() {
+  if (tops && topsVex === W.vex) return tops;
+  const N = S.NX * S.NY, bs = city.data?.buildings;
+  tops = new Float32Array(N).fill(-Infinity); topsVex = W.vex; topMax = -Infinity;
+  for (const hs of S.houses) {
+    const b = bs && hs.b != null ? bs[hs.b] : null;
+    for (const c of hs.cells) {
+      tops[c] = b ? b.base * W.vex + b.h : groundCell(c) * W.vex + 5;
+      if (tops[c] > topMax) topMax = tops[c];
+    }
+  }
+  for (let c = 0; c < N; c++) { const g = groundCell(c) * W.vex; if (g > topMax) topMax = g; }
+  return tops;
+}
+export function aimAt(e) {
+  const r = pointerRay(e), o = r.origin, d = r.direction, T = roofTops();
+  const half = { x: S.NX * S.DX / 2, z: S.NY * S.DX / 2 };
+  const surface = (x, z) => {
+    const i = Math.round(gridI(x)), j = Math.round(gridJ(z));
+    if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return -Infinity;
+    const top = T[j * S.NX + i];
+    return top > -Infinity ? top : groundAt(x, z);
+  };
+  let t = 0;
+  if (o.y > topMax + 1) { if (d.y >= 0) return null; t = (o.y - topMax - 1) / -d.y; }   // straight down to the tallest roof
+  const far = t + tileSpan() * 2.5, step = S.DX * 0.4;
+  let prev = t, hit = -1;
+  for (; t < far; t += step) {
+    const x = o.x + d.x * t, z = o.z + d.z * t, y = o.y + d.y * t;
+    if ((Math.abs(x) > half.x && x * d.x > 0) || (Math.abs(z) > half.z && z * d.z > 0) || y < -50) break;   // leaving the tile
+    if (y <= surface(x, z)) { hit = t; break; }
+    prev = t;
+  }
+  if (hit < 0) return null;
+  for (let k = 0; k < 6; k++) {                       // bisect the last step
+    const m = (prev + hit) / 2, x = o.x + d.x * m, z = o.z + d.z * m;
+    if (o.y + d.y * m <= surface(x, z)) hit = m; else prev = m;
+  }
+  const x = o.x + d.x * hit, z = o.z + d.z * hit, i = Math.round(gridI(x)), j = Math.round(gridJ(z));
+  if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return null;
+  return { i, j, x, y: o.y + d.y * hit, z, house: houseAt(j * S.NX + i) };
 }
 
 // Grid cell under a pointer event, or null.

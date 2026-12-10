@@ -165,6 +165,13 @@ export function render(dt) {
 export const currentFps = () => fps;
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+// The camera ray through a pointer event (a THREE.Ray, reused between calls).
+export function pointerRay(e) {
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  return ray.ray;
+}
 export function pick(e, objects) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);

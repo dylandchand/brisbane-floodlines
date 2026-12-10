@@ -1,15 +1,24 @@
-// Walk-mode furniture: the Walk button (pick a spot on the map to stand), drag-to-look, the depth gauge with
-// the flood hazard class at your feet, a north-up mini-map you can click to jump, and a touch stick.
-import { renderer } from "../render/engine.js";
+// Walk-mode furniture: the Walk button (pick a spot on the map to stand, with a figure showing where you'll
+// land), drag-to-look, the depth gauge with the flood hazard class at your feet, a north-up mini-map you can
+// click to jump, a touch stick, and a time bar (play, the clock, jump to the peak, speed, sound).
+import * as THREE from "three/webgpu";
+import { renderer, camera, view } from "../render/engine.js";
 import { S, KIND, houseWet } from "../sim/solver.js";
-import { W, cellX, cellZ, gridI, gridJ } from "../world/layout.js";
+import { sim } from "../sim/client.js";
+import { W, cellX, cellZ, gridI, gridJ, groundAt } from "../world/layout.js";
 import * as world from "../world/index.js";
-import { walker, stick, enterWalk, exitWalk, teleport, look, updateWalk } from "../camera/walk.js";
-import { setFold } from "./hud.js";
+import { walker, stick, enterWalk, exitWalk, teleport, look, updateWalk, updateSwoop } from "../camera/walk.js";
 import { uWalk } from "../water/surface.js";
+import { app, togglePlay, setPlaying, readouts } from "./panels.js";
+import { stopFlights } from "./arrival.js";
+import { walkSound, toggleSound } from "./settings.js";
+import { soundOn } from "../audio/sound.js";
+import { streetNear } from "./places.js";
 
 const $ = id => document.getElementById(id);
-let placing = false, wasFolded = false, wasVex = 1;
+const coarse = matchMedia("(pointer: coarse)");
+let placing = false, wasVex = 1;
+const MAP_HINT = "Drag to orbit, scroll to zoom, tap a spot to see the water there";
 
 // ---------- how deep, how dangerous ----------
 const DEPTH_WORDS = [[0.02, "Dry"], [0.15, "Ankle-deep"], [0.5, "Knee-deep"], [0.8, "Thigh-deep"], [1.1, "Waist-deep"], [1.4, "Chest-deep"], [Infinity, "Out of your depth"]];
@@ -101,40 +110,165 @@ function drawMini() {
   x.beginPath(); x.arc(px, py, 5, 0, Math.PI * 2); x.fill(); x.stroke();
 }
 
-// ---------- entering and leaving ----------
+// ---------- choosing where to stand ----------
+// Anywhere open with water under 1 m. A building, the river or deeper water moves you to the nearest open
+// cell within 200 m with water under the knee (else under 1 m); with none, you stand where you pointed.
+const WADE = 0.5, DEEP = 1.0, REACH = 40;
+let rings = null;
+function offsets() {
+  if (rings) return rings;
+  rings = [];
+  for (let dj = -REACH; dj <= REACH; dj++) for (let di = -REACH; di <= REACH; di++) if (di * di + dj * dj <= REACH * REACH) rings.push([di, dj, di * di + dj * dj]);
+  rings.sort((a, b) => a[2] - b[2]);
+  return rings;
+}
+const open = c => { const k = S.kind[c]; return k !== KIND.CHANNEL && k !== KIND.BUILDING && k !== KIND.ROOF; };
+function nearestStand(i, j) {
+  for (const lim of [WADE, DEEP])
+    for (const [di, dj] of offsets()) {
+      const ii = i + di, jj = j + dj;
+      if (ii < 1 || jj < 1 || ii >= S.NX - 1 || jj >= S.NY - 1) continue;
+      const c = jj * S.NX + ii;
+      if (open(c) && S.h[c] < lim) return { i: ii, j: jj, c };
+    }
+  return null;
+}
+
+// A pointed-at spot (world.aimAt) to the place you'd stand: { x, z, depth, state, from, why, aimDepth, dist, name }.
+function resolve(hit) {
+  if (!hit) return null;
+  const c = hit.j * S.NX + hit.i, d = Math.max(0, S.h[c]);
+  const why = S.kind[c] === KIND.CHANNEL ? "river" : !open(c) ? "building" : d >= DEEP ? "deep" : null;
+  if (!why) return { x: hit.x, z: hit.z, depth: d, state: d >= WADE ? "wade" : "ok", from: null, why: null };
+  const n = nearestStand(hit.i, hit.j);
+  if (!n) return { x: hit.x, z: hit.z, depth: d, state: "wade", from: null, why: "swim" };
+  const x = cellX(n.i), z = cellZ(n.j), dn = Math.max(0, S.h[n.c]);
+  return { x, z, depth: dn, state: dn >= WADE ? "wade" : "ok", from: { x: hit.x, z: hit.z, y: hit.y }, why,
+    aimDepth: d, dist: Math.hypot(x - hit.x, z - hit.z), name: hit.house?.name || null };
+}
+
+function spotWords(s) {
+  const here = s.depth < 0.02 ? "dry" : `${word(s.depth).toLowerCase()} (${s.depth.toFixed(2)} m)`;
+  const street = S.scene === "cbd" ? streetNear(s.x, s.z, 30) : null;
+  const m = `${Math.max(5, Math.round(s.dist / 5) * 5)} m away`;
+  switch (s.why) {
+    case "building": return `<b>Inside ${s.name || "a building"}</b><span>You'll stand at its door, ${here}.</span>`;
+    case "river": return `<b>That's the river</b><span>You'll stand on the bank ${m}, ${here}.</span>`;
+    case "deep": return `<b>${s.aimDepth.toFixed(2)} m deep there: ${word(s.aimDepth).toLowerCase()}</b><span>You'll stand ${m}, ${here}.</span>`;
+    case "swim": return `<b>Deep water all around</b><span>You'll be swimming.</span>`;
+    default: return `<b>${here[0].toUpperCase() + here.slice(1)}</b>${street ? `<span>${street}</span>` : ""}`;
+  }
+}
+
+let aimEv = null, touchHit = null, spot = null, spotKey = "", tipClock = 0;
+const proj = new THREE.Vector3();
+function showSpot(s, touch) {
+  spot = s;
+  world.showStand(s && { x: s.x, z: s.z, state: s.state, from: s.from });
+  const tip = $("standTip");
+  tip.hidden = !s;
+  if (!s) return;
+  const key = `${s.x.toFixed(1)}|${s.z.toFixed(1)}|${s.depth.toFixed(2)}|${touch}`;
+  if (key !== spotKey) {
+    spotKey = key;
+    $("standWhat").innerHTML = spotWords(s);
+    $("standGo").hidden = !touch;
+    $("standHow").hidden = touch;
+  }
+  placeTip();
+}
+// Beside the figure on screen, kept inside the window.
+function placeTip() {
+  const tip = $("standTip");
+  if (!spot || tip.hidden) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  proj.set(spot.x, groundAt(spot.x, spot.z), spot.z).project(camera);
+  const x = r.left + (proj.x + 1) / 2 * r.width, y = r.top + (1 - proj.y) / 2 * r.height, w = tip.offsetWidth, h = tip.offsetHeight;
+  let left = x + 22, top = y - h - 10;
+  if (left + w > innerWidth - 8) left = x - w - 22;
+  tip.style.left = `${Math.max(8, left)}px`;
+  tip.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, top))}px`;
+}
+
 function setPlacing(on) {
   placing = on;
   document.body.classList.toggle("placing", on);
   $("walkBtn").setAttribute("aria-pressed", String(on));
-  $("hint").textContent = on ? "Click the map where you want to stand" : "Drag to orbit, scroll to zoom, tap a spot to see the water there";
+  $("hint").textContent = on ? (coarse.matches ? "Tap where you want to stand" : "Point to where you want to stand, then click") : MAP_HINT;
+  if (!walker.active) view.tilt = !on;               // the miniature blur would smear the figure at the screen's edges
+  if (!on) { aimEv = touchHit = null; showSpot(null); }
 }
 
+// Which way to face on arrival: the map view's heading, unless a wall stands close in front; then the open
+// direction nearest it (the free run along each of 24 headings, up to 40 m, weighed against the turn).
+function openYaw(x, z) {
+  const d = new THREE.Vector3(); camera.getWorldDirection(d);
+  const want = Math.atan2(-d.x, -d.z);
+  const free = yaw => {
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    for (let r = 2; r <= 40; r += 2) {
+      const i = Math.round(gridI(x + fx * r)), j = Math.round(gridJ(z + fz * r));
+      if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return r;
+      const k = S.kind[j * S.NX + i];
+      if (k === KIND.BUILDING || k === KIND.ROOF) return r;
+    }
+    return 40;
+  };
+  if (free(want) >= 30) return want;
+  let best = want, score = -Infinity;
+  for (let n = 0; n < 24; n++) {
+    const yaw = want + (n * Math.PI) / 12, sc = free(yaw) / 40 + 0.5 * Math.cos(yaw - want);
+    if (sc > score) { score = sc; best = yaw; }
+  }
+  return best;
+}
+
+// ---------- the time bar ----------
+let timeClock = 0;
+function drawTime() {
+  const r = sim.recording;
+  $("wClk").textContent = $("clk").textContent;
+  $("wClkL").textContent = $("clkL").textContent;
+  const play = $("wPlay");
+  play.classList.toggle("paused", !app.playing);
+  play.setAttribute("aria-label", app.playing ? "Pause" : sim.atEnd ? "Play again" : "Play");
+  $("wPeak").hidden = $("wSpeed").hidden = $("wBar").hidden = !r;
+  for (const b of $("wSpeed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.w === app.walkSpeed));
+  $("wSound").setAttribute("aria-pressed", String(soundOn()));
+  if (!r) return;
+  $("wFill").style.width = `${(100 * sim.playTime / r.duration).toFixed(2)}%`;
+  $("wPk").style.left = `${(100 * r.header.peak / r.duration).toFixed(2)}%`;
+}
+
+// ---------- entering and leaving ----------
 function setVexSlider(v) {
   if (W.vex === v) return;
   $("vex").value = v; $("vex").dispatchEvent(new Event("input"));
 }
 
-function start(x, z, yaw) {
+// fly: swoop down from the map view (false cuts to eye height); while already walking, jump there.
+function start(x, z, yaw, fly = true) {
   setPlacing(false);
+  if (walker.active) { teleport(x, z); return; }
+  stopFlights();                                     // a landing or a flight to a place gives way
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale
   document.querySelector('#tools [data-t="look"]').click();
-  wasFolded = $("panel").classList.contains("folded");
-  setFold(true);
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
-  enterWalk(x, z, yaw);
+  enterWalk(x, z, yaw ?? openYaw(x, z), fly);
   uWalk.value = 1; world.setRoofFlags(false);
-  paintMini(); lastText = "";
+  paintMini(); lastText = ""; drawTime();
+  walkSound(true);                                   // the click that brought you here lets the browser play sound
 }
 
 function stop(restoreVex = true) {
-  exitWalk();
+  exitWalk(restoreVex);                              // a rebuild cuts straight out
   uWalk.value = 0; world.setRoofFlags(true);
   document.body.classList.remove("walking");
   $("walkUi").hidden = true;
-  setFold(wasFolded);
   if (restoreVex) setVexSlider(wasVex);
+  walkSound(false);
 }
 
 export function initWalkHud() {
@@ -153,18 +287,40 @@ export function initWalkHud() {
     if (walker.active) { dragging = { x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch {} }
   });
   cv.addEventListener("pointermove", e => {
+    if (placing && e.pointerType === "mouse") {
+      if (e.buttons) { aimEv = null; showSpot(null); } else aimEv = { clientX: e.clientX, clientY: e.clientY };
+    }
     if (!dragging) return;
     look(e.clientX - dragging.x, e.clientY - dragging.y);
     dragging = { x: e.clientX, y: e.clientY };
   });
+  cv.addEventListener("pointerleave", () => { if (placing && aimEv) { aimEv = null; showSpot(null); } });
   cv.addEventListener("pointerup", e => {
     dragging = null;
     if (placing && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
-      const p = world.pointAtPointer(e);
-      if (p) start(p.x, p.z);
+      const hit = world.aimAt(e), s = resolve(hit);
+      if (s && e.pointerType === "mouse") start(s.x, s.z);
+      else { touchHit = hit; showSpot(s, true); }    // touch: show where you'd stand, then "Stand here"
     }
     down = null;
   });
+  $("standGo").addEventListener("click", () => { if (spot) start(spot.x, spot.z); });
+
+  // The time bar.
+  $("wPlay").addEventListener("click", () => { togglePlay(); drawTime(); });
+  $("wPeak").addEventListener("click", async () => {
+    const r = sim.recording; if (!r) return;
+    await sim.seek(r.header.peak); setPlaying(false); readouts(); drawTime();
+  });
+  $("wSpeed").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { app.walkSpeed = +b.dataset.w; drawTime(); } });
+  $("wSound").addEventListener("click", () => { toggleSound(); drawTime(); });
+  $("wBar").addEventListener("click", async e => {
+    const r = sim.recording; if (!r) return;
+    const b = e.currentTarget.getBoundingClientRect();
+    await sim.seek(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * r.duration);
+    readouts(); drawTime();
+  });
+  new ResizeObserver(() => document.documentElement.style.setProperty("--wt-h", $("walkTime").offsetHeight + "px")).observe($("walkTime"));
 
   $("mini").addEventListener("click", e => {
     const b = e.currentTarget.getBoundingClientRect();
@@ -191,8 +347,15 @@ export function initWalkHud() {
 
 // Once a frame.
 export function updateWalkHud(dt) {
+  updateSwoop(dt);
+  if (placing) {
+    if (aimEv) showSpot(resolve(world.aimAt(aimEv)), false);
+    else if (touchHit && (tipClock += dt) > 0.25) { tipClock = 0; showSpot(resolve(touchHit), true); }   // the water moves on
+    world.updateStand(); placeTip();
+  }
   if (!walker.active) return;
   updateWalk(dt);
+  if ((timeClock += dt) > 0.2) { timeClock = 0; drawTime(); }
   updateGauge();
   miniClock += dt;
   if (miniClock > 0.5) { miniClock = 0; paintMini(); }

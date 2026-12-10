@@ -2,7 +2,7 @@
 
 A browser flood simulator. A real 2D shallow-water model (one depth and flow per 5 m square, averaged top to bottom, as most city flood models work) runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Play back the February 2022, January 2011 or January 1974 flood in one to ten minutes, following the river as it was recorded, and score the result live against Brisbane City Council's maps of where those floods reached. Or switch to the live model and raise the river yourself.
 
-Build a levee, move the depth probe, or press the walk button and click the map to stand in the street at eye height. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
+Build a levee, move the depth probe, or press the walk button to stand in the street at eye height: a figure shows where you'll land and what's there (a click on a building or the river puts you at the nearest door or bank), and the camera swoops down to street level. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. A time bar keeps play, the clock and "Jump to the peak" at hand, and sound comes on with your steps and the water around you. One click away is a made-up sample suburb with rain, a creek and a guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
 
 A first visit asks how you'd like to look. **Just show me the floods** opens a simple view for people who came to see where Brisbane floods: three big buttons for 2022, 2011 and 1974, Play and "Jump to the peak", the timeline, Council's mapped extent as one switch, two plain sentences about the moment on screen (the river's height, how many buildings have water at the door), and a short card on getting around with a mouse or a touch screen, with labels on the walk and reset-view buttons. **Explore the model** is the full panel described here. The choice is remembered, and Settings switches between them at any time without reloading. While the city loads, a single bar names each step and the camera turns high over the river; when the first flood is ready it glides down over South Brisbane, and the simple view opens a few hours before the peak, with water already in the streets. Tap any spot or building to see the water there in plain words (ankle, knee, waist deep), the deepest it got, its ground against the river, and whether Council mapped it under water in 2022, 2011 and 1974; or use **Find a place** to fly to a street, park or suburb. The map is labelled with suburbs, parks and street names from OpenStreetMap.
 
@@ -133,10 +133,11 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/ui/timeline.js` | The playback timeline under the clock |
 | `src/ui/labels.js` | Landmark labels on the CBD |
 | `src/ui/hud.js` | Map furniture: about drawer, zoom, compass, folding panel, drop a file anywhere |
-| `src/camera/walk.js` | Walk mode: first-person movement, wading, swimming, wall collision |
-| `src/ui/walkhud.js` | Walk mode furniture: depth and hazard gauge, mini-map, touch stick |
+| `src/camera/walk.js` | Walk mode: the swoop down and up, first-person movement, wading, swimming, wall collision |
+| `src/ui/walkhud.js` | Walk mode furniture: picking a spot, depth and hazard gauge, time bar, mini-map, touch stick |
+| `src/world/stand.js` | The figure showing where you'll stand while picking a spot |
 | `src/camera/tour.js`, `src/ui/tour.js` | The guided tour of the sample suburb |
-| `src/audio/sound.js` | Procedural rain and running-water sound, driven by the model (off until you turn it on) |
+| `src/audio/sound.js` | Procedural rain, running-water and footstep sound, driven by the model (off until you turn it on or start walking) |
 | `src/ui/settings.js` | Settings: quality, tilt-shift, sound |
 | `src/main.js` | Startup and the frame loop |
 | `tools/cbd/` | Fetching and building the CBD tile, and recording its floods |
