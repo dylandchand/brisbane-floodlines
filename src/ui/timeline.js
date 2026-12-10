@@ -2,7 +2,8 @@
 // what has played so far, the peak, midnights, and the playhead; with milestones.json, a magenta line for the
 // buildings with water at the door and a ring at each milestone (tools/cbd/milestones.mjs), and a line under it
 // naming the next one (or the last, once all have passed) that jumps there. Click or drag to jump (a click
-// beside a milestone lands on it); arrow keys step ten minutes (Shift: an hour), Home and End go to the ends.
+// beside a milestone lands on it); hovering shows the moment, river and buildings wet under the pointer; arrow
+// keys step ten minutes (Shift: an hour), Home and End go to the ends.
 import { sim } from "../sim/client.js";
 import { app, setPlaying } from "./panels.js";
 
@@ -20,24 +21,45 @@ export function milestonesFor(r) {
 }
 const sentence = m => `${m.label}${m.detail ? `: ${m.detail}` : ""}`;
 
-let box, cv, drawn = "", dragging = false, nextMark = null, nextKey = "";
+let box, cv, tip, drawn = "", dragging = false, nextMark = null, nextKey = "", hoverX = -1;
+
+// The readout over the timeline at time t (and x px along it): the moment, the river at the gauge and the
+// buildings with water at the door then, or the milestone when the pointer is on one.
+function showTip(r, t, x, mark) {
+  const ms = milestonesFor(r), k = Math.min(r.header.frames - 1, Math.round(t / r.header.step));
+  const wet = ms ? ` · ${ms.wet[Math.min(ms.wet.length - 1, k)]} buildings wet` : "";
+  tip.innerHTML = mark ? `<b>${short(r, mark.t)}</b> · ${mark.label}` : `<b>${short(r, t)}</b> · river ${r.header.stage[k].toFixed(2)} m${wet}`;
+  tip.hidden = false;
+  const w = box.clientWidth, half = tip.offsetWidth / 2;
+  tip.style.left = `${Math.max(half, Math.min(w - half, x))}px`;
+}
 
 // Seek, then refresh the Play button ("Play again" only at the end).
 const jump = t => sim.seek(t).then(() => setPlaying(app.playing));
 
 export function initTimeline() {
-  box = $("timeline"); cv = $("tlCanvas");
+  box = $("timeline"); cv = $("tlCanvas"); tip = $("tlTip");
   const at = e => {
     const b = cv.getBoundingClientRect(), r = sim.recording;
     if (!r) return 0;
     const f = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)), near = milestonesFor(r)?.marks.find(m => Math.abs(m.t / r.duration - f) * b.width < 6);
     return near && !dragging ? near.t : f * r.duration;
   };
-  cv.addEventListener("pointerdown", e => { if (!sim.recording) return; jump(at(e)); dragging = true; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointerdown", e => { if (!sim.recording) return; jump(at(e)); dragging = true; cv.setPointerCapture(e.pointerId); hover(e); });
   $("tlNext").addEventListener("click", () => { if (nextMark) jump(nextMark.t); });
-  cv.addEventListener("pointermove", e => { if (dragging) jump(at(e)); });
-  cv.addEventListener("pointerup", () => { dragging = false; });
-  cv.addEventListener("pointercancel", () => { dragging = false; });
+  const hover = e => {
+    const r = sim.recording; if (!r) return;
+    const b = cv.getBoundingClientRect(), x = e.clientX - b.left, t = at(e);
+    const mark = !dragging && milestonesFor(r)?.marks.find(m => m.t === t);
+    hoverX = x; drawn = "";
+    showTip(r, t, x, mark);
+  };
+  const leave = () => { tip.hidden = true; hoverX = -1; drawn = ""; };
+  cv.addEventListener("pointermove", e => { if (dragging) jump(at(e)); hover(e); });
+  cv.addEventListener("pointerenter", hover);
+  cv.addEventListener("pointerleave", () => { if (!dragging) leave(); });
+  cv.addEventListener("pointerup", e => { dragging = false; if (e.pointerType !== "mouse") leave(); });
+  cv.addEventListener("pointercancel", () => { dragging = false; leave(); });
   box.addEventListener("keydown", e => {
     const r = sim.recording; if (!r) return;
     const stepT = e.shiftKey ? 3600 : 600, t = sim.playTime;
@@ -55,7 +77,7 @@ export function updateTimeline() {
   if (!r) { drawn = ""; return; }
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w) return;
-  const t = sim.playTime, key = `${r.header.event}|${w}|${h}|${Math.round(t / r.duration * w * 2)}|${document.body.className}`;
+  const t = sim.playTime, key = `${r.header.event}|${w}|${h}|${Math.round(t / r.duration * w * 2)}|${document.body.className}|${hoverX}`;
   if (key === drawn) return;
   drawn = key;
   box.setAttribute("aria-valuemax", String(Math.round(r.duration / 60)));
@@ -107,6 +129,11 @@ export function updateTimeline() {
   x.fillStyle = ink; x.textAlign = pk > w - 60 ? "right" : "left";
   x.beginPath(); x.arc(pk, Y(r.header.peakLevel), 2.5, 0, 7); x.fill();
   x.globalAlpha = 0.8; x.fillText(`peak ${r.header.peakLevel.toFixed(2)} m`, pk + (pk > w - 60 ? -5 : 5), Math.max(top + 9, Y(r.header.peakLevel) + 4));
+  // Where a click would land: a faint line under the pointer.
+  if (hoverX >= 0 && !dragging) {
+    x.globalAlpha = 0.45; x.strokeStyle = ink; x.lineWidth = 1; x.setLineDash([2, 2]);
+    x.beginPath(); x.moveTo(hoverX, top - 3); x.lineTo(hoverX, bot); x.stroke(); x.setLineDash([]);
+  }
   // Playhead.
   x.globalAlpha = 1; x.strokeStyle = "#d6127e"; x.lineWidth = 2;
   x.beginPath(); x.moveTo(now, top - 3); x.lineTo(now, bot); x.stroke();

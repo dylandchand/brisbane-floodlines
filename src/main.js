@@ -17,7 +17,7 @@ import { initLabels, updateLabels } from "./ui/labels.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
-import { startLoading, stage, finishLoading } from "./ui/loader.js";
+import { startLoading, stage, finishLoading, loading } from "./ui/loader.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
@@ -76,7 +76,8 @@ function frame(now) {
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
   if (app.playing && !app.hold && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card and while the camera lands
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
-  setClock(settings.clock && S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // the sun of that hour
+  // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).
+  setClock(settings.clock && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
   updateTimeline();
   updateMode();
   updateShare();

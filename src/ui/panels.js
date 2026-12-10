@@ -1,6 +1,7 @@
 // Model controls and readouts: presets, sliders, playback, tools, probe and sparkline, loading terrain.
 // The map furniture around them (drawer, sheet, zoom, compass, file drop) lives in hud.js.
 // Model edits go through the worker client (sim); drawing goes through the world facade.
+import { sunPosition } from "../render/solar.js";
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay } from "../sim/terrain.js";
@@ -36,7 +37,21 @@ export const app = {
 
 // Where a recording opens: its start, or (the simple view) a little before the peak, with water already in the
 // streets and the peak soon to come.
-export const leadIn = r => (app.lead ? Math.max(0, r.header.peak - app.lead * r.duration / app.len) : 0);
+// The opening moment: the simple view aims app.lead seconds of playback before the peak, the full view at the
+// start. A flood seen first at night reads poorly, so if that moment is after dark (sun under 20°), it moves to
+// the nearest moment in daylight, before the peak if there is one (2011 peaked before dawn: the evening before).
+const DAYLIGHT = 20 * Math.PI / 180;
+export function leadIn(r) {
+  const want = app.lead ? Math.max(0, r.header.peak - app.lead * r.duration / app.len) : 0;
+  const day = t => sunPosition(r.header.clock0 + t * 1000).alt > DAYLIGHT;
+  if (day(want)) return want;
+  let best = want, cost = Infinity;
+  for (let t = 0; t <= r.duration; t += 600) {
+    const c = Math.abs(t - want) + (t > r.header.peak ? 1e7 : 0);
+    if (c < cost && day(t)) { best = t; cost = c; }
+  }
+  return best;
+}
 // The first load is over (or has failed over to something else): drop the loading card, let the camera land.
 function loaded() { finishLoading(); arrivalReady(); }
 
@@ -177,7 +192,11 @@ async function applyRecord(from = 0) {
         const at = from ? null : takeSharedTime(r);   // a shared link opens paused at its moment
         await sim.play(r, from || (at ?? leadIn(r)));
         if ($("status").textContent.startsWith("Loading")) status(cleared ? "Levees cleared: the recording was made without them." : "");
-        setPlaying(at === null);
+        // The first load opens paused, so the visitor starts the flood (the Play button pulses once the camera
+        // has landed); a shared link opens paused at its moment; later picks play.
+        const first = loading();
+        setPlaying(at === null && !first);
+        if (first && at === null) document.body.classList.add("cue");
       } catch (err) {
         if (app.replayYear !== want) return;
         status(`Couldn't load the recording (${err.message}); running the live model.`);
@@ -273,7 +292,7 @@ export async function playEvent(year) {
   if (k !== app.preset || app.handoff || (!sim.recording && app.replayYear !== year)) setPreset(k);
   return true;
 }
-export function setPlaying(on) { app.playing = on; $("play").textContent = on ? "Pause" : sim.atEnd ? "Play again" : "Play"; }
+export function setPlaying(on) { app.playing = on; if (on) document.body.classList.remove("cue"); $("play").textContent = on ? "Pause" : sim.atEnd ? "Play again" : "Play"; }
 export function setSpeed(s) {
   liveSpeed = s;
   if (!sim.recording) app.speed = s;

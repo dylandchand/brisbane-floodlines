@@ -53,13 +53,12 @@ export function framePose() {
     for (const h of S.houses) { x += cellX(h.i); z += cellZ(h.j); }
     target = new THREE.Vector3(x / S.houses.length - 40, 4 * W.vex, z / S.houses.length);
   } else if (S.scene === "cbd") {
-    // From over South Bank, looking north-east across South Brisbane (where the river first spreads) and the
-    // river to the CBD's towers. A view from the north-east looked down into the towers, which hid the streets.
-    // The low sun (north-west) still rakes across the scene from the left.
-    // On a phone the bottom sheet covers the lower part of the view, so aim nearer the camera, which lifts
-    // South Brisbane into the part left above the sheet, and stand back a little for the narrow frame.
-    const phone = innerWidth <= 720, az = -0.52;   // radians
-    const t = phone ? new THREE.Vector3(-680, 15, 500) : new THREE.Vector3(-540, 15, 270), dist = span * (phone ? 0.75 : 0.62), el = phone ? 0.66 : 0.63;
+    // The river and the city: from behind South Bank, looking north-east along the line from South Bank to the
+    // heart of the CBD, aimed at the river's edge below the towers, so South Bank sits along the bottom, the
+    // river crosses the middle and the city fills the top. The low sun (north-west) rakes from the left.
+    // On a phone the bottom sheet covers the lower part of the view, so aim nearer the camera and stand back.
+    const phone = innerWidth <= 720, az = -0.74;   // radians
+    const t = phone ? new THREE.Vector3(-380, 15, 280) : new THREE.Vector3(-60, 15, -40), dist = span * (phone ? 1.0 : 0.88), el = phone ? 0.6 : 0.6;
     return { pos: new THREE.Vector3(t.x + Math.sin(az) * Math.cos(el) * dist, t.y + Math.sin(el) * dist, t.z + Math.cos(az) * Math.cos(el) * dist), target: t };
   } else {
     let lo = Infinity, hi = -Infinity;

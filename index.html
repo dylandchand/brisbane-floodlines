@@ -40,7 +40,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
       </button>
     </div>
-    <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Playback time" aria-valuemin="0" hidden><canvas id="tlCanvas" aria-hidden="true"></canvas></div>
+    <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Playback time" aria-valuemin="0" hidden><canvas id="tlCanvas" aria-hidden="true"></canvas><div class="tltip" id="tlTip" aria-hidden="true" hidden></div></div>
     <button class="tlnext" id="tlNext" hidden></button>
     <div class="s-play simple-only">
       <button class="btn main" id="sPlay"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg><span id="sPlayT">Pause</span></button>
@@ -429,7 +429,7 @@
         <li>The stormwater network is Council's records, gaps and all. Only about 3 in 10 pipe levels are recorded; the rest are filled in along the network or set at the usual cover below the ground. 155 street drains with no mapped pipe are joined to the nearest pit by an assumed 225 mm pipe, and some 300 private and roof drains are left out. Groups of pipes that never reach the river, or run off the tile, only store water.</li>
         <li>Street drains are taken as half blocked (grates) and a fifth blocked (kerb openings), the usual design allowances; on the day it may have been better or worse. Manholes are sealed, though real lids can lift. Which outlets carry the Margaret Street valves is a guess from Council's map, which shows only the area, and the valves are either shut or open: they never leak or jam.</li>
         <li>No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.</li>
-        <li>Buildings are solid walls drawn from OpenStreetMap footprints on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 heights are guesses (no height or storey count was tagged). Windows are painted on. Bridge deck heights are estimated, because OpenStreetMap doesn't record them, and water passes under every bridge.</li>
+        <li>Buildings are solid walls drawn from OpenStreetMap footprints on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 heights are guesses (no height or storey count was tagged). Windows are painted on. Bridge deck heights are estimated, because OpenStreetMap doesn't record them: bridges across the river clear the highest tide by the heights Maritime Safety Queensland publishes for shipping, and the rest are guessed from the ground. Water passes under every bridge.</li>
         <li>The river bed is made up, because LiDAR doesn't see through water: a 1 in 6 bank down to 9.8 m. With the river held at a level, its depth barely matters.</li>
         <li>The scores compare extent only, not depth or timing. Council's maps are reconstructions with errors of their own.</li>
         <li>The sample suburb is made up: a Brisbane-style river bend, not a real place. Every edge cell is held at the river level, so low ground running off the tile fills from the edge. A bare-earth DEM you drop in has no houses at all.</li>

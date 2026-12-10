@@ -1,8 +1,11 @@
 // CBD bridges and viaducts from OpenStreetMap (bridge=yes ways: road, rail, foot), drawn as decks on piers.
 // OSM gives a bridge's line and class, not its height, so heights are estimated: ways that share end points
 // are chained into one structure, its free ends sit on the ground (the abutments), and in between the deck
-// rises at no more than 8% to clear the ground by a fixed margin (more over the river, 30 m for the Story
-// Bridge). The flow model ignores decks: water passes under every bridge.
+// rises at no more than 8% to clear the ground by a fixed margin. Over the river, heights are measured from the
+// highest tide, never from the bed (the tile's bed is a made-up channel 9.8 m deep, and a clearance over it put
+// the Captain Cook Bridge under the 2022 flood): a deck that crosses to the other bank keeps the published
+// clearance of its navigation span; one that runs along the river (the Riverside Expressway, riverwalks) clears
+// the tide like land. The flow model ignores decks: water passes under every bridge.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
@@ -10,8 +13,20 @@ import { W, groundCell } from "./layout.js";
 import { city } from "./city.js";
 
 const SLOPE = 0.08, THICK = 1.4, PIER_EVERY = 38;
-const CLEAR = { road: [6.5, 10], rail: [6.5, 10], foot: [4, 9] };   // [over land, over the river], m
-const TALL = { "Bradfield Highway": 30 };                            // the Story Bridge deck
+const CLEAR = { road: 6.5, rail: 6.5, foot: 4 };                    // over land (and along the river, over the tide), m
+// Highest astronomical tide at the City, m AHD: about 2.7 m above LAT at the Port Office gauge, whose LAT is
+// 1.254 m below AHD (see the 1974 gauge record). Approximate; the figures it bases are clearances above HAT.
+const HAT = 1.5;
+// Air draft above HAT under each bridge's navigation span: Maritime Safety Queensland, Port Procedures and
+// Information for Shipping (Brisbane), Table 23, August 2023; Neville Bonner from the 2018 edition; Kangaroo
+// Point's final 12.7 m from Council. Keyed by any name on the chained ways (OSM names the roads on the two big
+// road bridges). Unnamed crossings take the lowest listed in the reach, 11.4 m (Victoria and Merivale: 11.4,
+// 11.5).
+const AIR = { "Bradfield Highway": 30, "Pacific Motorway": 12.7, "Goodwill Bridge": 13.25, "William Jolly Bridge": 12,
+  "Kurilpa Bridge": 11.4, "Neville Bonner Bridge": 11.8, "Kangaroo Point Bridge": 12.7, "Victoria Bridge": 11.4 };
+const AIR_DEFAULT = 11.4;
+// Walkways along the bank sit just above it: a boardwalk 0.6 m over the ground, 1.2 m over the tide offshore.
+const LOW = /boardwalk|riverwalk|mangrove walk/i;
 const TOP = { road: new THREE.Color("#55585c"), rail: new THREE.Color("#6d655b"), foot: new THREE.Color("#a59e8e") };
 const SIDE = new THREE.Color("#bdb7aa"), UNDER = new THREE.Color("#8d887e"), PIER = new THREE.Color("#b3ad9f");
 // OSM names the roads on the two big road bridges, not the bridges themselves.
@@ -21,6 +36,24 @@ export const bridgeLabels = [];                  // { name, x, y, z } in world s
 // Cells where a deck runs 0.3–4.5 m above the ground: a ramp you would walk into, not under. Walk mode's facing
 // treats them as walls (ui/walkhud.js). Null on the sample.
 export let rampCells = null;
+// Per structure over the river: its names, whether it crosses, and the lowest underside over water (m AHD).
+export const bridgeAudit = [];
+
+// Land cells labelled by bank (4-connected, not through the river): 0 for river, 1, 2 … for each landmass.
+function banks() {
+  const { NX, NY } = S, lab = new Int32Array(NX * NY), q = new Int32Array(NX * NY);
+  let id = 0;
+  for (let s0 = 0; s0 < NX * NY; s0++) {
+    if (lab[s0] || S.kind[s0] === KIND.CHANNEL) continue;
+    lab[s0] = ++id; let h = 0, t = 0; q[t++] = s0;
+    while (h < t) {
+      const c = q[h++], i = c % NX;
+      for (const n of [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, c - NX, c + NX])
+        if (n >= 0 && n < NX * NY && !lab[n] && S.kind[n] !== KIND.CHANNEL) { lab[n] = id; q[t++] = n; }
+    }
+  }
+  return lab;
+}
 
 export function buildBridges(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
@@ -34,12 +67,17 @@ export function buildBridges(scene) {
   };
   const ground = (x, y) => groundCell(cellOf(x, y));
   const river = (x, y) => S.kind[cellOf(x, y)] === KIND.CHANNEL;
+  const bank = banks();
+  bridgeAudit.length = 0;
 
   const parts = [], decks = [], hx = (S.NX - 1) / 2 * S.DX, hz = (S.NY - 1) / 2 * S.DX;
   bridgeLabels.length = 0;
+  // Pass 1: each chain densified to ~5 m (so the river is seen), with its ground, which points lie off the tile
+  // or over the river, and its runs over the river with the bank before and after (−1 off the tile).
+  const bankAt = (x, y, off) => off ? -1 : bank[cellOf(x, y)];
+  const all = [];
   for (const chain of chains(features.bridges)) {
     const pts = chain.pts, n = pts.length / 2;
-    // Arc length, ground and required deck height at each vertex (densified to ~5 m so the river is seen).
     const xs = [], ys = [], s = [];
     for (let k = 0; k < n; k++) {
       const x = pts[k * 2], y = pts[k * 2 + 1];
@@ -50,17 +88,63 @@ export function buildBridges(scene) {
     }
     const N = xs.length, len = s[N - 1];
     if (len < 8) continue;
-    const g = xs.map((x, k) => ground(x, ys[k]));
-    const [land, wet] = CLEAR[chain.kind], tall = TALL[chain.name];
-    const need = g.map((v, k) => v + (river(xs[k], ys[k]) ? tall ?? wet : land));
-    const a0 = chain.free0 ? g[0] : need[0], a1 = chain.free1 ? g[N - 1] : need[N - 1];
+    const off = xs.map((x, k) => Math.abs(x - ox) > hx + S.DX / 2 || Math.abs(ys[k] - oz) > hz + S.DX / 2);
+    const g = xs.map((x, k) => ground(x, ys[k])), wet = xs.map((x, k) => !off[k] && river(x, ys[k]));
+    const runs = [];
+    for (let k = 0; k < N;) {
+      if (!wet[k]) { k++; continue; }
+      let e = k; while (e < N && wet[e]) e++;
+      // Before and after the run: a bank, the river (0: the chain itself starts or ends over water, a pontoon),
+      // or −1 off the tile.
+      runs.push({ k, e, a: k > 0 ? bankAt(xs[k - 1], ys[k - 1], off[k - 1]) : 0, b: e < N ? bankAt(xs[e], ys[e], off[e]) : 0 });
+      k = e;
+    }
+    const air = [...chain.names].map(nm => AIR[nm]).find(v => v !== undefined);
+    // A crossing: land on different banks before and after. A run cut by the tile edge crosses only if the
+    // structure is a known bridge (named in AIR) or runs beside one (pass 2).
+    for (const r of runs) r.cross = r.a > 0 && r.b > 0 && r.a !== r.b ? 1 : (r.a < 0 || r.b < 0) && r.e - r.k > 8 ? (air !== undefined ? 1 : -1) : 0;
+    all.push({ chain, xs, ys, s, N, len, off, g, wet, runs, air });
+  }
+  // Pass 2: an unnamed run cut by the edge (the Story Bridge's footways, a second carriageway) takes the
+  // clearance of a named crossing within 30 m of its middle, else counts as running along the river.
+  for (const c of all) for (const r of c.runs) {
+    if (r.cross !== -1) continue;
+    const m = (r.k + r.e) >> 1, mx = c.xs[m], my = c.ys[m];
+    const twin = all.find(o => o.air !== undefined && o.runs.some(q => q.cross === 1) && o.xs.some((x, k) => (x - mx) ** 2 + (o.ys[k] - my) ** 2 < 900));
+    r.cross = twin ? 1 : 0;
+    if (twin) c.air = twin.air;
+  }
+  // Pass 3: deck heights. Over a crossing the underside clears the tide by the published air draft across the
+  // middle half of the river (the navigation span; all of a run cut by the edge, whose middle is unknown); over
+  // other river the deck clears the tide as it would land; off the tile nothing is required. A free end lands
+  // on the ground (on a tidal flat, no lower than the tide); an end off the tile is not an end.
+  for (const { chain, xs, ys, s, N, len, off, g, wet, runs, air: a } of all) {
+    const low = [...chain.names].some(nm => LOW.test(nm)), land = low ? 0.6 : CLEAR[chain.kind], air = a ?? AIR_DEFAULT;
+    const ge = g.map((v, k) => wet[k] ? Math.max(v, HAT) : v);
+    const need = g.map((v, k) => off[k] ? -Infinity : wet[k] ? HAT + (low ? 1.2 : land) : v + land);
+    const cross = new Uint8Array(N);
+    for (const r of runs) {
+      if (r.cross !== 1) continue;
+      const cut = r.a < 0 || r.b < 0, s0 = s[r.k], s1 = s[r.e - 1], q0 = s0 + (s1 - s0) * 0.25, q1 = s1 - (s1 - s0) * 0.25;
+      for (let k = r.k; k < r.e; k++) { cross[k] = 1; if (cut || (s[k] >= q0 && s[k] <= q1)) need[k] = HAT + air + THICK; }
+    }
+    const firstIn = off.indexOf(false), lastIn = off.lastIndexOf(false);
+    if (firstIn < 0) continue;
+    const free0 = chain.free0 && !off[0], free1 = chain.free1 && !off[N - 1];
+    const a0 = free0 ? ge[0] : Math.max(ge[firstIn], need[firstIn]), a1 = free1 ? ge[N - 1] : Math.max(ge[lastIn], need[lastIn]);
     const deck = new Float64Array(N);
     for (let k = 0; k < N; k++) {
       let d = a0 + (a1 - a0) * s[k] / len;
       for (let q = 0; q < N; q++) d = Math.max(d, need[q] - SLOPE * Math.abs(s[k] - s[q]));
-      if (chain.free0) d = Math.min(d, a0 + SLOPE * s[k]);
-      if (chain.free1) d = Math.min(d, a1 + SLOPE * (len - s[k]));
+      if (free0) d = Math.min(d, a0 + SLOPE * s[k]);
+      if (free1) d = Math.min(d, a1 + SLOPE * (len - s[k]));
       deck[k] = d;
+    }
+    if (wet.some(Boolean)) {
+      let lo = Infinity, span = -Infinity;
+      for (let k = 0; k < N; k++) if (wet[k]) { lo = Math.min(lo, deck[k] - THICK); if (cross[k]) span = Math.max(span, deck[k] - THICK); }
+      bridgeAudit.push({ names: [...chain.names].join(" / ") || "(unnamed " + chain.kind + ")", crosses: cross.some(Boolean),
+        span: span > -Infinity ? +span.toFixed(2) : null, lowest: +lo.toFixed(2), air: cross.some(Boolean) ? air : null });
     }
     for (let k = 0; k < N; k++) {
       const up = deck[k] - g[k];
@@ -144,19 +228,20 @@ function chains(ways) {
     if (used[i]) continue;
     used[i] = 1;
     let pts = ways[i].pts.slice(), head = info[i].a, tail = info[i].b;
+    const names = new Set(ways[i].name ? [ways[i].name] : []);
     // Grow forward from the tail, then backward from the head; reverse ways as needed.
     for (let j; (j = nextAt(tail, i)) !== undefined;) {
-      used[j] = 1;
+      used[j] = 1; if (ways[j].name) names.add(ways[j].name);
       const p = info[j].a === tail ? ways[j].pts : reverse(ways[j].pts);
       pts = pts.concat(p.slice(2)); tail = info[j].a === tail ? info[j].b : info[j].a;
     }
     for (let j; (j = nextAt(head, i)) !== undefined;) {
-      used[j] = 1;
+      used[j] = 1; if (ways[j].name) names.add(ways[j].name);
       const p = info[j].b === head ? ways[j].pts : reverse(ways[j].pts);
       pts = p.slice(0, -2).concat(pts); head = info[j].b === head ? info[j].a : info[j].b;
     }
     const free = k => (ends.get(k) || []).length < 2;
-    out.push({ pts, kind: ways[i].kind, w: ways[i].w, name: ways[i].name, free0: free(head), free1: free(tail) });
+    out.push({ pts, kind: ways[i].kind, w: ways[i].w, name: ways[i].name, names, free0: free(head), free1: free(tail) });
   }
   return out;
 }

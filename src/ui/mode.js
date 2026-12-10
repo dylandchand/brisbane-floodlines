@@ -83,7 +83,7 @@ async function choose(m) {
   if (!ready) { chosen = m; simple = m === "simple"; app.lead = simple ? LEAD : 0; document.body.classList.toggle("simple", simple); return; }
   app.hold = false;
   await setMode(m);
-  if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(true); }    // from the opening moment, now they're watching
+  if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(false); document.body.classList.add("cue"); }   // paused at the opening moment: they press Play
   if (simple) helpLater = true;
 }
 

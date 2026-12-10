@@ -80,7 +80,15 @@ button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-line
 .sw{width:10px;height:10px;border-radius:2px;flex:none}
 .score .hit{background:#2161a8}.score .above{background:#c2ab7c}.score .cut{background:#7d7464}.score .reach{background:#b6c3c7}
 .dotk.ext{border-radius:2px;background:#c9c4b6;box-shadow:inset 0 0 0 2px #13242e}
-.timeline{margin:-2px 0 2px;border-radius:6px}
+.timeline{margin:-2px 0 2px;border-radius:6px;position:relative}
+/* Hovering or dragging the timeline: the moment under the pointer, the river then and the buildings wet. */
+.tltip{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);padding:4px 8px 3px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:12px;line-height:1.3;white-space:nowrap;pointer-events:none;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.tltip b{font-weight:700}
+.tltip[hidden]{display:none}
+/* The first view opens paused: once the camera has landed, the Play buttons pulse until pressed. */
+@keyframes cue{0%{box-shadow:0 0 0 0 rgba(214,18,126,.55)}70%{box-shadow:0 0 0 10px rgba(214,18,126,0)}100%{box-shadow:0 0 0 0 rgba(214,18,126,0)}}
+body.cue:not(.arriving):not(.loading) #sPlay,body.cue:not(.arriving):not(.loading) #play{animation:cue 1.8s ease-out infinite}
+@media (prefers-reduced-motion:reduce){body.cue:not(.arriving):not(.loading) #sPlay,body.cue:not(.arriving):not(.loading) #play{animation:none;outline:2px solid #d6127e;outline-offset:2px}}
 .timeline:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .timeline canvas{width:100%;height:46px;display:block;cursor:pointer;touch-action:none}
 .tlnext{margin:-8px 0 0;padding:2px 0;border:0;background:none;text-align:left;font-size:12.5px;line-height:1.35;color:var(--mute);cursor:pointer}
