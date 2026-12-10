@@ -141,6 +141,10 @@ for (const a of areas(osm, t => (t["addr:housenumber"] && t["addr:street"]) || (
     addLabel(t, x, y);
   }
 }
+// A bare address that a named building also carries ("123 Eagle Street" beside "Riverside Centre, 123 Eagle
+// Street") is dropped: OSM's address point can sit off the building (that one is on the riverbank).
+const named = new Set(addresses.map(a => a[0].split(", ").slice(1).join(", ")).filter(Boolean));
+for (let k = addresses.length - 1; k >= 0; k--) if (!addresses[k][0].includes(", ") && named.has(addresses[k][0])) addresses.splice(k, 1);
 addresses.sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true }));
 fs.writeFileSync(new URL("addresses.json", OUT), JSON.stringify({
   note: "Addresses and building names from © OpenStreetMap contributors (ODbL 1.0). [label, x, y] in local metres: x east of the tile's west edge, y south of its north edge.",
