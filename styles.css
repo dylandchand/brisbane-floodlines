@@ -171,6 +171,7 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .lbl.park{font-size:12px;font-style:italic;font-weight:600;color:light-dark(#3f6b2c,#a9d08e)}
 .lbl.street{font-size:11px;font-weight:600;color:var(--ink);transform-origin:center}
 body.touring:not(.story) .labels{display:none}
+.labels.night{color-scheme:dark}   /* the theme's colours resolve dark here: light letters, dark halos over the night scene */
 /* attribution line, bottom right like a web map's */
 .attrib{position:absolute;right:var(--gap);bottom:4px;font-size:11.5px;color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .attrib button{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:2px;cursor:pointer}

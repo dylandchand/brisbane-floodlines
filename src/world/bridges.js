@@ -18,10 +18,15 @@ const SIDE = new THREE.Color("#bdb7aa"), UNDER = new THREE.Color("#8d887e"), PIE
 const BRIDGE_NAME = { "Bradfield Highway": "Story Bridge", "Pacific Motorway": "Captain Cook Bridge" };
 let mesh = null;
 export const bridgeLabels = [];                  // { name, x, y, z } in world space, for ui/labels.js
+// Cells where a deck runs 0.3–4.5 m above the ground: a ramp you would walk into, not under. Walk mode's facing
+// treats them as walls (ui/walkhud.js). Null on the sample.
+export let rampCells = null;
 
 export function buildBridges(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
+  rampCells = null;
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
+  rampCells = new Uint8Array(S.NX * S.NY);
   const { meta, features } = city.data, ox = meta.width / 2, oz = meta.height / 2;
   const cellOf = (x, y) => {
     const i = Math.min(S.NX - 1, Math.max(0, Math.floor(x / S.DX))), j = Math.min(S.NY - 1, Math.max(0, Math.floor(y / S.DX)));
@@ -56,6 +61,16 @@ export function buildBridges(scene) {
       if (chain.free0) d = Math.min(d, a0 + SLOPE * s[k]);
       if (chain.free1) d = Math.min(d, a1 + SLOPE * (len - s[k]));
       deck[k] = d;
+    }
+    for (let k = 0; k < N; k++) {
+      const up = deck[k] - g[k];
+      if (up < 0.3 || up > 4.5) continue;
+      const r = Math.ceil(chain.w / 2 / S.DX);
+      const i0 = Math.floor(xs[k] / S.DX), j0 = Math.floor(ys[k] / S.DX);
+      for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+        const i = i0 + di, j = j0 + dj;
+        if (i >= 0 && j >= 0 && i < S.NX && j < S.NY && Math.hypot(di, dj) * S.DX <= chain.w / 2 + S.DX / 2) rampCells[j * S.NX + i] = 1;
+      }
     }
     // Lift into the view: terrain is stretched by W.vex, decks keep true size above the stretched ground line.
     const base = k => (a0 + (a1 - a0) * s[k] / len) * (W.vex - 1);

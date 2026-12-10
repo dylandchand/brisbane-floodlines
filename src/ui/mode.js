@@ -12,6 +12,7 @@ import { placeLoader } from "./loader.js";
 import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { setFold } from "./hud.js";
+import { sharedLink } from "./share.js";
 
 const $ = id => document.getElementById(id);
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
@@ -33,7 +34,9 @@ export function applyStoredMode() {
   simple = m !== "full";
   app.lead = simple ? LEAD : 0;
   document.body.classList.toggle("simple", simple);
+  if (sharedLink()) council = sharedLink().council;
   if (m) return;
+  if (sharedLink()) return;   // someone sent a link to a moment: show it in the simple view, without asking first
   app.hold = true;
   $("welcome").hidden = false;
   $("welcome").addEventListener("click", e => { const b = e.target.closest(".choice"); if (b) choose(b.dataset.view); });

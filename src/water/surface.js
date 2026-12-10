@@ -15,6 +15,7 @@ import { S } from "../sim/solver.js";
 import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
+import { uNight } from "../render/sky.js";
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the silt out
@@ -89,8 +90,12 @@ function realistic(tex) {
   m.colorNode = ov.col;
   m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far), float(0.55), foam), ov.line);
   m.specularIntensityNode = mix(mix(float(0.9), float(0.45), uWalk), float(0.35), far);
-  m.opacityNode = max(max(mix(mix(float(0.25), float(0.75), far), float(0.95), smoothstep(0, 0.35, h)), foam), ov.line).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
+  const solid = max(far, uNight.mul(0.8));   // at night a see-through film shows nothing, so draw it as from afar
+  m.opacityNode = max(max(mix(mix(float(0.25), float(0.75), solid), float(0.95), smoothstep(0, 0.35, h)), foam), ov.line).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
   m.envMapIntensity = 1.1;                // water mirrors the sky far more than lawn does
+  // After dark the sky it mirrors goes black, and floodwater in a street vanished against the asphalt. A faint
+  // sheen, as if from the city's lights, keeps it readable; the wrack line glows a little more. Linear light.
+  m.emissiveNode = mix(color("#8a9296"), color("#ece6d4"), foam).mul(mix(float(0.06), float(0.1), foam)).mul(uNight).mul(fade);
   return m;
 }
 

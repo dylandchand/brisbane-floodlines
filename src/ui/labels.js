@@ -10,6 +10,7 @@ import { W, groundAt } from "../world/layout.js";
 import { places, midpoint } from "./places.js";
 import { city } from "../world/city.js";
 import { bridgeLabels } from "../world/bridges.js";
+import { uNight } from "../render/sky.js";
 
 const TOWER_MIN = 100, TOWER_RANGE = 800, BRIDGE_RANGE = 1700;   // the opening view stands ~1300 m off
 const STREET_RANGE = 900, STREET_EVERY = 260;                      // a label per 260 m of street
@@ -68,6 +69,7 @@ export function updateLabels() {
   layer.hidden = !on;
   if (!on) return;
   if (builtFor !== city.data) build();
+  layer.classList.toggle("night", uNight.value > 0.5);   // light letters with dark halos after dark, in either theme
   const W2 = layer.clientWidth, H2 = layer.clientHeight, placed = [];
   for (const it of items) {
     v.set(it.p[0], it.p[1], it.p[2]);

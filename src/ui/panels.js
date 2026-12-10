@@ -13,6 +13,7 @@ import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
 import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
+import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
 import { setPlaces } from "./places.js";
 
@@ -173,9 +174,10 @@ async function applyRecord(from = 0) {
       try {
         const r = await loadRecording(want, f => { if ($("status").textContent.startsWith(`Loading the ${p.n}`)) say(`Loading the ${p.n} recording… ${Math.round(f * 100)}%`); });
         if (app.replayYear !== want) return;
-        await sim.play(r, from || leadIn(r));
+        const at = from ? null : takeSharedTime(r);   // a shared link opens paused at its moment
+        await sim.play(r, from || (at ?? leadIn(r)));
         if ($("status").textContent.startsWith("Loading")) status(cleared ? "Levees cleared: the recording was made without them." : "");
-        setPlaying(true);
+        setPlaying(at === null);
       } catch (err) {
         if (app.replayYear !== want) return;
         status(`Couldn't load the recording (${err.message}); running the live model.`);
@@ -437,12 +439,15 @@ export async function showCbd() {
     world.setCityData(d);
     setPlaces(d.places, d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
-    app.preset = 1;
-    sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl, d.drains);
+    // the 2022 flood, or the one a shared link names
+    const link = sharedLink(), ev = EVENTS.find(e => e.year === (link?.year || 2022));
+    const k0 = Math.max(0, CBD_PRESETS.findIndex(p => p.n === ev.preset));
+    app.preset = k0;
+    sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains);
     app.replay = null; app.replayYear = 0; app.handoff = false;
-    setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
+    setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && !link.council ? 0 : ev.year);
     findProbe(); resetSamples(); world.buildWorld(app.probe);
-    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[1].n} flood`, "build"); }
+    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[k0].n} flood`, "build"); }
     applyRecord(); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground and aerial photo © State of Queensland (LiDAR 2019, photo 2022), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");

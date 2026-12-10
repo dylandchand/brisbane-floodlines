@@ -16,17 +16,20 @@ import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
+import { readShare, initShare, updateShare } from "./ui/share.js";
 import { startLoading, stage, finishLoading } from "./ui/loader.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
+readShare();         // a shared link: which flood, when and from where
 applyStoredMode();   // simple or full view, before the panel fills in
 startLoading("Starting the 3D view");
 
 try {
   await initEngine(view);
   initArrival();
+  initShare();
   stage("Fetching the ground, buildings and drains", "engine");
   initSky();
   await initUI();
@@ -76,6 +79,7 @@ function frame(now) {
   setClock(settings.clock && S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // the sun of that hour
   updateTimeline();
   updateMode();
+  updateShare();
   updateArrival(fdt);
   updateWalkHud(fdt);
   updateTour(fdt);

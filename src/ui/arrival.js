@@ -7,6 +7,7 @@ import { camera, controls, renderer } from "../render/engine.js";
 import { flyTo, updateFlight, endFlights } from "../camera/tour.js";
 import * as world from "../world/index.js";
 import { tileSpan } from "../world/layout.js";
+import { sharedPose } from "./share.js";
 
 const $ = id => document.getElementById(id);
 const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -33,7 +34,7 @@ export function arrivalReady() { ready = true; }
 function land() {
   phase = "landing";
   controls.autoRotate = false;
-  flyTo(world.framePose(), settle);
+  flyTo(sharedPose() || world.framePose(), settle);   // a shared link lands on its own view
 }
 function settle() { phase = "off"; controls.autoRotate = false; }
 

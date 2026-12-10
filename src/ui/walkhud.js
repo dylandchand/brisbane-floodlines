@@ -11,6 +11,7 @@ import { walker, stick, enterWalk, exitWalk, teleport, look, updateWalk, updateS
 import { uWalk } from "../water/surface.js";
 import { app, togglePlay, setPlaying, readouts } from "./panels.js";
 import { stopFlights } from "./arrival.js";
+import { rampCells } from "../world/bridges.js";
 import { walkSound, toggleSound } from "./settings.js";
 import { soundOn } from "../audio/sound.js";
 import { streetNear } from "./places.js";
@@ -210,8 +211,8 @@ function openYaw(x, z) {
     for (let r = 2; r <= 40; r += 2) {
       const i = Math.round(gridI(x + fx * r)), j = Math.round(gridJ(z + fz * r));
       if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return r;
-      const k = S.kind[j * S.NX + i];
-      if (k === KIND.BUILDING || k === KIND.ROOF) return r;
+      const c = j * S.NX + i, k = S.kind[c];
+      if (k === KIND.BUILDING || k === KIND.ROOF || rampCells?.[c]) return r;   // a low bridge ramp blocks the view too
     }
     return 40;
   };
