@@ -1,5 +1,6 @@
 // A link to this moment: the flood, the time in it, the camera's view and Council's outline, in the URL hash,
 //   #flood=2022&at=2022-02-28T09:10&view=-540,270,700,36,-40&council=1
+// A what-if adds whatif=sea80 (its key after the year).
 // (at is Brisbane time; view is the target's x and z in world metres, the distance, the elevation and the
 // azimuth in degrees, as camera/tour.js's orbitPose takes them). Opening such a link plays that flood's
 // recording, lands the camera on the view and pauses at the moment. The share button copies one.
@@ -9,6 +10,7 @@ import { camera, controls } from "../render/engine.js";
 import { S } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { EVENTS } from "../sim/validate.js";
+import { SCENARIOS } from "../sim/terrain.js";
 import { groundAt } from "../world/layout.js";
 import { orbitPose } from "../camera/tour.js";
 import { comparingYear } from "./scorecard.js";
@@ -18,7 +20,7 @@ const BNE = 10 * 3600e3;                       // Brisbane, UTC+10, no daylight 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const deg = THREE.MathUtils.radToDeg;
 
-// The link this page was opened with, until it has been applied: { year, at (ms), view, council } or null.
+// The link this page was opened with, until it has been applied: { year, whatif, at (ms), view, council } or null.
 let shared = null;
 
 export function readShare() {
@@ -27,8 +29,9 @@ export function readShare() {
   if (!EVENTS.some(e => e.year === year)) return null;
   const at = Date.parse(`${q.get("at")}:00Z`) - BNE;
   const v = (q.get("view") || "").split(",").map(Number);
+  const wi = `${year}-${q.get("whatif")}`;
   shared = {
-    year,
+    year, whatif: SCENARIOS.some(s => s.key === wi) ? wi : "",
     at: Number.isFinite(at) ? at : null,
     view: v.length === 5 && v.every(Number.isFinite) ? v : null,
     council: q.get("council") !== "0",
@@ -39,7 +42,7 @@ export const sharedLink = () => shared;
 
 // Seconds into recording r for the shared moment, or null if the link isn't for r. Asking consumes the time.
 export function takeSharedTime(r) {
-  if (!shared || shared.at === null || +r.header.event !== shared.year) return null;
+  if (!shared || shared.at === null || (r.header.key || String(r.header.event)) !== (shared.whatif || String(shared.year))) return null;
   const t = Math.max(0, Math.min(r.duration, (shared.at - r.header.clock0) / 1000));
   shared.at = null;
   return t;
@@ -61,8 +64,9 @@ function link() {
   if (r) {
     const d = new Date(r.header.clock0 + sim.playTime * 1000 + BNE), iso = d.toISOString().slice(0, 16);
     q.set("flood", r.header.event);
+    if (r.header.key) q.set("whatif", r.header.key.split("-").slice(1).join("-"));
     q.set("at", iso);
-    words = `the ${MON[d.getUTCMonth()]} ${r.header.event} flood at ${iso.slice(11)} on ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+    words = `${r.header.key ? "the what-if of " : ""}the ${MON[d.getUTCMonth()]} ${r.header.event} flood at ${iso.slice(11)} on ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
   }
   q.set("view", view.join(","));
   if (r) q.set("council", comparingYear() ? "1" : "0");

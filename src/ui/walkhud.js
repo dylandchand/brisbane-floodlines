@@ -237,7 +237,7 @@ function drawTime() {
   for (const b of $("wSpeed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.w === app.walkSpeed));
   $("wSound").setAttribute("aria-pressed", String(soundOn()));
   if (!r) return;
-  const ms = milestonesFor(r), key = ms ? `${r.header.event}|${ms.marks.length}` : "";
+  const ms = milestonesFor(r), key = ms ? `${r.header.key || r.header.event}|${ms.marks.length}` : "";
   if (key !== marksFor) {                            // a tick for each milestone, titled with what happens
     marksFor = key;
     $("wBar").querySelectorAll(".wmark").forEach(e => e.remove());

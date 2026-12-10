@@ -9,7 +9,8 @@ const $ = id => document.getElementById(id);
 // uncompressed sizes in public/data/cbd/ (December 2026); the bar only uses them when a response doesn't say.
 const SIZE = {
   "meta.json": 4e3, "grid.bin": 672e3, "buildings.json": 245e3, "features.json": 219e3, "drains.json": 298e3,
-  "gauge.json": 20e3, "survey.json": 248e3, "places.json": 13e3, "milestones.json": 9e3, "replay-2022.bin": 1.27e6, "replay-2011.bin": 1.79e6, "replay-1974.bin": 3.28e6,
+  "gauge.json": 20e3, "survey.json": 248e3, "places.json": 13e3, "milestones.json": 14e3, "replay-2022.bin": 1.27e6, "replay-2011.bin": 1.79e6, "replay-1974.bin": 3.28e6,
+  "replay-2022-sea80.bin": 1.86e6, "replay-2011-sea80.bin": 2.48e6,
 };
 const CITY = ["meta.json", "grid.bin", "buildings.json", "features.json", "drains.json", "gauge.json", "survey.json", "places.json", "milestones.json"];
 const parts = new Map();   // name → { w: weight, f: fraction done }

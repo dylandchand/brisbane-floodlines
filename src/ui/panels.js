@@ -4,7 +4,7 @@
 import { sunPosition } from "../render/solar.js";
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
-import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay } from "../sim/terrain.js";
+import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
 import { controls, renderer } from "../render/engine.js";
@@ -16,7 +16,9 @@ import { openReplay } from "../sim/replay.js";
 import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
-import { setPlaces } from "./places.js";
+import { setPlaces, setAddresses } from "./places.js";
+import { setSpots } from "./spots.js";
+import { drawWhatIf, drawCompare } from "./whatif.js";
 
 const $ = id => document.getElementById(id);
 
@@ -27,6 +29,8 @@ export const app = {
   tool: "look", preset: 1, paintQueue: null, lastPaint: null,
   record: true,               // CBD: event presets play their recording (the gauge-record run) instead of the live model
   replay: null, replayYear: 0, // the gauge record of the recording playing now (gaugeReplay, for the clock), and its event
+  replayKey: "",               // the recording playing: "2022", or a what-if's key ("2022-sea80")
+  whatif: "",                  // the what-if chosen (a SCENARIOS kind, "sea80"), played in place of each year's real flood that has one
   len: 180,                    // a recording plays the whole flood in this many seconds
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
   hold: false,                 // the first-visit choice (ui/mode.js) is up: the clock waits behind it
@@ -133,6 +137,7 @@ export function readouts() {
   world.updateHouses();
   drawSpark();
   drawScorecard();
+  drawCompare();
 }
 
 // ---------- recorded floods (CBD event presets) ----------
@@ -156,9 +161,21 @@ function recordNote() {
   const r = app.replay, pk = local(r.clock0 + r.peak * 1000), to = r.peak - S.time;
   const eta = to > 0 && app.playing && app.rate > 0 ? ` At this speed the peak is about ${Math.max(1, Math.round(to / app.rate / 60))} min away.` : "";
   const how = app.handoff ? `Live from ${app.handoff}, following` : "Recorded with the river following";
-  $("lvlHow").textContent = `${how} ${GAUGE_NAME[app.replayYear]}, which peaked at ${r.peakLevel.toFixed(2)} m at ${dayTime(pk)} on ${dayDate(pk)}.${eta}`;
+  const lift = r.rise ? `, lifted ${r.rise} m for a higher sea (a what-if): its peak becomes` : ", which peaked at";
+  $("lvlHow").textContent = `${how} ${GAUGE_NAME[app.replayYear]}${lift} ${r.peakLevel.toFixed(2)} m at ${dayTime(pk)} on ${dayDate(pk)}.${eta}`;
 }
-const recordings = new Map();   // year → openReplay promise
+// The recording for a year: the what-if chosen, if it is of that year, else the real flood.
+export const scenarioFor = year => (app.whatif && SCENARIOS.find(s => s.kind === app.whatif && s.year === year)) || null;
+const recKey = year => scenarioFor(year)?.key || String(year);
+// Choose a what-if (a SCENARIOS kind) or none; it stays chosen across years (1974 has none and plays as it was). A recording playing switches at the same moment, so the two can
+// be compared; the what-ifs run over the same hours as their real floods.
+export function setWhatIf(kind) {
+  app.whatif = kind || "";
+  if (S.scene === "cbd" && sim.recording && app.replayYear && !app.handoff) return applyRecord(sim.playTime || 1);
+  if (S.scene === "cbd" && app.replayYear && app.handoff) { app.handoff = false; return applyRecord(Math.max(1, S.time)); }
+  return Promise.resolve();
+}
+const recordings = new Map();   // key → openReplay promise
 const inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
 function loadRecording(year, onFrac) {
   if (!recordings.has(year)) {
@@ -175,33 +192,40 @@ function loadRecording(year, onFrac) {
 async function applyRecord(from = 0) {
   const p = app.preset >= 0 ? presets()[app.preset] : null;
   const year = S.scene === "cbd" && p && cbdFiles?.gauge ? EVENTS.find(e => e.preset === p.n)?.year || 0 : 0;
-  const want = app.record ? year : 0, now = sim.recording ? app.replayYear : S.record ? -1 : 0;
-  if (!app.handoff && want !== now) {
-    app.replayYear = want;
-    app.replay = want ? gaugeReplay(cbdFiles.gauge.events[want]) : null;
+  const want = app.record ? year : 0, key = want ? recKey(want) : "", now = sim.recording ? app.replayKey : S.record ? "-1" : "";
+  if (!app.handoff && key !== now) {
+    const sc = want ? scenarioFor(want) : null, name = sc ? sc.name : p?.n;
+    app.replayYear = want; app.replayKey = key;
+    app.replay = want ? gaugeReplay(cbdFiles.gauge.events[want], { rise: sc?.rise || 0 }) : null;
     if (S.record) sim.setRecord(null);              // leaving a live run that followed the gauge record
     if (want) {
       // The recording was made with the preset's drains and valves, no rain and no levees.
       sim.setDrains({ on: true, valves: p.valves }); drawDrains(); setRain(p.rain);
       const cleared = clearLevees();
       const say = t => { if (!loading()) status(t); };   // the first load has its own card
-      say(`Loading the ${p.n} recording…`);
+      say(`Loading the ${name} recording…`);
       if (loading()) setPlaying(false);                // the first view opens paused: don't show Pause meanwhile
+      const playing = app.playing;
       try {
-        const r = await loadRecording(want, f => { if ($("status").textContent.startsWith(`Loading the ${p.n}`)) say(`Loading the ${p.n} recording… ${Math.round(f * 100)}%`); });
-        if (app.replayYear !== want) return;
+        const r = await loadRecording(key, f => { if ($("status").textContent.startsWith(`Loading the ${name}`)) say(`Loading the ${name} recording… ${Math.round(f * 100)}%`); });
+        if (app.replayKey !== key) return;
         const at = from ? null : takeSharedTime(r);   // a shared link opens paused at its moment
         await sim.play(r, from || (at ?? leadIn(r)));
         if ($("status").textContent.startsWith("Loading")) status(cleared ? "Levees cleared: the recording was made without them." : "");
         // The first load opens paused, so the visitor starts the flood (the Play button pulses once the camera
         // has landed); a shared link opens paused at its moment; later picks play.
         const first = loading();
-        setPlaying(at === null && !first);
+        setPlaying(at === null && !first && (!from || playing));   // a what-if switched mid-flood keeps playing or paused
         if (first && at === null) document.body.classList.add("cue");
       } catch (err) {
-        if (app.replayYear !== want) return;
+        if (app.replayKey !== key) return;
+        if (sc) {                                      // a what-if that won't load: back to the real flood
+          app.whatif = ""; drawWhatIf();
+          status(`Couldn't load the what-if (${err.message}); showing the real flood.`);
+          return applyRecord(from);
+        }
         status(`Couldn't load the recording (${err.message}); running the live model.`);
-        app.replayYear = 0; app.replay = null; app.record = false;
+        app.replayYear = 0; app.replayKey = ""; app.replay = null; app.record = false;
         sim.stopPlay(); sim.reset();
       }
       loaded();
@@ -212,7 +236,7 @@ async function applyRecord(from = 0) {
     }
     resetSamples(); world.updateWater(); world.placePin(app.probe);
   }
-  drawRecord(year); drawSpeed(); readouts();
+  drawRecord(year); drawSpeed(); drawWhatIf(); readouts();
 }
 function drawRecord(year) {
   const shown = S.scene === "cbd" && !!cbdFiles?.gauge;
@@ -439,7 +463,7 @@ export async function loadFile(f) {
     lv.min = Math.floor(g.min); lv.max = Math.ceil(g.min + (g.max - g.min) * 0.7); lv.step = 0.1;
     lv.value = Math.round((edgeMin + 0.5) * 10) / 10;
     sim.stopPlay(); sim.loadDem(g, +lv.value);
-    app.replay = null; app.replayYear = 0; app.handoff = false; drawRecord(0); drawSpeed();
+    app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false; drawRecord(0); drawSpeed();
     setRain(0); app.preset = -1; drawPresets();
     findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Your terrain: ${f.name}, ${(g.NX * g.DX / 1000).toFixed(2)} × ${(g.NY * g.DX / 1000).toFixed(2)} km at ${g.DX.toFixed(1)} m cells, ${g.min.toFixed(1)}–${g.max.toFixed(1)} m.`;
@@ -455,7 +479,7 @@ export async function loadFile(f) {
 export function showSample() {
   showScene("sample");
   sim.stopPlay(); sim.loadSample();
-  app.replay = null; app.replayYear = 0; app.handoff = false; drawRecord(0); drawSpeed();
+  app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false; drawRecord(0); drawSpeed();
   const lv = $("lvl"); lv.min = 0; lv.max = 7;
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
   findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
@@ -467,7 +491,7 @@ export function showSample() {
 const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // Files whose format this code depends on carry a version in their address, so a browser holding an older copy
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
-const DATA_V = { "milestones.json": 2 };   // 2: spots, the drains mark and the missed patch, for the flood story
+const DATA_V = { "milestones.json": 3 };   // 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs
 let cbdFiles = null;
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
@@ -479,6 +503,19 @@ async function fetchCbd() {
   return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places, milestones });
 }
 
+// Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.
+let extras = null;
+function loadExtras(meta) {
+  extras ||= (async () => {
+    const [addr, spots] = await Promise.all([
+      fetch(DATA + "addresses.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch(DATA + "spots.bin").then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
+    ]);
+    setAddresses(addr);
+    await setSpots(spots, meta.NX, meta.NY).catch(e => console.warn("spots not loaded:", e));
+  })();
+}
+
 export async function showCbd() {
   try {
     if (loading()) stage("Fetching the ground, buildings and drains"); else status("Loading the Brisbane CBD…");
@@ -487,13 +524,15 @@ export async function showCbd() {
     showScene("cbd");
     world.setCityData(d);
     setPlaces(d.places, d.meta);
+    loadExtras(d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     // the 2022 flood, or the one a shared link names
     const link = sharedLink(), ev = EVENTS.find(e => e.year === (link?.year || 2022));
+    if (link?.whatif) app.whatif = SCENARIOS.find(s => s.key === link.whatif)?.kind || "";
     const k0 = Math.max(0, CBD_PRESETS.findIndex(p => p.n === ev.preset));
     app.preset = k0;
     sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains);
-    app.replay = null; app.replayYear = 0; app.handoff = false;
+    app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false;
     setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && !link.council ? 0 : ev.year);
     findProbe(); resetSamples(); world.buildWorld(app.probe);
     if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[k0].n} flood`, "build"); }

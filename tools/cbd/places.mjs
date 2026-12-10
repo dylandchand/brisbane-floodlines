@@ -2,7 +2,8 @@
 // inside the tile), named neighbourhoods, and named streets as polylines. The page draws them as map labels,
 // lists them under "Find a place", and names the street beside a tapped spot. Suburb labels are placed by
 // hand: OSM's suburb boundaries reach the API's map call only in pieces, so their areas can't be rebuilt here.
-// Run: node tools/cbd/places.mjs (after cbd:fetch; reads data-raw/cbd/osm.xml) → public/data/cbd/places.json
+// Also addresses and named buildings for the search (addresses.json).
+// Run: node tools/cbd/places.mjs (after cbd:fetch; reads data-raw/cbd/osm.xml) → public/data/cbd/places.json, addresses.json
 import fs from "fs";
 import { AREA, toLocal } from "./area.mjs";
 import { readOsm, areas, wayCoords } from "./osm.mjs";
@@ -108,6 +109,44 @@ for (const [name, parts] of byName) for (const { nds, rank } of chain(parts)) {
   if (run.length) flush();
 }
 streets.sort((a, b) => b.r - a.r || b.len - a.len);
+
+// Addresses and named buildings, for "Find a place": OSM address tags on buildings and other areas (label at the
+// middle of the part inside the tile) and on address points; a named building leads with its name.
+const addresses = [], seen = new Set();
+const addLabel = (t, x, y) => {
+  if (!(x > 0 && y > 0 && x < W && y < H)) return;
+  const street = t["addr:street"], num = t["addr:housenumber"];
+  const addr = street && num ? `${num} ${street}` : "";
+  const name = t.building && t.name && t.name !== street ? t.name : "";
+  const label = name && addr ? `${name}, ${addr}` : name || addr;
+  if (!label || seen.has(label)) return;
+  seen.add(label); addresses.push([label, r1(x), r1(y)]);
+};
+for (const a of areas(osm, t => (t["addr:housenumber"] && t["addr:street"]) || (t.building && t.name))) {
+  const rings = a.outer.map(r => clipRing(r.flatMap(([lon, lat]) => toLocal(lon, lat)), W, H)).filter(r => r.length >= 6);
+  if (!rings.length) continue;
+  let cx = 0, cy = 0, n = 0;
+  for (const r of rings) for (let k = 0; k < r.length; k += 2) { cx += r[k]; cy += r[k + 1]; n++; }
+  cx /= n; cy /= n;
+  if (!pointInRings(cx, cy, rings)) { const r = rings[0]; cx = r[0]; cy = r[1]; }   // an odd shape: a corner of it
+  addLabel(a.tags, cx, cy);
+}
+{
+  const text = fs.readFileSync(new URL("osm.xml", RAW), "utf8");
+  for (const m of text.matchAll(/<node [^>]*lat="([-\d.]+)" lon="([-\d.]+)"[^>]*>([\s\S]*?)<\/node>/g)) {
+    if (!/k="addr:housenumber"/.test(m[3])) continue;
+    const t = Object.fromEntries([...m[3].matchAll(/k="([^"]*)" v="([^"]*)"/g)].map(q => [q[1], q[2].replace(/&amp;/g, "&").replace(/&apos;/g, "'").replace(/&quot;/g, '"')]));
+    if (!t["addr:street"]) continue;
+    const [x, y] = toLocal(+m[2], +m[1]);
+    addLabel(t, x, y);
+  }
+}
+addresses.sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true }));
+fs.writeFileSync(new URL("addresses.json", OUT), JSON.stringify({
+  note: "Addresses and building names from © OpenStreetMap contributors (ODbL 1.0). [label, x, y] in local metres: x east of the tile's west edge, y south of its north edge.",
+  addresses,
+}));
+console.log(`addresses.json: ${addresses.length} addresses and named buildings, ${(fs.statSync(new URL("addresses.json", OUT)).size / 1024).toFixed(0)} KB`);
 
 const out = {
   note: "Place names from © OpenStreetMap contributors (ODbL 1.0); suburb label points placed by hand. Local metres: x east of the tile's west edge, y south of its north edge.",

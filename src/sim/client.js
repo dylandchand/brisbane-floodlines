@@ -101,12 +101,13 @@ export const sim = {
   reset() { resetWater(); send({ type: "reset" }, true); tick(0); },
   // Follow a gauge record ({ levels, step, t0 } from gaugeReplay), or null for the target; resets the water.
   setRecord(r) {
-    S.record = r; resetWater();
-    send({ type: "record", v: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0 } }, true); tick(0);
+    S.record = r; S.rise = r?.rise || 0; resetWater();
+    send({ type: "record", v: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0, rise: r.rise || 0 } }, true); tick(0);
   },
   // Play a recording (openReplay's result) from time t; the worker stops being ticked until stopPlay().
   async play(r, t = 0) {
     rec = r; pt = Math.max(0, Math.min(t, r.duration)); peakK = -1;
+    S.rise = r.header.rise || 0;                    // a what-if's river stands higher along its slope
     const n = S.NX * S.NY;
     ph = new Float32Array(n); pv = new Float32Array(2 * n); peak = new Float32Array(n);
     epoch++;                                        // drop any worker frame in flight
@@ -115,7 +116,7 @@ export const sim = {
     if (rec !== r) return;
     showAt(pt); frameHandler(0);
   },
-  stopPlay() { rec = null; ph = pv = peak = null; },
+  stopPlay() { rec = null; ph = pv = peak = null; S.rise = 0; },
   // Hand the recording's current moment to the live model, which carries on from there following the gauge
   // record r (gaugeReplay), so an edit (a levee, rain, the drains) takes effect mid-flood.
   goLive(r) {
@@ -123,8 +124,8 @@ export const sim = {
     const h = S.h.slice(), D = S.drains, time = pt;
     const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
     rec = null; ph = pv = peak = null;
-    S.record = r; loadState({ h, time, drains });
-    send({ type: "state", h: h.slice(), time, drains, record: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0 } }, true);
+    S.record = r; S.rise = r?.rise || 0; loadState({ h, time, drains });
+    send({ type: "state", h: h.slice(), time, drains, record: r && { levels: Float32Array.from(r.levels), step: r.step, t0: r.t0, rise: r.rise || 0 } }, true);
     tick(0);
   },
   get recording() { return rec; },

@@ -91,5 +91,6 @@ export function drawScorecard() {
   $("sMapped").textContent = ha(s.mapped);
   $("sFalse").textContent = ha(s.falseAlarms);
   const off = Math.abs(S.target - ev.peak) > 0.05 ? ` Your river is set to ${S.target.toFixed(2)} m, not this event's ${ev.peak.toFixed(2)} m.` : "";
-  $("scoreNote").textContent = WHY[ev.year] + off;
+  const whatIf = sim.recording?.header.key ? ` This is a what-if (${sim.recording.header.scenario}): Council's map is of the real flood, so the score says how far the what-if strays from it, not how well the model matches.` : "";
+  $("scoreNote").textContent = WHY[ev.year] + off + whatIf;
 }

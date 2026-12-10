@@ -16,7 +16,12 @@ const short = (r, t) => { const d = local(r.header.clock0 + t * 1000); return `$
 
 // This recording's milestones, if milestones.json was made from the same recording (same frame count).
 export function milestonesFor(r) {
-  const m = r && app.milestones?.events?.[r.header.event];
+  const m = r && app.milestones?.events?.[r.header.key || r.header.event];
+  return m && m.frames === r.header.frames ? m : null;
+}
+// For a what-if, the real flood's milestones (same hours, same frames), to draw beside it.
+function realFor(r) {
+  const m = r?.header.key && app.milestones?.events?.[r.header.event];
   return m && m.frames === r.header.frames ? m : null;
 }
 const sentence = m => `${m.label}${m.detail ? `: ${m.detail}` : ""}`;
@@ -27,7 +32,8 @@ let box, cv, tip, drawn = "", dragging = false, nextMark = null, nextKey = "", h
 // buildings with water at the door then, or the milestone when the pointer is on one.
 function showTip(r, t, x, mark) {
   const ms = milestonesFor(r), k = Math.min(r.header.frames - 1, Math.round(t / r.header.step));
-  const wet = ms ? ` · ${ms.wet[Math.min(ms.wet.length - 1, k)]} buildings wet` : "";
+  const real = realFor(r);
+  const wet = ms ? ` · ${ms.wet[Math.min(ms.wet.length - 1, k)]} buildings wet${real ? ` (real flood ${real.wet[Math.min(real.wet.length - 1, k)]})` : ""}` : "";
   tip.innerHTML = mark ? `<b>${short(r, mark.t)}</b> · ${mark.label}` : `<b>${short(r, t)}</b> · river ${r.header.stage[k].toFixed(2)} m${wet}`;
   tip.hidden = false;
   const w = box.clientWidth, half = tip.offsetWidth / 2;
@@ -77,7 +83,7 @@ export function updateTimeline() {
   if (!r) { drawn = ""; return; }
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w) return;
-  const t = sim.playTime, key = `${r.header.event}|${w}|${h}|${Math.round(t / r.duration * w * 2)}|${document.body.className}|${hoverX}`;
+  const t = sim.playTime, key = `${r.header.key || r.header.event}|${w}|${h}|${Math.round(t / r.duration * w * 2)}|${document.body.className}|${hoverX}`;
   if (key === drawn) return;
   drawn = key;
   box.setAttribute("aria-valuemax", String(Math.round(r.duration / 60)));
@@ -90,7 +96,8 @@ export function updateTimeline() {
   x.scale(px, px);
   const ink = getComputedStyle(document.body).color, top = 13, bot = h - 2;
   let lo = Infinity, hi = -Infinity;
-  for (const v of S) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const rise = r.header.rise || 0;                   // a what-if: the real river, this much lower, is drawn too
+  for (const v of S) { lo = Math.min(lo, v - rise); hi = Math.max(hi, v); }
   lo = Math.floor(lo); hi = Math.max(lo + 1, hi);
   const X = k => k / (F - 1) * w, Y = v => bot - (v - lo) / (hi - lo) * (bot - top), now = t / r.duration * w;
   const curve = () => { x.beginPath(); x.moveTo(0, bot); for (let k = 0; k < F; k++) x.lineTo(X(k), Y(S[k])); x.lineTo(w, bot); x.closePath(); };
@@ -109,10 +116,19 @@ export function updateTimeline() {
   x.save(); x.beginPath(); x.rect(0, 0, now, h); x.clip();
   curve(); x.fillStyle = "rgba(47,127,193,.55)"; x.fill();
   x.restore();
-  // Buildings with water at the door: faint ahead, stronger where played; a ring at each milestone.
-  const ms = milestonesFor(r);
+  if (rise) {                                        // the real river, dashed
+    x.strokeStyle = "rgba(47,127,193,.9)"; x.lineWidth = 1; x.setLineDash([3, 3]);
+    x.beginPath(); for (let k = 0; k < F; k++) x[k ? "lineTo" : "moveTo"](X(k), Y(S[k] - rise)); x.stroke(); x.setLineDash([]);
+  }
+  // Buildings with water at the door: faint ahead, stronger where played; a ring at each milestone. A what-if
+  // also draws the real flood's line, dashed in ink.
+  const ms = milestonesFor(r), real = realFor(r);
   if (ms) {
-    const wet = ms.wet, most = Math.max(1, ...wet), Yw = v => bot - v / most * (bot - top) * 0.92;
+    const wet = ms.wet, most = Math.max(1, ...wet, ...(real ? real.wet : [])), Yw = v => bot - v / most * (bot - top) * 0.92;
+    if (real) {
+      x.strokeStyle = ink; x.lineWidth = 1.2; x.globalAlpha = 0.55; x.setLineDash([3, 3]);
+      x.beginPath(); for (let k = 0; k < real.wet.length; k++) x[k ? "lineTo" : "moveTo"](X(k), Yw(real.wet[k])); x.stroke(); x.setLineDash([]);
+    }
     const line = () => { x.beginPath(); for (let k = 0; k < wet.length; k++) x[k ? "lineTo" : "moveTo"](X(k), Yw(wet[k])); };
     x.strokeStyle = "#d6127e"; x.lineWidth = 1.5; x.lineJoin = "round";
     x.globalAlpha = 0.3; line(); x.stroke();
@@ -144,7 +160,7 @@ function drawNext(r) {
   const el = $("tlNext"), ms = milestonesFor(r);
   if (!ms) { if (!el.hidden) { el.hidden = true; nextKey = ""; nextMark = null; } return; }
   const t = sim.playTime, ahead = ms.marks.find(m => m.t > t + 60), m = ahead || ms.marks.at(-1);
-  const key = `${r.header.event}|${m.t}|${!!ahead}`;
+  const key = `${r.header.key || r.header.event}|${m.t}|${!!ahead}`;
   if (key === nextKey) return;
   nextKey = key; nextMark = m; el.hidden = false;
   el.innerHTML = `<b>${ahead ? "Next" : "Last"}, ${short(r, m.t)}:</b> ${sentence(m)}`;

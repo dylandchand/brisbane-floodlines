@@ -2,22 +2,27 @@
 // npm run test:record runs it (tools/cbd/run-record.mjs, with the same checks and scores), saving the water,
 // cell velocities and drain levels every 10 simulated minutes into public/data/cbd/replay-<year>.bin.
 // Run: npm run cbd:record (2022 and 2011 about 30–40 minutes each, 1974 about an hour); name events to record
-// only those (npm run cbd:record -- 2011).
+// only those (npm run cbd:record -- 2011). What-if scenarios (SCENARIOS in terrain.js) record by key
+// (npm run cbd:record -- 2022-sea80) into replay-<key>.bin, or all of them with "whatif".
 import fs from "fs";
 import zlib from "zlib";
 import { S, cellVelocities } from "../../src/sim/solver.js";
 import { EVENTS } from "../../src/sim/validate.js";
 import { replayWriter } from "../../src/sim/replay.js";
+import { SCENARIOS } from "../../src/sim/terrain.js";
 import { runEvent, inputs } from "./run-record.mjs";
 
-const EVERY = 600, only = process.argv.slice(2).map(Number).filter(Boolean);
+const EVERY = 600, args = process.argv.slice(2), only = args.map(Number).filter(Boolean);
+const jobs = [
+  ...EVENTS.filter(ev => args.length ? only.includes(ev.year) : true).map(ev => ({ ev, key: String(ev.year), rise: 0 })),
+  ...SCENARIOS.filter(s => args.includes(s.key) || args.includes("whatif")).map(s => ({ ev: EVENTS.find(e => e.year === s.year), key: s.key, rise: s.rise, scenario: s })),
+];
 const gzip = b => new Uint8Array(zlib.gzipSync(b, { level: 9 }));
 let failed = false;
-for (const ev of EVENTS) {
-  if (only.length && !only.includes(ev.year)) continue;
+for (const { ev, key, rise, scenario } of jobs) {
   let w = null;
   const { failed: bad, replay: r } = runEvent(ev, {
-    every: EVERY,
+    every: EVERY, rise,
     onFrame() {
       if (!w) {
         const held = new Uint8Array(S.NX * S.NY);
@@ -34,10 +39,11 @@ for (const ev of EVENTS) {
     tile: "cbd", NX: S.NX, NY: S.NY, DX: S.DX, crs: m.crs, origin: m.origin,
     event: ev.year, gauge: g.gauge, via: g.via, clock0: r.clock0, step: EVERY, peak: r.peak, peakLevel: r.peakLevel,
     valves: S.drains.valves, made: new Date().toISOString().slice(0, 10),
+    ...(scenario ? { key, scenario: scenario.name, rise } : {}),
   }, gzip);
-  const out = new URL(`../../public/data/cbd/replay-${ev.year}.bin`, import.meta.url);
+  const out = new URL(`../../public/data/cbd/replay-${key}.bin`, import.meta.url);
   fs.writeFileSync(out, file);
-  console.log(`  recorded ${w.count} frames, ${(file.length / 1e6).toFixed(2)} MB → public/data/cbd/replay-${ev.year}.bin`);
+  console.log(`  recorded ${w.count} frames, ${(file.length / 1e6).toFixed(2)} MB → public/data/cbd/replay-${key}.bin`);
 }
 console.log(failed ? "\nFAILED (recordings written anyway)" : "\nAll recordings made.");
 process.exit(failed ? 1 : 0);

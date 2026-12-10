@@ -15,8 +15,8 @@ self.onmessage = ({ data: m }) => {
     case "sample": loadSample(); break;
     case "cbd": loadCbd(m.meta, m.buf, null, m.drains); S.target = m.target; resetWater(); break;
     case "drains": if (S.drains) Object.assign(S.drains, m.v); break;
-    case "record": S.record = m.v; resetWater(); break;
-    case "state": S.record = m.record; loadState(m); break;
+    case "record": S.record = m.v; S.rise = m.v?.rise || 0; resetWater(); break;
+    case "state": S.record = m.record; S.rise = m.record?.rise || 0; loadState(m); break;
     case "dem": applyDem(m.grid); S.target = m.target; resetWater(); break;
     case "target": S.target = m.v; break;
     case "rain": S.rain = m.v; break;

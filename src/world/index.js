@@ -140,7 +140,7 @@ export function pointAtPointer(e) { return pick(e, [ground])?.point || null; }
 // any. On the CBD a tower's wall or roof is hit before the ground behind it; the hit is nudged 1.5 m along the
 // ray so a point on a wall face falls in the building's own cells.
 let owner = null, ownerFor = null;
-function houseAt(c) {
+export function houseAt(c) {
   if (ownerFor !== S.houses) {
     ownerFor = S.houses; owner = new Map();
     for (const hs of S.houses) for (const k of hs.cells) owner.set(k, hs);

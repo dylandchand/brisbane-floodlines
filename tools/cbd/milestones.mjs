@@ -15,11 +15,17 @@
 // story's camera. Each event also gets `missed`: the largest patch Council mapped wet that the model never
 // wetted over the whole recording, for the story's last stop.
 // The gauge peak is in the recording's header already. Writes public/data/cbd/milestones.json (a few KB).
-// Run: npm run cbd:milestones (seconds), after cbd:record.
+// What-if recordings (SCENARIOS in terrain.js) get the same, keyed by scenario ("2022-sea80"), without `missed`
+// (Council never mapped them).
+// Also writes public/data/cbd/spots.bin, every flood at every spot for the inspect card: per recording, each
+// cell's deepest water (a depth code, replay.js DEPTH) and the first frame it stood over 5 cm deep (Uint16,
+// 0xFFFF never). Format: "FLSP", Uint32 header length, header JSON { NX, NY, keys: [{ key, clock0, step,
+// frames, at }] }, then one gzip blob per key (Uint8[N] peak codes, then Uint16[N] first frames).
+// Run: npm run cbd:milestones (about a minute), after cbd:record.
 import fs from "fs";
 import zlib from "zlib";
 import { S, KIND } from "../../src/sim/solver.js";
-import { loadCbd } from "../../src/sim/terrain.js";
+import { loadCbd, SCENARIOS } from "../../src/sim/terrain.js";
 import { EVENTS, peakSurface } from "../../src/sim/validate.js";
 import { openReplay, DEPTH } from "../../src/sim/replay.js";
 
@@ -98,18 +104,21 @@ const open = c => S.kind[c] !== KIND.BUILDING && S.kind[c] !== KIND.CHANNEL && !
 const local = ms => new Date(ms + 10 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
 const out = { note: "Made by tools/cbd/milestones.mjs from the recordings. t: seconds into the recording. wet: buildings with water at the door, land: open land under water (0.1 ha), one per 10-minute frame.", events: {} };
 
-for (const ev of EVENTS) {
-  const file = new URL(`replay-${ev.year}.bin`, D);
-  if (!fs.existsSync(file)) { console.log(`${ev.year}: no recording`); continue; }
+const spots = [];
+const jobs = [...EVENTS.map(ev => ({ ev, key: String(ev.year) })), ...SCENARIOS.map(sc => ({ ev: EVENTS.find(e => e.year === sc.year), key: sc.key, sc }))];
+for (const { ev, key, sc } of jobs) {
+  const file = new URL(`replay-${key}.bin`, D);
+  if (!fs.existsSync(file)) { console.log(`${key}: no recording`); continue; }
   const r = await openReplay(fs.readFileSync(file), b => new Uint8Array(zlib.gunzipSync(b)), 2);
   const { header: hd, cells } = r, at = new Int32Array(N).fill(-1);
   cells.forEach((c, i) => { at[c] = i; });
   const depth = (d, c) => (at[c] < 0 ? 0 : DEPTH[d[at[c]]]);
-  const wet = [], land = [], firstWet = new Map();
+  const wet = [], land = [], firstWet = new Map(), first = new Uint16Array(N).fill(0xffff);
   let road = null, drain = null;
   for (let k = 0; k < hd.frames; k++) {
     await r.ready(k);
     const d = r.frame(k).d;
+    for (let i = 0; i < cells.length; i++) if (first[cells[i]] === 0xffff && DEPTH[d[i]] > 0.05) first[cells[i]] = k;
     let nw = 0;
     for (const hs of S.houses) {
       if (!hs.ring.some(c => depth(d, c) > 0.15)) continue;
@@ -160,16 +169,27 @@ for (const ev of EVENTS) {
   marks.sort((a, b) => a.t - b.t);
   // Council mapped it, the model never wetted it: the biggest such patch of open land
   const bit = { 2022: 1, 2011: 2, 1974: 4 }[ev.year], peak = r.peakTo(hd.frames - 1);
+  const peakAll = new Uint8Array(N);
+  cells.forEach((c, i) => { peakAll[c] = peak[i]; });
+  spots.push({ key, clock0: hd.clock0, step: hd.step, frames: hd.frames, blob: zlib.gzipSync(Buffer.concat([Buffer.from(peakAll.buffer), Buffer.from(first.buffer)]), { level: 9 }) });
   const dryEver = c => open(c) && (S.floods[c] & bit) && (at[c] < 0 || DEPTH[peak[at[c]]] <= 0.05);
-  const gap = patches(dryEver).sort((a, b) => b.length - a.length)[0];
+  const gap = sc ? null : patches(dryEver).sort((a, b) => b.length - a.length)[0];
   // why: "above" when most of it stands above the river's peak beside it (as validate.js splits misses), else "cut"
   const top = peakSurface(ev.peak);
   const above = gap ? gap.filter(c => S.z0[c] >= top[c]).length : 0;
   const missed = gap ? { at: centre(gap), ha: +(gap.length * S.DX * S.DX / 1e4).toFixed(2), where: where(...centre(gap)), why: above * 2 > gap.length ? "above" : "cut" } : null;
-  out.events[ev.year] = { frames: hd.frames, step: hd.step, wet, land, start: wet[0], marks, missed };
-  console.log(`${ev.year}: ${hd.frames} frames, peak at ${local(hd.clock0 + hd.peak * 1000)}; most wet ${most}`);
+  out.events[key] = { frames: hd.frames, step: hd.step, wet, land, start: wet[0], marks, missed };
+  console.log(`${key}: ${hd.frames} frames, peak at ${local(hd.clock0 + hd.peak * 1000)}; most wet ${most}`);
   for (const m of marks) console.log(`  ${local(hd.clock0 + m.t * 1000)}  ${m.label}${m.detail ? `: ${m.detail}` : ""}${m.at ? `  at ${m.at}` : ""}`);
   if (missed) console.log(`  missed: ${missed.ha} ha ${missed.where} at ${missed.at} (${missed.why})`);
 }
 fs.writeFileSync(new URL("milestones.json", D), JSON.stringify(out));
+{
+  let at = 0;
+  const keys = spots.map(sp => { const k = { key: sp.key, clock0: sp.clock0, step: sp.step, frames: sp.frames, at, len: sp.blob.length }; at += sp.blob.length; return k; });
+  const head = Buffer.from(JSON.stringify({ NX: S.NX, NY: S.NY, keys })), len = Buffer.alloc(4);
+  len.writeUInt32LE(head.length);
+  fs.writeFileSync(new URL("spots.bin", D), Buffer.concat([Buffer.from("FLSP"), len, head, ...spots.map(sp => sp.blob)]));
+  console.log(`wrote public/data/cbd/spots.bin (${(fs.statSync(new URL("spots.bin", D)).size / 1e3).toFixed(0)} KB, ${keys.map(k => k.key).join(", ")})`);
+}
 console.log(`wrote public/data/cbd/milestones.json (${(fs.statSync(new URL("milestones.json", D)).size / 1e3).toFixed(1)} KB)`);

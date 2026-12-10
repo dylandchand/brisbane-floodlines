@@ -1,6 +1,6 @@
 // Flood solver: 2D local-inertial shallow water (Bates et al. 2010, as in LISFLOOD-FP).
 // Pure model code: no DOM, no three.js. The page and tests/solver-test.mjs both import it.
-import { stepDrains, resetDrains, setDrainLevels } from "./drains.js";
+import { stepDrains, resetDrains, setDrainLevels, fillPipes } from "./drains.js";
 
 export const G = 9.81;
 export const MANNING = 0.035;
@@ -20,6 +20,7 @@ export const S = {
   held: null,                                // cells held at the stage (the CBD river); null holds every edge cell
   riverKm: null,                             // per cell: km upstream of the City gauge along the river (CBD), or null
   profile: null,                             // stage => [rise per km upstream, fall per km downstream], or null (flat)
+  rise: 0,                                   // what-if sea-level rise (m): the whole river surface stands this much higher
   theta: 1,                                  // face-flow smoothing (de Almeida et al. 2012); 1 = none, as on the sample
   cfl: 0.7,                                  // Courant number for the time step (the CBD needs 0.6, see terrain.js)
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
@@ -73,10 +74,12 @@ export function fillChannels() {
 
 // The river surface at cell c when the gauge reads `stage`. With a profile it rises upstream of the gauge and
 // falls downstream of it, by an amount per km that depends on the stage (terrain.js); otherwise it is flat.
+// With a what-if sea-level rise (S.rise) the stage includes it, but the slope is the flood's own: the profile
+// is read at the stage the flood had without the rise, and the whole surface lifted by it.
 export function riverLevel(stage, c) {
   const km = S.riverKm;
   if (!km || !S.profile) return stage;
-  const [up, down] = S.profile(stage), d = km[c];
+  const [up, down] = S.profile(stage - S.rise), d = km[c];
   return stage + d * (d > 0 ? up : down);
 }
 
@@ -104,7 +107,7 @@ function holdRiver(dn) {
   for (const f of fx) S.qx[f] = 0;
   for (const f of fy) S.qy[f] = 0;
   if (!km || !S.profile) { for (const c of held) h[c] = Math.max(0, dn - z[c]); return; }
-  const [up, down] = S.profile(dn);
+  const [up, down] = S.profile(dn - S.rise);             // the flood's own slope, as riverLevel
   for (const c of held) { const d = km[c]; h[c] = Math.max(0, dn + d * (d > 0 ? up : down) - z[c]); }
 }
 
@@ -115,7 +118,7 @@ export function resetWater() {
   S.stage = S.record ? recordLevel(S.record, 0) : S.start != null ? Math.min(S.start, S.target) : S.target - 0.5;
   fillChannels();
   if (S.record) fillBanks();
-  if (S.drains) resetDrains(S.drains);
+  if (S.drains) { resetDrains(S.drains); if (S.record) fillPipes(S.drains, S); }
 }
 
 // Start from a recorded moment (the page's player handing over to the live model): depths, the clock, and

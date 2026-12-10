@@ -10,6 +10,8 @@ import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { setProbe, app } from "./panels.js";
 import { peakAt } from "./scorecard.js";
 import { streetNear, placeNear } from "./places.js";
+import { spotFlood, hasSpots } from "./spots.js";
+import { SCENARIOS } from "../sim/terrain.js";
 import { walkAt } from "./walkhud.js";
 import { city } from "../world/city.js";
 import * as world from "../world/index.js";
@@ -20,6 +22,9 @@ let spot = null, clock = 0, card = null, w = 0, h = 0;
 
 const BITS = [[2022, 1], [2011, 2], [1974, 4]];
 const m2 = x => x.toFixed(2) + " m";
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+const esc = s => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 
 // Depth in words, for a standing adult.
 export function depthWords(d) {
@@ -81,7 +86,12 @@ function draw() {
 
   // Title and the line under it.
   let title, sub = [];
-  if (spot.title) { title = spot.title; if (spot.kind) sub.push(spot.kind); if (near && !near.endsWith(spot.title)) sub.push(near); }
+  if (spot.title) {
+    title = spot.title; if (spot.kind) sub.push(spot.kind);
+    const b = cbd && hs?.b != null ? spotBuilding(hs.b) : null;   // an address: the building it names
+    if (b) sub.push(`${Math.round(b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`);
+    if (near && !near.endsWith(spot.title)) sub.push(near);
+  }
   else if (hs) {
     title = hs.name || (cbd ? "A building" : "A house");
     const b = cbd && hs.b != null ? spotBuilding(hs.b) : null;
@@ -113,13 +123,24 @@ function draw() {
   }
   $("inRows").replaceChildren(...rows.flatMap(([k, val]) => { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = val; return [dt, dd]; }));
 
-  // Council's maps.
+  // Every flood here: the model's deepest water and when it came, from each recording, beside Council's maps.
   const council = cbd && !river && S.floods;
   $("inCouncil").hidden = !council;
   if (council) {
-    const yes = BITS.filter(([, b]) => bits & b).map(([y]) => y);
-    $("inCouncilT").textContent = yes.length ? (hs ? "Council mapped water at this building in" : "Council mapped this spot under water in") : (hs ? "Council didn't map water at this building in 2022, 2011 or 1974." : "Council didn't map this spot under water in 2022, 2011 or 1974.");
-    for (const [y, b] of BITS) { const el = $("inY" + y); el.hidden = !yes.length; el.classList.toggle("on", !!(bits & b)); el.setAttribute("aria-label", `${y}: ${bits & b ? "mapped under water" : "not mapped"}`); }
+    const model = hasSpots(), playing = app.replay ? app.replayKey : "";
+    $("inCouncilT").textContent = hs ? "Every flood at this building" : "Every flood here";
+    $("inModelH").textContent = model ? (hs ? "Deepest at the door, in the model" : "Deepest in the model") : "";
+    const rows = [...BITS.map(([y, b]) => ({ key: String(y), label: String(y), bit: b })),
+      ...SCENARIOS.map(sc => ({ key: sc.key, label: `${sc.year}, sea +${sc.rise} m`, what: true }))];
+    let html = "";
+    for (const r of rows) {
+      const f = model ? spotFlood(r.key, cells) : null;
+      if (r.what && !f) continue;                    // a what-if shows only once its recording is in
+      const depth = !model ? "" : !f ? "–" : f.peak >= 0.05 ? `${m2(f.peak)}, ${depthWords(f.peak)}${f.first ? `<small>water from ${when(f.first)}</small>` : ""}` : "stayed dry";
+      const cm = r.what ? `<span class="cm" title="Council has no map of a what-if">–</span>` : `<span class="cm${bits & r.bit ? " on" : ""}" aria-label="${bits & r.bit ? "mapped under water" : "not mapped"}">${bits & r.bit ? "wet" : "dry"}</span>`;
+      html += `<tr class="${r.key === playing ? "now" : ""}${r.what ? " what" : ""}"><th scope="row">${esc(r.label)}</th><td>${depth}</td><td>${cm}</td></tr>`;
+    }
+    $("inFloods").innerHTML = html;
     // Where this flood's recording is past its peak and the two disagree, say so plainly.
     const yr = app.replay ? app.replayYear : 0, bit = BITS.find(([y]) => y === yr)?.[1], past = app.replay && S.time > app.replay.peak + 1800;
     let odd = "";

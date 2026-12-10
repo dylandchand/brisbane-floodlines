@@ -45,13 +45,14 @@ function describe(c) {
 }
 
 // Returns { failed, replay }.
-export function runEvent(ev, { every = 600, onFrame = null } = {}) {
-  const p = CBD_PRESETS.find(q => q.n === ev.preset), r = gaugeReplay(gauge.events[ev.year]);
+// rise: a what-if sea-level rise (m) on the whole river (SCENARIOS in terrain.js).
+export function runEvent(ev, { every = 600, onFrame = null, rise = 0 } = {}) {
+  const p = CBD_PRESETS.find(q => q.n === ev.preset), r = gaugeReplay(gauge.events[ev.year], { rise });
   loadCbd(meta, grid(), buildings, pipes);
   let frameAt = 0;
-  S.drains.valves = p.valves; S.target = p.lvl; S.rain = 0; S.record = r;
+  S.drains.valves = p.valves; S.target = p.lvl; S.rain = 0; S.record = r; S.rise = rise;
   resetWater();
-  console.log(`\n${ev.year}: gauge ${gauge.events[ev.year].gauge}, from ${clock(r.clock0)} (${S.stage.toFixed(2)} m, ${hrs(-r.peak)} from the peak) to ${clock(r.clock0 + r.end * 1000)}; valves ${p.valves ? "shut" : "open"}`);
+  console.log(`\n${ev.year}${rise ? ` + ${rise} m sea` : ""}: gauge ${gauge.events[ev.year].gauge}, from ${clock(r.clock0)} (${S.stage.toFixed(2)} m, ${hrs(-r.peak)} from the peak) to ${clock(r.clock0 + r.end * 1000)}; valves ${p.valves ? "shut" : "open"}`);
   const t0 = performance.now(), track = peakTracker();
   let steps = 0, top = -Infinity, worst = 0, worstAt = "", nextLog = 0, sMax = -Infinity;
   while (S.time < r.end) {
@@ -59,7 +60,7 @@ export function runEvent(ev, { every = 600, onFrame = null } = {}) {
     step(stepDt()); steps++;
     if (S.stage > sMax) { sMax = S.stage; for (const c of S.held) top = Math.max(top, riverLevel(S.stage, c)); }
     if (steps % 20 === 0) track.update();
-    if (steps % 200 === 0) {
+    if (steps % 50 === 0) {
       const o = overshoot(top);
       if (o.v > worst) { worst = o.v; worstAt = `${at(o.c).trim()} at ${hrs(S.time - r.peak)}, river ${S.stage.toFixed(2)} m, top ${top.toFixed(2)} m: ${describe(o.c)}`; }
     }

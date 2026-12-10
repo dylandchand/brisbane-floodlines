@@ -11,7 +11,8 @@ import { sim } from "../sim/client.js";
 import { cellX, cellZ, groundAt, tileSpan } from "../world/layout.js";
 import * as world from "../world/index.js";
 import { orbitPose, flyTo, updateFlight, endFlights, liftView, clearLift } from "../camera/tour.js";
-import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater, playEvent, readouts } from "./panels.js";
+import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater, playEvent, readouts, setWhatIf } from "./panels.js";
+import { drawWhatIf } from "./whatif.js";
 import { setFold } from "./hud.js";
 import { walkAt, walkNear } from "./walkhud.js";
 import { compareWith, comparingYear } from "./scorecard.js";
@@ -202,9 +203,12 @@ const until = (ok, ms = 20000) => new Promise(res => {
 async function startStory() {
   const year = app.replayYear || comparingYear() || 2022;
   if (!active) saved = { folded: $("panel").classList.contains("folded"), speed: app.speed, mode: waterMode(), compare: comparingYear(), probe: app.probe };
-  if (!sim.recording || app.handoff || app.replayYear !== year) {
+  // The story is of the real flood (its cards speak of Council's map), so a what-if gives way to it.
+  if (app.whatif) { $("tourBtn").disabled = true; await setWhatIf(""); drawWhatIf(); $("tourBtn").disabled = false; }
+  const real = () => sim.recording && !sim.recording.header.key && app.replayKey === String(year) && !app.handoff;
+  if (!real()) {
     $("tourBtn").disabled = true;
-    const ok = (await playEvent(year)) && (await until(() => sim.recording && app.replayYear === year && !app.handoff));
+    const ok = (await playEvent(year)) && (await until(real));
     $("tourBtn").disabled = false;
     if (!ok) { saved = null; return; }
   }

@@ -45,16 +45,26 @@ export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }
 // below `from` before the peak (the river already that high in the held cells, the land dry) and is scored up
 // to `after` seconds past the peak; past the end of the record the last reading holds. Times are seconds of
 // simulated time; `clock0` is the real time (ms since 1970) at simulated time 0, for the page's clock.
-export function gaugeReplay(e, { from = 2.0, after = 12 * 3600 } = {}) {
+// rise: a what-if sea-level rise (m) added to every reading; the window is the flood's own, so a what-if runs
+// over the same hours as the real event and the two can be compared moment by moment.
+export function gaugeReplay(e, { from = 2.0, after = 12 * 3600, rise = 0 } = {}) {
   const L = e.levels, k = L.indexOf(Math.max(...L));
   let i0 = 0;
   for (let i = k; i >= 0; i--) if (L[i] <= from) { i0 = i; break; }
   const t0 = i0 * e.step;
   return {
-    levels: Float32Array.from(L), step: e.step, t0,
-    clock0: Date.parse(e.start) + t0 * 1000, peak: (k - i0) * e.step, peakLevel: L[k], end: (k - i0) * e.step + after,
+    levels: Float32Array.from(L, v => v + rise), step: e.step, t0, rise,
+    clock0: Date.parse(e.start) + t0 * 1000, peak: (k - i0) * e.step, peakLevel: L[k] + rise, end: (k - i0) * e.step + after,
   };
 }
+
+// What-if scenarios: a historic flood with one thing changed, recorded like the real ones (replay-<key>.bin).
+// Sea-level rise: 0.8 m is the allowance for 2100 in Queensland's State Planning Policy (coastal hazards). The
+// whole river is lifted by it, an upper bound: in a big flood the City reach rises by less than the sea does.
+export const SCENARIOS = [
+  { key: "2022-sea80", kind: "sea80", year: 2022, rise: 0.8, name: "Feb 2022 on a sea 0.8 m higher", short: "Sea 0.8 m higher" },
+  { key: "2011-sea80", kind: "sea80", year: 2011, rise: 0.8, name: "Jan 2011 on a sea 0.8 m higher", short: "Sea 0.8 m higher" },
+];
 
 // Build the CBD tile into S from meta.json and the bytes of grid.bin: per cell, ground (Int16 cm), kind
 // (Uint8) and Council flood-extent bits (Uint8). Building cells become walls; river cells are held at the stage.

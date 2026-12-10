@@ -225,6 +225,11 @@ body.walking .standtip{display:none}
 .switch input:checked{background:var(--ink)}
 .switch input:checked::after{transform:translateX(16px)}
 .switch small{display:block;font-weight:400;font-size:13px;color:var(--mute);line-height:1.35}
+.switch input:disabled{opacity:.45;cursor:default}
+.switch:has(input:disabled){cursor:default;color:var(--mute)}
+.s-whatif{margin-top:10px}
+.wi-cmp{margin:0;font-size:13px;line-height:1.4;border-left:2px solid var(--mag);padding-left:8px}
+.wi-cmp b{font-variant-numeric:tabular-nums}
 body.walking .settings,body.touring .settings{display:none}
 .walkbtn svg{width:24px;height:24px}
 .walkbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -335,10 +340,17 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .in-rows dt{color:var(--mute)}
 .in-rows dd{margin:0;font-variant-numeric:tabular-nums}
 .in-council{border-top:1px solid var(--line);padding-top:8px;font-size:13.5px}
-.in-council .yrs{display:inline-flex;gap:5px;vertical-align:1px;margin-left:2px}
-.in-council .yrs b{font-size:12px;font-weight:700;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--mute) 60%,transparent)}
-.in-council .yrs b.on{color:var(--ink);border-color:var(--ink);text-decoration:none;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--ink) 14%,transparent) 3px 5px)}
-.in-council .yrs b[hidden]{display:none}
+.in-tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.in-tab caption{text-align:left;font-weight:700;margin-bottom:3px}
+.in-tab th,.in-tab td{text-align:left;vertical-align:top;padding:3px 0;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.in-tab thead th{font-weight:400;font-size:12px;color:var(--mute);border-top:0;padding-top:0}
+.in-tab tbody th{font-weight:700;padding-right:10px;white-space:nowrap}
+.in-tab td:last-child{text-align:right;padding-left:8px;white-space:nowrap}
+.in-tab small{display:block;color:var(--mute);font-size:12px}
+.in-tab tr.now th,.in-tab tr.now td:first-of-type{color:var(--mag)}
+.in-tab tr.what th{font-weight:600;font-style:italic}
+.in-tab .cm{display:inline-block;font-size:11.5px;font-weight:700;padding:0 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute)}
+.in-tab .cm.on{color:var(--ink);border-color:var(--ink);background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--ink) 14%,transparent) 3px 5px)}
 .in-act .btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px}
 .in-act svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round}
 .in-note{margin:0;font-size:12px;color:var(--mute)}
@@ -488,6 +500,9 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .in-now{font-size:14.5px}
   .in-rows{font-size:12.5px}
   .in-council{padding-top:6px;font-size:12.5px}
+  .in-tab thead,.in-tab small{display:none}
+  .in-tab th,.in-tab td{padding:2px 0}
+  .inspect{max-height:calc(100vh - var(--sheet-h, 200px) - 90px);overflow:auto}
   .in-act .btn{min-height:32px;padding:4px 10px;font-size:13px}
   body.inspecting .hint{display:none}
   .places{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);width:auto;max-height:calc(100vh - var(--sheet-h) - 90px)}

@@ -1,16 +1,18 @@
 // Places on the CBD tile (public/data/cbd/places.json, built by tools/cbd/places.mjs from OpenStreetMap):
 // suburbs, parks and squares, and named streets. They label the map (labels.js), name the street beside a
 // tapped spot (inspect.js), and fill "Find a place": pick one and the camera flies there and opens the
-// inspect card on it, so the question "what happened here?" is two clicks away.
+// inspect card on it, so the question "what happened here?" is two clicks away. Addresses and named
+// buildings (addresses.json) join the list once something is typed.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { camera, controls } from "../render/engine.js";
 import { orbitPose } from "../camera/tour.js";
 import { W, gridI, gridJ, groundCell } from "../world/layout.js";
 import { flyToView } from "./arrival.js";
+import { houseAt } from "../world/index.js";
 
 const $ = id => document.getElementById(id);
-let data = null, ox = 0, oz = 0, list = [], onPick = null;
+let data = null, ox = 0, oz = 0, list = [], addrs = [], onPick = null;
 
 // Called with places.json (or null) and the tile's size when the CBD loads.
 export function setPlaces(p, meta) {
@@ -25,6 +27,15 @@ export function setPlaces(p, meta) {
   }
   drawList();
 }
+// addresses.json ({ addresses: [[label, x, y], ...] } in local metres), or null.
+export function setAddresses(a) {
+  addrs = (a?.addresses || []).map(([n, x, y]) => ({ n, k: /^\d/.test(n) ? "Address" : "Building", x: x - ox, z: y - oz, d: 260, addr: true, key: words(n).join(" ") }));
+  drawList();
+}
+// A search in words: lower case, common street abbreviations spelled out, so "123 eagle st" finds
+// "Riverside Centre, 123 Eagle Street".
+const ABBR = { st: "street", rd: "road", tce: "terrace", ave: "avenue", av: "avenue", pde: "parade", pl: "place", hwy: "highway", ln: "lane", dr: "drive", cres: "crescent", bvd: "boulevard", blvd: "boulevard", sq: "square", mt: "mount" };
+function words(s) { return s.toLowerCase().replace(/[^\p{L}\p{N}\s/-]/gu, " ").split(/\s+/).filter(Boolean).map(w => ABBR[w] || w); }
 export const places = () => (S.scene === "cbd" ? data : null);
 export const placeOrigin = () => [ox, oz];
 
@@ -95,13 +106,19 @@ export function openPlaces(on) {
   }
 }
 
-const ORDER = ["Suburb", "Area", "Park", "Square", "Street"];
+const ORDER = ["Suburb", "Area", "Park", "Square", "Street", "Building", "Address"];
 function drawList() {
   const ul = $("placeList"); if (!ul) return;
   ul.replaceChildren();
-  const q = $("placeQ").value.trim().toLowerCase();
-  const shown = list.filter(p => !q || p.n.toLowerCase().includes(q))
-    .sort((a, b) => (q ? a.n.toLowerCase().indexOf(q) - b.n.toLowerCase().indexOf(q) : 0) || ORDER.indexOf(a.k) - ORDER.indexOf(b.k) || (b.r || 0) - (a.r || 0) || a.n.localeCompare(b.n));
+  const q = $("placeQ").value.trim().toLowerCase(), qw = words(q);
+  // every word typed must start a word of the name (or, for a number, match it whole: "12" isn't "120")
+  const hit = key => qw.every(w => (" " + key).includes(" " + w) && (!/^\d+$/.test(w) || new RegExp(`(^| )${w}( |$)`).test(key)));
+  const named = list.filter(p => !q || p.n.toLowerCase().includes(q) || hit(words(p.n).join(" ")));
+  const found = q && S.scene === "cbd" ? addrs.filter(p => hit(p.key)) : [];
+  // the name as typed first (at its start, then anywhere), then word matches; places before addresses
+  const rank = p => { const n = p.n.toLowerCase(); return (n.startsWith(q) ? 0 : n.includes(q) ? 2 : 4) + (p.addr ? 1 : 0); };
+  const shown = [...named, ...found]
+    .sort((a, b) => (q ? rank(a) - rank(b) : 0) || ORDER.indexOf(a.k) - ORDER.indexOf(b.k) || (b.r || 0) - (a.r || 0) || a.n.localeCompare(b.n, "en", { numeric: true }));
   for (const p of shown.slice(0, q ? 40 : 60)) {
     const li = document.createElement("li"), b = document.createElement("button");
     b.innerHTML = `<span></span><small>${p.k}</small>`;
@@ -109,7 +126,7 @@ function drawList() {
     b.addEventListener("click", () => go(p));
     li.append(b); ul.append(li);
   }
-  if (!shown.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = S.scene === "cbd" ? "No place by that name in this part of the city." : "Places are listed for the Brisbane CBD."; ul.append(li); }
+  if (!shown.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = S.scene === "cbd" ? "Nothing by that name or address in this part of the city." : "Places are listed for the Brisbane CBD."; ul.append(li); }
 }
 
 // Fly there, keeping the way the camera faces now, and open the inspect card on the spot.
@@ -119,5 +136,12 @@ function go(p) {
   const target = new THREE.Vector3(p.x, groundCell(j * S.NX + i) * W.vex, p.z);
   const off = camera.position.clone().sub(controls.target), az = THREE.MathUtils.radToDeg(Math.atan2(off.x, off.z));
   flyToView(orbitPose(target, az, 42, p.d));
-  onPick?.({ i, j, x: p.x, z: p.z, title: p.n, kind: p.k });
+  // an address or a named building: the building it stands on, or the nearest within 10 m (an address point
+  // on the footpath), so the card speaks of the water at its door
+  let house = null;
+  if (p.addr) for (let r = 0; r <= 2 && !house; r++) for (let dj = -r; dj <= r && !house; dj++) for (let di = -r; di <= r && !house; di++) {
+    const ii = i + di, jj = j + dj;
+    if (ii >= 0 && jj >= 0 && ii < S.NX && jj < S.NY) house = houseAt(jj * S.NX + ii);
+  }
+  onPick?.({ i, j, x: p.x, z: p.z, title: p.n, kind: house ? null : p.k, house });
 }

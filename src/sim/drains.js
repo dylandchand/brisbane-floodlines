@@ -126,6 +126,28 @@ export function resetDrains(D) {
   D.toRiver = D.fromSurface = D.toSurface = D.lost = 0;
 }
 
+// Start the pipes as they would stand with the river already up (a gauge replay starts at 2 m or more, with the
+// banks filled to the river by fillBanks): every node a pipe path joins to an outlet that lets water in (not
+// valved, or valves open) fills to that outlet's river level, capped at its own ground; nodes reached from
+// several outlets take the nearest one's (by pipe steps). Starting them empty sent a surge from the outlets
+// up through the street drains in the first minutes, 0.7 m above the river (1.6 m with a higher sea).
+export function fillPipes(D, S) {
+  const { z, h } = S, level = new Float32Array(D.nn).fill(NaN), adj = Array.from({ length: D.nn }, () => []);
+  for (let k = 0; k < D.np; k++) { adj[D.a[k]].push(D.b[k]); adj[D.b[k]].push(D.a[k]); }
+  let q = [];
+  for (let n = 0; n < D.nn; n++) if (D.type[n] === TYPE.OUTLET && !(D.valves && D.valve[n])) { level[n] = z[D.river[n]] + h[D.river[n]]; q.push(n); }
+  while (q.length) {
+    const next = [];
+    for (const n of q) for (const m of adj[n]) if (Number.isNaN(level[m])) { level[m] = level[n]; next.push(m); }
+    q = next;
+  }
+  for (let n = 0; n < D.nn; n++) {
+    if (D.type[n] === TYPE.OUTLET || Number.isNaN(level[n])) continue;
+    D.H[n] = Math.max(D.floor[n], Math.min(level[n], D.ground[n]));
+    D.V[n] = volumeOf(D, n, D.H[n]);
+  }
+}
+
 // Level for node n's stored volume (beyond the table, the pit alone).
 function levelOf(D, n, v) {
   const t = D.table, lo0 = D.tOff[n], hi0 = D.tOff[n + 1] - 1, fl = D.floor[n];
