@@ -5,7 +5,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { attribute, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, fract, floor, step, smoothstep, mix, sin, dot, abs } from "three/tsl";
+import { attribute, positionWorld, normalWorld, cameraPosition, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, fwidth } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { uNight } from "../render/sky.js";
@@ -57,7 +57,13 @@ function facadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3");
   const base = fa.x, top = fa.y, style = fa.z, p = positionWorld, n = normalWorld;
-  const band = (lo, hi, x, e = 0.03) => smoothstep(lo - e, lo, x).mul(smoothstep(hi, hi + e, x).oneMinus());
+  // A band from lo to hi of a repeating coordinate x = fract(X), its edges softened by at least e and by one
+  // pixel (dX = fwidth of the unwrapped X; fwidth of x itself jumps at the wrap), so window edges don't stair-step
+  // or crawl at middle distance.
+  const band = (lo, hi, x, dX, e = 0.03) => { const w = max(dX, e); return smoothstep(float(lo).sub(w), float(lo), x).mul(smoothstep(float(hi), float(hi).add(w), x).oneMinus()); };
+  // A hash of whole numbers, without sin(): sin of a large argument times 43758 turned the attributes' tiny
+  // interpolation errors into per-pixel speckle in lit windows (Dave Hoskins' hash11, float-safe).
+  const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
   const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
   const u = dot(p.xz, vec2(n.z.negate(), n.x));                       // distance along the wall
   const f = p.y.sub(base).div(FLOOR), fy = fract(f), row = floor(f);
@@ -66,29 +72,30 @@ function facadeMaterial() {
   const ground = step(0, f).mul(step(1, f).oneMinus()), upper = step(1, f);
   const below = step(p.y, top.sub(1.1));                               // under the parapet
   // Curtain wall: glass from sill to the next slab, mullions every 1.6 m.
-  const gu = fract(u.div(1.6)), gcol = floor(u.div(1.6));
-  const glass = band(0.2, 0.95, fy, 0.02).mul(band(0.04, 0.96, gu, 0.02));
+  const dF = fwidth(f), gU = u.div(1.6), gu = fract(gU), gcol = floor(gU);
+  const glass = band(0.2, 0.95, fy, dF, 0.02).mul(band(0.04, 0.96, gu, fwidth(gU), 0.02));
   // Punched windows: 3.2 m bays (brick 2.6 m, taller and narrower).
-  const bay = mix(float(3.2), float(2.6), isBrick), pu = fract(u.div(bay)), pcol = floor(u.div(bay));
-  const punched = band(0.32, 0.84, fy).mul(mix(band(0.2, 0.8, pu), band(0.3, 0.7, pu), isBrick));
+  const bay = mix(float(3.2), float(2.6), isBrick), pU = u.div(bay), pu = fract(pU), pcol = floor(pU), dP = fwidth(pU);
+  const punched = band(0.32, 0.84, fy, dF).mul(mix(band(0.2, 0.8, pu, dP), band(0.3, 0.7, pu, dP), isBrick));
   // Shopfronts: a tall glazed band in 4 m bays, except on brick terraces.
-  const shop = band(0.06, 0.78, fy).mul(band(0.05, 0.95, fract(u.div(4)))).mul(isBrick.oneMinus());
+  const sU = u.div(4);
+  const shop = band(0.06, 0.78, fy, dF).mul(band(0.05, 0.95, fract(sU), fwidth(sU))).mul(isBrick.oneMinus());
   const raw = mix(punched, glass, isGlass).mul(upper).add(shop.mul(ground));
   const dist = cameraPosition.sub(p).length();
   const fade = smoothstep(450, 1500, dist).oneMinus();
   const avg = mix(float(0.42), float(0.68), isGlass);
   const win = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(0, f));
   // Each pane a slightly different tone (blinds, lights, reflections).
-  const id = row.mul(37.13).add(mix(pcol, gcol, isGlass).mul(11.71));
-  const tone = fract(sin(id).mul(43758.5453)).mul(0.45).add(0.75);
+  const id = row.mul(37).add(mix(pcol, gcol, isGlass).mul(11));
+  const tone = hash(id).mul(0.45).add(0.75);
   const glassTint = wall.mul(0.42), paneDark = vec3(0.13, 0.15, 0.17);
   const pane = mix(paneDark, glassTint, isGlass).mul(tone);
   m.colorNode = mix(wall, pane, win);
   // After dark: offices light whole floors (cleaners, late work), about one floor in eight, most of its windows,
   // plus a scatter of single windows; half the shopfronts. Glass towers mostly cool fluorescent, the rest warm.
   // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow.
-  const hash = x => fract(sin(x).mul(43758.5453));
-  const bid = base.mul(13.17).add(top.mul(7.31));
+  // The building's seed from its base and roof heights, rounded to whole decimetres so every pixel agrees.
+  const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
   const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground);

@@ -26,7 +26,7 @@ const PAL = SILT ? { shallow: "#b4a179", mid: "#907e56", deep: "#736440", far: "
   : { shallow: "#a3c8d4", mid: "#5f98b3", deep: "#356b90", far: "#3f80b4" };
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
-export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the silt out
+export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the water out
 const uVex = uniform(1);
 let mesh, mats = {}, mode = "real";
 
@@ -89,6 +89,9 @@ function realistic(tex) {
   let col = mix(color(PAL.shallow), color(PAL.mid), smoothstep(0, 0.8, h));
   col = mix(col, color(PAL.deep), smoothstep(0.8, 3.5, h));
   col = mix(col, color(PAL.far), far.mul(0.6));
+  // Close up (walking, or zoomed right in) the map's pale blue read as painted plastic: water there is a darker,
+  // greyer blue that the sky's reflection lightens toward the distance, and the ground shows through shallows.
+  if (!SILT) col = mix(col, mix(color("#35606f"), color("#1a3a4a"), smoothstep(0, 1.5, h)), far.oneMinus().mul(0.85));
   // Foam: fast water and the thin edge, broken up by flowing noise.
   const foamN = mix(mx_noise_float(vec3(p.sub(vel.mul(ph1.mul(period))).mul(0.8), 5)), mx_noise_float(vec3(p.sub(vel.mul(ph0.mul(period))).mul(0.8), 9)), w0).mul(0.5).add(0.5);
   const fade = smoothstep(0.003, 0.03, h);
@@ -98,9 +101,10 @@ function realistic(tex) {
   m.colorNode = ov.col;
   m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far), float(0.55), foam), ov.line);
   // At dusk the blue sky it mirrors turned street water grey-blue; mirror less of it after dark.
-  m.specularIntensityNode = mix(mix(float(0.9), float(0.45), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
+  m.specularIntensityNode = mix(mix(float(0.9), float(SILT ? 0.45 : 0.5), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
   const solid = max(far, uNight.mul(0.8));   // at night a see-through film shows nothing, so draw it as from afar
-  m.opacityNode = max(max(mix(mix(float(0.25), float(0.75), solid), float(0.95), smoothstep(0, 0.35, h)), foam), ov.line).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
+  const thick = SILT ? smoothstep(0, 0.35, h) : smoothstep(0, 0.4, h).mul(far.oneMinus()).add(smoothstep(0, 0.35, h).mul(far)).min(1);
+  m.opacityNode = max(max(mix(mix(float(0.25), float(0.75), solid), float(0.95), thick), foam), ov.line).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
   m.envMapIntensity = 1.1;                // water mirrors the sky far more than lawn does
   // After dark floodwater lost its colour against the streets: it carries a little of its own silty colour, as
   // if lit by the city, and the wrack line a little more. Linear light.
