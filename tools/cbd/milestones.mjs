@@ -9,13 +9,18 @@
 //   rise     the fastest rise: the most buildings newly wet over an hour
 //   most     the most buildings with water at the door at once
 //   dry      the last of them clear of water, if that happens before the recording ends
+//   drain    the first time water stands on 0.5 ha or more of land with no wet surface path to the river: it
+//            came up through the stormwater drains (or rain, but these runs have none)
+// Marks carry `at`, a spot in local metres (x east, y south from the tile's north-west corner) for the guided
+// story's camera. Each event also gets `missed`: the largest patch Council mapped wet that the model never
+// wetted over the whole recording, for the story's last stop.
 // The gauge peak is in the recording's header already. Writes public/data/cbd/milestones.json (a few KB).
 // Run: npm run cbd:milestones (seconds), after cbd:record.
 import fs from "fs";
 import zlib from "zlib";
 import { S, KIND } from "../../src/sim/solver.js";
 import { loadCbd } from "../../src/sim/terrain.js";
-import { EVENTS } from "../../src/sim/validate.js";
+import { EVENTS, peakSurface } from "../../src/sim/validate.js";
 import { openReplay, DEPTH } from "../../src/sim/replay.js";
 
 const D = new URL("../../public/data/cbd/", import.meta.url);
@@ -49,6 +54,47 @@ const roads = places.streets.filter(s => s.r >= 3).map(s => {
   return { n: s.n, cells };
 });
 
+// Where a spot is, in words: the nearest park or named area within 350 m, else the nearest suburb.
+const where = (x, y) => {
+  let best = null, bd = 350 * 350;
+  for (const a of places.areas) { const d = (a.x - x) ** 2 + (a.y - y) ** 2; if (d < bd) { bd = d; best = "near " + a.n; } }
+  if (best) return best;
+  bd = Infinity;
+  for (const sb of places.suburbs) { const d = (sb.x - x) ** 2 + (sb.y - y) ** 2; if (d < bd) { bd = d; best = sb.n; } }
+  return best;
+};
+const cx = c => ((c % S.NX) + 0.5) * S.DX, cy = c => (((c / S.NX) | 0) + 0.5) * S.DX;
+const hx = hs => (hs.i + 0.5) * S.DX, hy = hs => (hs.j + 0.5) * S.DX;
+const isHeld = new Uint8Array(N);
+for (const c of S.held) isHeld[c] = 1;
+// Connected patches of cells passing `ok` (4-way), each as a list of cells; skips cells in `skip`.
+function patches(ok, skip) {
+  const seen = new Uint8Array(N), out = [], stack = [];
+  for (let c0 = 0; c0 < N; c0++) {
+    if (seen[c0] || !ok(c0) || (skip && skip[c0])) continue;
+    const cells = [];
+    seen[c0] = 1; stack.push(c0);
+    while (stack.length) {
+      const c = stack.pop(); cells.push(c);
+      const i = c % S.NX;
+      for (const n of [c - S.NX, c + S.NX, i > 0 ? c - 1 : -1, i < S.NX - 1 ? c + 1 : -1]) {
+        if (n < 0 || n >= N || seen[n] || !ok(n) || (skip && skip[n])) continue;
+        seen[n] = 1; stack.push(n);
+      }
+    }
+    out.push(cells);
+  }
+  return out;
+}
+const centre = cells => {
+  // the cell of the patch nearest its centroid, so the spot lands inside it
+  const mx = cells.reduce((a, c) => a + cx(c), 0) / cells.length, my = cells.reduce((a, c) => a + cy(c), 0) / cells.length;
+  let best = cells[0], bd = Infinity;
+  for (const c of cells) { const d = (cx(c) - mx) ** 2 + (cy(c) - my) ** 2; if (d < bd) { bd = d; best = c; } }
+  return [Math.round(cx(best)), Math.round(cy(best))];
+};
+const open = c => S.kind[c] !== KIND.BUILDING && S.kind[c] !== KIND.CHANNEL && !isHeld[c];
+
 const local = ms => new Date(ms + 10 * 3600e3).toISOString().slice(5, 16).replace("T", " ");
 const out = { note: "Made by tools/cbd/milestones.mjs from the recordings. t: seconds into the recording. wet: buildings with water at the door, land: open land under water (0.1 ha), one per 10-minute frame.", events: {} };
 
@@ -60,7 +106,7 @@ for (const ev of EVENTS) {
   cells.forEach((c, i) => { at[c] = i; });
   const depth = (d, c) => (at[c] < 0 ? 0 : DEPTH[d[at[c]]]);
   const wet = [], land = [], firstWet = new Map();
-  let road = null;
+  let road = null, drain = null;
   for (let k = 0; k < hd.frames; k++) {
     await r.ready(k);
     const d = r.frame(k).d;
@@ -75,29 +121,55 @@ for (const ev of EVENTS) {
     wet.push(nw); land.push(Math.round(nl * S.DX * S.DX / 1e3));
     if (!road) for (const rd of roads) {
       let run = 0;
-      for (const c of rd.cells) { run = depth(d, c) > 0.15 ? run + 1 : 0; if (run >= 3) break; }
-      if (run >= 3) { road = { k, n: rd.n }; break; }
+      let at = -1;
+      for (const c of rd.cells) { run = depth(d, c) > 0.15 ? run + 1 : 0; if (run >= 3) { at = c; break; } }
+      if (run >= 3) { road = { k, n: rd.n, c: at }; break; }
+    }
+    if (!drain) {
+      // wet land joined to the river over wet cells; whatever wet land is left came another way
+      const wetC = c => isHeld[c] || (open(c) && depth(d, c) > 0.05);
+      const linked = new Uint8Array(N);
+      for (const pc of patches(wetC)) if (pc.some(c => isHeld[c])) for (const c of pc) linked[c] = 1;
+      const big = patches(c => open(c) && depth(d, c) > 0.05, linked).sort((a, b) => b.length - a.length)[0];
+      if (big && big.length * S.DX * S.DX >= 5000) drain = { k, at: centre(big), ha: big.length * S.DX * S.DX / 1e4 };
     }
   }
   const T = k => k * hd.step, marks = [];
   const back = [...firstWet].filter(([hs]) => inland.has(hs)), k1 = back.length ? Math.min(...back.map(([, k]) => k)) : -1;
   if (k1 >= 0) {
     const named = back.filter(([, k]) => k === k1).map(([hs]) => hs.name).filter(Boolean);
-    marks.push({ kind: "first", t: T(k1), label: "Water reaches buildings back from the river", detail: named[0] || null });
+    const hs = back.find(([h, k]) => k === k1 && h.name)?.[0] || back.find(([, k]) => k === k1)[0];
+    marks.push({ kind: "first", t: T(k1), label: "Water reaches buildings back from the river", detail: named[0] || null, at: [Math.round(hx(hs)), Math.round(hy(hs))] });
   }
   const hour = Math.round(3600 / hd.step);
   let kr = -1, rise = 0;
   for (let k = hour; k < wet.length; k++) if (wet[k] - wet[k - hour] > rise) { rise = wet[k] - wet[k - hour]; kr = k; }
-  if (rise >= 5) marks.push({ kind: "rise", t: T(kr - hour), label: "Fastest rise", detail: `${rise} more buildings wet in an hour` });
-  if (road) marks.push({ kind: "road", t: T(road.k), label: "First main road under water", detail: road.n });
+  if (rise >= 5) {
+    // the spot: the newly wet building with the most other newly wet ones within 150 m
+    const fresh = [...firstWet].filter(([, k]) => k > kr - hour && k <= kr).map(([h]) => h);
+    const near = h => fresh.filter(o => (hx(o) - hx(h)) ** 2 + (hy(o) - hy(h)) ** 2 < 150 * 150).length;
+    const hub = fresh.reduce((a, h) => (near(h) > near(a) ? h : a), fresh[0]);
+    marks.push({ kind: "rise", t: T(kr - hour), label: "Fastest rise", detail: `${rise} more buildings wet in an hour`, at: [Math.round(hx(hub)), Math.round(hy(hub))], where: where(hx(hub), hy(hub)) });
+  }
+  if (road) marks.push({ kind: "road", t: T(road.k), label: "First main road under water", detail: road.n, at: [Math.round(cx(road.c)), Math.round(cy(road.c))] });
+  if (drain) marks.push({ kind: "drain", t: T(drain.k), label: "Water comes up through the drains", detail: where(...drain.at), at: drain.at });
   const most = Math.max(...wet), km = wet.indexOf(most);
   if (most > 0) marks.push({ kind: "most", t: T(km), label: "Most buildings wet", detail: `${most} at once` });
   const kd = wet.findIndex((v, k) => k > km && v === 0);
   if (kd > 0) marks.push({ kind: "dry", t: T(kd), label: "Last building clear", detail: null });
   marks.sort((a, b) => a.t - b.t);
-  out.events[ev.year] = { frames: hd.frames, step: hd.step, wet, land, start: wet[0], marks };
+  // Council mapped it, the model never wetted it: the biggest such patch of open land
+  const bit = { 2022: 1, 2011: 2, 1974: 4 }[ev.year], peak = r.peakTo(hd.frames - 1);
+  const dryEver = c => open(c) && (S.floods[c] & bit) && (at[c] < 0 || DEPTH[peak[at[c]]] <= 0.05);
+  const gap = patches(dryEver).sort((a, b) => b.length - a.length)[0];
+  // why: "above" when most of it stands above the river's peak beside it (as validate.js splits misses), else "cut"
+  const top = peakSurface(ev.peak);
+  const above = gap ? gap.filter(c => S.z0[c] >= top[c]).length : 0;
+  const missed = gap ? { at: centre(gap), ha: +(gap.length * S.DX * S.DX / 1e4).toFixed(2), where: where(...centre(gap)), why: above * 2 > gap.length ? "above" : "cut" } : null;
+  out.events[ev.year] = { frames: hd.frames, step: hd.step, wet, land, start: wet[0], marks, missed };
   console.log(`${ev.year}: ${hd.frames} frames, peak at ${local(hd.clock0 + hd.peak * 1000)}; most wet ${most}`);
-  for (const m of marks) console.log(`  ${local(hd.clock0 + m.t * 1000)}  ${m.label}${m.detail ? `: ${m.detail}` : ""}`);
+  for (const m of marks) console.log(`  ${local(hd.clock0 + m.t * 1000)}  ${m.label}${m.detail ? `: ${m.detail}` : ""}${m.at ? `  at ${m.at}` : ""}`);
+  if (missed) console.log(`  missed: ${missed.ha} ha ${missed.where} at ${missed.at} (${missed.why})`);
 }
 fs.writeFileSync(new URL("milestones.json", D), JSON.stringify(out));
 console.log(`wrote public/data/cbd/milestones.json (${(fs.statSync(new URL("milestones.json", D)).size / 1e3).toFixed(1)} KB)`);

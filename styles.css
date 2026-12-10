@@ -170,7 +170,7 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .lbl.area{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
 .lbl.park{font-size:12px;font-style:italic;font-weight:600;color:light-dark(#3f6b2c,#a9d08e)}
 .lbl.street{font-size:11px;font-weight:600;color:var(--ink);transform-origin:center}
-body.touring .labels{display:none}
+body.touring:not(.story) .labels{display:none}
 /* attribution line, bottom right like a web map's */
 .attrib{position:absolute;right:var(--gap);bottom:4px;font-size:11.5px;color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .attrib button{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:2px;cursor:pointer}
@@ -484,3 +484,8 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .welcome h2{font-size:25px}
   .choices{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Simple panel: the story of the flood */
+.s-story{display:flex;align-items:center;gap:10px;width:100%;margin:12px 0 2px;padding:9px 12px;text-align:left;font-weight:600}
+.s-story svg{width:18px;height:18px;flex:none;fill:currentColor;stroke:none}
+.s-story small{display:block;font-weight:400;color:var(--mute);font-size:12px;margin-top:1px}

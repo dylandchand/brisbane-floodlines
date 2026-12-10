@@ -60,6 +60,13 @@ function cached(ev) {
   return { r: reach.get(ev.year), tub: tubs.get(ev.year) };
 }
 
+// The live score against the event being compared with, or null (off, or not the CBD).
+export function liveScore() {
+  const ev = S.scene === "cbd" && S.floods ? EVENTS.find(e => e.year === year) : null;
+  if (!ev || !tracker || tracker.peak.length !== S.h.length) return null;
+  return score(tracker.wet(), ev, cached(ev).r);
+}
+
 export function drawScorecard() {
   const box = $("score"), cbd = S.scene === "cbd" && !!S.floods;
   box.hidden = !cbd;

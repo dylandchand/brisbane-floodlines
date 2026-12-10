@@ -376,3 +376,9 @@ export function updateWalkHud(dt) {
 
 export const isWalking = () => walker.active;
 export { start as walkAt };
+// Walk from near a world point: the nearest open ground you can stand on (as placing does), facing open street.
+export function walkNear(x, z) {
+  const i = Math.round(gridI(x)), j = Math.round(gridJ(z)), c = j * S.NX + i;
+  const n = open(c) && S.h[c] < WADE ? { i, j } : nearestStand(i, j);
+  if (n) start(cellX(n.i), cellZ(n.j)); else start(x, z);
+}

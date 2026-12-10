@@ -71,7 +71,7 @@ export function framePose() {
   return { pos: new THREE.Vector3(target.x + dist * 0.62, target.y + dist * 0.55, target.z - dist * 0.55), target };
 }
 
-// Fires "before" each rebuild (a DEM dropped, back to the sample) so walk mode can step out first.
+// Fires "before" each rebuild (a DEM dropped, back to the sample) so walk mode can step out first, and "after".
 export const rebuilds = new EventTarget();
 
 export function buildWorld(probe) {
@@ -94,6 +94,7 @@ export function buildWorld(probe) {
   frame();
   placePin(probe);
   paintRoofs(roofFlags);
+  rebuilds.dispatchEvent(new Event("after"));
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -111,6 +112,7 @@ export function setVex(v, probe) {
   paintWater();
   placePin(probe);
   paintRoofs(roofFlags);
+  rebuilds.dispatchEvent(new Event("after"));
 }
 
 export function updateWater() { paintWater(); }

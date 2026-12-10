@@ -1,4 +1,5 @@
-// Guided tour of the sample suburb: six stations, each a camera viewpoint and a short card, while the model
+// Guided tour. On the CBD it is the story of the recorded flood playing (ui/story.js): the recording jumps or
+// plays quickly to each stop's moment and holds there. On the sample suburb: six stations, each a camera viewpoint and a short card, while the model
 // replays a flood like February 2022 (river to 3.9 m at the tile edge, 30 mm/h rain) from a clean start.
 // The replay is scripted only in when it pauses: arriving at a station, the model runs at full speed to that
 // station's moment and then holds, so every visitor sees the same state at each card. Nothing is canned; every
@@ -6,15 +7,19 @@
 // getting wet about 0:31, the backswamp fills from 0:20 to 1:30, the peak (43 houses) settles about 1:40.
 import * as THREE from "three/webgpu";
 import { S, KIND, summary, houseWet } from "../sim/solver.js";
+import { sim } from "../sim/client.js";
 import { cellX, cellZ, groundAt, tileSpan } from "../world/layout.js";
 import * as world from "../world/index.js";
 import { orbitPose, flyTo, updateFlight, endFlights, liftView, clearLift } from "../camera/tour.js";
-import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater } from "./panels.js";
+import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater, playEvent, readouts } from "./panels.js";
 import { setFold } from "./hud.js";
-import { walkAt } from "./walkhud.js";
+import { walkAt, walkNear } from "./walkhud.js";
+import { compareWith, comparingYear } from "./scorecard.js";
+import { storyStations } from "./story.js";
 
 const $ = id => document.getElementById(id);
 const MIN = 60, FAST = 1200, WATCH = 60;
+const HOP = 4;     // story: seconds of playback to carry the recording forward to the next stop
 const SEP = "|";   // live lines join parts with this; rendered as the page's spaced middle dot (.sep)
 const fmtT = t => { const m = Math.floor(t / 60); return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"); };
 
@@ -51,7 +56,7 @@ function pickHouse() {
 const facesWest = hs => (hs.i - 1) % 20 === 4;
 
 // ---------- the stations ----------
-const STATIONS = [
+const SAMPLE = [
   {
     title: "A flood, replayed live",
     body: () => "This suburb is made up, shaped like a Brisbane river bend. The tour runs the model through a flood like February 2022: the river rises to 3.9 m at the tile edge, near that flood's City gauge peak, with 30 mm of rain an hour. Every drop is computed as you watch.",
@@ -111,6 +116,7 @@ const STATIONS = [
 ];
 
 // ---------- running the tour ----------
+let STATIONS = SAMPLE, story = null;
 let active = false, idx = 0, phase = "hold", runFrom = 0, saved = null, liveClock = 0;
 
 // Water look, through the legend's own switch so the legend and its note follow.
@@ -121,9 +127,10 @@ function nav(st) {
   const n = $("tourNav");
   n.innerHTML = "";
   const btn = (text, cls, fn) => { const b = document.createElement("button"); b.className = "btn" + (cls ? " " + cls : ""); b.textContent = text; b.addEventListener("click", fn); n.append(b); return b; };
-  if (idx === 0) { btn("Start the tour", "main", () => go(1)).focus({ preventScroll: true }); return; }
+  if (idx === 0) { btn(story ? "Start the story" : "Start the tour", "main", () => go(1)).focus({ preventScroll: true }); return; }
   if (st.last) {
-    btn("Walk this street", "main", walkHouse);
+    if (!story) btn("Walk this street", "main", walkHouse);
+    else if (st.walk) btn("Walk here", "main", walkStory);
     btn("Explore on your own", "", () => end(true));
     btn("Replay", "", start);
     return;
@@ -142,6 +149,7 @@ function go(k) {
   $("tourBody").textContent = st.body();
   nav(st);
   setWaterMode(st.mode || "real");
+  if (story) { goStory(st); return; }
   const watching = st.watch && wetAt === null;
   flyTo(st.pose(), () => { if (watching && phase === "watch" && STATIONS[idx] === st) setPlaying(true); });
   if (watching) { phase = "watch"; setSpeed(WATCH); setPlaying(false); }   // the water starts once the camera lands
@@ -150,14 +158,29 @@ function go(k) {
   liveClock = 1;
 }
 
+// The story: carry the recording forward to the stop's moment over a few seconds (or jump, going back or far),
+// then hold there while the card is read.
+function goStory(st) {
+  compareWith(st.compare || 0);
+  if (st.pin) setProbe(st.pin);
+  flyTo(st.pose());
+  const now = sim.playTime, gap = st.at - now;
+  if (gap > 60 && idx > 0) { phase = "run"; runFrom = now; app.speed = gap / HOP; setPlaying(true); }
+  else { phase = "hold"; setPlaying(false); sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) $("tourBody").textContent = st.body(); }); }
+  liveClock = 1;
+}
+
 function hold() {
   phase = "hold"; setPlaying(false);
   const st = STATIONS[idx];
+  if (story) { sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) $("tourBody").textContent = st.body(); }); return; }
   if (st.last) $("tourBody").textContent = st.body();   // the peak figures are final now
 }
 
-function start() {
+async function start() {
+  if (S.scene === "cbd") return startStory();
   if (!S.proc) return;
+  story = null; STATIONS = SAMPLE;
   if (!active) saved = { folded: $("panel").classList.contains("folded"), speed: app.speed, mode: waterMode() };
   active = true;
   document.body.classList.add("touring");
@@ -171,18 +194,51 @@ function start() {
   go(0);
 }
 
+// The story of the recorded flood that is showing (2022 if none is): load it if need be, then from its start.
+const until = (ok, ms = 20000) => new Promise(res => {
+  const t0 = performance.now(), tick = () => (ok() ? res(true) : performance.now() - t0 > ms ? res(false) : requestAnimationFrame(tick));
+  tick();
+});
+async function startStory() {
+  const year = app.replayYear || comparingYear() || 2022;
+  if (!active) saved = { folded: $("panel").classList.contains("folded"), speed: app.speed, mode: waterMode(), compare: comparingYear(), probe: app.probe };
+  if (!sim.recording || app.handoff || app.replayYear !== year) {
+    $("tourBtn").disabled = true;
+    const ok = (await playEvent(year)) && (await until(() => sim.recording && app.replayYear === year && !app.handoff));
+    $("tourBtn").disabled = false;
+    if (!ok) { saved = null; return; }
+  }
+  const sc = storyStations();
+  if (!sc) { saved = null; return; }
+  story = sc; STATIONS = sc.stations;
+  active = true;
+  document.body.classList.add("touring", "story");
+  $("tour").hidden = false;
+  setFold(true);
+  setPlaying(false);
+  go(0);
+}
+
 function end(resume = true) {
   if (!active) return;
   active = false;
   endFlights();
   clearLift();
-  document.body.classList.remove("touring");
+  document.body.classList.remove("touring", "story");
   $("tour").hidden = true;
   setFold(saved.folded);
-  setSpeed(saved.speed);
+  if (story) { app.speed = saved.speed; compareWith(saved.compare); if (resume) setProbe(saved.probe); readouts(); }
+  else setSpeed(saved.speed);
   setWaterMode(saved.mode);
   setPlaying(resume);
   $("tourBtn").focus({ preventScroll: true });
+}
+
+// The story's last stop: step into the street where the flood rose fastest.
+function walkStory() {
+  const p = story.spot(STATIONS[idx].walk);
+  end(false);
+  walkNear(p.x, p.z);
 }
 
 // Step into the street in front of the house we followed, on its road side.
@@ -195,6 +251,7 @@ function walkHouse() {
 
 export function initTour() {
   $("tourBtn").addEventListener("click", start);
+  $("sStory")?.addEventListener("click", start);
   $("tourClose").addEventListener("click", () => end(true));
   addEventListener("keydown", e => {
     if (!active || e.target.closest?.("input, textarea, select")) return;
@@ -202,8 +259,9 @@ export function initTour() {
     else if (e.key === "ArrowRight" && !STATIONS[idx].last) go(idx + 1);
     else if (e.key === "ArrowLeft" && idx > 0) go(idx - 1);
   }, true);                                          // capture: decide before hud.js closes the drawer on Esc
-  // The tour only knows the sample suburb; a dropped DEM hides it (and ends a tour in progress).
-  world.rebuilds.addEventListener("before", () => { end(false); $("tourBtn").hidden = !S.proc; });
+  // The tour knows the sample suburb and the CBD's recordings; a dropped DEM hides it (and ends a tour in progress).
+  world.rebuilds.addEventListener("before", () => end(false));
+  world.rebuilds.addEventListener("after", () => { $("tourBtn").hidden = !S.proc && S.scene !== "cbd"; });
 }
 
 // Once a frame.
@@ -215,7 +273,8 @@ export function updateTour(dt) {
   liftView(phone ? card / 2 : card * 0.3);
   updateFlight(dt);
   const st = STATIONS[idx];
-  if (phase === "run" && S.time >= st.until) hold();
+  if (story) { if (phase === "run" && (sim.playTime >= st.at - 1 || !app.playing)) hold(); }
+  else if (phase === "run" && S.time >= st.until) hold();
   if (phase === "watch") {
     if (wetAt === null && houseWet(house)) wetAt = S.time;
     if ((wetAt !== null && S.time >= wetAt + 3 * MIN) || S.time >= st.until) hold();
@@ -230,7 +289,10 @@ export function updateTour(dt) {
     return [dot, t];
   }));
   let run, frac;
-  if (phase === "run") { run = `Running the model to ${fmtT(st.until)}`; frac = (S.time - runFrom) / Math.max(1, st.until - runFrom); }
+  if (story) {
+    run = phase === "run" ? `Playing to ${story.when(st.at)}` : idx === 0 ? "Paused at the start of the recording" : `Paused at ${story.when(st.at)} while you read`;
+    frac = phase === "run" ? (sim.playTime - runFrom) / Math.max(1, st.at - runFrom) : 1;
+  } else if (phase === "run") { run = `Running the model to ${fmtT(st.until)}`; frac = (S.time - runFrom) / Math.max(1, st.until - runFrom); }
   else if (phase === "watch") { run = app.playing ? "Running at 1 minute a second" : "Starting when the camera lands"; frac = Math.min(1, S.time / st.until); }
   else { run = idx === 0 ? "Paused at the start" : `Paused at ${fmtT(S.time)} while you read`; frac = 1; }
   $("tourRun").textContent = run;
