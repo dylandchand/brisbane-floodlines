@@ -16,6 +16,14 @@ import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
+import { params } from "../render/engine.js";
+
+// Floodwater colour. Real Brisbane floodwater is brown with silt, but from above brown water read as dirt, so
+// it is drawn blue, as maps draw water: pale in the shallows, deeper blue with depth. ?silt shows the silty brown.
+export const SILT = params.has("silt");
+if (SILT) document.body.classList.add("silt");   // the legend's ramp follows
+const PAL = SILT ? { shallow: "#b4a179", mid: "#907e56", deep: "#736440", far: "#8f6a2c" }
+  : { shallow: "#a3c8d4", mid: "#5f98b3", deep: "#356b90", far: "#3f80b4" };
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the silt out
@@ -77,10 +85,10 @@ function realistic(tex) {
   // shallow water more opaque, and a pale wrack line where it meets dry ground. At street level (near, walk
   // mode) it stays as it was.
   const far = smoothstep(220, 900, positionWorld.sub(cameraPosition).length());
-  // Colour: silty shallows, olive-brown at depth.
-  let col = mix(color("#b4a179"), color("#907e56"), smoothstep(0, 0.8, h));
-  col = mix(col, color("#736440"), smoothstep(0.8, 3.5, h));
-  col = mix(col, color("#8f6a2c"), far.mul(0.6));
+  // Colour: pale shallows, deeper blue with depth (silty brown with ?silt).
+  let col = mix(color(PAL.shallow), color(PAL.mid), smoothstep(0, 0.8, h));
+  col = mix(col, color(PAL.deep), smoothstep(0.8, 3.5, h));
+  col = mix(col, color(PAL.far), far.mul(0.6));
   // Foam: fast water and the thin edge, broken up by flowing noise.
   const foamN = mix(mx_noise_float(vec3(p.sub(vel.mul(ph1.mul(period))).mul(0.8), 5)), mx_noise_float(vec3(p.sub(vel.mul(ph0.mul(period))).mul(0.8), 9)), w0).mul(0.5).add(0.5);
   const fade = smoothstep(0.003, 0.03, h);

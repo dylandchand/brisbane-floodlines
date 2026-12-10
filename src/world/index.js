@@ -2,7 +2,7 @@
 // and frames the camera. The UI talks to this, not to the individual modules.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
-import { scene, camera, controls, quality, pick, pointerRay } from "../render/engine.js";
+import { scene, camera, controls, quality, pick, pointerRay, bounds } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
@@ -58,7 +58,7 @@ export function framePose() {
     // river crosses the middle and the city fills the top. The low sun (north-west) rakes from the left.
     // On a phone the bottom sheet covers the lower part of the view, so aim nearer the camera and stand back.
     const phone = innerWidth <= 720, az = -0.74;   // radians
-    const t = phone ? new THREE.Vector3(-380, 15, 280) : new THREE.Vector3(-60, 15, -40), dist = span * (phone ? 1.0 : 0.88), el = phone ? 0.6 : 0.6;
+    const t = phone ? new THREE.Vector3(-560, 15, 480) : new THREE.Vector3(-60, 15, -40), dist = span * (phone ? 1.0 : 0.88), el = phone ? 0.6 : 0.6;
     return { pos: new THREE.Vector3(t.x + Math.sin(az) * Math.cos(el) * dist, t.y + Math.sin(el) * dist, t.z + Math.cos(az) * Math.cos(el) * dist), target: t };
   } else {
     let lo = Infinity, hi = -Infinity;
@@ -88,6 +88,9 @@ export function buildWorld(probe) {
   buildWater(scene);
   buildPlinth(scene);
   buildPipes(scene);
+  // Keep the city in reach: the orbit target stays over the tile (plus a tenth), the camera within 2.6 spans.
+  bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
+  controls.maxDistance = tileSpan() * 2.6;
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); }
   buildStand(scene);

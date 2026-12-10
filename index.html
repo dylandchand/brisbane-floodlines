@@ -15,7 +15,7 @@
 
 <div class="hud">
   <header class="card brand">
-    <button class="icon" id="menuBtn" aria-label="About this model" aria-controls="drawer" aria-expanded="false">
+    <button class="icon" id="menuBtn" title="About this model and its limits" aria-label="About this model" aria-controls="drawer" aria-expanded="false">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
     <div class="brand-t">
@@ -43,7 +43,7 @@
     <div class="timeline" id="timeline" role="slider" tabindex="0" aria-label="Playback time" aria-valuemin="0" hidden><canvas id="tlCanvas" aria-hidden="true"></canvas><div class="tltip" id="tlTip" aria-hidden="true" hidden></div></div>
     <button class="tlnext" id="tlNext" hidden></button>
     <div class="s-play simple-only">
-      <button class="btn main" id="sPlay"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg><span id="sPlayT">Pause</span></button>
+      <button class="btn main" id="sPlay" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg><span id="sPlayT">Play</span></button>
       <button class="btn" id="sPeak">Jump to the peak</button>
     </div>
     <div class="s-now simple-only" id="sNow" aria-live="off"></div>
@@ -102,7 +102,7 @@
         <div class="seg" id="speed"><button data-s="60">1 min/s</button><button data-s="300" aria-pressed="true">5 min/s</button><button data-s="1200">20 min/s</button></div>
       </div>
       <div class="row">
-        <button class="btn main" id="play">Pause</button>
+        <button class="btn main" id="play" title="Play or pause (Space)">Pause</button>
         <button class="btn" id="reset">Reset water</button>
       </div>
       <hr>
@@ -148,7 +148,7 @@
   </div>
 
   <div class="dock">
-    <div class="pill hint" id="hint" aria-live="polite">Drag to orbit, scroll to zoom, tap a spot to see the water there</div>
+    <div class="pill hint" id="hint" aria-live="polite">Drag to orbit, scroll to zoom, click a spot to see the water there</div>
     <div class="card tools full-only" role="toolbar" aria-label="Tool">
       <div class="toolset" id="tools">
         <button data-t="look" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>Look around</button>
@@ -186,8 +186,8 @@
       <span class="mlab simple-only" aria-hidden="true">Reset the view</span>
     </button>
     <div class="card zoom">
-      <button class="icon" id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-      <button class="icon" id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button class="icon" id="zoomIn" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="icon" id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
     </div>
   </div>
 
@@ -240,8 +240,9 @@
     </div>
     <ul class="nh-list nav-mouse">
       <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path class="hl" d="M12 3.4V9H7.4V8A4.6 4.6 0 0 1 12 3.4z"/><path d="M12 3v6M7 9h10"/></svg><span><b>Drag</b> to look around</span></li>
-      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path d="M7 9h10"/><rect class="hl" x="10.8" y="4.6" width="2.4" height="3.6" rx="1.2"/></svg><span><b>Scroll</b> to zoom in and out</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path d="M7 9h10"/><rect class="hl" x="10.8" y="4.6" width="2.4" height="3.6" rx="1.2"/></svg><span><b>Scroll</b> to zoom in and out, toward where you point</span></li>
       <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="17" rx="5"/><path class="hl" d="M12 3.4V9h4.6V8A4.6 4.6 0 0 0 12 3.4z"/><path d="M12 3v6M7 9h10"/></svg><span><b>Right-drag</b>, or Shift-drag, to move across the city</span></li>
+      <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path class="hl" d="M7 14.5h10"/><path d="M6 9.5h1M9 9.5h1M12 9.5h1M15 9.5h1M18 9.5h.5"/></svg><span><b>Space</b> plays and pauses; <b>← →</b> step ten minutes (Shift: an hour)</span></li>
     </ul>
     <ul class="nh-list nav-touch">
       <li><svg viewBox="0 0 24 24" aria-hidden="true"><circle class="hl" cx="12" cy="12" r="3"/><path d="M3 12h5M3 12l2-2M3 12l2 2M21 12h-5M21 12l-2-2M21 12l-2 2"/></svg><span><b>One finger</b> to look around</span></li>
@@ -430,6 +431,7 @@
         <li>Street drains are taken as half blocked (grates) and a fifth blocked (kerb openings), the usual design allowances; on the day it may have been better or worse. Manholes are sealed, though real lids can lift. Which outlets carry the Margaret Street valves is a guess from Council's map, which shows only the area, and the valves are either shut or open: they never leak or jam.</li>
         <li>No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.</li>
         <li>Buildings are solid walls drawn from OpenStreetMap footprints on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 heights are guesses (no height or storey count was tagged). Windows are painted on. Bridge deck heights are estimated, because OpenStreetMap doesn't record them: bridges across the river clear the highest tide by the heights Maritime Safety Queensland publishes for shipping, and the rest are guessed from the ground. Water passes under every bridge.</li>
+        <li>Floodwater is drawn blue, as maps draw water, so it reads at a glance from above. Real Brisbane floodwater is brown with silt; add <code>?silt</code> to the address to see it that way.</li>
         <li>The river bed is made up, because LiDAR doesn't see through water: a 1 in 6 bank down to 9.8 m. With the river held at a level, its depth barely matters.</li>
         <li>The scores compare extent only, not depth or timing. Council's maps are reconstructions with errors of their own.</li>
         <li>The sample suburb is made up: a Brisbane-style river bend, not a real place. Every edge cell is held at the river level, so low ground running off the tile fills from the edge. A bare-earth DEM you drop in has no houses at all.</li>

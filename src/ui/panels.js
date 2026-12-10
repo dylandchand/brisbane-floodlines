@@ -186,6 +186,7 @@ async function applyRecord(from = 0) {
       const cleared = clearLevees();
       const say = t => { if (!loading()) status(t); };   // the first load has its own card
       say(`Loading the ${p.n} recording…`);
+      if (loading()) setPlaying(false);                // the first view opens paused: don't show Pause meanwhile
       try {
         const r = await loadRecording(want, f => { if ($("status").textContent.startsWith(`Loading the ${p.n}`)) say(`Loading the ${p.n} recording… ${Math.round(f * 100)}%`); });
         if (app.replayYear !== want) return;
@@ -322,10 +323,39 @@ function legendText() {
   $("legNote").textContent = real ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
 }
 
-const HINT = { look: "Drag to orbit, scroll to zoom, tap a spot to see the water there", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe and see that spot" };
+// The map hint, in the words of the device: touch or mouse. Once the visitor has moved the map themselves it
+// has done its job and hides (setHint brings it back for any other advice, e.g. placing a walker).
+const coarsePointer = matchMedia("(pointer: coarse)");
+export const mapHint = () => coarsePointer.matches ? "Drag to turn, pinch to zoom, tap a spot to see the water there" : "Drag to orbit, scroll to zoom, click a spot to see the water there";
+let mapMoved = false;
+export function setHint(text) {
+  const h = $("hint");
+  h.textContent = text;
+  h.classList.toggle("done", mapMoved && text === mapHint());
+}
+const HINT = { look: null, levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe and see that spot" };
 function pressOnly(group, btn) { for (const x of group.querySelectorAll("button")) x.setAttribute("aria-pressed", x === btn); }
 
 function wireControls() {
+  setHint(mapHint());
+  controls.addEventListener("start", () => { if (!mapMoved) { mapMoved = true; setHint($("hint").textContent); } });
+  // Keys for time, like a video player: Space plays and pauses, ← and → step ten minutes (Shift: an hour).
+  // Not while a button, field or slider has the focus (they have their own keys), walking (the arrows move
+  // you), on the tour (they change stop) or loading.
+  addEventListener("keydown", e => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest?.("button, input, select, textarea, [role=slider], [contenteditable]")) return;
+    const b = document.body.classList;
+    if (b.contains("walking") || b.contains("loading") || b.contains("touring")) return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (!e.repeat) $(b.contains("simple") ? "sPlay" : "play").click();
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && sim.recording) {
+      e.preventDefault();
+      const step = (e.shiftKey ? 3600 : 600) * (e.key === "ArrowLeft" ? -1 : 1);
+      sim.seek(sim.playTime + step).then(() => { setPlaying(app.playing); readouts(); });
+    }
+  });
   $("presets").addEventListener("click", e => {
     const b = e.target.closest(".chip"); if (b) setPreset(+b.dataset.k);
   });
@@ -358,7 +388,7 @@ function wireControls() {
     app.tool = b.dataset.t; pressOnly($("tools"), b);
     controls.enabled = app.tool !== "levee";
     $("crestBox").hidden = app.tool !== "levee";
-    $("hint").textContent = HINT[app.tool];
+    setHint(HINT[app.tool] ?? mapHint());
   });
 
   // Levee painting and probe placement on the 3D view.

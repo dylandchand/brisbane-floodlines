@@ -8,6 +8,7 @@ import { attribute, positionWorld, color, vec3, vec2, float, mix, smoothstep, fl
 import { S } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "./layout.js";
 import { uNight } from "../render/sky.js";
+import { SILT } from "../water/surface.js";
 
 const LIP = 9, LIP_H = 7, DEPTH = 14;              // base: wider than the block by 9 m, 7 m deep; soil 14 m below the lowest edge ground
 const uHalf = uniform(new THREE.Vector2());
@@ -32,9 +33,9 @@ function sideMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
   const p = positionWorld, bed = attribute("bed", "float");
   const along = p.x.add(p.z);
-  // Water in section: silty, darker with depth.
+  // Water in section: darker with depth, blue like the surface (silty with ?silt).
   const below = bed.sub(p.y), wd = p.y.sub(bed);
-  const water = mix(color(0x8a7550), color(0x3d3322), smoothstep(0, 9, attribute("wdepth", "float").sub(wd))).mul(0.95);
+  const water = mix(color(SILT ? 0x8a7550 : 0x4f84a2), color(SILT ? 0x3d3322 : 0x1c3a54), smoothstep(0, 9, attribute("wdepth", "float").sub(wd))).mul(0.95);
   // Soil: a dark topsoil band, then layers by height with wavy edges, rock grey toward the bottom.
   const wav = mx_noise_float(vec3(along.div(90), p.y.div(30), 3)).mul(1.4);
   const layer = floor(p.y.add(wav).div(3.2));

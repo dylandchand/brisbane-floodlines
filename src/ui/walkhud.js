@@ -9,7 +9,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundAt } from "../world/layout.js";
 import * as world from "../world/index.js";
 import { walker, stick, enterWalk, exitWalk, teleport, look, updateWalk, updateSwoop } from "../camera/walk.js";
 import { uWalk } from "../water/surface.js";
-import { app, togglePlay, setPlaying, readouts } from "./panels.js";
+import { app, togglePlay, setPlaying, readouts, setHint, mapHint } from "./panels.js";
 import { stopFlights } from "./arrival.js";
 import { rampCells } from "../world/bridges.js";
 import { walkSound, toggleSound } from "./settings.js";
@@ -20,7 +20,6 @@ import { milestonesFor } from "./timeline.js";
 const $ = id => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)");
 let placing = false, wasVex = 1;
-const MAP_HINT = "Drag to orbit, scroll to zoom, tap a spot to see the water there";
 
 // ---------- how deep, how dangerous ----------
 const DEPTH_WORDS = [[0.02, "Dry"], [0.15, "Ankle-deep"], [0.5, "Knee-deep"], [0.8, "Thigh-deep"], [1.1, "Waist-deep"], [1.4, "Chest-deep"], [Infinity, "Out of your depth"]];
@@ -196,7 +195,7 @@ function setPlacing(on) {
   placing = on;
   document.body.classList.toggle("placing", on);
   $("walkBtn").setAttribute("aria-pressed", String(on));
-  $("hint").textContent = on ? (coarse.matches ? "Tap where you want to stand" : "Point to where you want to stand, then click") : MAP_HINT;
+  setHint(on ? (coarse.matches ? "Tap where you want to stand" : "Point to where you want to stand, then click") : mapHint());
   if (!walker.active) view.tilt = !on;               // the miniature blur would smear the figure at the screen's edges
   if (!on) { aimEv = touchHit = null; showSpot(null); }
 }

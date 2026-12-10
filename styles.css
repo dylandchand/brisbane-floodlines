@@ -128,9 +128,12 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .seg.mini button{min-height:30px;font-size:13px;padding:3px 10px}
 .seg.scene{margin:12px 0 2px}
 .legnote{margin:0;font-size:12px;line-height:1.35;max-width:220px}
-.legend[data-mode=real] .ramp i:nth-child(1){background:#b2a078}.legend[data-mode=real] .ramp i:nth-child(2){background:#978459}
-.legend[data-mode=real] .ramp i:nth-child(3){background:#8a784f}.legend[data-mode=real] .ramp i:nth-child(4){background:#7c6c46}
-.legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
+.legend[data-mode=real] .ramp i:nth-child(1){background:#a3c8d4}.legend[data-mode=real] .ramp i:nth-child(2){background:#7eb0c6}
+.legend[data-mode=real] .ramp i:nth-child(3){background:#5f98b3}.legend[data-mode=real] .ramp i:nth-child(4){background:#4881a2}
+.legend[data-mode=real] .ramp i:nth-child(5){background:#356b90}
+body.silt .legend[data-mode=real] .ramp i:nth-child(1){background:#b2a078}body.silt .legend[data-mode=real] .ramp i:nth-child(2){background:#978459}
+body.silt .legend[data-mode=real] .ramp i:nth-child(3){background:#8a784f}body.silt .legend[data-mode=real] .ramp i:nth-child(4){background:#7c6c46}
+body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .legend[data-mode=depth] .ramp i:nth-child(1){background:#cfeaf3}.legend[data-mode=depth] .ramp i:nth-child(2){background:#8cc6e3}
 .legend[data-mode=depth] .ramp i:nth-child(3){background:#4a97cf}.legend[data-mode=depth] .ramp i:nth-child(4){background:#2161a8}
 .legend[data-mode=depth] .ramp i:nth-child(5){background:#0e3770}
@@ -146,6 +149,7 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .dock{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2);right:calc(var(--gap) * 2 + 48px);display:grid;justify-items:center;gap:8px;pointer-events:none}
 .dock>*{pointer-events:auto}
 .hint{position:static}
+.hint.done{display:none}   /* the visitor has moved the map: the advice has done its job */
 .tools{display:flex;align-items:center;gap:6px;padding:5px;flex-wrap:wrap;justify-content:center}
 .toolset{display:flex;gap:4px}
 .toolset button{display:flex;align-items:center;gap:7px;border:0;background:transparent;border-radius:8px;min-height:40px;padding:6px 12px 6px 9px;cursor:pointer;font-size:14px;white-space:nowrap}

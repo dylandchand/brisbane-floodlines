@@ -50,6 +50,8 @@ export async function initEngine(container) {
   controls.dampingFactor = 0.08;
   controls.maxPolarAngle = Math.PI * 0.46;
   controls.minDistance = 25;
+  controls.zoomToCursor = true;          // the wheel zooms toward what the pointer is on, as a web map does
+  controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
 
   buildPipeline();
 
@@ -174,8 +176,17 @@ export const backendName = () => (renderer.backend.isWebGPUBackend ? "WebGPU" : 
 
 // Frame timing for the on-screen readout.
 let frames = 0, acc = 0, fps = 0;
+// How far the orbit target may wander from the tile's centre (world metres, set by world/index.js), so a pan
+// or a zoom toward the cursor can't lose the city off screen.
+export const bounds = { hx: Infinity, hz: Infinity };
+const shift = new THREE.Vector3();
 export function render(dt) {
-  if (view.orbit) controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
+  if (view.orbit) {
+    controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
+    const t = controls.target;
+    shift.set(THREE.MathUtils.clamp(t.x, -bounds.hx, bounds.hx) - t.x, 0, THREE.MathUtils.clamp(t.z, -bounds.hz, bounds.hz) - t.z);
+    if (shift.x || shift.z) { t.add(shift); camera.position.add(shift); }   // slide back, keeping the view's angle
+  }
   judgeFrame(performance.now());
   updateTilt(dt);
   pipeline.render();

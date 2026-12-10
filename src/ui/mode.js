@@ -150,11 +150,12 @@ export function initMode() {
 
 // The Play button's label, as it changes (the end of a recording, the timeline); every frame, cheaply.
 function drawPlay() {
-  const key = `${app.playing}|${sim.atEnd}`;
+  const on = app.playing && !document.body.classList.contains("loading");   // the first view opens paused
+  const key = `${on}|${sim.atEnd}`;
   if (key === lastPlay) return;
   lastPlay = key;
-  $("sPlayT").textContent = app.playing ? "Pause" : sim.atEnd ? "Play again" : "Play";
-  $("sPlay").classList.toggle("paused", !app.playing);
+  $("sPlayT").textContent = on ? "Pause" : sim.atEnd ? "Play again" : "Play";
+  $("sPlay").classList.toggle("paused", !on);
 }
 
 // Once a frame.

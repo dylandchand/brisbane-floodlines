@@ -156,6 +156,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - The stormwater network is Council's records, gaps and all: about 7 in 10 pipe levels are filled in, 155 unconnected street drains get an assumed pipe, and pipe groups that never reach the river only store water. Drain blockage is the usual design allowance, manholes are sealed, and which outlets carry the Margaret Street valves is a guess from Council's map. Valves are either shut or open; they never leak or jam.
 - No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
 - Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated (river crossings from the clearances Maritime Safety Queensland publishes for shipping). Water passes under every bridge.
+- Floodwater is drawn blue, as maps draw water; real Brisbane floodwater is brown with silt (`?silt` shows it that way).
 - The scores compare extent only, not depth or timing, and Council's maps are reconstructions with errors of their own.
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
