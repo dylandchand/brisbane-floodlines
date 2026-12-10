@@ -84,9 +84,17 @@ function facadeMaterial() {
   const glassTint = wall.mul(0.42), paneDark = vec3(0.13, 0.15, 0.17);
   const pane = mix(paneDark, glassTint, isGlass).mul(tone);
   m.colorNode = mix(wall, pane, win);
-  // After dark about one office window in seven is lit and half the shopfronts, warm; far off, a faint glow.
-  const litOn = step(mix(float(0.86), float(0.5), ground), fract(sin(id.mul(1.7).add(3.1)).mul(9137.13)));
-  m.emissiveNode = vec3(1, 0.8, 0.52).mul(win).mul(mix(float(0.02), litOn.mul(0.35), fade)).mul(uNight);   // linear light: 0.1 already reads clearly
+  // After dark: offices light whole floors (cleaners, late work), about one floor in eight, most of its windows,
+  // plus a scatter of single windows; half the shopfronts. Glass towers mostly cool fluorescent, the rest warm.
+  // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow.
+  const hash = x => fract(sin(x).mul(43758.5453));
+  const bid = base.mul(13.17).add(top.mul(7.31));
+  const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
+  const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
+  const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground);
+  const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
+  const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool).mul(hash(id.mul(2.9).add(bid)).mul(0.5).add(0.75));
+  m.emissiveNode = light.mul(win).mul(mix(float(0.016), litOn.mul(mix(float(0.32), float(0.5), ground)), fade)).mul(uNight);   // linear light: 0.1 already reads clearly
   m.roughnessNode = mix(float(0.82), float(0.18), win);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
   return m;

@@ -1,7 +1,8 @@
 // Render engine: WebGPU renderer (WebGL2 fallback), camera, orbit controls, post pipeline, frame timing.
 // Knows nothing about floods; world, water and sky modules add themselves to `scene`.
 import * as THREE from "three/webgpu";
-import { pass, mrt, output, normalView, vec4, vec2, screenUV, mix, float, uniform, smoothstep, abs, convertToTexture } from "three/tsl";
+import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, uniform, smoothstep, abs, dot, convertToTexture, renderOutput } from "three/tsl";
+import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -16,6 +17,10 @@ export let renderer, controls, pipeline, quality;
 export const view = { orbit: true, tilt: true };
 // The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low", tilt-shift.
 export const settings = { quality: "auto", tilt: true, photo: false, clock: true };   // clock: daylight follows a recording's time
+// The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
+// brightness it starts at) and a grade after tone mapping (saturation, an S-curve's share, vignette).
+export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0) };
+const uAspect = uniform(1);
 
 // Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
 // what is built (shadow map size, props density, whether the scene pass has an AO pipeline at all). Within it,
@@ -53,6 +58,7 @@ export async function initEngine(container) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    uAspect.value = w / Math.max(1, h);
   }).observe(container);
 }
 
@@ -75,22 +81,36 @@ function tiltShift(src) {
   return mix(sharp, blurred, band);
 }
 
+// After tone mapping (so in display space): saturation, a share of a smooth S-curve for contrast, and a vignette.
+function grade(node) {
+  const c = renderOutput(node), rgb = c.rgb.clamp(0, 1);
+  const sat = mix(vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), rgb, look.sat).clamp(0, 1);
+  const curved = mix(sat, sat.mul(sat).mul(sat.mul(-2).add(3)), look.contrast);
+  const d = screenUV.sub(0.5).mul(vec2(uAspect, 1)).length();
+  return vec4(curved.mul(smoothstep(0.4, 1.05, d).mul(look.vignette).oneMinus()), c.a);
+}
+
 function buildPipeline() {
   pipeline = new THREE.RenderPipeline(renderer);
+  pipeline.outputColorTransform = false;           // grade() tone-maps and converts, then grades
   const scenePass = pass(scene, camera);
-  if (quality === "low") { outputs.plain = scenePass; pipeline.outputNode = scenePass; return; }   // phones
+  if (quality === "low") { outputs.plain = grade(scenePass); pipeline.outputNode = outputs.plain; return; }   // phones
   scenePass.setMRT(mrt({ output, normal: normalView, aoMask: vec4(1) }));
   const color = scenePass.getTextureNode("output");
+  // Bloom from the linear scene colour: lamps, lit windows and glints on the water glow at night.
+  const glow = bloom(color, look.bloom, 0.55, look.threshold);
   const aoPass = ao(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
   aoPass.resolutionScale = 0.5;
   aoPass.radius.value = 1.2;
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
   const occl = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, scenePass.getTextureNode("aoMask").r);
-  outputs.ao = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)), color.a);
-  outputs.plain = color;
-  outputs.aoTilt = tiltShift(outputs.ao);
-  outputs.plainTilt = tiltShift(outputs.plain);
+  const lit = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)).add(glow.rgb), color.a);
+  const plain = vec4(color.rgb.add(glow.rgb), color.a);
+  outputs.ao = grade(lit);
+  outputs.plain = grade(plain);
+  outputs.aoTilt = grade(tiltShift(lit));
+  outputs.plainTilt = grade(tiltShift(plain));
   chooseOutput(false);
 }
 

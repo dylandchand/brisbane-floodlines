@@ -10,6 +10,8 @@ export const cellZ = j => (j - (S.NY - 1) / 2) * S.DX;
 export const gridI = x => x / S.DX + (S.NX - 1) / 2;
 export const gridJ = z => z / S.DX + (S.NY - 1) / 2;
 export const tileSpan = () => Math.max(S.NX, S.NY) * S.DX;
+// Inside the drawn tile (cell centres span ±cellX(NX−1)), at least m metres in from its edge.
+export const inTile = (x, z, m = 0) => Math.abs(x) <= (S.NX - 1) / 2 * S.DX - m && Math.abs(z) <= (S.NY - 1) / 2 * S.DX - m;
 
 // Ground as drawn: house and building cells sit at ground level (the model's raised block becomes a drawn
 // house or building).

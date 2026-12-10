@@ -3,10 +3,10 @@
 // bushland on the hills, mangroves on the river banks. Low-poly, flat-shaded, instanced.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
-import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan } from "./layout.js";
+import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
-import { vec3 } from "three/tsl";
+import { vec3, uv, float, smoothstep } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
@@ -117,14 +117,14 @@ export function buildProps(scene, density = 1) {
     if (survey) for (const [x, y, rad, cr, cg, cb] of survey) {
       near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
       if (density < 1 && rad < 3 && r() > density) continue;
-      surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb]);
+      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb]);
     }
     const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
-    for (const [x, y] of city.data.features.trees) if (!survey || !covered(x, y)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
     // OSM maps few of the CBD's street trees, so plant the footpaths along streets every 10–18 m, keeping
     // clear of mapped trees, buildings, the carriageway and the river. Lights go every 30 m on the kerb side.
     const mapped = new Set(city.data.features.trees.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
-    const clear = (x, z) => kindAt(x, z, KIND.BUILDING) < 0.05 && kindAt(x, z, KIND.ROAD) < 0.6 && kindAt(x, z, KIND.CHANNEL) < 0.05;
+    const clear = (x, z) => inTile(x, z, 2) && kindAt(x, z, KIND.BUILDING) < 0.05 && kindAt(x, z, KIND.ROAD) < 0.6 && kindAt(x, z, KIND.CHANNEL) < 0.05;
     for (const p of city.data.features.walks || []) {
       if (!survey) walkLine(p, () => 10 + r() * 8, (x, y) => {
         if (r() > 0.6 || mapped.has(`${Math.round(x / 6)},${Math.round(y / 6)}`)) return;
@@ -201,6 +201,17 @@ export function buildProps(scene, density = 1) {
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
   lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).add(0.2));   // a faint glow by day, lit after dark
   group.add(instanced(centred, lamp, heads, false));
+  // After dark each lamp throws a warm pool on the ground below it: a flat disc added onto the scene's light
+  // (no real light source: hundreds of them would cost far too much). Off by day.
+  const pool = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const rr = uv().sub(0.5).length().mul(2), fall = smoothstep(0, 1, rr).oneMinus();
+  pool.colorNode = vec3(1, 0.74, 0.45).mul(fall.mul(fall)).mul(uNight).mul(float(0.22));
+  pool.polygonOffset = true; pool.polygonOffsetFactor = -2; pool.polygonOffsetUnits = -2;
+  const disc = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  const pools = instanced(disc, pool, heads.map(([p]) => [v(p.x, p.y - 7.1, p.z), 0, v(20, 1, 20)]), false);
+  pools.castShadow = pools.receiveShadow = false;
+  pools.renderOrder = 2;
+  group.add(pools);
 
   // ---------- cars: on driveways, plus some parked along the kerb ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#c9ccce", "#8d9194", "#2b2e31", "#a32a2a", "#2d4f86", "#e8e2d2"].map(C);

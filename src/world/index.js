@@ -16,6 +16,7 @@ import { settings } from "../render/engine.js";
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
+import { buildPlinth, updatePlinth } from "./plinth.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
@@ -86,6 +87,7 @@ export function buildWorld(probe) {
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
+  buildPlinth(scene);
   buildPipes(scene);
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); }
@@ -109,13 +111,14 @@ export function setVex(v, probe) {
   buildStreets(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
+  buildPlinth(scene);
   paintWater();
   placePin(probe);
   paintRoofs(roofFlags);
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { paintWater(); }
+export function updateWater() { paintWater(); updatePlinth(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;

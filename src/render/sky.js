@@ -4,9 +4,9 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform } from "three/tsl";
+import { uniform, positionWorldDirection, color, mix, smoothstep, max, floor, fract, sin, dot, vec3, step } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
-import { scene, renderer, quality } from "./engine.js";
+import { scene, renderer, quality, look } from "./engine.js";
 import { sunDirection } from "./solar.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
@@ -17,8 +17,19 @@ const sunDir = SUN_DIR.clone(), lightDir = SUN_DIR.clone();
 let clockMs = null, baked = "";
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const C = h => new THREE.Color(h);
-const WARM = C(0xfff1dc), LOW = C(0xffa45c), MOON = C(0x9fb6dc), HEMI_SKY = C(0xcfe3f5), HEMI_GND = C(0x5d5a44), NIGHT_SKY = C(0x3a5378), NIGHT_GND = C(0x10161c);
-const tmpC = new THREE.Color(), NIGHT_BG = C(0x0d1a29);
+const WARM = C(0xfff1dc), LOW = C(0xffa45c), MOON = C(0x9fb6dc), HEMI_SKY = C(0xcfe3f5), HEMI_GND = C(0x7a6a50), NIGHT_SKY = C(0x3a5378), NIGHT_GND = C(0x10161c);
+const tmpC = new THREE.Color(), NIGHT_BG = C(0x0d1a29), NIGHT_HAZE = C(0x2a2b35);
+
+// The night sky: deep blue overhead, the city's own light glowing warm-grey along the horizon (the fog fades
+// into the same colour), and a few faint stars high up: a city sky shows only the brightest.
+function nightSky() {
+  const d = positionWorldDirection, up = max(d.y, 0);
+  const sky = mix(color(NIGHT_HAZE), color(0x081220), smoothstep(0, 0.45, up));
+  const cell = floor(d.mul(420)), hash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+  const star = step(0.9984, hash).mul(smoothstep(0.25, 0.7, up)).mul(fract(hash.mul(91.7)).mul(0.5).add(0.15));
+  return sky.add(vec3(star));
+}
+let nightBg = null;
 
 export function initSky() {
   sky = new SkyMesh();
@@ -97,6 +108,8 @@ function applyLight() {
   // The physical sky goes a muddy brown-black once the sun is well down; full night is a plain dark blue.
   sky.visible = night < 0.9;
   scene.background = sky.visible ? null : NIGHT_BG;
+  const bg = sky.visible ? null : (nightBg ||= nightSky());
+  if (scene.backgroundNode !== bg) scene.backgroundNode = bg;
   sky.cloudCoverage.value = 0.25 + 0.7 * t;
   sky.cloudDensity.value = 0.35 + 0.5 * t;
   sky.turbidity.value = 3.2 + 6 * t;
@@ -109,14 +122,25 @@ function applyLight() {
   sun.intensity = y > 0.02 ? 3.6 * (1 - 0.55 * t) * (0.25 + 0.75 * up) : 0.55 * night;
   hemi.color.copy(HEMI_SKY).lerp(NIGHT_SKY, night);
   hemi.groundColor.copy(HEMI_GND).lerp(NIGHT_GND, night);
-  hemi.intensity = (0.18 + 0.32 * t) * day + 0.75 * night;
-  envLevel = (0.3 + 0.2 * t) * (0.2 + 0.8 * day);
+  // The physical sky's environment is bright and blue: at 0.3 it lit walls facing away from the sun almost as
+  // brightly as sunlit ones, pale lavender. Less of it, and a little more hemisphere light with warm ground
+  // bounce, keeps the shadow sides neutral and the colours deeper.
+  hemi.intensity = (0.32 + 0.22 * t) * day + 0.75 * night;
+  envLevel = (0.13 + 0.3 * t) * (0.2 + 0.8 * day);
   scene.environmentIntensity = envLevel;
-  tmpC.setRGB(0.79 - 0.2 * t, 0.86 - 0.18 * t, 0.9 - 0.15 * t).lerp(C(0x0f1c29), night);
+  tmpC.setRGB(0.79 - 0.2 * t, 0.86 - 0.18 * t, 0.9 - 0.15 * t).lerp(NIGHT_HAZE, night);
   if (warm * day > 0) tmpC.lerp(C(0xe2b08a), 0.35 * warm * up * (1 - t));
   scene.fog.color.copy(tmpC);
   renderer.toneMappingExposure = 1 + 0.45 * night;
   uNight.value = night;
+  // The frame's look: by day a little more colour and contrast and only the sun's glints bloom; at golden hour
+  // warmer and richer; at night lamps, lit windows and their reflections glow, with a deeper vignette.
+  const golden = warm * up * (1 - t);
+  look.bloom.value = 0.12 + 0.68 * night;
+  look.threshold.value = 1.4 - 1.1 * night;
+  look.sat.value = (1.1 + 0.08 * golden) * (1 - 0.12 * t) * (1 - 0.1 * night);
+  look.contrast.value = 0.18 - 0.08 * night - 0.08 * t;
+  look.vignette.value = 0.2 + 0.2 * night;
   // Re-bake the environment only on coarse steps of weather and sun.
   const key = `${Math.round(t * 4)}|${Math.round(Math.asin(Math.min(1, Math.max(-1, y))) / 0.1)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
   if (key !== baked) { baked = key; bakeEnvironment(); }

@@ -35,7 +35,7 @@ export function buildBridges(scene) {
   const ground = (x, y) => groundCell(cellOf(x, y));
   const river = (x, y) => S.kind[cellOf(x, y)] === KIND.CHANNEL;
 
-  const parts = [], decks = [];
+  const parts = [], decks = [], hx = (S.NX - 1) / 2 * S.DX, hz = (S.NY - 1) / 2 * S.DX;
   bridgeLabels.length = 0;
   for (const chain of chains(features.bridges)) {
     const pts = chain.pts, n = pts.length / 2;
@@ -75,13 +75,21 @@ export function buildBridges(scene) {
     // Lift into the view: terrain is stretched by W.vex, decks keep true size above the stretched ground line.
     const base = k => (a0 + (a1 - a0) * s[k] / len) * (W.vex - 1);
     const Y = Array.from(deck, (d, k) => d + base(k));
-    parts.push(ribbon(xs, ys, Y, chain.w, chain.kind, ox, oz));
+    // The tile is a model on a plinth: decks are cut at its edge, like a model's, rather than reaching out
+    // over the floor. Heights come from the whole chain, so the cut part stands where it would.
+    const inside = k => Math.abs(xs[k] - ox) <= hx && Math.abs(ys[k] - oz) <= hz;
+    for (let k = 0, k0 = -1; k <= N; k++) {
+      if (k < N && inside(k)) { if (k0 < 0) k0 = k; continue; }
+      if (k0 >= 0 && k - k0 >= 2) parts.push(ribbon(xs.slice(k0, k), ys.slice(k0, k), Y.slice(k0, k), chain.w, chain.kind, ox, oz));
+      k0 = -1;
+    }
     decks.push({ xs, ys, Y });
     // Piers where the deck stands clear of the ground.
     for (let at = PIER_EVERY / 2; at < len - 6; at += PIER_EVERY) {
       let k = 1; while (k < N - 1 && s[k] < at) k++;
       const t = (at - s[k - 1]) / Math.max(1e-6, s[k] - s[k - 1]);
       const x = xs[k - 1] + (xs[k] - xs[k - 1]) * t, y = ys[k - 1] + (ys[k] - ys[k - 1]) * t;
+      if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz) continue;
       const top = Y[k - 1] + (Y[k] - Y[k - 1]) * t - THICK, bot = ground(x, y) * W.vex - 1;
       if (top - bot < 3) continue;
       const pw = Math.min(chain.w * 0.5, 3.5), p = new THREE.BoxGeometry(pw, top - bot, 1.6).toNonIndexed();
