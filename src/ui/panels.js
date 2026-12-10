@@ -414,10 +414,13 @@ export function showSample() {
 
 // ---------- the Brisbane CBD tile (built offline by tools/cbd/build.mjs) ----------
 const DATA = import.meta.env.BASE_URL + "data/cbd/";
+// Files whose format this code depends on carry a version in their address, so a browser holding an older copy
+// (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
+const DATA_V = { "milestones.json": 2 };   // 2: spots, the drains mark and the missed patch, for the flood story
 let cbdFiles = null;
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
-  const get = async (f, as) => { const b = await fetchTracked(DATA + f, f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
+  const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
   const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
   const [meta, grid, buildings, features, drains, gauge, survey, places, milestones] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones")]);

@@ -2,6 +2,7 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-# The CBD tile changes only when tools/cbd/build.mjs is rerun; revalidate daily.
+# The CBD data changes with the code that reads it (a new deploy can need a new milestones.json), so browsers
+# check each file on every visit; an unchanged file costs a 304 against its ETag, not a download.
 /data/*
-  Cache-Control: public, max-age=86400
+  Cache-Control: public, no-cache

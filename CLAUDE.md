@@ -9,7 +9,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `index.html` + `styles.css` + `src/**` is a Vite project (`npm install` first). `npm run dev` serves http://localhost:5173/; `npm run build` writes the static site to `dist/` (gitignored); `npm run preview` serves `dist/` on 4173. `.claude/launch.json` has `dev` and `preview`.
 - Hosting: Cloudflare Workers static assets, on a workers.dev subdomain (URL in `CLAUDE.local.md`).
   - `npm run deploy` runs `vite build` then `wrangler deploy`, using `wrangler.jsonc`: assets from `dist/`, no server code, no account ID in the file.
-  - `public/_headers` caches `/assets/*` for a year (fingerprinted) and `/data/*` for a day.
+  - `public/_headers` caches `/assets/*` for a year (fingerprinted); `/data/*` is `no-cache`, so browsers revalidate each file every visit (a 304 against its ETag when unchanged). It used to be a day, which kept an old milestones.json after the flood story shipped; files whose format the code depends on also carry a version in their address (`DATA_V` in panels.js, milestones.json at 2).
   - wrangler is pinned to 4.86.0, the last release that runs on Node 20 (4.87+ needs Node 22).
   - First deployed 8 Dec 2026 from branch `cbd` at checkpoint 3.
   - Renamed from "Flood a Street" to "Brisbane Floodlines" on 9 Dec 2026: page, docs, package, worker name `brisbane-floodlines` (new workers.dev address), GitHub repo `brisbane-floodlines` (GitHub redirects the old name). The localStorage keys keep the old `flood-a-street:` prefix so saved choices survive. The local folder is still `flood-a-street`.
