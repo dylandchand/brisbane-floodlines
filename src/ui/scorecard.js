@@ -38,6 +38,9 @@ export function compareWith(y) {
 export const comparingYear = () => year;
 
 // Every model frame: keep the deepest water per cell since the last reset.
+// Deepest water cell c has held so far in this run or recording (m), or null before the first frame.
+export const peakAt = c => (tracker && tracker.peak.length === S.h.length ? tracker.peak[c] : null);
+
 export function trackFrame() {
   if (S.scene !== "cbd") return;
   if (!tracker || tracker.peak.length !== S.h.length || S.time < lastTime) tracker = peakTracker();

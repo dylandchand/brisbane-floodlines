@@ -4,6 +4,7 @@
 import { camera, controls } from "../render/engine.js";
 import * as world from "../world/index.js";
 import { loadFile, showSample } from "./panels.js";
+import { flyHome } from "./arrival.js";
 
 const $ = id => document.getElementById(id);
 const narrow = matchMedia("(max-width: 1180px)"), phone = matchMedia("(max-width: 720px)");
@@ -99,7 +100,7 @@ export function initHud() {
 
   $("zoomIn").addEventListener("click", () => zoom(0.7));
   $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));
-  $("compass").addEventListener("click", () => world.frame());
+  $("compass").addEventListener("click", flyHome);
 
   wireDrop();
 }

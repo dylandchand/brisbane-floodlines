@@ -106,7 +106,7 @@ function setPlacing(on) {
   placing = on;
   document.body.classList.toggle("placing", on);
   $("walkBtn").setAttribute("aria-pressed", String(on));
-  $("hint").textContent = on ? "Click the map where you want to stand" : "Drag to orbit, scroll or pinch to zoom";
+  $("hint").textContent = on ? "Click the map where you want to stand" : "Drag to orbit, scroll to zoom, tap a spot to see the water there";
 }
 
 function setVexSlider(v) {

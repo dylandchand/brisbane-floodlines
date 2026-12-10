@@ -8,7 +8,7 @@ import * as THREE from "three/webgpu";
 import {
   textureLoad, ivec2, vec2, vec3, float, uniform, positionLocal, positionWorld, varying, transformNormalToView,
   normalize, mix, smoothstep, clamp, floor, fract, min, max, abs, length, time, mx_noise_vec3, mx_noise_float,
-  hash, select, color, step,
+  hash, select, color, step, cameraPosition,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
@@ -71,18 +71,25 @@ function realistic(tex) {
   const pert = ripple.add(rings);
   m.normalNode = transformNormalToView(normalize(nBase.add(vec3(pert.x, 0, pert.y))));
 
+  // Seen from the map (far), floodwater in a street read as grey paving: the sky's reflection and a thin film's
+  // transparency took its colour. From afar it is drawn as the map shows water: a richer ochre, less mirror,
+  // shallow water more opaque, and a pale wrack line where it meets dry ground. At street level (near, walk
+  // mode) it stays as it was.
+  const far = smoothstep(220, 900, positionWorld.sub(cameraPosition).length());
   // Colour: silty shallows, olive-brown at depth.
   let col = mix(color("#b4a179"), color("#907e56"), smoothstep(0, 0.8, h));
   col = mix(col, color("#736440"), smoothstep(0.8, 3.5, h));
+  col = mix(col, color("#8f6a2c"), far.mul(0.6));
   // Foam: fast water and the thin edge, broken up by flowing noise.
   const foamN = mix(mx_noise_float(vec3(p.sub(vel.mul(ph1.mul(period))).mul(0.8), 5)), mx_noise_float(vec3(p.sub(vel.mul(ph0.mul(period))).mul(0.8), 9)), w0).mul(0.5).add(0.5);
-  const foam = clamp(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), 0, 1);
+  const fade = smoothstep(0.003, 0.03, h);
+  const shore = smoothstep(0.006, 0.07, h).oneMinus().mul(fade).mul(far.mul(0.55).add(0.1));
+  const foam = clamp(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), 0, 1);
   const ov = extentOverlay(mix(col, color("#ece6d4"), foam), positionWorld);
   m.colorNode = ov.col;
-  m.roughnessNode = max(mix(float(0.07), float(0.55), foam), ov.line);
-  m.specularIntensityNode = mix(float(0.9), float(0.45), uWalk);
-  const fade = smoothstep(0.003, 0.03, h);
-  m.opacityNode = max(max(mix(float(0.25), float(0.95), smoothstep(0, 0.35, h)), foam), ov.line).mul(fade);   // a film of water reads as a wet sheen; silty water is opaque by 35 cm
+  m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far), float(0.55), foam), ov.line);
+  m.specularIntensityNode = mix(mix(float(0.9), float(0.45), uWalk), float(0.35), far);
+  m.opacityNode = max(max(mix(mix(float(0.25), float(0.75), far), float(0.95), smoothstep(0, 0.35, h)), foam), ov.line).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
   m.envMapIntensity = 1.1;                // water mirrors the sky far more than lawn does
   return m;
 }

@@ -160,6 +160,12 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .lbl{position:absolute;left:0;top:0;font-size:11.5px;line-height:1;padding:3px 6px;border-radius:3px;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--bg) 82%,transparent);box-shadow:0 1px 2px rgb(0 0 0/.18)}
 .lbl::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:6px;background:var(--ink);opacity:.55}
 .lbl.bridge{font-style:italic;color:var(--brown)}
+.lbl.suburb,.lbl.area,.lbl.park,.lbl.street{background:none;box-shadow:none;padding:0;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
+.lbl.suburb::after,.lbl.area::after,.lbl.park::after,.lbl.street::after{display:none}
+.lbl.suburb{font-size:13px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
+.lbl.area{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.lbl.park{font-size:12px;font-style:italic;font-weight:600;color:light-dark(#3f6b2c,#a9d08e)}
+.lbl.street{font-size:11px;font-weight:600;color:var(--ink);transform-origin:center}
 body.touring .labels{display:none}
 /* attribution line, bottom right like a web map's */
 .attrib{position:absolute;right:var(--gap);bottom:4px;font-size:11.5px;color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
@@ -251,7 +257,9 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .s-row svg{width:18px;height:18px}
 .linkbtn{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:3px;cursor:pointer}
 /* the map controls say what they do */
-.walkbtn,.compass{position:relative}
+.walkbtn,.compass,#placesBtn{position:relative}
+#placesBtn svg{width:22px;height:22px}
+.s-help{justify-self:start;font-size:14px}
 .mlab{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);font-size:13px;font-weight:600;white-space:nowrap;color:var(--ink);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);padding:4px 10px;border-radius:999px;pointer-events:none}
 .walkbtn[aria-pressed=true] .mlab{display:none}
 /* getting around: where the tools sit in the full view */
@@ -266,6 +274,48 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .nh-list+.nh-list{border-top:1px solid var(--line);padding-top:9px}
 .nav-touch{display:none}
 @media (pointer:coarse){.nav-mouse{display:none}ul.nav-touch{display:grid}span.nav-touch{display:inline}}
+/* find a place (ui/places.js): beside the map buttons */
+.places{position:absolute;right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--gap) + 22px);width:min(320px,calc(100vw - var(--side) - var(--gap) * 5 - 44px));max-height:min(520px,calc(100vh - 140px));padding:12px 14px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px}
+.places input{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
+.places input:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.placelist{list-style:none;margin:0 -6px;padding:0;overflow:auto;overscroll-behavior:contain}
+.placelist button{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:7px;padding:7px 8px;font-size:14.5px;cursor:pointer;color:var(--ink)}
+.placelist button:hover,.placelist button:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.placelist small{color:var(--mute);font-size:12px;flex:none}
+.placelist .none{padding:8px;color:var(--mute);font-size:14px}
+.places .small{margin:0}
+/* tap to inspect (ui/inspect.js): stands beside the magenta pin, moved by transform each frame */
+.inspect{position:absolute;left:0;top:0;width:300px;padding:12px 14px 12px;display:grid;gap:9px;font-size:14px;line-height:1.4;will-change:transform}
+.in-hd{display:flex;justify-content:space-between;align-items:start;gap:8px;margin:-4px -8px -2px 0}
+.in-hd h3{font-size:17px;line-height:1.25}
+.in-hd span{display:block;color:var(--mute);font-size:13px;margin-top:1px}
+.in-now{margin:0;font-size:15.5px}
+.in-now b{color:var(--mag);font-weight:800;font-variant-numeric:tabular-nums}
+.in-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px}
+.in-rows:empty{display:none}
+.in-rows dt{color:var(--mute)}
+.in-rows dd{margin:0;font-variant-numeric:tabular-nums}
+.in-council{border-top:1px solid var(--line);padding-top:8px;font-size:13.5px}
+.in-council .yrs{display:inline-flex;gap:5px;vertical-align:1px;margin-left:2px}
+.in-council .yrs b{font-size:12px;font-weight:700;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--mute) 60%,transparent)}
+.in-council .yrs b.on{color:var(--ink);border-color:var(--ink);text-decoration:none;background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--ink) 14%,transparent) 3px 5px)}
+.in-council .yrs b[hidden]{display:none}
+.in-act .btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px}
+.in-act svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round}
+.in-note{margin:0;font-size:12px;color:var(--mute)}
+.in-odd{margin:-2px 0 0;font-size:12.5px;color:var(--mute);border-left:2px solid var(--brown);padding-left:8px}
+.in-note a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:2px}
+body.walking .inspect,body.touring .inspect,body.walking .places,body.touring .places{display:none}
+/* loading (ui/loader.js): on the map where the tools sit, or inside the welcome card on a first visit */
+.loader{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(320px,calc(100vw - var(--side) - var(--gap) * 4));padding:10px 14px 12px;display:grid;gap:7px;font-size:13px;color:var(--mute);transition:opacity .5s}
+.loader i{display:block;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
+.loader i b{display:block;height:100%;background:var(--ink);transform-origin:left;transform:scaleX(0)}
+.loader.done{opacity:0}
+.panel,.scen{transition:opacity .4s}
+body.loading .panel,body.loading .scen{opacity:.45;pointer-events:none}
+body.loading .dock{visibility:hidden}   /* the loading card takes the tools' place */
+.welcome .loader{position:static;transform:none;width:auto;padding:4px 0 0;background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.welcome-q{margin:-4px 0 0;font-weight:600}
 /* the first-visit choice */
 .welcome{position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:16px;background:rgb(5 15 20/.3)}
 .welcome-card{width:min(580px,100%);padding:22px 24px 18px;display:grid;gap:14px;background:var(--bg)}
@@ -384,6 +434,18 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
   .compass .mlab{display:none}
   .mlab{font-size:12.5px;padding:3px 9px}
   .navhelp{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
+  .loader{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
+  .inspect{top:calc(var(--gap) + 56px);left:var(--gap);right:var(--gap);width:auto;transform:none!important;padding:9px 12px;gap:6px;font-size:13px}
+  .inspect .in-hd span{display:none}
+  .in-note{font-size:11.5px}
+  .in-hd h3{font-size:16px}
+  .in-now{font-size:14.5px}
+  .in-rows{font-size:12.5px}
+  .in-council{padding-top:6px;font-size:12.5px}
+  .in-act .btn{min-height:32px;padding:4px 10px;font-size:13px}
+  body.inspecting .hint{display:none}
+  .places{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);width:auto;max-height:calc(100vh - var(--sheet-h) - 90px)}
+  #placesBtn .mlab{display:none}
   .welcome{align-items:end;padding:8px}
   .welcome-card{padding:18px 16px 14px}
   .welcome h2{font-size:25px}

@@ -12,6 +12,9 @@ import * as world from "../world/index.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
+import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
+import { liftOff, arrivalReady } from "./arrival.js";
+import { setPlaces } from "./places.js";
 
 const $ = id => document.getElementById(id);
 
@@ -25,7 +28,14 @@ export const app = {
   len: 180,                    // a recording plays the whole flood in this many seconds
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
   hold: false,                 // the first-visit choice (ui/mode.js) is up: the clock waits behind it
+  lead: 0,                     // a recording opens this many seconds of playback before its peak (the simple view), or at its start
 };
+
+// Where a recording opens: its start, or (the simple view) a little before the peak, with water already in the
+// streets and the peak soon to come.
+export const leadIn = r => (app.lead ? Math.max(0, r.header.peak - app.lead * r.duration / app.len) : 0);
+// The first load is over (or has failed over to something else): drop the loading card, let the camera land.
+function loaded() { finishLoading(); arrivalReady(); }
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
 const probeDepth = () => S.h[app.probe.j * S.NX + app.probe.i];
@@ -132,12 +142,11 @@ function recordNote() {
 }
 const recordings = new Map();   // year → openReplay promise
 const inflate = async b => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-function loadRecording(year) {
+function loadRecording(year, onFrac) {
   if (!recordings.has(year)) {
     recordings.set(year, (async () => {
-      const r = await fetch(DATA + `replay-${year}.bin`);
-      if (!r.ok) throw new Error(`replay-${year}.bin: ${r.status}`);
-      return openReplay(await r.arrayBuffer(), inflate);
+      const f = `replay-${year}.bin`;
+      return openReplay(await fetchTracked(DATA + f, f, onFrac), inflate);
     })().catch(err => { recordings.delete(year); throw err; }));
   }
   return recordings.get(year);
@@ -157,11 +166,12 @@ async function applyRecord(from = 0) {
       // The recording was made with the preset's drains and valves, no rain and no levees.
       sim.setDrains({ on: true, valves: p.valves }); drawDrains(); setRain(p.rain);
       const cleared = clearLevees();
-      status(`Loading the ${p.n} recording…`);
+      const say = t => { if (!loading()) status(t); };   // the first load has its own card
+      say(`Loading the ${p.n} recording…`);
       try {
-        const r = await loadRecording(want);
+        const r = await loadRecording(want, f => { if ($("status").textContent.startsWith(`Loading the ${p.n}`)) say(`Loading the ${p.n} recording… ${Math.round(f * 100)}%`); });
         if (app.replayYear !== want) return;
-        await sim.play(r, from);
+        await sim.play(r, from || leadIn(r));
         if ($("status").textContent.startsWith("Loading")) status(cleared ? "Levees cleared: the recording was made without them." : "");
         setPlaying(true);
       } catch (err) {
@@ -170,9 +180,11 @@ async function applyRecord(from = 0) {
         app.replayYear = 0; app.replay = null; app.record = false;
         sim.stopPlay(); sim.reset();
       }
+      loaded();
     } else {
       if (sim.recording) { sim.stopPlay(); sim.reset(); }
       setLvl(p ? p.lvl : S.target);
+      loaded();
     }
     resetSamples(); world.updateWater(); world.placePin(app.probe);
   }
@@ -273,6 +285,8 @@ function goLive() {
   app.handoff = `${dayTime(d)} on ${dayDate(d)}`;
   drawRecord(app.replayYear); drawSpeed(); readouts();
 }
+let tapped = null;
+export const onTap = fn => { tapped = fn; };
 export function setProbe(at) { app.probe = at; resetSamples(); world.placePin(at); readouts(); }
 export function clearLevees() { if (sim.clearLevees()) { world.refreshTerrain(); return true; } return false; }
 export { reset as resetWater };
@@ -285,7 +299,7 @@ function legendText() {
   $("legNote").textContent = real ? `Smoothed for looks. Depth map shows the model's own ${S.DX} m cells.` : `Each square is one ${S.DX} m cell, exactly as the model computed it.`;
 }
 
-const HINT = { look: "Drag to orbit, scroll or pinch to zoom", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe" };
+const HINT = { look: "Drag to orbit, scroll to zoom, tap a spot to see the water there", levee: "Drag across the ground to build a levee", probe: "Tap anywhere to move the depth probe and see that spot" };
 function pressOnly(group, btn) { for (const x of group.querySelectorAll("button")) x.setAttribute("aria-pressed", x === btn); }
 
 function wireControls() {
@@ -328,15 +342,17 @@ function wireControls() {
   const cv = renderer.domElement;
   let down = null, painting = false;
   cv.addEventListener("pointerdown", e => {
-    down = { x: e.clientX, y: e.clientY };
+    const b = document.body.classList;
+    down = { x: e.clientX, y: e.clientY, busy: b.contains("placing") || b.contains("walking") || !e.isPrimary };
     if (app.tool === "levee") { painting = true; app.lastPaint = null; cv.setPointerCapture(e.pointerId); app.paintQueue = e; }
   });
   cv.addEventListener("pointermove", e => { if (painting) app.paintQueue = e; });
   cv.addEventListener("pointerup", e => {
     painting = false;
-    if (app.tool === "probe" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
-      const at = world.cellAtPointer(e);
-      if (at) { app.probe = at; resetSamples(); world.placePin(at); readouts(); }
+    // A tap (not a drag) looking around or with the probe: inspect that spot (ui/inspect.js, wired in main.js).
+    if (app.tool !== "levee" && down && !down.busy && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
+      const hit = world.inspectAt(e);
+      if (hit) { if (tapped) tapped(hit); else setProbe(hit); }
     }
     down = null;
   });
@@ -391,6 +407,7 @@ export function showSample() {
   app.preset = 1; setLvl(3.9); setRain(30); drawPresets();
   findProbe(); resetSamples(); world.buildWorld(app.probe); readouts(); legendText(); drawDrains();
   $("terrainNote").textContent = SAMPLE_NOTE;
+  loaded();
 }
 
 // ---------- the Brisbane CBD tile (built offline by tools/cbd/build.mjs) ----------
@@ -398,24 +415,29 @@ const DATA = import.meta.env.BASE_URL + "data/cbd/";
 let cbdFiles = null;
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
-  const get = async (f, as) => { const r = await fetch(DATA + f); if (!r.ok) throw new Error(`${f}: ${r.status}`); return r[as](); };
-  const [meta, grid, buildings, features, drains, gauge, survey] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
-    get("survey.json", "json").catch(e => { console.warn("aerial survey not loaded:", e); return null; })]);   // drawing only
-  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey });
+  const get = async (f, as) => { const b = await fetchTracked(DATA + f, f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
+  const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
+  const [meta, grid, buildings, features, drains, gauge, survey, places] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+    optional("survey.json", "aerial survey"), optional("places.json", "place names")]);
+  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places });
 }
 
 export async function showCbd() {
   try {
-    status("Loading the Brisbane CBD…");
+    if (loading()) stage("Fetching the ground, buildings and drains"); else status("Loading the Brisbane CBD…");
     const d = await fetchCbd();
+    if (loading()) { stage("Building the city"); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }   // let the label paint first
     showScene("cbd");
     world.setCityData(d);
+    setPlaces(d.places, d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     app.preset = 1;
     sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[1].lvl, d.drains);
     app.replay = null; app.replayYear = 0; app.handoff = false;
     setLvl(CBD_PRESETS[1].lvl); setRain(0); drawPresets(); compareWith(2022);
-    findProbe(); resetSamples(); world.buildWorld(app.probe); applyRecord(); readouts(); legendText(); drawDrains();
+    findProbe(); resetSamples(); world.buildWorld(app.probe);
+    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[1].n} flood`, "build"); }
+    applyRecord(); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground and aerial photo © State of Queensland (LiDAR 2019, photo 2022), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;

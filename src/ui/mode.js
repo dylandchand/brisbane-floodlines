@@ -7,7 +7,9 @@ import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { CBD_PRESETS } from "../sim/terrain.js";
 import { EVENTS } from "../sim/validate.js";
-import { app, playEvent, togglePlay, setPlaying, readouts } from "./panels.js";
+import { app, playEvent, togglePlay, setPlaying, readouts, leadIn } from "./panels.js";
+import { placeLoader } from "./loader.js";
+import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { setFold } from "./hud.js";
 
@@ -17,6 +19,10 @@ const phone = matchMedia("(max-width: 720px)");
 const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 
 let simple = true, council = true, ready = false, chosen = null;
+// The simple view opens a recording this many seconds of playback before its peak: about 4.7 hours of the 2022
+// flood at the usual 3 minutes, with 14 ha already wet and most of the rise (20 to 74 buildings) still to come.
+const LEAD = 20;
+let helpLater = false;   // show the getting-around card once the camera has landed
 export const isSimple = () => simple;
 
 // Before the panel loads, so it never shows the other view first. A first visit asks straight away, while the
@@ -25,6 +31,7 @@ export const isSimple = () => simple;
 export function applyStoredMode() {
   const m = stored();
   simple = m !== "full";
+  app.lead = simple ? LEAD : 0;
   document.body.classList.toggle("simple", simple);
   if (m) return;
   app.hold = true;
@@ -41,6 +48,7 @@ function currentYear() {
 
 export async function setMode(m) {
   simple = m === "simple";
+  app.lead = simple ? LEAD : 0;
   try { localStorage.setItem(KEY, simple ? "simple" : "full"); } catch { /* private mode */ }
   document.body.classList.toggle("simple", simple);
   for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === (simple ? "simple" : "full")));
@@ -68,11 +76,12 @@ async function pick(year) {
 // Chosen before the city has loaded: remember it, and initMode finishes the job.
 async function choose(m) {
   $("welcome").hidden = true;
-  if (!ready) { chosen = m; simple = m === "simple"; document.body.classList.toggle("simple", simple); return; }
+  placeLoader();                                 // still loading: the bar moves out onto the map
+  if (!ready) { chosen = m; simple = m === "simple"; app.lead = simple ? LEAD : 0; document.body.classList.toggle("simple", simple); return; }
   app.hold = false;
   await setMode(m);
-  if (sim.recording) { await sim.seek(0); setPlaying(true); }    // from the start, now they're watching
-  if (simple) showNavHelp(true);
+  if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(true); }    // from the opening moment, now they're watching
+  if (simple) helpLater = true;
 }
 
 // ---------- getting around ----------
@@ -101,7 +110,7 @@ function drawSimple() {
   $("sNow").innerHTML =
     `<p>The river in the city is <b>${S.stage.toFixed(2)} m</b> above sea level${trend}.</p>` +
     `<p><b class="wet">${n(r.housesWet)}</b> of ${n(r.housesTotal)} buildings have water at the door (magenta roofs), and <b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} hectares</b> of streets and parks are under water.</p>` +
-    `<p class="small">${d < 0.02 ? "At the magenta pin it is still dry." : `At the magenta pin the water is <b>${d.toFixed(2)} m</b> deep.`}</p>`;
+    `<p class="small">${S.kind[c] === 1 ? "The magenta pin is on the river. Tap a street or building to see the water there." : d < 0.02 ? "At the magenta pin it is still dry. Tap anywhere to move it." : `At the magenta pin the water is <b>${d.toFixed(2)} m</b> deep.`}</p>`;
 }
 
 export function initMode() {
@@ -147,6 +156,7 @@ function drawPlay() {
 
 // Once a frame.
 export function updateMode() {
+  if (helpLater && !arriving()) { helpLater = false; if (simple) showNavHelp(true); }
   if (!simple) return;
   drawPlay();
   if (++frames % 10 === 0) drawSimple();

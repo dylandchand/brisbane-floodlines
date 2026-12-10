@@ -4,7 +4,9 @@ import { initEngine, render, backendName, currentFps, renderLevel, settings } fr
 import { initSky } from "./render/sky.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
-import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying } from "./ui/panels.js";
+import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap } from "./ui/panels.js";
+import { initInspect, inspect, updateInspect } from "./ui/inspect.js";
+import { initPlaces } from "./ui/places.js";
 import { initTimeline, updateTimeline } from "./ui/timeline.js";
 import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
@@ -13,13 +15,18 @@ import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
+import { startLoading, stage, finishLoading } from "./ui/loader.js";
+import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
 applyStoredMode();   // simple or full view, before the panel fills in
+startLoading("Starting the 3D view");
 
 try {
   await initEngine(view);
+  initArrival();
+  stage("Fetching the ground, buildings and drains", "engine");
   initSky();
   await initUI();
   initHud();
@@ -30,7 +37,11 @@ try {
   initScorecard();
   initTimeline();
   initMode();
+  initInspect();
+  initPlaces(inspect);
+  onTap(inspect);
 } catch (err) {
+  finishLoading();
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
   throw err;
 }
@@ -59,10 +70,11 @@ function frame(now) {
   applyPaint();
   // A recording plays at 1 simulated minute a second while walking, so the water doesn't race past you.
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, 60) : app.speed;
-  if (app.playing && !app.hold && fdt > 0) sim.tick(speed * fdt);
+  if (app.playing && !app.hold && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card and while the camera lands
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   updateTimeline();
   updateMode();
+  updateArrival(fdt);
   updateWalkHud(fdt);
   updateTour(fdt);
   updateSettings(fdt);
@@ -70,6 +82,7 @@ function frame(now) {
   world.updatePipes();
   render(fdt);
   updateLabels();
+  updateInspect(fdt);
   updateHud();
   rateClock += fdt;
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }

@@ -8,7 +8,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, tileSpan } from "./layout.js
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
-import { buildCity, setCityData, paintCity } from "./city.js";
+import { buildCity, setCityData, paintCity, city } from "./city.js";
 import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { settings } from "../render/engine.js";
@@ -51,7 +51,14 @@ export function framePose() {
     for (const h of S.houses) { x += cellX(h.i); z += cellZ(h.j); }
     target = new THREE.Vector3(x / S.houses.length - 40, 4 * W.vex, z / S.houses.length);
   } else if (S.scene === "cbd") {
-    target = new THREE.Vector3(-60, 30, -120);      // over Queen St Mall, the river bends either side
+    // From over South Bank, looking north-east across South Brisbane (where the river first spreads) and the
+    // river to the CBD's towers. A view from the north-east looked down into the towers, which hid the streets.
+    // The low sun (north-west) still rakes across the scene from the left.
+    // On a phone the bottom sheet covers the lower part of the view, so aim nearer the camera, which lifts
+    // South Brisbane into the part left above the sheet, and stand back a little for the narrow frame.
+    const phone = innerWidth <= 720, az = -0.52;   // radians
+    const t = phone ? new THREE.Vector3(-680, 15, 500) : new THREE.Vector3(-540, 15, 270), dist = span * (phone ? 0.75 : 0.62), el = phone ? 0.66 : 0.63;
+    return { pos: new THREE.Vector3(t.x + Math.sin(az) * Math.cos(el) * dist, t.y + Math.sin(el) * dist, t.z + Math.cos(az) * Math.cos(el) * dist), target: t };
   } else {
     let lo = Infinity, hi = -Infinity;
     for (const v of S.z) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
@@ -118,6 +125,33 @@ export function placePin(probe) {
 
 // Ground point under a pointer event (world coordinates), or null.
 export function pointAtPointer(e) { return pick(e, [ground])?.point || null; }
+
+// What a tap lands on: the grid cell, the world point, and the building or house there (an entry of S.houses), if
+// any. On the CBD a tower's wall or roof is hit before the ground behind it; the hit is nudged 1.5 m along the
+// ray so a point on a wall face falls in the building's own cells.
+let owner = null, ownerFor = null;
+function houseAt(c) {
+  if (ownerFor !== S.houses) {
+    ownerFor = S.houses; owner = new Map();
+    for (const hs of S.houses) for (const k of hs.cells) owner.set(k, hs);
+  }
+  return owner.get(c) || null;
+}
+export function inspectAt(e) {
+  const hit = pick(e, city.mesh ? [city.mesh, ground] : [ground]);
+  if (!hit) return null;
+  const p = hit.point.clone();
+  if (hit.object !== ground) { const d = p.clone().sub(camera.position).normalize(); p.addScaledVector(d, 1.5); }
+  const i = Math.round(gridI(p.x)), j = Math.round(gridJ(p.z));
+  if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return null;
+  let house = houseAt(j * S.NX + i);
+  if (!house && hit.object !== ground)               // a wall hit just outside the 5 m cells: look one cell around
+    for (let dj = -1; dj <= 1 && !house; dj++) for (let di = -1; di <= 1 && !house; di++) {
+      const ii = i + di, jj = j + dj;
+      if (ii >= 0 && jj >= 0 && ii < S.NX && jj < S.NY) house = houseAt(jj * S.NX + ii);
+    }
+  return { i, j, x: p.x, z: p.z, house };
+}
 
 // Grid cell under a pointer event, or null.
 export function cellAtPointer(e) {

@@ -20,7 +20,7 @@ const FACADE = { plain: -1, glass: 0, punched: 1, brick: 2 };
 
 const WET = C("#d6127e");
 let mesh = null, data = null, roofs = new Map(), shown = new Map();   // building index → roof vertex ranges; wet state shown
-export const city = { get data() { return data; } };
+export const city = { get data() { return data; }, get mesh() { return mesh; } };
 export function setCityData(d) { data = d; }
 
 // Split a building's rings into shapes: outer rings, each with the holes that fall inside it.
