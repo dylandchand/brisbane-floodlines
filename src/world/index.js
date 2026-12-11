@@ -8,7 +8,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from ".
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
-import { buildCity, setCityData, paintCity, city } from "./city.js";
+import { buildCity, setCityData, paintCity, city, topAt } from "./city.js";
 import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { settings } from "../render/engine.js";
@@ -174,7 +174,7 @@ function roofTops() {
   for (const hs of S.houses) {
     const b = bs && hs.b != null ? bs[hs.b] : null;
     for (const c of hs.cells) {
-      tops[c] = b ? b.base * W.vex + b.h : groundCell(c) * W.vex + 5;
+      tops[c] = b ? b.base * W.vex + topAt(hs.b, (c % S.NX + 0.5) * S.DX, (((c / S.NX) | 0) + 0.5) * S.DX) : groundCell(c) * W.vex + 5;
       if (tops[c] > topMax) topMax = tops[c];
     }
   }

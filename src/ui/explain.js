@@ -88,7 +88,7 @@ function roofAnchor(hs) {
   const b = city.data?.buildings?.[hs.b];
   for (const c of hs.cells) {
     x += cellX(c % S.NX); z += cellZ((c / S.NX) | 0);
-    top = Math.max(top, b ? b.base * W.vex + b.h : groundCell(c) * W.vex + 5);
+    top = Math.max(top, b ? b.base * W.vex + (b.top ?? b.h) : groundCell(c) * W.vex + 5);
   }
   return v.set(x / hs.cells.length, top, z / hs.cells.length);
 }

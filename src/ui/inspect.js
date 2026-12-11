@@ -89,13 +89,13 @@ function draw() {
   if (spot.title) {
     title = spot.title; if (spot.kind) sub.push(spot.kind);
     const b = cbd && hs?.b != null ? spotBuilding(hs.b) : null;   // an address: the building it names
-    if (b) sub.push(`${Math.round(b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`);
+    if (b) sub.push(`${Math.round(b.top ?? b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`);
     if (near && !near.endsWith(spot.title)) sub.push(near);
   }
   else if (hs) {
     title = hs.name || (cbd ? "A building" : "A house");
     const b = cbd && hs.b != null ? spotBuilding(hs.b) : null;
-    if (b) sub.push(`${Math.round(b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`);
+    if (b) sub.push(`${Math.round(b.top ?? b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`);
     if (street) sub.push("on " + street);
     else if (near) sub.push(near);
   } else if (river) { title = cbd ? "Brisbane River" : "The river"; if (near) sub.push(near); }

@@ -22,7 +22,7 @@ const FACADE = { plain: -1, glass: 0, punched: 1, brick: 2 };
 const WET = C("#d6127e");
 let mesh = null, data = null, roofs = new Map(), shown = new Map();   // building index → roof vertex ranges; wet state shown
 export const city = { get data() { return data; }, get mesh() { return mesh; } };
-export function setCityData(d) { data = d; }
+export function setCityData(d) { data = d; tiersOf = null; }
 
 // Split a building's rings into shapes: outer rings, each with the holes that fall inside it.
 function shapesOf(b, ox, oz) {
@@ -165,7 +165,7 @@ function roofKit(b, ox, oz, top, r) {
 // default greys. Photo colours carry the day's light and haze, so they are lifted a little and pulled a third
 // of the way toward the default, which keeps red tiles red and pale membranes pale without looking pasted on.
 function roofColour(k, b) {
-  const base = b.h >= 45 ? ROOF_TALL : ROOF, hex = data.survey?.roofs?.[k];
+  const base = b.h >= 45 ? ROOF_TALL : ROOF, hex = data.survey?.roofs?.[b.of ?? k];   // a tower tier takes its outline's
   if (!hex) return base;
   // Pale roofs pick up the sky in the photo; take the blue cast out of anything cool-hued.
   const c = new THREE.Color(hex), hsl = c.getHSL({});
@@ -291,17 +291,41 @@ function facadeAttr(n, ground, top, style) {
   return new THREE.BufferAttribute(a, 3);
 }
 
-// A wet-count building whose outline is drawn by its parts lights up those parts' roofs.
+// A wet-count building whose outline is drawn by its parts lights up those parts' roofs; one split into tiers from
+// the LiDAR (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'.
 let drawnFor = new Map();
 function linkParts() {
   drawnFor = new Map();
-  const parts = [];
-  data.buildings.forEach((b, k) => { if (b.part && roofs.has(k)) parts.push(k); });
+  const parts = [], tiers = new Map();
   data.buildings.forEach((b, k) => {
-    if (!b.hidden) { if (roofs.has(k)) drawnFor.set(k, [k]); return; }
+    if (!b.part || !roofs.has(k)) return;
+    if (b.of == null) parts.push(k);
+    else { if (!tiers.has(b.of)) tiers.set(b.of, []); tiers.get(b.of).push(k); }
+  });
+  data.buildings.forEach((b, k) => {
+    if (!b.hidden) { if (roofs.has(k)) drawnFor.set(k, [k, ...(tiers.get(k) || [])]); return; }
     const outer = b.rings.slice(0, b.n || 1).map(r => { const v = []; for (let i = 0; i < r.length; i += 2) v.push(new THREE.Vector2(r[i], r[i + 1])); return v; });
     drawnFor.set(k, parts.filter(p => { const r = data.buildings[p].rings[0], pt = new THREE.Vector2(r[0], r[1]); return outer.some(o => pointIn(pt, o)); }));
   });
+}
+
+// The drawn roof of building k (m above its base) at local metres (x east, y south): its highest tier there.
+let tiersOf = null;
+export function topAt(k, x, y) {
+  const bs = data.buildings, b = bs[k];
+  if (!tiersOf) { tiersOf = new Map(); bs.forEach((t, i) => { if (t.of != null) { if (!tiersOf.has(t.of)) tiersOf.set(t.of, []); tiersOf.get(t.of).push(i); } }); }
+  let h = b.h;
+  for (const i of tiersOf.get(k) || []) {
+    const t = bs[i];
+    if (t.h > h && t.rings.slice(0, t.n || 1).some(r => inFlat(x, y, r))) h = t.h;
+  }
+  return h;
+}
+function inFlat(x, y, r) {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
+    if ((r[i + 1] > y) !== (r[j + 1] > y) && x < r[i] + (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1])) c = !c;
+  return c;
 }
 
 // Roofs of buildings with water at the door turn magenta (a map annotation; walk mode turns it off).

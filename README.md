@@ -83,7 +83,7 @@ The model is the **local-inertial** form of the shallow-water equations (Bates, 
 
 ### The CBD tile
 
-`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). `npm run cbd:fetch photo` and `npm run cbd:photo` fetch the State's 2022 aerial photo (30 MB at 25 cm) and bake the optional ground drape (3.8 MB at 0.5 m, 1 MB at 1 m for phones). `npm run cbd:survey` reads the photo into the scene: 8,347 tree crowns with their sizes and colours, roof colours for 1,085 buildings, and lawn and ground under trees at 1 m. `npm run cbd:streets` draws the streets from OpenStreetMap: carriageways at their kerb-to-kerb width from the number of lanes, kerb returns rounded at corners, footpaths out to the building line, and malls and paths, as distance fields at 1 m so kerbs stay sharp close up. The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and buildings with no height or storey tag in OpenStreetMap get a guessed height.
+`npm run cbd:fetch` downloads the sources into `data-raw/` (about 55 MB, not committed), and `npm run cbd:build` writes the tile into `public/data/cbd/` (about 1 MB, committed). `npm run cbd:fetch photo` and `npm run cbd:photo` fetch the State's 2022 aerial photo (30 MB at 25 cm) and bake the optional ground drape (3.8 MB at 0.5 m, 1 MB at 1 m for phones). `npm run cbd:survey` reads the photo into the scene: 8,347 tree crowns with their sizes and colours, roof colours for 1,085 buildings, and lawn and ground under trees at 1 m. `npm run cbd:streets` draws the streets from OpenStreetMap: carriageways at their kerb-to-kerb width from the number of lanes, kerb returns rounded at corners, footpaths out to the building line, and malls and paths, as distance fields at 1 m so kerbs stay sharp close up. The scripts are in `tools/cbd/`. The river bed is made up, because LiDAR doesn't see through water, and `npm run cbd:roofs` sets building heights from the State's 2019 LiDAR point cloud (ordered free from ELVIS and unpacked into `data-raw/cbd/lidar/`, 9 tiles, about 1 GB): the 90th percentile of each roof, which matches OpenStreetMap's explicit height tags to a median of 0.3 m, with 133 towers on podiums split into tiers. Run it again after `cbd:build`, which rewrites the buildings from OpenStreetMap.
 
 ### The river's slope
 
@@ -180,7 +180,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow.
 - The what-if lifts the whole recorded river 0.8 m (Queensland's 2100 planning allowance), an upper bound: in a big flood the City reach rises by less than the sea. Nothing else changes, and Council has no map of it to check against.
 - Address search covers what OpenStreetMap tags (about 1,200 addresses and building names in the tile), so many are missing. A spot's card gives the model's deepest water and first arrival per recording, not a property's flood level.
-- Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated (river crossings from the clearances Maritime Safety Queensland publishes for shipping). Water passes under every bridge.
+- Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. Building heights are measured from the 2019 LiDAR, except 117 of 1,339 buildings finished after mid-2019 or too small for it (OpenStreetMap's height, 85 of them guessed), windows are painted on, and bridge deck heights are estimated (river crossings from the clearances Maritime Safety Queensland publishes for shipping). Water passes under every bridge.
 - Floodwater is drawn blue, as maps draw water; real Brisbane floodwater is brown with silt (`?silt` shows it that way).
 - The scores compare extent, and heights only along the edges of Council's maps: no surveyed flood heights or timings for the city are open data. Council's maps are reconstructions with errors of their own.
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
@@ -193,11 +193,10 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 ## Roadmap
 
-1. Building heights from the classified LiDAR point cloud.
-2. A flux limiter for mass conservation, and a volume balance in the page.
-3. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-4. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
-5. Surveyed flood heights, to check depths and not only extent.
+1. A flux limiter for mass conservation, and a volume balance in the page.
+2. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
+3. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
+4. Surveyed flood heights, to check depths and not only extent.
 
 ## Data and licences
 
