@@ -31,9 +31,11 @@ npm run test:record  # 2022, 2011 and 1974 following the recorded river, scored;
 npm run test:replay  # the recording format round trip, and a live hand-off from the 2022 peak; under a minute
 ```
 
-Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible.
+Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible. GitHub runs `npm test`, `npm run test:replay` and the build on every push (`.github/workflows/test.yml`); the long CBD runs stay local.
 
-## How well it matches Council's maps
+The link preview (`public/og.jpg`) is a still of the 2022 peak captured from the page, with the title added by `node tools/og.mjs <still.png>` (steps in the script). The preview tags need the site's full address: set `SITE_URL` in `.env.local` before `npm run build`. Shared links carry their moment after the `#`, which link previews never see, so every link shows the same picture.
+
+## How we checked it
 
 Each CBD preset raises the river to that event's City gauge peak, with the river sloping upstream and downstream of the gauge (see [The river's slope](#the-rivers-slope)) and Council's stormwater network underneath (see [Drains](#drains)). It can do so two ways. **Recorded flood** (the page's default) follows the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it: 42 hours for 2022 and 2011, 66 for 1974 (see [Gauge records](#gauge-records) and [Recordings](#recordings)). The **live model**'s quick rise climbs 1.5 m an hour and stops 1.5 hours after the peak. The model's extent is the deepest water each cell saw. It is scored on open land (no river or building cells) against Council's mapped extent, next to a "bathtub" fill: every patch of ground below the river's peak beside it that connects to the river.
 
@@ -53,6 +55,20 @@ CSI (the critical success index) is the area wet in both maps over the area wet 
 - **In 1974, 13 ha of Council's extent sit above the river's peak**, spread across the tile. The model can't explain them; the 1974 map was drawn from records of the time, on ground that has changed since.
 
 In the page, the panel's "Council's flood map" row draws the chosen map's outline and scores the run you are watching.
+
+**How high the water stood.** Surveyed flood heights for the city aren't open data, so `npm run cbd:levels` reads heights off Council's maps: where a mapped edge crosses gentle open ground, the water stood between the ground just inside and just outside it. Against the model's highest water within 15 m, model minus Council is typically −0.04 m in 2022 (82% within 0.3 m, over the 80% of 1,144 edges the model's water reaches), +0.23 m in 2011 (63%) and +0.50 m in 1974 (23%). In 2011 the held river itself stands 0.30 m above Council's edges (0.56 m in the first kilometre upstream of the gauge), so the gap is the river's slope, not the land. The 1974 map can't be one water surface.
+
+**How sure it is.** `npm run cbd:ensemble` re-runs the 2022 and 2011 recordings with one input changed at a time, and `npm run cbd:spread` compares them:
+
+| Run | 2022 CSI | 2022 buildings wet | 2011 CSI | 2011 buildings wet |
+|---|---|---|---|---|
+| As recorded | 0.79 | 74 | 0.85 | 158 |
+| River slope ×0.7 / ×1.3 | 0.72 / 0.82 | 61 / 84 | 0.85 / 0.83 | 142 / 161 |
+| Grates 25% / 75% blocked | 0.79 / 0.78 | 74 / 74 | 0.85 / 0.85 | 158 / 157 |
+| Manning n 0.025 / 0.05 | 0.79 / 0.79 | 74 / 74 | 0.85 / 0.85 | 159 / 158 |
+| Valves the other way | 0.80 | 82 | 0.76 | 114 |
+
+Only the slope moves peak depths (about ±0.15–0.20 m); grates and roughness move them by under a centimetre, because these floods back up until level with the river. The valves decide which buildings get water, not how deep (2011's valves were fitted after that flood, so that run is a what-if). A 30% gentler 2011 slope matches Council's edges far better (+0.05 m) at the same CSI; it isn't adopted, because tuning to the map the model is scored against would be circular.
 
 ## How it works
 
@@ -166,7 +182,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Address search covers what OpenStreetMap tags (about 1,200 addresses and building names in the tile), so many are missing. A spot's card gives the model's deepest water and first arrival per recording, not a property's flood level.
 - Buildings are solid walls on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 building heights are guesses, windows are painted on, and bridge deck heights are estimated (river crossings from the clearances Maritime Safety Queensland publishes for shipping). Water passes under every bridge.
 - Floodwater is drawn blue, as maps draw water; real Brisbane floodwater is brown with silt (`?silt` shows it that way).
-- The scores compare extent only, not depth or timing, and Council's maps are reconstructions with errors of their own.
+- The scores compare extent, and heights only along the edges of Council's maps: no surveyed flood heights or timings for the city are open data. Council's maps are reconstructions with errors of their own.
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
@@ -180,7 +196,8 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 1. Building heights from the classified LiDAR point cloud.
 2. A flux limiter for mass conservation, and a volume balance in the page.
 3. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-4. A shareable view link.
+4. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
+5. Surveyed flood heights, to check depths and not only extent.
 
 ## Data and licences
 

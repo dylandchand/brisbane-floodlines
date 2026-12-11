@@ -5,6 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Brisbane Floodlines</title>
 <meta name="claude:search" content="A browser flood simulator: a real shallow-water model floods a 3D Brisbane CBD (State LiDAR ground, OpenStreetMap buildings at their heights) as the river rises to the 2022, 2011 and 1974 gauge peaks, scored live against Brisbane City Council's mapped flood extents. Follow a guided story of each flood, draw levees, probe depth, walk the streets at eye level, try a made-up sample suburb with a guided tour, or drop in a LiDAR elevation tile. Looks like a survey flood map in 3D with blue depth shading.">
+<meta name="description" content="Watch Brisbane's 2022, 2011 and 1974 river floods fill the CBD in a real flood model running in your browser. Play each flood, see which buildings got water at the door, check it against Council's maps, and walk the streets.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Brisbane Floodlines">
+<meta property="og:title" content="Brisbane Floodlines: where the river reached">
+<meta property="og:description" content="Brisbane's 2022, 2011 and 1974 floods in the CBD, in a real flood model you can play, check against Council's maps and walk through.">
+<meta name="twitter:card" content="summary_large_image">
+<!-- site-preview -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -340,7 +347,7 @@
     <button class="icon" id="drawerClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <p class="lede">A real shallow-water model runs in this tab, over Brisbane's CBD as it stands today: the State's LiDAR ground, OpenStreetMap buildings at their mapped heights, and the 2022, 2011 and 1974 floods played back as the model ran them, with the river following the levels recorded at the gauge. Switch to the live model to build a levee or set the river yourself. You can set either against Council's maps of where those floods reached. It is a teaching tool, not a flood map.</p>
-  <nav class="drawer-nav" aria-label="Sections"><a href="#how">How it works</a><a href="#match">How well it matches</a><a href="#real" class="full-only">Your own street</a><a href="#lim">Limits</a><a href="#data">Data</a></nav>
+  <nav class="drawer-nav" aria-label="Sections"><a href="#how">How it works</a><a href="#match">How we checked it</a><a href="#real" class="full-only">Your own street</a><a href="#lim">Limits</a><a href="#data">Data</a></nav>
 
 <section class="sec how" id="how">
 <div class="howg">
@@ -376,7 +383,9 @@
 </section>
 
 <section class="sec match" id="match">
-  <h2>How well it matches Council's maps</h2>
+  <h2>How we checked it</h2>
+  <p class="sub">Three checks: where the water reached against Council's maps, how high it stood at the edges of those maps, and how much the answer moves when the inputs we're least sure of change. Nothing in the model was tuned to make these scores better.</p>
+  <h3>Where the water reached</h3>
   <p class="sub">Brisbane City Council publishes where the 2022, 2011 and 1974 river floods reached. Each CBD preset raises the river to that event's City gauge peak and records the deepest water every cell saw. The recorded floods follow the level recorded at the gauge, from the last reading at 2 m before the peak to 12 hours after it (42 hours for 2022 and 2011, 66 for 1974); the scorecard ends a recording on the scores below. The live model's quick rise climbs 1.5 m an hour and the run stops 1.5 hours after the peak. Only open land is scored: the river and building footprints are left out on both sides.</p>
   <div class="tblwrap">
   <table class="tbl">
@@ -400,6 +409,49 @@
     <li><b>What's left isn't a matter of time.</b> The three dry 2022 pockets and 1974's ground above the peak stay as they are over the full gauge records.</li>
   </ul>
   <p class="small">Pick a map in the panel's "Council's flood map" row to draw its outline and score the run you are watching.</p>
+
+  <h3>How high the water stood</h3>
+  <p class="sub">Surveyed flood heights for the city aren't published as open data, so heights are read off Council's maps instead. Where a mapped edge crosses gently sloping open ground, the water stood between the ground just inside the line and just outside it. The model's height there is its highest water surface within 15 m over the recording. Edges more than 2 m above the river beside them are left out.</p>
+  <div class="tblwrap">
+  <table class="tbl plain">
+    <caption>Measured by <code>npm run cbd:levels</code> from the recorded floods, 11 December 2026. Heights compared only where the model has water within 15 m of the edge.</caption>
+    <thead><tr><th scope="col">Event</th><th scope="col">Map edges checked</th><th scope="col">Model has water near</th><th scope="col">Model minus Council, typical</th><th scope="col">Middle half, m</th><th scope="col">Within 0.3 m</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Feb 2022</th><td>1,144</td><td>80%</td><td>&minus;0.04 m</td><td>&minus;0.15 to +0.08</td><td>82%</td></tr>
+      <tr><th scope="row">Jan 2011</th><td>1,194</td><td>96%</td><td>+0.23 m</td><td>+0.07 to +0.36</td><td>63%</td></tr>
+      <tr><th scope="row">Jan 1974</th><td>671</td><td>91%</td><td>+0.50 m</td><td>&minus;0.08 to +1.54</td><td>23%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul class="readout">
+    <li><b>2022 matches to a few centimetres.</b> Where the model's water reaches an edge, it stands where Council's does. The edges it doesn't reach are the misses in the table above.</li>
+    <li><b>In 2011 the model stands about a quarter of a metre high,</b> and the river it is held to is the cause: the held river is 0.30 m above Council's edges beside it, and 0.56 m in the first kilometre upstream of the City gauge. The slope there, from the catchment study's gauges, looks too steep. With a 30% gentler slope the gap shrinks to +0.05 m at the same extent score, but we haven't adopted it: tuning the model to the map it is scored against would prove nothing.</li>
+    <li><b>The 1974 map can't be one water surface.</b> In places it lies below the river's peak beside it, elsewhere well above it. It was drawn from records of the time, and the ground has been built up and dug out since.</li>
+  </ul>
+
+  <h3>How sure it is</h3>
+  <p class="sub">The 2022 and 2011 recordings were run again, each with one input we're unsure of changed. Each row is a full run of the recorded flood. The score is the extent CSI above; buildings count water at the door at any time.</p>
+  <div class="tblwrap">
+  <table class="tbl plain">
+    <caption>Measured by <code>npm run cbd:ensemble</code> and <code>npm run cbd:spread</code>, 11 December 2026: 16 runs of 35 to 42 minutes each.</caption>
+    <thead><tr><th scope="col">Run</th><th scope="col">2022 score</th><th scope="col">2022 buildings wet</th><th scope="col">2011 score</th><th scope="col">2011 buildings wet</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">As recorded</th><td>0.79</td><td>74</td><td>0.85</td><td>158</td></tr>
+      <tr><th scope="row">River slope 30% gentler</th><td>0.72</td><td>61</td><td>0.85</td><td>142</td></tr>
+      <tr><th scope="row">River slope 30% steeper</th><td>0.82</td><td>84</td><td>0.83</td><td>161</td></tr>
+      <tr><th scope="row">Drains a quarter blocked</th><td>0.79</td><td>74</td><td>0.85</td><td>158</td></tr>
+      <tr><th scope="row">Drains three quarters blocked</th><td>0.78</td><td>74</td><td>0.85</td><td>157</td></tr>
+      <tr><th scope="row">Smoother ground</th><td>0.79</td><td>74</td><td>0.85</td><td>159</td></tr>
+      <tr><th scope="row">Rougher ground</th><td>0.79</td><td>74</td><td>0.85</td><td>158</td></tr>
+      <tr><th scope="row">Valves the other way</th><td>0.80</td><td>82</td><td>0.76</td><td>114</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <ul class="readout">
+    <li><b>Only the river's slope changes how deep the water gets,</b> by about 0.15 to 0.20 m either way. Blocked drains and rough ground change it by under a centimetre: these floods back up from the river, and the water rises until it is level with the river beside it. Roughness only changes how fast it gets there.</li>
+    <li><b>The backflow valves change which buildings flood, not how deep.</b> Open in 2022, they let water into 8 more buildings. In 2011 they were open (they were fitted after that flood); shut, they would have kept 44 buildings dry.</li>
+    <li><b>The spread:</b> across the runs, the deepest water on flooded land typically differs by 0.30 m in 2022 and 0.40 m in 2011. 60 buildings got water in every 2022 run and 33 more in some; in 2011, 137 and 25. Tap a building to see its range in brackets. Nearly all of it comes from the slope, and how far off the slope could be is our judgement, not a measurement.</li>
+  </ul>
 </section>
 
 <section class="sec real full-only" id="real">
@@ -442,7 +494,7 @@
         <li>Buildings are solid walls drawn from OpenStreetMap footprints on a 5 m grid, so gaps narrower than a cell are closed. About 4 in 10 heights are guesses (no height or storey count was tagged). Windows are painted on. Bridge deck heights are estimated, because OpenStreetMap doesn't record them: bridges across the river clear the highest tide by the heights Maritime Safety Queensland publishes for shipping, and the rest are guessed from the ground. Water passes under every bridge.</li>
         <li>Floodwater is drawn blue, as maps draw water, so it reads at a glance from above. Real Brisbane floodwater is brown with silt; add <code>?silt</code> to the address to see it that way.</li>
         <li>The river bed is made up, because LiDAR doesn't see through water: a 1 in 6 bank down to 9.8 m. With the river held at a level, its depth barely matters.</li>
-        <li>The scores compare extent only, not depth or timing. Council's maps are reconstructions with errors of their own.</li>
+        <li>The scores compare where the water reached and, along the edges of Council's maps, how high it stood there. They don't check depths inside the maps or when water arrived: no surveyed flood heights or timings for the city are published as open data. Council's maps are reconstructions with errors of their own.</li>
         <li>The sample suburb is made up: a Brisbane-style river bend, not a real place. Every edge cell is held at the river level, so low ground running off the tile fills from the edge. A bare-earth DEM you drop in has no houses at all.</li>
         <li>The CBD's trees, lawns and roof colours are read from the State's 2022 aerial photo by simple colour rules, so they show that year (Queen's Wharf was still being built) and make mistakes: two trees with touching crowns can become one, a tree in deep shadow can be missed, and roof colours are skipped on towers, which lean in the photo. Tree heights are estimated from crown width. Ground in deep shadow falls back to the street map. Settings can drape the photo itself instead.</li>
         <li>Streets are drawn from OpenStreetMap: road widths are estimated from the number of lanes, so a kerb can sit a metre or two from the real one. Kerbs, footpaths and lane lines are scenery; the model doesn't see them.</li>
@@ -459,7 +511,8 @@
       <ul>
         <li>Building heights from the classified LiDAR point cloud instead of OpenStreetMap tags and guesses.</li>
         <li>Move the solver to WebGPU compute so 1–2 m cells (around a million) still run live. Hackathon projects such as Deluge already do this.</li>
-        <li>A shareable view link.</li>
+        <li>A second area where the floods did far more damage, such as Milton, Rosalie or West End. That needs the solver on the GPU first.</li>
+        <li>Surveyed flood heights, to check depths and not only where the water reached.</li>
       </ul>
     </div>
   </div>

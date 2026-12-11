@@ -440,6 +440,9 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
 .tbl thead th{font-weight:600;font-size:12px;color:var(--mute);line-height:1.25}
 .tbl th[scope=row],.tbl thead th:first-child{text-align:left;white-space:nowrap}
 .tbl td:nth-child(3){font-weight:800}
+.tbl.plain td:nth-child(3){font-weight:400}
+.tbl.plain td{white-space:nowrap}
+.match h3{font-size:17px;margin:26px 0 8px}
 .readout{margin:0 0 12px;padding-left:1.2em;display:grid;gap:8px;max-width:64ch}
 .credits{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .credits li{display:grid;grid-template-columns:11em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}

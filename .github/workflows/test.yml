@@ -1,0 +1,21 @@
+# Runs the model's quick checks on every push and pull request: the solver on the sample suburb (npm test),
+# a recording's round trip and live hand-off on the CBD (test:replay, about two minutes), and the site build.
+# The long CBD runs (test:cbd, test:drains, test:record) take 5 to 60 minutes each and stay local.
+name: Tests
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:replay
+      - run: npm run build
