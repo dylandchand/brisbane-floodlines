@@ -6,6 +6,7 @@
 import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, dot, abs, smoothstep, fwidth, fract, mix, color } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
+import { doubtOverlay } from "./doubt.js";
 
 export const uExtent = uniform(new THREE.Vector3(0, 0, 0));   // picks the event: (1,0,0) 2022, (0,1,0) 2011, (0,0,1) 1974
 const BITS = [1, 2, 4], YEARS = [2022, 2011, 1974];
@@ -45,6 +46,7 @@ function extentTexture() {
 // Mix the overlay into a colour node at world position p. Returns { col, line } so a transparent material
 // can also raise its opacity under the line.
 export function extentOverlay(col, p) {
+  col = doubtOverlay(col, p);                  // the unsure edge of the model's own flood, under Council's outline
   const t = extentTexture();
   const uv = vec2(p.x.div(S.DX).add((S.NX - 1) / 2 + 0.5).div(S.NX), p.z.div(S.DX).add((S.NY - 1) / 2 + 0.5).div(S.NY));
   const tx = texture(t, uv), m = dot(tx.xyz, uExtent);

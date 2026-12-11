@@ -140,6 +140,11 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .dotk{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:6px}
 .dotk.sq{border-radius:2px}
 .dotk.ring{background:none;box-shadow:inset 0 0 0 2.5px var(--c)}
+.dotk.dots{border-radius:2px;background:radial-gradient(circle,#e07b12 0 1.6px,transparent 2px) 0 0/5px 5px,#e9e3d4}
+.keysw{display:flex;align-items:flex-start;gap:0;cursor:pointer}
+.keysw input{margin:1px 7px 0 0;accent-color:#e07b12;flex:none}
+.keysw .dotk{flex:none;margin:2px 6px 0 0}
+.keysw small{display:block;color:var(--mute);font-size:11.5px;line-height:1.3}
 .dotk.pipe{border-radius:1px;height:3px;width:14px;vertical-align:2px;background:linear-gradient(90deg,#6f7c83 0 33%,#2f7fc1 33% 66%,#0e3770 66%)}
 #legSlotPanel .legend{background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0 0}
 #legSlotPanel .legnote{max-width:none}
@@ -192,6 +197,7 @@ body.touring:not(.story) .labels{display:none}
 /* ---------- walk mode ---------- */
 .walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
 .roundbtn svg{width:22px;height:22px}
+.card.roundbtn,.card.compass{background:var(--card)}   /* .icon clears backgrounds; these sit on the map, which can be dark */
 .roundbtn[aria-pressed=true],.roundbtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
 #soundBtn .on,#wSound .on{display:none}#soundBtn[aria-pressed=true] .on,#wSound[aria-pressed=true] .on{display:inline}#soundBtn[aria-pressed=true] .off,#wSound[aria-pressed=true] .off{display:none}
 /* the time bar while walking: top middle of the map; on phones along the bottom */
@@ -303,6 +309,7 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 /* What each colour on the map is, wherever a line names it (simple panel, map tag, roof note). */
 .sw.roof{background:var(--mag)}
 .sw.water{background:#5f98b3}
+.sw.unsure{background:radial-gradient(circle,#e07b12 0 1.6px,transparent 2px) 0 0/5px 5px,#e9e3d4}
 .sw.river{background:#356b90;border-radius:5px}
 .sw.pin{background:var(--mag);border-radius:50%;box-shadow:0 0 0 2px var(--card)}
 /* The tag that follows the mouse over the map (ui/explain.js). */

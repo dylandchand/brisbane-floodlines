@@ -17,7 +17,9 @@ import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
 import { setPlaces, setAddresses } from "./places.js";
-import { setSpots, setRanges } from "./spots.js";
+import { setSpots, setRanges, allRanges } from "./spots.js";
+import { setDoubt, showDoubt } from "../world/doubt.js";
+import { DEPTH } from "../sim/replay.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
 
 const $ = id => document.getElementById(id);
@@ -138,6 +140,15 @@ export function readouts() {
   drawSpark();
   drawScorecard();
   drawCompare();
+  drawUnsure();
+}
+
+// The unsure edge (world/doubt.js): offered in the legend while a recording with uncertainty runs plays.
+function drawUnsure() {
+  const key = S.scene === "cbd" && app.replay ? app.replayKey : "";
+  const has = !!allRanges()?.some(r => r.key === key);
+  $("keyUnsure").hidden = !has;
+  showDoubt(has && $("unsure").checked ? key : "");
 }
 
 // ---------- recorded floods (CBD event presets) ----------
@@ -515,6 +526,7 @@ function loadExtras(meta) {
     setAddresses(addr);
     await setSpots(spots, meta.NX, meta.NY).catch(e => console.warn("spots not loaded:", e));
     await setRanges(ranges, meta.NX, meta.NY).catch(e => console.warn("ranges not loaded:", e));
+    setDoubt(allRanges(), code => DEPTH[code]);
   })();
 }
 

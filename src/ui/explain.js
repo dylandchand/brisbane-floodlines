@@ -13,6 +13,7 @@ import * as world from "../world/index.js";
 import { app } from "./panels.js";
 import { depthWords } from "./inspect.js";
 import { streetNear } from "./places.js";
+import { unsureAt } from "../world/doubt.js";
 
 const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
 const v = new THREE.Vector3();
@@ -58,9 +59,13 @@ function describe(hit) {
   }
   if (S.kind[c] === KIND.CHANNEL) return S.scene === "cbd" ? { title: "Brisbane River", line: `${m2(riverLevel(S.stage, c))} above sea level here` } : { title: "River", line: "" };
   const d = S.h[c], st = S.scene === "cbd" ? streetNear(hit.x, hit.z) : null;
-  return d < 0.05
+  const t = d < 0.05
     ? { title: st || "Dry ground", line: st ? "Dry" : "" }
     : { title: st || "Floodwater", line: `<span class="sw water"></span>${cap(depthWords(d))} · ${m2(d)}` };
+  // On the unsure edge (shown): say so, since the dots answer "might it have flooded here?"
+  if (document.getElementById("unsure")?.checked && unsureAt(app.replayKey, c))
+    t.extra = `<span class="sw unsure"></span>Floods in some runs, not others`;
+  return t;
 }
 
 function drawTip() {
@@ -68,7 +73,7 @@ function drawTip() {
   if (!ev || b.contains("walking") || b.contains("placing") || app.tool === "levee") { tip.hidden = true; return; }
   const hit = world.aimAt(ev), t = hit && describe(hit);
   if (!t) { tip.hidden = true; return; }
-  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}<small>Click for more</small>`;
+  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}<small>Click for more</small>`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let x = ev.clientX + 16, y = ev.clientY + 18;

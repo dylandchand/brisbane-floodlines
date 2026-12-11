@@ -62,6 +62,7 @@ export async function setRanges(buf, NX, NY) {
 // The range of deepest water over `cells` (a spot, or a building's ring, taken as its deepest cell) across the
 // runs, in m, or null when that flood wasn't run. The low end is the deepest of the cells' lows, which can sit
 // a little under the true lowest run where different runs are lowest at different cells.
+export const allRanges = () => ranges;
 export function spotRange(key, cells) {
   const r = ranges?.find(q => q.key === key);
   if (!r) return null;
