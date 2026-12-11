@@ -22,7 +22,10 @@
     "cbd:survey": "node --max-old-space-size=8192 tools/cbd/survey.mjs",
     "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs",
     "cbd:places": "node tools/cbd/places.mjs",
-    "cbd:milestones": "node tools/cbd/milestones.mjs"
+    "cbd:milestones": "node tools/cbd/milestones.mjs",
+    "cbd:levels": "node tools/cbd/levels.mjs",
+    "cbd:ensemble": "node tools/cbd/ensemble.mjs",
+    "cbd:spread": "node tools/cbd/spread.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

@@ -1,0 +1,129 @@
+// Explaining the map where it is looked at, in a few words, rather than in the panel or the legend:
+//  - a tag that follows the mouse and says what is under it ("Water at the door · 0.42 m", "Knee deep · 0.31 m",
+//    "Brisbane River"), so a pink roof or a patch of blue answers for itself; a click still opens the full card;
+//  - once per browser, a note pinned to the first pink roof in view: what the colour means.
+// Mouse only for the tag (touch has the tap and its card). Off while walking, placing a walker or with the
+// levee tool.
+import * as THREE from "three/webgpu";
+import { S, KIND, houseWet, riverLevel } from "../sim/solver.js";
+import { camera, renderer } from "../render/engine.js";
+import { W, cellX, cellZ, groundCell } from "../world/layout.js";
+import { city } from "../world/city.js";
+import * as world from "../world/index.js";
+import { app } from "./panels.js";
+import { depthWords } from "./inspect.js";
+import { streetNear } from "./places.js";
+
+const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
+const v = new THREE.Vector3();
+const esc = s => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const m2 = d => d.toFixed(2) + " m";
+let tip, note, ev = null, dirty = false, since = 0;
+let noteFor = null, noteLeft = 0, noteCheck = 0;
+const seen = () => { try { return localStorage.getItem(NOTE_KEY) === "1"; } catch { return false; } };
+const markSeen = () => { try { localStorage.setItem(NOTE_KEY, "1"); } catch {} };
+
+export function initExplain() {
+  tip = document.createElement("div");
+  tip.className = "maptip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
+  note = document.createElement("button");
+  note.className = "roofnote"; note.hidden = true;
+  note.innerHTML = `<b><span class="sw roof"></span>Pink roof</b><span>Water has reached this building's door</span>`;
+  note.title = "Got it";
+  note.addEventListener("click", endNote);
+  document.body.append(tip, note);
+
+  const cv = renderer.domElement;
+  cv.addEventListener("pointermove", e => {
+    if (e.pointerType !== "mouse" || e.buttons) { ev = null; tip.hidden = true; return; }
+    ev = { clientX: e.clientX, clientY: e.clientY }; dirty = true;
+  });
+  cv.addEventListener("pointerleave", () => { ev = null; tip.hidden = true; });
+  cv.addEventListener("pointerdown", () => { tip.hidden = true; });
+  cv.addEventListener("wheel", () => { dirty = true; }, { passive: true });
+}
+
+// What the tag says about the spot under the pointer, or null.
+function describe(hit) {
+  const c = hit.j * S.NX + hit.i, hs = hit.house;
+  if (hs) {
+    const b = city.data?.buildings?.[hs.b], st = b?.name ? null : streetNear(hit.x, hit.z, 45);
+    const name = b?.name || (st ? `Building on ${st}` : "Building");
+    let d = 0;
+    for (const k of hs.ring) d = Math.max(d, S.h[k]);
+    return houseWet(hs)
+      ? { title: name, line: `<span class="sw roof"></span>Water at the door · ${m2(d)}` }
+      : { title: name, line: "Dry at the door" };
+  }
+  if (S.kind[c] === KIND.CHANNEL) return S.scene === "cbd" ? { title: "Brisbane River", line: `${m2(riverLevel(S.stage, c))} above sea level here` } : { title: "River", line: "" };
+  const d = S.h[c], st = S.scene === "cbd" ? streetNear(hit.x, hit.z) : null;
+  return d < 0.05
+    ? { title: st || "Dry ground", line: st ? "Dry" : "" }
+    : { title: st || "Floodwater", line: `<span class="sw water"></span>${cap(depthWords(d))} · ${m2(d)}` };
+}
+
+function drawTip() {
+  const b = document.body.classList;
+  if (!ev || b.contains("walking") || b.contains("placing") || app.tool === "levee") { tip.hidden = true; return; }
+  const hit = world.aimAt(ev), t = hit && describe(hit);
+  if (!t) { tip.hidden = true; return; }
+  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}<small>Click for more</small>`;
+  tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + 16, y = ev.clientY + 18;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 12;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 12;
+  tip.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+}
+
+// The roof note: the wet building nearest the middle of the screen, while nothing else holds the view.
+function roofAnchor(hs) {
+  let x = 0, z = 0, top = -Infinity;
+  const b = city.data?.buildings?.[hs.b];
+  for (const c of hs.cells) {
+    x += cellX(c % S.NX); z += cellZ((c / S.NX) | 0);
+    top = Math.max(top, b ? b.base * W.vex + b.h : groundCell(c) * W.vex + 5);
+  }
+  return v.set(x / hs.cells.length, top, z / hs.cells.length);
+}
+function pickRoof() {
+  let best = null, bd = 0.6;                         // within 0.6 of the middle in screen units
+  for (const hs of S.houses) {
+    if (!houseWet(hs)) continue;
+    roofAnchor(hs).project(camera);
+    if (v.z > 1 || Math.abs(v.x) > 0.8 || v.y > 0.75 || v.y < -0.8) continue;
+    const d = Math.hypot(v.x, v.y);
+    if (d < bd) { bd = d; best = hs; }
+  }
+  return best;
+}
+function endNote() { if (noteFor) markSeen(); noteFor = null; note.hidden = true; }
+function drawNote(dt) {
+  const b = document.body.classList;
+  const quiet = S.scene === "cbd" && !b.contains("walking") && !b.contains("placing") && !b.contains("touring") && !b.contains("loading") && !b.contains("arriving") && document.getElementById("welcome")?.hidden !== false;
+  if (!noteFor) {
+    if (!quiet || seen() || (noteCheck += dt) < 0.5) return;
+    noteCheck = 0;
+    noteFor = pickRoof();
+    if (!noteFor) return;
+    noteLeft = NOTE_SECS;
+  }
+  if (!quiet) { note.hidden = true; return; }       // hold it while something else has the view
+  noteLeft -= dt;
+  if (noteLeft <= 0 || !S.houses.includes(noteFor)) { endNote(); return; }
+  roofAnchor(noteFor).project(camera);
+  if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) { note.hidden = true; return; }
+  note.hidden = false;
+  const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
+  note.style.transform = `translate(${Math.round(x - note.offsetWidth / 2)}px,${Math.round(y - note.offsetHeight - 22)}px)`;
+  note.classList.toggle("fading", noteLeft < 1);
+}
+
+// Called once per frame (main.js).
+export function updateExplain(dt) {
+  if (!tip) return;
+  since += dt;
+  if (dirty || (ev && since > 0.25)) { dirty = false; since = 0; drawTip(); }   // water moves under a still mouse too
+  drawNote(dt);
+}

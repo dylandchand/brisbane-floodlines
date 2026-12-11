@@ -17,7 +17,7 @@ import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
 import { setPlaces, setAddresses } from "./places.js";
-import { setSpots } from "./spots.js";
+import { setSpots, setRanges } from "./spots.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
 
 const $ = id => document.getElementById(id);
@@ -507,12 +507,14 @@ async function fetchCbd() {
 let extras = null;
 function loadExtras(meta) {
   extras ||= (async () => {
-    const [addr, spots] = await Promise.all([
+    const bin = f => fetch(DATA + f).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    const [addr, spots, ranges] = await Promise.all([
       fetch(DATA + "addresses.json").then(r => (r.ok ? r.json() : null)).catch(() => null),
-      fetch(DATA + "spots.bin").then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
+      bin("spots.bin"), bin("ranges.bin"),
     ]);
     setAddresses(addr);
     await setSpots(spots, meta.NX, meta.NY).catch(e => console.warn("spots not loaded:", e));
+    await setRanges(ranges, meta.NX, meta.NY).catch(e => console.warn("ranges not loaded:", e));
   })();
 }
 

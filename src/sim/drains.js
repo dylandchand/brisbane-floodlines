@@ -44,6 +44,16 @@ function areaPerim(y, d, w) {
 }
 
 // Build the network state from drains.json, on the grid already loaded into S (terrain.js).
+// Gully inlet capacity with grates and kerb openings blocked by these shares (0–1). D.inlet holds, per node, the
+// unblocked weir length of the grate and of the kerb, then the open area of each.
+export function setBlockage(D, grate, kerb) {
+  const a = D.inlet;
+  for (let n = 0; n < D.nn; n++) {
+    D.weir[n] = (1 - grate) * a[4 * n] + (1 - kerb) * a[4 * n + 1];
+    D.orifice[n] = (1 - grate) * a[4 * n + 2] + (1 - kerb) * a[4 * n + 3];
+  }
+}
+
 export function initDrains(json, S) {
   const { nodes: N, pipes: P } = json, nn = N.x.length, np = P.a.length, { NX, NY, kind, z } = S;
   const D = {
@@ -52,7 +62,7 @@ export function initDrains(json, S) {
     len: Float32Array.from(P.len), ia: Float32Array.from(P.ia), ib: Float32Array.from(P.ib),
     type: Uint8Array.from(N.type), cell: Int32Array.from(N.cell), river: Int32Array.from(N.river), valve: Uint8Array.from(N.valve),
     ground: Float32Array.from(N.ground), floor: new Float32Array(nn), pit: new Float32Array(nn),
-    inCell: new Int32Array(nn).fill(-1), weir: new Float32Array(nn), orifice: new Float32Array(nn),
+    inCell: new Int32Array(nn).fill(-1), weir: new Float32Array(nn), orifice: new Float32Array(nn), inlet: new Float32Array(4 * nn),
     Q: new Float64Array(np), V: new Float64Array(nn), H: new Float32Array(nn), dV: new Float64Array(nn),
     tOff: new Int32Array(nn + 1), table: null, dtMax: 1,
     toRiver: 0, fromSurface: 0, toSurface: 0, lost: 0,
@@ -85,9 +95,9 @@ export function initDrains(json, S) {
     if (c < 0) continue;
     const g = N.grate[n] || GRATE, lintel = N.lintel[n] || 0, sa = Math.sqrt(g * 1.5), sb = Math.sqrt(g / 1.5);
     D.inCell[n] = c;
-    D.weir[n] = (1 - BLOCK_GRATE) * (sa + 2 * sb) + (1 - BLOCK_KERB) * lintel;
-    D.orifice[n] = (1 - BLOCK_GRATE) * 0.5 * g + (1 - BLOCK_KERB) * KERB_H * lintel;
+    D.inlet[4 * n] = sa + 2 * sb; D.inlet[4 * n + 1] = lintel; D.inlet[4 * n + 2] = 0.5 * g; D.inlet[4 * n + 3] = KERB_H * lintel;
   }
+  setBlockage(D, BLOCK_GRATE, BLOCK_KERB);
   // Volume tables: V at levels floor, floor + DH, ... up to 2 m above the ground or the highest pipe crown.
   const ends = Array.from({ length: nn }, () => []);
   for (let k = 0; k < np; k++) { ends[D.a[k]].push([k, D.ia[k]]); ends[D.b[k]].push([k, D.ib[k]]); }

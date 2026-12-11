@@ -77,7 +77,7 @@ button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-line
 .skeys{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:12.5px}
 .skeys li{display:flex;align-items:center;gap:6px}
 .skeys b{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
-.sw{width:10px;height:10px;border-radius:2px;flex:none}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;flex:none}
 .score .hit{background:#2161a8}.score .above{background:#c2ab7c}.score .cut{background:#7d7464}.score .reach{background:#b6c3c7}
 .dotk.ext{border-radius:2px;background:#c9c4b6;box-shadow:inset 0 0 0 2px #13242e}
 .timeline{margin:-2px 0 2px;border-radius:6px;position:relative}
@@ -291,11 +291,31 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .s-play .btn:disabled{opacity:.45;cursor:default}
 .s-play svg{width:16px;height:16px;fill:currentColor;stroke:none}
 #sPlay .i-play,#sPlay.paused .i-pause{display:none}#sPlay.paused .i-play{display:inline}
-.s-now{display:grid;gap:4px;font-size:15px;line-height:1.4;text-wrap:pretty}
+.s-now{display:grid;gap:5px;font-size:15px;line-height:1.35;text-wrap:pretty}
 .s-now:empty{display:none}
-.s-now p{margin:0}
+.s-now p{margin:0;display:flex;align-items:baseline;gap:8px}
+.s-now p > span:last-child{min-width:0}
+.s-now p .sw{position:relative;top:1px}
+.s-now p.small{color:var(--mute)}
 .s-now b{font-weight:800;font-variant-numeric:tabular-nums}
 .s-now .wet{color:var(--mag)}
+.s-now .of{color:var(--mute);font-size:13px}
+/* What each colour on the map is, wherever a line names it (simple panel, map tag, roof note). */
+.sw.roof{background:var(--mag)}
+.sw.water{background:#5f98b3}
+.sw.river{background:#356b90;border-radius:5px}
+.sw.pin{background:var(--mag);border-radius:50%;box-shadow:0 0 0 2px var(--card)}
+/* The tag that follows the mouse over the map (ui/explain.js). */
+.maptip{position:fixed;left:0;top:0;z-index:30;pointer-events:none;display:grid;gap:2px;max-width:260px;padding:7px 10px;border-radius:8px;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);font-size:13px;line-height:1.3}
+.maptip b{font-weight:700}
+.maptip span{display:flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.maptip small{color:var(--mute);font-size:11.5px}
+/* Once per browser: what a pink roof means, pinned over the first one in view. */
+.roofnote{position:fixed;left:0;top:0;z-index:25;display:grid;gap:2px;text-align:left;padding:8px 12px;border-radius:10px;border:0;background:var(--card);color:var(--ink);box-shadow:var(--shadow);font:inherit;font-size:13px;line-height:1.3;cursor:pointer;transition:opacity .9s}
+.roofnote b{display:flex;align-items:center;gap:6px}
+.roofnote::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:22px;margin-left:-1px;background:var(--mag)}
+.roofnote.fading{opacity:0}
+body.walking .maptip,body.walking .roofnote{display:none}
 .s-body{display:grid;gap:14px}
 .s-row .btn{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;gap:7px}
 .s-row svg{width:18px;height:18px}
@@ -347,6 +367,9 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .in-tab tbody th{font-weight:700;padding-right:10px;white-space:nowrap}
 .in-tab td:last-child{text-align:right;padding-left:8px;white-space:nowrap}
 .in-tab small{display:block;color:var(--mute);font-size:12px}
+.in-tab .rg,.in-range .rg{color:var(--mute);font-weight:600;font-size:12px;white-space:nowrap}
+.in-range{margin:4px 0 0;font-size:12px;color:var(--mute);line-height:1.35}
+.in-range .rg{font-size:inherit}
 .in-tab tr.now th,.in-tab tr.now td:first-of-type{color:var(--mag)}
 .in-tab tr.what th{font-weight:600;font-style:italic}
 .in-tab .cm{display:inline-block;font-size:11.5px;font-weight:700;padding:0 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute)}

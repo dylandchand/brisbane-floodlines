@@ -15,6 +15,7 @@ import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
+import { initExplain, updateExplain } from "./ui/explain.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
@@ -43,6 +44,7 @@ try {
   initTimeline();
   initMode();
   initInspect();
+  initExplain();
   initPlaces(inspect);
   initWhatIf();
   onTap(inspect);
@@ -92,6 +94,7 @@ function frame(now) {
   render(fdt);
   updateLabels();
   updateInspect(fdt);
+  updateExplain(fdt);
   updateHud();
   rateClock += fdt;
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }

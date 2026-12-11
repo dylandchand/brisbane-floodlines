@@ -1,7 +1,7 @@
 // Terrain loaders. The sample: a seeded, made-up Brisbane-style river bend with a creek, a street grid and
 // 130 houses. The CBD: a real tile built offline by tools/cbd/build.mjs. Pure: writes into the solver state,
 // no DOM and no fetching (the page or the test reads the files and hands the bytes over).
-import { S, KIND, alloc, fillChannels } from "./solver.js";
+import { S, KIND, MANNING, alloc, fillChannels } from "./solver.js";
 import { initDrains } from "./drains.js";
 
 export const HOUSE_H = 3.2;                 // houses are 3×3 cell blocks raised this far above the ground
@@ -20,7 +20,7 @@ export const PRESETS = [
 // Build the sample into S and fill its channels at a 1.5 m starting stage.
 export function loadSample() {
   Object.assign(S, { NX: 160, NY: 160, DX: 6, proc: true, scene: "sample", record: null, edgeUp: 0.25, levKind: null, stage: 1.5, time: 0, debt: 0,
-    start: 1.5, held: null, riverKm: null, profile: null, theta: 1, cfl: 0.7, floods: null, drains: null });
+    start: 1.5, held: null, riverKm: null, profile: null, theta: 1, cfl: 0.7, floods: null, drains: null, manning: MANNING });
   const { z, kind, houses } = genSample(S.NX, S.NY);
   S.z = z; S.z0 = Float32Array.from(z); S.kind = kind; S.houses = houses;
   alloc();
@@ -84,7 +84,7 @@ export function loadCbd(meta, buf, buildings = null, drains = null) {
     if (kind[c] === KIND.CHANNEL) held.push(c);
   }
   Object.assign(S, { NX, NY, DX, z, z0: Float32Array.from(z), kind, floods, houses: [], proc: false, scene: "cbd", record: null,
-    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), theta: 0.7, cfl: 0.6, stage: 1.0, time: 0, debt: 0,
+    edgeUp: 0, levKind: null, start: 1.0, held: Int32Array.from(held), theta: 0.7, cfl: 0.6, stage: 1.0, time: 0, debt: 0, manning: MANNING,
     riverKm: meta.river ? riverKm(meta.river, NX, NY, DX) : null, profile: meta.river ? riverProfile(meta.river.gauge) : null });
   if (buildings) S.houses = cbdHouses(buildings);
   alloc();

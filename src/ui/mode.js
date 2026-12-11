@@ -13,6 +13,7 @@ import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { setFold } from "./hud.js";
 import { sharedLink } from "./share.js";
+import { depthWords } from "./inspect.js";
 
 const $ = id => document.getElementById(id);
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
@@ -101,19 +102,21 @@ function drawSimple() {
   if (!simple) return;
   const year = currentYear();
   for (const b of $("sYears").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.y === year));
-  $("sCouncilT").textContent = year
-    ? `Hatching shows where Brisbane City Council mapped the ${year} flood, to set beside the model's water.`
-    : "Hatching shows where Brisbane City Council mapped this flood, to set beside the model's water.";
+  $("sCouncilT").textContent = `Hatched: Council's map of the ${year || "real"} flood.`;
   $("sPeak").disabled = !sim.recording;
   if (S.scene !== "cbd") { $("sNow").textContent = ""; return; }
   const r = summary(), rp = app.replay;
   let trend = "";
-  if (rp) { const to = rp.peak - S.time; trend = Math.abs(to) < 1800 ? " and at its peak" : to > 0 ? " and rising" : " and falling"; }
+  if (rp) { const to = rp.peak - S.time; trend = Math.abs(to) < 1800 ? ", at its peak" : to > 0 ? ", rising" : ", falling"; }
   const c = app.probe.j * S.NX + app.probe.i, d = S.h[c];
+  // One short line per thing on the map, each led by the colour it has there. Keep the buildings line second:
+  // a folded sheet on a phone keeps only that one (styles.css).
+  const line = (sw, html, cls = "") => `<p${cls && ` class="${cls}"`}><span class="sw ${sw}"></span><span>${html}</span></p>`;
   $("sNow").innerHTML =
-    `<p>The river in the city is <b>${S.stage.toFixed(2)} m</b> above sea level${trend}.</p>` +
-    `<p><b class="wet">${n(r.housesWet)}</b> of ${n(r.housesTotal)} buildings have water at the door (magenta roofs), and <b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} hectares</b> of streets and parks are under water.</p>` +
-    `<p class="small">${S.kind[c] === 1 ? "The magenta pin is on the river. Tap a street or building to see the water there." : d < 0.02 ? "At the magenta pin it is still dry. Tap anywhere to move it." : `At the magenta pin the water is <b>${d.toFixed(2)} m</b> deep.`}</p>`;
+    line("river", `River <b>${S.stage.toFixed(2)} m</b> above sea level${trend}`) +
+    line("roof", `<b class="wet">${n(r.housesWet)}</b> buildings with water at the door <span class="of">(pink roofs)</span>`) +
+    line("water", `<b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha</b> of streets and parks under water`) +
+    line("pin", S.kind[c] === 1 ? "The pin is on the river. Tap anywhere to move it." : d < 0.02 ? "Dry at the pin. Tap anywhere to move it." : `At the pin: <b>${d.toFixed(2)} m</b>, ${depthWords(d)}`, "small");
 }
 
 export function initMode() {

@@ -6,7 +6,6 @@ export const G = 9.81;
 export const MANNING = 0.035;
 export const RISE = 1.5 / 3600;            // river stage moves toward the target at 1.5 m per hour
 export const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, ROOF: 3, LEVEE: 4, BUILDING: 5, PARK: 6 };
-const N2 = MANNING * MANNING;
 
 // All model state. qx is (NX-1)×NY (face between i and i+1); qy is NX×(NY-1) (face between c and c+NX, stored at c).
 export const S = {
@@ -19,6 +18,7 @@ export const S = {
   start: 1.5,                                // stage at reset (capped at the target); null starts 0.5 m below it
   held: null,                                // cells held at the stage (the CBD river); null holds every edge cell
   riverKm: null,                             // per cell: km upstream of the City gauge along the river (CBD), or null
+  manning: MANNING,                          // Manning n everywhere (tools/cbd/ensemble.mjs varies it)
   profile: null,                             // stage => [rise per km upstream, fall per km downstream], or null (flat)
   rise: 0,                                   // what-if sea-level rise (m): the whole river surface stands this much higher
   theta: 1,                                  // face-flow smoothing (de Almeida et al. 2012); 1 = none, as on the sample
@@ -153,6 +153,7 @@ function fillBanks() {
 // One explicit step of length dt seconds.
 let qxOld = null, qyOld = null;
 export function step(dt) {
+  const N2 = S.manning * S.manning;
   const { NX, NY, DX, z, h, qx, qy } = S;
 
   // The pipes first (sub-stepped inside), so what the gullies take in or give back moves with this step's flows.

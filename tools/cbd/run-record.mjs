@@ -44,15 +44,17 @@ function describe(c) {
   return `ground ${S.z[c].toFixed(2)} m, depth ${S.h[c].toFixed(2)} m, ${near}`;
 }
 
-// Returns { failed, replay }.
-// rise: a what-if sea-level rise (m) on the whole river (SCENARIOS in terrain.js).
-export function runEvent(ev, { every = 600, onFrame = null, rise = 0 } = {}) {
+// rise: a what-if sea-level rise (m) on the whole river (SCENARIOS in terrain.js). setup(preset, replay), if given, runs
+// after the preset's settings and before the water is reset (tools/cbd/ensemble.mjs changes inputs there).
+// Returns { failed, replay, peak (deepest water per cell), worst }.
+export function runEvent(ev, { every = 600, onFrame = null, rise = 0, setup = null } = {}) {
   const p = CBD_PRESETS.find(q => q.n === ev.preset), r = gaugeReplay(gauge.events[ev.year], { rise });
   loadCbd(meta, grid(), buildings, pipes);
   let frameAt = 0;
   S.drains.valves = p.valves; S.target = p.lvl; S.rain = 0; S.record = r; S.rise = rise;
+  if (setup) setup(p, r);
   resetWater();
-  console.log(`\n${ev.year}${rise ? ` + ${rise} m sea` : ""}: gauge ${gauge.events[ev.year].gauge}, from ${clock(r.clock0)} (${S.stage.toFixed(2)} m, ${hrs(-r.peak)} from the peak) to ${clock(r.clock0 + r.end * 1000)}; valves ${p.valves ? "shut" : "open"}`);
+  console.log(`\n${ev.year}${rise ? ` + ${rise} m sea` : ""}: gauge ${gauge.events[ev.year].gauge}, from ${clock(r.clock0)} (${S.stage.toFixed(2)} m, ${hrs(-r.peak)} from the peak) to ${clock(r.clock0 + r.end * 1000)}; valves ${S.drains.valves ? "shut" : "open"}`);
   const t0 = performance.now(), track = peakTracker();
   let steps = 0, top = -Infinity, worst = 0, worstAt = "", nextLog = 0, sMax = -Infinity;
   while (S.time < r.end) {
@@ -92,5 +94,5 @@ export function runEvent(ev, { every = 600, onFrame = null, rise = 0 } = {}) {
     const w = q.filter(c => wet[c]).length;
     console.log(`    ${at(q[0])} ${ha(q.length)} ha, wet in the model ${ha(w)} ha (${String(Math.round(100 * w / q.length)).padStart(3)}%)`);
   }
-  return { failed, replay: r };
+  return { failed, replay: r, peak: track.peak, worst };
 }

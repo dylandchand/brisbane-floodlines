@@ -10,7 +10,7 @@ import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { setProbe, app } from "./panels.js";
 import { peakAt } from "./scorecard.js";
 import { streetNear, placeNear } from "./places.js";
-import { spotFlood, hasSpots } from "./spots.js";
+import { spotFlood, hasSpots, spotRange } from "./spots.js";
 import { SCENARIOS } from "../sim/terrain.js";
 import { walkAt } from "./walkhud.js";
 import { city } from "../world/city.js";
@@ -132,15 +132,26 @@ function draw() {
     $("inModelH").textContent = model ? (hs ? "Deepest at the door, in the model" : "Deepest in the model") : "";
     const rows = [...BITS.map(([y, b]) => ({ key: String(y), label: String(y), bit: b })),
       ...SCENARIOS.map(sc => ({ key: sc.key, label: `${sc.year}, sea +${sc.rise} m`, what: true }))];
-    let html = "";
+    let html = "", ranged = false;
     for (const r of rows) {
       const f = model ? spotFlood(r.key, cells) : null;
       if (r.what && !f) continue;                    // a what-if shows only once its recording is in
-      const depth = !model ? "" : !f ? "–" : f.peak >= 0.05 ? `${m2(f.peak)}, ${depthWords(f.peak)}${f.first ? `<small>water from ${when(f.first)}</small>` : ""}` : "stayed dry";
+      // The spread of the uncertainty runs beside the recorded figure, when it is worth a word: the deepest
+      // anywhere from lo to hi, or "maybe wet" where the recording stayed dry but a run didn't.
+      const g = f && spotRange(r.key, cells);
+      let rg = "";
+      if (g) {
+        const lo = Math.min(g.lo, f.peak), hi = Math.max(g.hi, f.peak);
+        if (f.peak >= 0.05 && hi - lo >= 0.05) rg = ` <span class="rg">(${lo < 0.05 ? "dry" : lo.toFixed(2)}–${hi.toFixed(2)})</span>`;
+        else if (f.peak < 0.05 && hi >= 0.05) rg = ` <span class="rg">(up to ${m2(hi)})</span>`;
+        if (rg) ranged = true;
+      }
+      const depth = !model ? "" : !f ? "–" : f.peak >= 0.05 ? `${m2(f.peak)}${rg}, ${depthWords(f.peak)}${f.first ? `<small>water from ${when(f.first)}</small>` : ""}` : `stayed dry${rg}`;
       const cm = r.what ? `<span class="cm" title="Council has no map of a what-if">–</span>` : `<span class="cm${bits & r.bit ? " on" : ""}" aria-label="${bits & r.bit ? "mapped under water" : "not mapped"}">${bits & r.bit ? "wet" : "dry"}</span>`;
       html += `<tr class="${r.key === playing ? "now" : ""}${r.what ? " what" : ""}"><th scope="row">${esc(r.label)}</th><td>${depth}</td><td>${cm}</td></tr>`;
     }
     $("inFloods").innerHTML = html;
+    $("inRange").hidden = !ranged;
     // Where this flood's recording is past its peak and the two disagree, say so plainly.
     const yr = app.replay ? app.replayYear : 0, bit = BITS.find(([y]) => y === yr)?.[1], past = app.replay && S.time > app.replay.peak + 1800;
     let odd = "";
