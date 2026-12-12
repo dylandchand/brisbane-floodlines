@@ -114,10 +114,10 @@ export function buildProps(scene, density = 1) {
     // Crowns found in the 2022 aerial photo (tools/cbd/survey.mjs): position, crown radius and colour. On the
     // low tier, small crowns are thinned. OSM trees are kept only where no crown was found within 5 m (shade).
     const near = new Set();
-    if (survey) for (const [x, y, rad, cr, cg, cb] of survey) {
+    if (survey) for (const [x, y, rad, cr, cg, cb, th] of survey) {
       near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
       if (density < 1 && rad < 3 && r() > density) continue;
-      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb]);
+      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th]);
     }
     const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
     for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
@@ -152,12 +152,12 @@ export function buildProps(scene, density = 1) {
       list.push([v(px + Math.cos(a) * o, y + H - R * T.sy * 1.7, pz + Math.sin(a) * o), rot + 1, v(R * 0.75, R * 0.75 * T.sy, R * 0.75), tint.clone().offsetHSL(0, 0, -0.03)]);
     }
   }
-  // Surveyed crowns: height from crown width (urban shade trees run about 2–2.5 times their crown radius
-  // plus a clear trunk), colour from the photo lifted out of its own shade and pulled a little toward the
+  // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
+  // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
   // palette so the city's trees read as one family. Broad crowns get a second, lower blob.
   const LEAF = C("#5f7f45");
-  for (const [px, pz, R, cr, cg, cb] of surveyed) {
-    const H = Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = groundAt(px, pz), rot = r() * Math.PI * 2, sy = 0.72;
+  for (const [px, pz, R, cr, cg, cb, th] of surveyed) {
+    const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = groundAt(px, pz), rot = r() * Math.PI * 2, sy = 0.72;
     const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
     trunks.push([v(px, y - 0.2, pz), rot, v(H * 0.013 + 0.12, H * 0.62, H * 0.013 + 0.12), C("#6a5848")]);
     round.push([v(px, y + H - R * sy * 0.9, pz), rot, v(R, R * sy, R), tint]);
