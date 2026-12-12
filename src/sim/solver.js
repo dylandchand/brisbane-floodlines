@@ -117,7 +117,7 @@ function holdRiver(dn) {
 // sample and DEMs) are set from the stage each step, so they are the boundary: what crosses from them into
 // free cells is the river's inflow.
 let freeM = null, freeFor = null, freeN = 0;
-function freeMask() {
+export function freeMask() {
   const key = S.held || S.z;
   if (freeFor === key && freeM?.length === S.NX * S.NY) return freeM;
   const { NX, NY } = S, m = new Uint8Array(NX * NY).fill(1);

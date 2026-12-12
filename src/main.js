@@ -100,7 +100,7 @@ function frame(now) {
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
   if (++frames % 10 === 0) {
     readouts();
-    perf.textContent = `${backendName()} · ${renderLevel()} quality${settings.quality === "auto" ? " (auto)" : ""} · ${Math.round(currentFps())} fps`;
+    perf.textContent = `${backendName()} · ${renderLevel()} quality${settings.quality === "auto" ? " (auto)" : ""} · ${Math.round(currentFps())} fps${sim.solver === "gpu" ? " · model on the GPU" : ""}`;
   }
 }
 requestAnimationFrame(frame);

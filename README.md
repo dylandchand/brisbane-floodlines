@@ -31,6 +31,8 @@ npm run test:record  # 2022, 2011 and 1974 following the recorded river, scored;
 npm run test:replay  # the recording format round trip, and a live hand-off from the 2022 peak; under a minute
 ```
 
+The GPU solver (`src/sim/gpu.js`, the same model on WebGPU compute) can't run in Node, so its check is a page: with `npm run dev` running, open `/tests/gpu/` (the sample's presets) or `/tests/gpu/?cbd` (2022 and 2011 on the CBD, drains off; `&hours=2` to shorten). Each scene runs on the CPU and on the GPU from the same start and must agree on land wet and buildings wet, keep the water budget, and make no water. Open the site with `?gpu` to run the live model on the GPU; the attribution line then says "model on the GPU".
+
 Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible. GitHub runs `npm test`, `npm run test:replay` and the build on every push (`.github/workflows/test.yml`); the long CBD runs stay local.
 
 The link preview (`public/og.jpg`) is a still of the 2022 peak captured from the page, with the title added by `node tools/og.mjs <still.png>` (steps in the script). The preview tags need the site's full address: set `SITE_URL` in `.env.local` before `npm run build`. Shared links carry their moment after the `#`, which link previews never see, so every link shows the same picture.
@@ -146,6 +148,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/sim/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
 | `src/sim/replay.js` | The recording format: writing, reading and decoding saved floods. No DOM. |
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame. `client.js` also plays recordings. |
+| `src/sim/gpu.js` | The same model on WebGPU compute, for the worker (`?gpu`); the CPU runs it while the pipes are on. No DOM. |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
 | `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), street markings and traffic (`streets.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
@@ -165,7 +168,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/ui/settings.js` | Settings: quality, tilt-shift, sound |
 | `src/main.js` | Startup and the frame loop |
 | `tools/cbd/` | Fetching and building the CBD tile, and recording its floods |
-| `tests/` | Headless solver tests (Node) |
+| `tests/` | Headless solver tests (Node), and the GPU check page (`tests/gpu/`) |
 
 three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN only when you drop a `.tif`. Every house, tree and car is generated in code from a fixed seed; there are no downloaded models or textures.
 
@@ -193,7 +196,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 ## Roadmap
 
-1. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
+1. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback. Started: the surface model runs on the GPU with `?gpu` (up to 200× faster a step on the CBD, the same results); the pipes and finer cells are next.
 2. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
 3. Surveyed flood heights, to check depths and not only extent.
 

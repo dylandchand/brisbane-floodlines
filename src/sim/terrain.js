@@ -112,14 +112,15 @@ export function profileTable(gauge) {
 }
 function riverProfile(gauge) {
   const T = profileTable(gauge);
-  return stage => {
+  // The table rides on the function, so the GPU solver (gpu.js) can interpolate the same breakpoints.
+  return Object.assign(stage => {
     if (stage <= T[0][0]) return [0, 0];
     for (let k = 1; k < T.length; k++) if (stage <= T[k][0]) {
       const [s0, u0, d0] = T[k - 1], [s1, u1, d1] = T[k], f = (stage - s0) / (s1 - s0);
       return [u0 + f * (u1 - u0), d0 + f * (d1 - d0)];
     }
     const last = T[T.length - 1]; return [last[1], last[2]];
-  };
+  }, { table: T });
 }
 
 // Per cell, km upstream of the City gauge (negative downstream): the cell centre's nearest point on the river

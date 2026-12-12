@@ -1,6 +1,12 @@
 // Simulation worker: owns the authoritative water state and runs the solver off the main thread.
-// Messages are handled in order, so a state change always applies before the next tick.
+// Messages are handled in order, so a state change always applies before the next tick; a tick on the GPU
+// awaits its read-back, so messages queue behind it.
+// With the GPU solver on (the page's ?gpu, gpu.js), ticks run there whenever the scene allows it (no pipes),
+// and on the CPU otherwise. S on the CPU is always current between ticks: the GPU's state is read back after
+// every batch, and anything that changes S on the CPU (an edit, a reset, a stretch on the CPU) marks the GPU
+// copy stale, so the next GPU tick uploads it first.
 import { S, advance, resetWater, raiseLevee, clearLevees, cellVelocities, loadState, budget as waterBudget, startBudget } from "./solver.js";
+import { createGpuSolver, gpuEligible } from "./gpu.js";
 import { loadSample, loadCbd } from "./terrain.js";
 import { applyDem } from "./dem-import.js";
 
@@ -9,9 +15,35 @@ import { applyDem } from "./dem-import.js";
 const budget = () => (S.NX * S.NY > 100000 ? 24 : 12);
 let epoch = 0;
 
-self.onmessage = ({ data: m }) => {
+// The GPU solver, when asked for and available. Steps per tick adapt to the same wall-time budget.
+let gpu = null, stale = true, dtEst = 1, msPerStep = 0.1;
+async function gpuAdvance(want) {
+  if (stale) { gpu.upload(); stale = false; }
+  S.debt += want;
+  if (S.debt <= 0) return 0;
+  const t0 = S.time, w0 = performance.now();
+  const n = Math.max(1, Math.min(Math.ceil(S.debt / dtEst), Math.floor(budget() / msPerStep), 5000));
+  gpu.run(n);
+  dtEst = await gpu.read();
+  msPerStep = 0.8 * msPerStep + 0.2 * Math.max(0.005, (performance.now() - w0) / n);
+  const done = S.time - t0;
+  S.debt -= done;
+  if (S.debt > 0) S.debt = 0;                        // the backlog is dropped, as advance() does
+  return done;
+}
+
+let queue = Promise.resolve();
+self.onmessage = ({ data: m }) => { queue = queue.then(() => handle(m), () => handle(m)); };
+
+async function handle(m) {
   if (m.epoch !== undefined) epoch = m.epoch;
+  if (m.type !== "tick" && m.type !== "target" && m.type !== "rain" && m.type !== "drains") stale = true;
   switch (m.type) {
+    case "gpu":
+      if (m.on && !gpu) try { gpu = await createGpuSolver(); } catch (e) { gpu = null; }
+      if (!m.on && gpu) { gpu.destroy(); gpu = null; }
+      self.postMessage({ type: "gpu", on: !!gpu });
+      break;
     case "sample": loadSample(); startBudget(); break;
     case "cbd": loadCbd(m.meta, m.buf, null, m.drains); S.target = m.target; resetWater(); break;
     case "drains": if (S.drains) Object.assign(S.drains, m.v); break;
@@ -24,12 +56,17 @@ self.onmessage = ({ data: m }) => {
     case "levee": for (const [i, j] of m.cells) raiseLevee(i, j, m.crest); break;
     case "clearLevees": clearLevees(); break;
     case "tick": {
-      const done = m.want > 0 ? advance(m.want, budget()) : 0;
+      const onGpu = !!gpu && !gpu.lost && gpuEligible();
+      let done = 0;
+      if (m.want > 0) {
+        if (onGpu) done = await gpuAdvance(m.want);
+        else { done = advance(m.want, budget()); stale = true; }
+      }
       const h = S.h.slice(), vel = cellVelocities(), D = S.drains;
       // The pipes: each node's water level, and what has crossed the network's boundaries so far.
       const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
-      self.postMessage({ type: "frame", epoch, h, vel, drains, water: waterBudget(), done, time: S.time, stage: S.stage }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
+      self.postMessage({ type: "frame", epoch, h, vel, drains, water: waterBudget(), solver: onGpu ? "gpu" : "cpu", done, time: S.time, stage: S.stage }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
       break;
     }
   }
-};
+}

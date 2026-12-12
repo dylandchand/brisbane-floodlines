@@ -19,8 +19,15 @@ function send(msg, bump = false) {
   worker.postMessage({ ...msg, epoch });
 }
 
+// The GPU solver (gpu.js) runs in the worker when the page is opened with ?gpu and WebGPU is there; ticks fall
+// back to the CPU solver when the scene needs it (the pipes). `solver` says which ran the last tick.
+let solver = "cpu";
+if (new URLSearchParams(globalThis.location?.search || "").has("gpu")) worker.postMessage({ type: "gpu", on: true });
+
 worker.onmessage = ({ data: m }) => {
+  if (m.type === "gpu") { console.info(m.on ? "Flood model: WebGPU compute" : "Flood model: WebGPU compute unavailable, CPU"); return; }
   if (m.type !== "frame") return;
+  solver = m.solver;
   inFlight = false;
   if (m.epoch !== epoch) { tick(0); return; }
   S.h = m.h; S.time = m.time; S.stage = m.stage; flow.vel = m.vel;
@@ -136,6 +143,8 @@ export const sim = {
     tick(0);
   },
   get recording() { return rec; },
+  // Which solver ran the last tick: "gpu", "cpu", or "recording" while one plays.
+  get solver() { return rec ? "recording" : solver; },
   get playTime() { return pt; },
   get atEnd() { return !!rec && pt >= rec.duration; },
   // Jump to playback time t (waits for its frames).
