@@ -31,8 +31,9 @@
 // meeting it against its pit area, ω² = Σ g·A_full / (L·A_pit), dtMax = 0.5/ω.
 const G = 9.81;
 export const PIPE_N = 0.013, LMIN = 5, CW = 1.66, CO = 0.6, BLOCK_GRATE = 0.5, BLOCK_KERB = 0.2, KERB_H = 0.15, GRATE = 0.54;
-const TYPE = { JOINT: 0, GULLY: 1, MANHOLE: 2, JUNCTION: 3, OUTLET: 4, EDGE: 5 };
-const CHANNEL = 1, BUILDING = 5, DH = 0.05;
+export const TYPE = { JOINT: 0, GULLY: 1, MANHOLE: 2, JUNCTION: 3, OUTLET: 4, EDGE: 5 };
+const CHANNEL = 1, BUILDING = 5;
+export const DH = 0.05;
 
 // Flow area and wetted perimeter at depth y in a circle of diameter d, or a box d high and w wide.
 function areaPerim(y, d, w) {

@@ -12,16 +12,17 @@
 //           faces between two held river cells zeroed
 // Face flows ping-pong between two buffers, so the smoothing reads last step's flows while this step's are
 // written. Nothing leaves the GPU between steps; run(n) records n steps and read() brings the water, the face
-// flows, the clock and the budget back into S, the same fields the CPU solver keeps.
+// flows, the clock, the budget and the pipes back into S, the same fields the CPU solver keeps.
 //
-// Not here yet: the stormwater pipes (drains.js trades water with street cells inside each step). The worker
-// keeps the CPU solver whenever they are on.
+// The stormwater pipes run first in each step, as on the CPU (gpu-drains.js).
 import { S, KIND, G, RISE, stepDt, freeMask } from "./solver.js";
+import { gpuDrains } from "./gpu-drains.js";
 
 const WG = 256;
 // P: parameters, written each batch. Levels of a gauge record follow from P_REC.
 const P_RAIN = 0, P_N2 = 1, P_THETA = 2, P_CFL = 3, P_TARGET = 4, P_RISE = 5, P_EDGEUP = 6, P_HASREC = 7,
-  P_RECT0 = 8, P_RECSTEP = 9, P_RECN = 10, P_LIMIT = 11, P_FREEA = 12, P_ROWS = 13, P_TABLE = 16, P_REC = 32;
+  P_RECT0 = 8, P_RECSTEP = 9, P_RECN = 10, P_LIMIT = 11, P_FREEA = 12, P_ROWS = 13, P_TABLE = 16,
+  P_DON = 32, P_VALVES = 33, P_DTMAX = 34, P_REC = 40;
 // ST: state that lives on the GPU between steps. Partial sums per workgroup start at ST_PART.
 const ST_DT = 0, ST_TIME = 1, ST_STAGE = 2, ST_UP = 3, ST_DOWN = 4, ST_HMAX = 5, ST_RAIN = 6, ST_PART = 8;
 
@@ -189,8 +190,8 @@ export async function gpuAvailable() {
   try { return !!(globalThis.navigator?.gpu && await navigator.gpu.requestAdapter()); } catch { return false; }
 }
 
-// Can the GPU take the current scene? Not with the pipes on, nor a river profile it can't read.
-export const gpuEligible = () => !(S.drains && S.drains.on) && (!S.profile || !!S.profile.table);
+// Can the GPU take the current scene? Not a river profile it can't read (the uncertainty runs wrap it).
+export const gpuEligible = () => !S.profile || !!S.profile.table;
 
 export async function createGpuSolver() {
   const adapter = await navigator.gpu?.requestAdapter({ powerPreference: "high-performance" });
@@ -198,11 +199,14 @@ export async function createGpuSolver() {
   const device = await adapter.requestDevice({ requiredLimits: {
     maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
     maxBufferSize: adapter.limits.maxBufferSize,
+    // The pipe network runs as one workgroup (gpu-drains.js): as wide a one as the adapter allows.
+    maxComputeInvocationsPerWorkgroup: Math.min(1024, adapter.limits.maxComputeInvocationsPerWorkgroup),
+    maxComputeWorkgroupSizeX: Math.min(1024, adapter.limits.maxComputeWorkgroupSizeX),
   } });
   let lost = false;
   device.lost.then(() => { lost = true; });
 
-  let shape = null, B = null, pipes = null, groups = null, cur = 0, wgCells = null, wgFaces = null, nParts = 0;
+  let shape = null, B = null, pipes = null, groups = null, cur = 0, wgCells = null, wgFaces = null, nParts = 0, drains = null;
   let base = null;                                   // the ledger and clock when the batch started (CPU side)
 
   const buf = (size, usage) => device.createBuffer({ size: Math.max(16, Math.ceil(size / 4) * 4), usage });
@@ -215,6 +219,7 @@ export async function createGpuSolver() {
     const key = [NX, NY, DX, listed, sloped].join();
     if (shape === key) return;
     if (B) for (const b of Object.values(B)) b.destroy?.();
+    drains?.destroy(); drains = null;
     wgCells = grid(N); wgFaces = grid(NFX + NFY);
     nParts = wgCells[0] * wgCells[1];
     B = {
@@ -233,6 +238,7 @@ export async function createGpuSolver() {
       [e, device.createComputePipeline({ layout: pl, compute: { module, entryPoint: e } })]));
     const bg = (qo, q) => device.createBindGroup({ layout, entries: [B.P, B.T, B.F, B.H, qo, q, B.ST, B.HM].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     groups = [bg(B.Q0, B.Q1), bg(B.Q1, B.Q0)];      // groups[cur] reads Q[cur], writes the other
+    drains = gpuDrains(device, B, { P_DON, P_VALVES, P_DTMAX });
     shape = key;
   }
 
@@ -247,6 +253,8 @@ export async function createGpuSolver() {
       p[P_HASREC] = 1; p[P_RECT0] = r.t0 + S.time; p[P_RECSTEP] = r.step; p[P_RECN] = r.levels.length; p.set(r.levels, P_REC);
     }
     if (T && S.riverKm) { p[P_ROWS] = T.length; T.forEach((row, k) => p.set(row, P_TABLE + 3 * k)); }
+    const D = S.drains;
+    if (D) { p[P_DON] = D.on ? 1 : 0; p[P_VALVES] = D.valves ? 1 : 0; p[P_DTMAX] = D.dtMax; }
     device.queue.writeBuffer(B.P, 0, p);
   }
 
@@ -270,6 +278,7 @@ export async function createGpuSolver() {
       cur = 0;
       device.queue.writeBuffer(B.T, 0, t); device.queue.writeBuffer(B.F, 0, f);
       device.queue.writeBuffer(B.H, 0, S.h); device.queue.writeBuffer(B.Q0, 0, q);
+      if (S.drains) drains.upload(S.drains, S);
       api.sync();
     },
     // After a batch has been read, or after upload: the clock and budget counters start again from S.
@@ -282,8 +291,9 @@ export async function createGpuSolver() {
     // Record and submit n steps.
     run(n) {
       params();
-      const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
+      const enc = device.createCommandEncoder(), pass = enc.beginComputePass(), pipesOn = !!S.drains?.on;
       for (let s = 0; s < n; s++) {
+        if (pipesOn) drains.encode(pass);
         pass.setBindGroup(0, groups[cur]);
         pass.setPipeline(pipes.faces); pass.dispatchWorkgroups(wgFaces[0], wgFaces[1]);
         if (S.limit) { pass.setPipeline(pipes.limit); pass.dispatchWorkgroups(wgCells[0], wgCells[1]); }
@@ -303,8 +313,11 @@ export async function createGpuSolver() {
       enc.copyBufferToBuffer(B.H, 0, B.rH, 0, 4 * N);
       enc.copyBufferToBuffer(cur ? B.Q1 : B.Q0, 0, B.rQ, 0, 4 * NQ);
       enc.copyBufferToBuffer(B.ST, 0, B.rST, 0, 4 * (ST_PART + 2 * nParts));
+      const D = S.drains;
+      if (D) drains.copy(enc);
       device.queue.submit([enc.finish()]);
-      await Promise.all([B.rH.mapAsync(GPUMapMode.READ), B.rQ.mapAsync(GPUMapMode.READ), B.rST.mapAsync(GPUMapMode.READ)]);
+      await Promise.all([B.rH.mapAsync(GPUMapMode.READ), B.rQ.mapAsync(GPUMapMode.READ), B.rST.mapAsync(GPUMapMode.READ), D && drains.mapped()]);
+      if (D) drains.apply(D);
       const h = new Float32Array(B.rH.getMappedRange().slice(0)), q = new Float32Array(B.rQ.getMappedRange()), st = new Float32Array(B.rST.getMappedRange());
       S.h = h; S.qx = q.slice(0, NFX); S.qy = q.slice(NFX, NQ);
       let river = 0, made = 0;
@@ -321,7 +334,7 @@ export async function createGpuSolver() {
       base = { time: S.time };
       return dt;
     },
-    destroy() { if (B) for (const b of Object.values(B)) b.destroy?.(); device.destroy(); },
+    destroy() { if (B) for (const b of Object.values(B)) b.destroy?.(); drains?.destroy(); device.destroy(); },
   };
   return api;
 }
