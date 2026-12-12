@@ -19,7 +19,7 @@ npm run build        # static site in dist/
 npm run preview      # serve dist/ at http://localhost:4173/
 ```
 
-The 3D view uses WebGPU where the browser has it and WebGL 2 otherwise. Add `?webgl` to the address to force WebGL 2, or `?quality=low` for the lighter phone setting. The settings button beside the map controls picks the quality level (Auto lowers it if frames slow down), the miniature tilt-shift focus, and sound.
+The 3D view uses WebGPU where the browser has it and WebGL 2 otherwise; the live model runs on WebGPU compute where it can (`?cpu` keeps it on the CPU). Add `?webgl` to the address to force WebGL 2, or `?quality=low` for the lighter phone setting. The settings button beside the map controls picks the quality level (Auto lowers it if frames slow down), the miniature tilt-shift focus, and sound.
 
 Tests run headless in Node:
 
@@ -31,7 +31,7 @@ npm run test:record  # 2022, 2011 and 1974 following the recorded river, scored;
 npm run test:replay  # the recording format round trip, and a live hand-off from the 2022 peak; under a minute
 ```
 
-The GPU solver (`src/sim/gpu.js`, the same model on WebGPU compute) can't run in Node, so its check is a page: with `npm run dev` running, open `/tests/gpu/` (the sample's presets) or `/tests/gpu/?cbd` (2022 and 2011 on the CBD with the drains on, `&drains=0` without; `&hours=2` to shorten). Each scene runs on the CPU and on the GPU from the same start and must agree on land wet, buildings wet and the pipes' totals, keep the water budget, and make no water. `/tests/gpu/?full` runs the three recorded floods whole on the GPU (about 30–70 seconds each, where the CPU takes 35–70 minutes) and scores them against Council's maps beside the CPU's scores. Open the site with `?gpu` to run the live model on the GPU; the attribution line then says "model on the GPU".
+The GPU solver (`src/sim/gpu.js`, the same model on WebGPU compute) can't run in Node, so its check is a page: with `npm run dev` running, open `/tests/gpu/` (the sample's presets) or `/tests/gpu/?cbd` (2022 and 2011 on the CBD with the drains on, `&drains=0` without; `&hours=2` to shorten). Each scene runs on the CPU and on the GPU from the same start and must agree on land wet, buildings wet and the pipes' totals, keep the water budget, and make no water. `/tests/gpu/?full` runs the three recorded floods whole on the GPU (about 30–70 seconds each, where the CPU takes 35–70 minutes) and scores them against Council's maps beside the CPU's scores. The live model runs on the GPU wherever the browser has WebGPU (the attribution line then says "model on the GPU"), and on the CPU otherwise, or if the GPU fails mid-run; `?cpu` keeps it on the CPU.
 
 Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible. GitHub runs `npm test`, `npm run test:replay` and the build on every push (`.github/workflows/test.yml`); the long CBD runs stay local.
 
@@ -148,7 +148,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/sim/dem-import.js` | Reading and resampling `.tif` / `.asc` elevation files |
 | `src/sim/replay.js` | The recording format: writing, reading and decoding saved floods. No DOM. |
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame. `client.js` also plays recordings. |
-| `src/sim/gpu.js`, `gpu-drains.js` | The same model on WebGPU compute, surface and pipes, for the worker (`?gpu`). No DOM. |
+| `src/sim/gpu.js`, `gpu-drains.js` | The same model on WebGPU compute, surface and pipes, run by the worker wherever WebGPU is there (`?cpu` to opt out). No DOM. |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
 | `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), street markings and traffic (`streets.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
@@ -196,7 +196,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 ## Roadmap
 
-1. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback. Started: the model, pipes included, runs on the GPU with `?gpu` (a whole recorded flood in about 30 seconds instead of 35 minutes, with the same scores); finer cells are next.
+1. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback. Started: the model, pipes included, runs on the GPU by default (a whole recorded flood in about 30 seconds instead of 35 minutes, with the same scores); finer cells are next.
 2. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
 3. Surveyed flood heights, to check depths and not only extent.
 

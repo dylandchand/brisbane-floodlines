@@ -19,10 +19,10 @@ function send(msg, bump = false) {
   worker.postMessage({ ...msg, epoch });
 }
 
-// The GPU solver (gpu.js) runs in the worker when the page is opened with ?gpu and WebGPU is there; ticks fall
-// back to the CPU solver when the scene needs it (the pipes). `solver` says which ran the last tick.
+// The GPU solver (gpu.js) runs in the worker wherever WebGPU is there (?cpu keeps the CPU solver); the worker
+// falls back to the CPU when the GPU can't be had or is lost. `solver` says which ran the last tick.
 let solver = "cpu";
-if (new URLSearchParams(globalThis.location?.search || "").has("gpu")) worker.postMessage({ type: "gpu", on: true });
+if (!new URLSearchParams(globalThis.location?.search || "").has("cpu")) worker.postMessage({ type: "gpu", on: true });
 
 worker.onmessage = ({ data: m }) => {
   if (m.type === "gpu") { console.info(m.on ? "Flood model: WebGPU compute" : "Flood model: WebGPU compute unavailable, CPU"); return; }

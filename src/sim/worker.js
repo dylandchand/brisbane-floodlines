@@ -1,10 +1,11 @@
 // Simulation worker: owns the authoritative water state and runs the solver off the main thread.
 // Messages are handled in order, so a state change always applies before the next tick; a tick on the GPU
 // awaits its read-back, so messages queue behind it.
-// With the GPU solver on (the page's ?gpu, gpu.js), ticks run there whenever the scene allows it (no pipes),
-// and on the CPU otherwise. S on the CPU is always current between ticks: the GPU's state is read back after
-// every batch, and anything that changes S on the CPU (an edit, a reset, a stretch on the CPU) marks the GPU
-// copy stale, so the next GPU tick uploads it first.
+// The GPU solver (gpu.js) is on unless the page has ?cpu or WebGPU can't be had; ticks run there whenever the
+// scene allows it, and on the CPU otherwise. S on the CPU is always current between ticks: the GPU's state is
+// read back after every batch, and anything that changes S on the CPU (an edit, a reset, a stretch on the CPU)
+// marks the GPU copy stale, so the next GPU tick uploads it first. A GPU that fails or is lost hands over to
+// the CPU for good.
 import { S, advance, resetWater, raiseLevee, clearLevees, cellVelocities, loadState, budget as waterBudget, startBudget } from "./solver.js";
 import { createGpuSolver, gpuEligible } from "./gpu.js";
 import { loadSample, loadCbd } from "./terrain.js";
@@ -61,16 +62,25 @@ async function handle(m) {
     case "levee": for (const [i, j] of m.cells) raiseLevee(i, j, m.crest); break;
     case "clearLevees": clearLevees(); break;
     case "tick": {
-      const onGpu = !!gpu && !gpu.lost && gpuEligible();
+      if (gpu?.lost) { gpu = null; stale = true; }
+      const onGpu = !!gpu && gpuEligible();
       let done = 0;
-      if (m.want > 0) {
-        if (onGpu) done = await gpuAdvance(m.want);
-        else { done = advance(m.want, budget()); stale = true; }
+      let ran = onGpu;
+      if (m.want > 0 && onGpu) {
+        // A GPU that fails or is lost mid-run (a driver reset, a phone reclaiming memory) leaves S as the last
+        // batch read it back: the CPU carries on from there, and the GPU isn't tried again.
+        try { done = await gpuAdvance(m.want); }
+        catch (e) {
+          console.warn("Flood model: the GPU failed, carrying on on the CPU", e);
+          try { gpu.destroy(); } catch {}
+          gpu = null; stale = true; ran = false; S.debt = 0;           // gpuAdvance had already taken this tick's time on
+        }
       }
+      if (m.want > 0 && !ran) { done = advance(m.want, budget()); stale = true; }
       const h = S.h.slice(), vel = cellVelocities(), D = S.drains;
       // The pipes: each node's water level, and what has crossed the network's boundaries so far.
       const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
-      self.postMessage({ type: "frame", epoch, h, vel, drains, water: waterBudget(), solver: onGpu ? "gpu" : "cpu", done, time: S.time, stage: S.stage }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
+      self.postMessage({ type: "frame", epoch, h, vel, drains, water: waterBudget(), solver: ran ? "gpu" : "cpu", done, time: S.time, stage: S.stage }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
       break;
     }
   }
