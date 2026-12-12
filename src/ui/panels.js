@@ -136,6 +136,7 @@ export function readouts() {
   $("stageO").textContent = S.stage.toFixed(2) + " m AHD";
   $("pDepth").textContent = probeDepth().toFixed(2) + " m";
   drainReadout();
+  waterReadout();
   world.updateHouses();
   drawSpark();
   drawScorecard();
@@ -291,6 +292,28 @@ function drainReadout() {
     ? `${inn >= 0 ? `The river has pushed ${m3(inn)} into the pipes` : `The pipes have carried ${m3(-inn)} to the river`}; ${m3(D.toSurface)} has spilled out of street drains${spilling ? `, ${spilling} spilling now` : ""}.`
     : `Council's network: pipes, street drains and river outlets. The ${D.valves ? "shut" : "open"} backflow valves are at Margaret Street.`;
 }
+
+// ---------- the water budget ----------
+// What the land holds against where it came from (solver.js budget(), from the worker or the recording), since
+// the recording began, the live run took over, or the water was reset. "Unaccounted" is what the sum doesn't
+// explain: rounding, and water the depth clamp made (none with the flux limiter).
+function waterReadout() {
+  const W = S.water;
+  $("waterBox").hidden = !W;
+  if (!W) return;
+  const sgn = v => (v < -0.5 ? "−" : "") + m3(Math.abs(v)), rows = [["From the river", sgn(W.river)]];
+  if (S.rain > 0 || W.rain > 1) rows.push(["Rain", m3(W.rain)]);
+  if (S.drains) rows.push([W.drains >= 0 ? "Into the drains" : "Out of the drains", m3(Math.abs(W.drains))]);
+  rows.push(["Gained on the land", sgn(W.stored)]);
+  const scale = Math.max(1, Math.abs(W.river) + W.rain + Math.abs(W.drains));
+  rows.push(["Unaccounted", `${Math.abs(W.error) < 0.05 ? "0" : W.error.toFixed(1).replace("-", "−")} m³`]);
+  $("waterRows").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("waterO").textContent = app.handoff ? `since ${app.handoff}` : sim.recording ? "since the recording began" : "since the water was reset";
+  $("waterNote").textContent = W.created > 1
+    ? `${m3(W.created)} was made where a cell's depth would have gone below zero.`
+    : `Every drop on the land came from the river${W.rain > 1 ? ", the rain" : ""}${S.drains ? " or the drains" : ""}: the model keeps count, to ${pctOf(Math.abs(W.error), scale)}.`;
+}
+const pctOf = (v, of) => { const p = 100 * v / of; return p < 0.001 ? "under 0.001%" : p.toPrecision(1) + "%"; };
 
 // ---------- controls ----------
 const presets = () => (S.scene === "cbd" ? CBD_PRESETS : PRESETS);

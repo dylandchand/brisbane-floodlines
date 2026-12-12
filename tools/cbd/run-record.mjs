@@ -7,7 +7,7 @@
 // pocket through the mapped ground the bathtub can't reach. onFrame(t), if given, is called at t = 0, every
 // `every` simulated seconds, and at the end, with S holding that moment's state.
 import fs from "fs";
-import { S, KIND, step, stepDt, summary, riverLevel, resetWater } from "../../src/sim/solver.js";
+import { S, KIND, step, stepDt, summary, riverLevel, resetWater, budget } from "../../src/sim/solver.js";
 import { loadCbd, CBD_PRESETS, gaugeReplay } from "../../src/sim/terrain.js";
 import { bathtub, peakTracker, score, peakSurface, patches } from "../../src/sim/validate.js";
 
@@ -80,6 +80,11 @@ export function runEvent(ev, { every = 600, onFrame = null, rise = 0, setup = nu
   const fail = msg => { failed = true; console.log("  FAIL " + msg); };
   if (s.nan) fail(`${s.nan} NaN cells`);
   if (worst > 0.1) fail(`land water stood ${worst.toFixed(2)} m above the highest river level`);
+  // The land's water budget: everything on it came from the river, the drains or the rain (solver.js budget()).
+  const b = budget(), k = v => `${(v / 1000).toFixed(1)}k m³`;
+  console.log(`  Water budget: from the river ${k(b.river)}, into the drains ${k(b.drains)}, made by the depth clamp ${b.created.toFixed(2)} m³, on the land now ${k(b.stored)}; unexplained ${b.error.toFixed(2)} m³`);
+  if (Math.abs(b.error) > 1e-4 * Math.max(1e4, Math.abs(b.river) + Math.abs(b.drains))) fail(`water budget off by ${b.error.toFixed(1)} m³`);
+  if (b.created > 1) fail(`the depth clamp made ${b.created.toFixed(1)} m³ of water`);
 
   const wet = track.wet(), m = score(wet, ev), t = score(bathtub(ev.peak), ev);
   console.log(`  Against Council's map (open land, ha): mapped ${f1(m.mapped)}; model CSI ${m.csi.toFixed(2)}, bias ${m.bias.toFixed(2)}, hits ${f1(m.hits)}, misses ${f1(m.misses)}, false ${f1(m.falseAlarms)}; bathtub CSI ${t.csi.toFixed(2)}`);

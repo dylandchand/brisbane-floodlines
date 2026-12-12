@@ -66,6 +66,8 @@ export function replayWriter({ n, nn, held }) {
       const head = new TextEncoder().encode(JSON.stringify({
         ...header, version: 1, frames: F, chunk, cells: N, nn, depthMax: DEPTH_MAX, velStep: VEL_STEP,
         stage: stat("stage"), toRiver: stat("toRiver"), toSurface: stat("toSurface"), fromSurface: stat("fromSurface"),
+        // the land's water budget (solver.js budget()), m³ since the start: water on the land, from the river, unexplained
+        ...(frames[0]?.stats.land != null ? { land: stat("land"), river: stat("river"), error: stat("error") } : {}),
         blobs: at,
       }));
       const file = new Uint8Array(8 + head.length + off);

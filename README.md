@@ -76,7 +76,7 @@ The model is the **local-inertial** form of the shallow-water equations (Bates, 
 
 - **Grid.** Each cell holds a ground elevation `z` and a water depth `h`; each shared edge holds a flow `q` in m²/s. The CBD is 400 × 420 cells at 5 m; the sample is 160 × 160 at 6 m.
 - **Flow.** `q = (q − g·hf·dt·∂η/∂x) / (1 + g·dt·n²·|q| / hf^(7/3))`, with Manning's n = 0.035 everywhere. On the CBD, face flows are lightly smoothed (θ = 0.7, de Almeida and others, 2012) to keep the cells beside the held river steady.
-- **Continuity.** Depth changes by the net flow across each cell's edges, plus rain.
+- **Continuity.** Depth changes by the net flow across each cell's edges, plus rain. A flux limiter scales a cell's outgoing flows back when they would take more than it holds, so depths never go below zero and no water is made or lost. `budget()` in solver.js keeps the count for the free (not held) cells: what came from the river, the rain and the drains against the change in what the land holds; the panel shows it, recordings store it per frame, and `npm test` and the recorder fail if it is off by more than 0.01% or the depth clamp makes over a cubic metre. Over the sample's presets it is out by under a cubic metre.
 - **Time step.** `dt = min(3 s, C·Δx / √(g·h_max))`, with C = 0.7 (0.6 on the CBD). Steps are never cut short to fit an animation frame, because mixing long and short steps makes this explicit scheme unstable. Leftover time carries into the next frame.
 - **Boundaries.** On the CBD, the river's own cells are held at the level you set for the City gauge, which moves toward your setting at 1.5 m per hour (or follows the gauge record), and land at the tile edge is a wall. In a flood the held river slopes: higher upstream of the gauge, lower downstream (see below). The river's own flow isn't modelled, so faces between two river cells carry none. On the sample and on dropped tiles, every edge cell is held at the level.
 - **Buildings.** Each CBD footprint the 5 m grid resolves is a solid wall. A building counts as wet when water deeper than 15 cm reaches the ring of cells around it.
@@ -104,7 +104,7 @@ Council's stormwater network (`npm run cbd:fetch drains`, built by `tools/cbd/dr
 - **Pipes** carry water by the same local-inertial rule as the surface, written for a whole pipe and pressurised when full (Manning's n = 0.013). They run in their own short sub-steps inside each surface step.
 - **Street drains** take water in through the grate and kerb opening (the lesser of weir and orifice flow, with the usual design blockage allowances) and push it back out when the pipe water stands above the street. Manholes are sealed.
 - **Outlets** meet the river at its held level. The backflow valves at Margaret Street, the only ones Council lists in the tile, let water out only; Council fitted them after 2011, so the 2011 and 1974 presets run with them open.
-- **Water is conserved** to under a litre over the 2022 run (`npm run test:drains`), and halving the pipes' sub-step changes the result by 0.2%.
+- **Water is conserved** in the pipes to under a litre over the 2022 run (`npm run test:drains`), and halving the pipes' sub-step changes the result by 0.2%.
 
 In the page, the panel turns the drains and valves on and off, and the Depth map view draws the pipes, shaded by how full they run.
 
@@ -186,17 +186,16 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
-- Cells of 5 and 6 m smooth away kerbs and gutters. The kerbs, footpaths and lane lines you see are drawn from OpenStreetMap for looks, with road widths estimated from lane counts, and the model doesn't see them. Very shallow cells are clamped at zero depth, so water volume is not exactly conserved.
+- Cells of 5 and 6 m smooth away kerbs and gutters. The kerbs, footpaths and lane lines you see are drawn from OpenStreetMap for looks, with road widths estimated from lane counts, and the model doesn't see them. 
 - Sound and the tilt-shift focus are presentation only.
 - Walk mode reads depth and speed blended from the nearest cells, not the current at one spot.
 - The walk gauge's hazard classes (H1–H6) follow Australian Rainfall and Runoff (Smith and others, 2014). They describe the water, not whether a person would be safe in it. Never walk or drive into floodwater.
 
 ## Roadmap
 
-1. A flux limiter for mass conservation, and a volume balance in the page.
-2. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
-3. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
-4. Surveyed flood heights, to check depths and not only extent.
+1. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback.
+2. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
+3. Surveyed flood heights, to check depths and not only extent.
 
 ## Data and licences
 

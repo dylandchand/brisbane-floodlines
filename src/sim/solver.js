@@ -27,6 +27,8 @@ export const S = {
   drains: null,                              // CBD: the stormwater network (drains.js), or null
   record: null,                              // a gauge record the stage follows instead of easing to the target:
                                              // { levels (m), step (s), t0 (s into the record at time 0) }, or null
+  limit: true,                               // flux limiter: no cell gives more water in a step than it holds
+  ledger: null,                              // the water budget of the free (not held) cells since the last reset, m³
 };
 
 // The stage a gauge record gives at simulated time t (linear between readings, held past either end).
@@ -111,6 +113,44 @@ function holdRiver(dn) {
   for (const c of held) { const d = km[c]; h[c] = Math.max(0, dn + d * (d > 0 ? up : down) - z[c]); }
 }
 
+// Free cells: those the model moves water through. Held cells (the CBD river, or every edge cell on the
+// sample and DEMs) are set from the stage each step, so they are the boundary: what crosses from them into
+// free cells is the river's inflow.
+let freeM = null, freeFor = null, freeN = 0;
+function freeMask() {
+  const key = S.held || S.z;
+  if (freeFor === key && freeM?.length === S.NX * S.NY) return freeM;
+  const { NX, NY } = S, m = new Uint8Array(NX * NY).fill(1);
+  if (S.held) for (const c of S.held) m[c] = 0;
+  else for (let i = 0; i < NX; i++) for (let j = 0; j < NY; j++) if (i === 0 || j === 0 || i === NX - 1 || j === NY - 1) m[j * NX + i] = 0;
+  freeN = 0; for (const v of m) freeN += v;
+  freeFor = key;
+  return (freeM = m);
+}
+
+// Water on the free cells, m³.
+export function freeVolume() {
+  const m = freeMask(), h = S.h; let v = 0;
+  for (let c = 0; c < h.length; c++) if (m[c]) v += h[c];
+  return v * S.DX * S.DX;
+}
+
+// The water budget since the last reset or hand-off, m³: what the river gave the land across the held cells
+// (negative when land drained back into it), rain on the land, what the drains took in and spilled back, and
+// what the depth clamp made from nothing (a negative depth set to zero; with the flux limiter only rounding).
+// `stored` is the change in water on the land; `error` what the ledger doesn't explain.
+// startBudget() starts it afresh (resetWater and loadState call it); it belongs to the grid it started on.
+export function startBudget() {
+  const D = S.drains;
+  S.ledger = { v0: freeVolume(), river: 0, rain: 0, created: 0, d0: D ? D.fromSurface - D.toSurface : 0, z: S.z };
+}
+export function budget() {
+  const L = S.ledger; if (!L || L.z !== S.z) return null;
+  const D = S.drains, drains = D ? (D.fromSurface - D.toSurface) - L.d0 : 0;   // into the pipes, net
+  const stored = freeVolume() - L.v0, explained = L.river + L.rain - drains + L.created;
+  return { river: L.river, rain: L.rain, drains, created: L.created, stored, error: stored - explained };
+}
+
 // Empty the land and restart the clock, keeping terrain and levees.
 export function resetWater() {
   alloc();
@@ -119,6 +159,7 @@ export function resetWater() {
   fillChannels();
   if (S.record) fillBanks();
   if (S.drains) { resetDrains(S.drains); if (S.record) fillPipes(S.drains, S); }
+  startBudget();
 }
 
 // Start from a recorded moment (the page's player handing over to the live model): depths, the clock, and
@@ -129,6 +170,7 @@ export function loadState({ h, time, drains = null }) {
   if (S.record) S.stage = recordLevel(S.record, time);
   fillChannels();
   if (S.drains && drains) setDrainLevels(S.drains, drains);
+  startBudget();
 }
 
 // A gauge record starts with the river already up (2 m), so open land below the river surface that joins it
@@ -190,10 +232,35 @@ export function step(dt) {
     }
   }
 
-  // Continuity: h += dt/Δx · (net face inflow) + rain·dt, clamped at 0 (so volume is not exactly conserved).
+  // Flux limiter: where a free cell's outgoing flows would take more than it holds (its water plus this step's
+  // rain), they are all scaled down to take exactly that. A face is outgoing for one of its two cells only, so
+  // the scalings don't interact, and the cell's neighbours get what it gives. Without it, a draining film or a
+  // flow carried on by its own momentum overdrew a cell and the clamp below made water from nothing.
+  const k = dt / DX, rn = S.rain * dt, kind = S.kind, freeAll = !S.held, free = freeMask();
+  if (S.limit) for (let j = 0; j < NY; j++) {
+    const rf = j * (NX - 1);
+    for (let i = 0; i < NX; i++) {
+      const c = j * NX + i;
+      if (!free[c]) continue;
+      let out = 0, q;
+      if (i > 0 && (q = qx[rf + i - 1]) < 0) out -= q;
+      if (i < NX - 1 && (q = qx[rf + i]) > 0) out += q;
+      if (j > 0 && (q = qy[c - NX]) < 0) out -= q;
+      if (j < NY - 1 && (q = qy[c]) > 0) out += q;
+      const have = h[c] + rn;
+      if (out * k <= have) continue;
+      const s = have / (out * k);
+      if (i > 0 && qx[rf + i - 1] < 0) qx[rf + i - 1] *= s;
+      if (i < NX - 1 && qx[rf + i] > 0) qx[rf + i] *= s;
+      if (j > 0 && qy[c - NX] < 0) qy[c - NX] *= s;
+      if (j < NY - 1 && qy[c] > 0) qy[c] *= s;
+    }
+  }
+
+  // Continuity: h += dt/Δx · (net face inflow) + rain·dt, clamped at 0. The faces between free cells cancel in
+  // the sum, so what the free cells gain from faces is what crossed from held cells: the river's inflow.
   // Held river cells are reset below and don't set the time step: between two of them the surface is flat.
-  const k = dt / DX, rn = S.rain * dt, kind = S.kind, freeAll = !S.held;
-  let hm = 0;
+  let hm = 0, inflow = 0, made = 0;
   for (let j = 0; j < NY; j++) {
     const rf = j * (NX - 1);
     for (let i = 0; i < NX; i++) {
@@ -204,6 +271,7 @@ export function step(dt) {
       if (j > 0) d += qy[c - NX];
       if (j < NY - 1) d -= qy[c];
       let v = h[c] + k * d + rn;
+      if (free[c]) { inflow += k * d; if (v < 0) made -= v; }
       if (v < 0) v = 0;
       h[c] = v;
       if (v > hm && (freeAll || kind[c] !== KIND.CHANNEL)) hm = v;
@@ -225,6 +293,8 @@ export function step(dt) {
     c += NX - 1; h[c] = Math.max(0, dn - z[c]);
   }
 
+  const L = S.ledger?.z === z ? S.ledger : null, A = DX * DX;
+  if (L) { L.river += inflow * A; L.rain += rn * freeN * A; L.created += made * A; }
   S.hmax = Math.max(hm, 0.3);
   S.time += dt;
 }

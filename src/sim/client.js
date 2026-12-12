@@ -25,6 +25,7 @@ worker.onmessage = ({ data: m }) => {
   if (m.epoch !== epoch) { tick(0); return; }
   S.h = m.h; S.time = m.time; S.stage = m.stage; flow.vel = m.vel;
   if (m.drains && S.drains?.nn === m.drains.H.length) Object.assign(S.drains, m.drains);
+  S.water = m.water;
   frameHandler(m.done);
 };
 
@@ -69,6 +70,12 @@ function showAt(t) {
     D.toRiver = lerp(H.toRiver[k], H.toRiver[k2], f); D.toSurface = lerp(H.toSurface[k], H.toSurface[k2], f);
     D.fromSurface = lerp(H.fromSurface[k], H.fromSurface[k2], f);
   }
+  // The land's water budget since the recording began (solver.js budget()), from the recorder's figures.
+  if (H.land) {
+    const net = i => H.fromSurface[i] - H.toSurface[i], drains = lerp(net(k), net(k2), f) - net(0);
+    S.water = { river: lerp(H.river[k], H.river[k2], f), rain: 0, drains, created: 0,
+      stored: lerp(H.land[k], H.land[k2], f) - H.land[0], error: lerp(H.error[k], H.error[k2], f) };
+  } else S.water = null;
   return true;
 }
 function playTick(want) {

@@ -6,7 +6,7 @@
 // (npm run cbd:record -- 2022-sea80) into replay-<key>.bin, or all of them with "whatif".
 import fs from "fs";
 import zlib from "zlib";
-import { S, cellVelocities } from "../../src/sim/solver.js";
+import { S, cellVelocities, budget, freeVolume } from "../../src/sim/solver.js";
 import { EVENTS } from "../../src/sim/validate.js";
 import { replayWriter } from "../../src/sim/replay.js";
 import { SCENARIOS } from "../../src/sim/terrain.js";
@@ -29,8 +29,9 @@ for (const { ev, key, rise, scenario } of jobs) {
         for (const c of S.held) held[c] = 1;
         w = replayWriter({ n: S.NX * S.NY, nn: S.drains.nn, held });
       }
-      const D = S.drains;
-      w.add(S.h, cellVelocities(), D.H, { stage: +S.stage.toFixed(3), toRiver: Math.round(D.toRiver), toSurface: Math.round(D.toSurface), fromSurface: Math.round(D.fromSurface) });
+      const D = S.drains, b = budget();
+      w.add(S.h, cellVelocities(), D.H, { stage: +S.stage.toFixed(3), toRiver: Math.round(D.toRiver), toSurface: Math.round(D.toSurface), fromSurface: Math.round(D.fromSurface),
+        land: Math.round(freeVolume()), river: Math.round(b.river), error: +b.error.toFixed(2) });
     },
   });
   if (bad) failed = true;
