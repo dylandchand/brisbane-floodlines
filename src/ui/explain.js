@@ -22,6 +22,8 @@ const cap = s => s[0].toUpperCase() + s.slice(1);
 const m2 = d => d.toFixed(2) + " m";
 let tip, note, ev = null, dirty = false, since = 0;
 let noteFor = null, noteLeft = 0, noteCheck = 0;
+// Phones skip the note: the sheet's line of pink-roofed buildings says the same, and the map has no room for it.
+const phone = matchMedia("(max-width: 720px)");
 const seen = () => { try { return localStorage.getItem(NOTE_KEY) === "1"; } catch { return false; } };
 const markSeen = () => { try { localStorage.setItem(NOTE_KEY, "1"); } catch {} };
 
@@ -108,7 +110,7 @@ function drawNote(dt) {
   const b = document.body.classList;
   const quiet = S.scene === "cbd" && !b.contains("walking") && !b.contains("placing") && !b.contains("touring") && !b.contains("loading") && !b.contains("arriving") && document.getElementById("welcome")?.hidden !== false;
   if (!noteFor) {
-    if (!quiet || seen() || (noteCheck += dt) < 0.5) return;
+    if (!quiet || phone.matches || seen() || (noteCheck += dt) < 0.5) return;
     noteCheck = 0;
     noteFor = pickRoof();
     if (!noteFor) return;

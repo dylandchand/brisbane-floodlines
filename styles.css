@@ -196,6 +196,11 @@ body.touring:not(.story) .labels{display:none}
 
 /* ---------- walk mode ---------- */
 .walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
+.mapmore{display:contents}
+.morebtn,.lede-phone{display:none}
+.morebtn .i-more{stroke-width:3.2}
+.morebtn .i-less,.morebtn[aria-expanded=true] .i-more{display:none}
+.morebtn[aria-expanded=true] .i-less{display:inline}
 .roundbtn svg{width:22px;height:22px}
 .card.roundbtn,.card.compass{background:var(--card)}   /* .icon clears backgrounds; these sit on the map, which can be dark */
 .roundbtn[aria-pressed=true],.roundbtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
@@ -544,6 +549,54 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .welcome-card{padding:18px 16px 14px}
   .welcome h2{font-size:25px}
   .choices{grid-template-columns:minmax(0,1fr)}
+
+  /* ---------- the map first: a phone shows the map, a slim player and as few words as will do ---------- */
+  .brand{right:auto}                                   /* a title chip, not a bar across the map */
+  #legSlotMap .legend{display:none}                    /* until hud.js moves it into the sheet */
+  /* The map column: walking and the compass; search, settings, link and sound open from "more". */
+  .morebtn{display:grid}
+  .mapctl{position:absolute}
+  .mapmore{display:none;position:absolute;right:52px;bottom:104px;flex-direction:row-reverse;gap:8px}   /* a row to the left of "more" */
+  .mapctl.open .mapmore{display:flex}
+  .mapctl .mlab{display:none}
+  .hint{font-size:12.5px;padding:5px 11px}
+  /* First visit: one line and one button; the full model is the quiet second choice. */
+  .lede-wide,.welcome-q,.welcome-card > .small,.choice span{display:none}
+  .lede-phone{display:block}
+  .welcome-card{gap:12px}
+  .choice{padding:12px 16px}
+  .choice.main{text-align:center}
+  .choice:not(.main){border:0;background:none;padding:2px;text-align:center}
+  .choice:not(.main) b{font-size:14px;font-weight:600;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+  /* The simple sheet, folded: years, then play beside the clock, the timeline and one line of buildings wet.
+     The sheet is a two-column grid; the play button's wrapper steps aside so its buttons are grid items. */
+  body.simple .panel{grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:8px}
+  body.simple .panel > *,body.simple .panel::before{grid-column:1/-1}
+  body.simple .s-play{display:contents}
+  /* The card for a tapped spot: the water now, every flood there, and the way in; the detail stays on desktop. */
+  .in-rows,.in-range,.in-tab tr.what,.in-tab .rg{display:none}
+  body.simple .panel::before{order:-2}
+  body.simple .s-pick{order:-1}
+  body.simple #sPlay{grid-column:1;order:0;width:50px;height:50px;min-height:0;padding:0;border-radius:50%;align-self:center}
+  body.simple #sPlay svg{width:20px;height:20px}
+  body.simple #sPlayT{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  body.simple .panel-top{grid-column:2;order:1;margin:0}
+  body.simple .panel > .timeline{order:2}
+  body.simple .s-now{order:3}
+  body.simple .tlnext{order:4}
+  body.simple .wi-cmp{order:5}
+  body.simple #sPeak{order:6;grid-column:1/-1;min-height:40px}
+  body.simple .panel-body{order:7}
+  body.simple .clock{flex-direction:column;align-items:flex-start;gap:2px}
+  body.simple .clock b{font-size:24px}
+  body.simple .clock span{font-size:12.5px;line-height:1.25}
+  body.simple .s-years{gap:6px}
+  body.simple .s-years button{justify-items:center;padding:4px 6px 5px}
+  body.simple .s-years b{font-size:17px}
+  body.simple .s-years span{display:none}
+  body.simple .s-now{font-size:13.5px}
+  .panel.folded .tlnext,.panel.folded .probe,.panel.folded .wi-cmp{display:none}   /* folded, the full view keeps its clock, timeline and figures */
+  body.simple .panel.folded .s-whatif,body.simple .panel.folded .tlnext,body.simple .panel.folded .wi-cmp,body.simple .panel.folded #sPeak{display:none}
 }
 
 /* Simple panel: the story of the flood */

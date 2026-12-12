@@ -101,6 +101,10 @@ export function initHud() {
   $("zoomIn").addEventListener("click", () => zoom(0.7));
   $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));
   $("compass").addEventListener("click", flyHome);
+  // Phones keep only walking and the compass on the map; the rest of the column opens from "more".
+  const more = open => { $("moreBtn").setAttribute("aria-expanded", String(open)); document.querySelector(".mapctl").classList.toggle("open", open); };
+  $("moreBtn").addEventListener("click", () => more($("moreBtn").getAttribute("aria-expanded") !== "true"));
+  $("view").addEventListener("pointerdown", () => more(false));
 
   wireDrop();
 }

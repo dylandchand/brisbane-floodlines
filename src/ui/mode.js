@@ -85,7 +85,7 @@ async function choose(m) {
   app.hold = false;
   await setMode(m);
   if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(false); document.body.classList.add("cue"); }   // paused at the opening moment: they press Play
-  if (simple) helpLater = true;
+  if (simple && !phone.matches) helpLater = true;   // on a phone, drag and pinch need no card; it's in the sheet
 }
 
 // ---------- getting around ----------

@@ -180,6 +180,7 @@
   </div>
 
   <div class="mapctl">
+    <div class="mapmore" id="mapMore">
     <button class="card icon roundbtn" id="placesBtn" aria-label="Find a place" aria-controls="places" aria-expanded="false" title="Find a place">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg>
       <span class="mlab simple-only" aria-hidden="true">Find a place</span>
@@ -192,6 +193,10 @@
     </button>
     <button class="card icon roundbtn" id="soundBtn" aria-label="Sound" aria-pressed="false" title="Sound: rain and running water">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
+    </button>
+    </div>
+    <button class="card icon roundbtn morebtn" id="moreBtn" aria-label="More map buttons" aria-expanded="false" title="More">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-more" d="M5.5 12h.01M12 12h.01M18.5 12h.01"/><path class="i-less" d="M7 7l10 10M17 7L7 17"/></svg>
     </button>
     <button class="card icon walkbtn" id="walkBtn" aria-label="Walk at street level: pick a spot to stand" aria-pressed="false" title="Walk at street level">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>
@@ -337,7 +342,8 @@
 <div class="welcome" id="welcome" hidden>
   <section class="card welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeT">
     <h2 id="welcomeT">See where Brisbane floods</h2>
-    <p class="lede">On 28 February 2022 the Brisbane River rose to 3.85 m above sea level in the city. Watch where the water went, on a 3D model of the CBD, with the 2011 and 1974 floods beside it.</p>
+    <p class="lede lede-phone">The 2022, 2011 and 1974 floods, replayed on a 3D model of Brisbane's city centre.</p>
+    <p class="lede lede-wide">On 28 February 2022 the Brisbane River rose to 3.85 m above sea level in the city. Watch where the water went, on a 3D model of the CBD, with the 2011 and 1974 floods beside it.</p>
     <p class="welcome-q">How would you like to look?</p>
     <div class="choices">
       <button class="choice main" data-view="simple"><b>Just show me the floods</b><span>Watch each flood rise and fall, with a few big buttons.</span></button>

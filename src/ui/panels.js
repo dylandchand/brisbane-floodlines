@@ -383,8 +383,8 @@ function legendText() {
 
 // The map hint, in the words of the device: touch or mouse. Once the visitor has moved the map themselves it
 // has done its job and hides (setHint brings it back for any other advice, e.g. placing a walker).
-const coarsePointer = matchMedia("(pointer: coarse)");
-export const mapHint = () => coarsePointer.matches ? "Drag to turn, pinch to zoom, tap a spot to see the water there" : "Drag to orbit, scroll to zoom, click a spot to see the water there";
+const coarsePointer = matchMedia("(pointer: coarse)"), phoneWidth = matchMedia("(max-width: 720px)");
+export const mapHint = () => phoneWidth.matches ? "Tap a spot to see the water there" : coarsePointer.matches ? "Drag to turn, pinch to zoom, tap a spot to see the water there" : "Drag to orbit, scroll to zoom, click a spot to see the water there";
 let mapMoved = false;
 export function setHint(text) {
   const h = $("hint");
