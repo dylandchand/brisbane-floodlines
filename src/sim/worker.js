@@ -15,17 +15,22 @@ import { applyDem } from "./dem-import.js";
 const budget = () => (S.NX * S.NY > 100000 ? 24 : 12);
 let epoch = 0;
 
-// The GPU solver, when asked for and available. Steps per tick adapt to the same wall-time budget.
-let gpu = null, stale = true, dtEst = 1, msPerStep = 0.1;
+// The GPU solver, when asked for and available. The most steps a tick may take (`cap`) adapts to the same
+// wall-time budget: it grows while a batch's round trip fits and shrinks when it doesn't. (Dividing the round
+// trip by the steps would count the read-back's fixed delay as a cost per step, and the batches spiralled down
+// to a step or two a tick.)
+let gpu = null, stale = true, dtEst = 1, cap = 100;
 async function gpuAdvance(want) {
   if (stale) { gpu.upload(); stale = false; }
   S.debt += want;
   if (S.debt <= 0) return 0;
   const t0 = S.time, w0 = performance.now();
-  const n = Math.max(1, Math.min(Math.ceil(S.debt / dtEst), Math.floor(budget() / msPerStep), 5000));
+  const n = Math.max(1, Math.min(Math.ceil(S.debt / dtEst), Math.floor(cap)));
   gpu.run(n);
   dtEst = await gpu.read();
-  msPerStep = 0.8 * msPerStep + 0.2 * Math.max(0.005, (performance.now() - w0) / n);
+  const ms = performance.now() - w0;
+  if (ms > budget()) cap = Math.max(10, Math.min(cap, n) * 0.8);
+  else if (n >= Math.floor(cap)) cap = Math.min(20000, cap * 1.25);
   const done = S.time - t0;
   S.debt -= done;
   if (S.debt > 0) S.debt = 0;                        // the backlog is dropped, as advance() does
