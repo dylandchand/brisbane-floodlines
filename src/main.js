@@ -9,6 +9,7 @@ import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap } fro
 import { initInspect, inspect, updateInspect } from "./ui/inspect.js";
 import { initPlaces } from "./ui/places.js";
 import { initWhatIf } from "./ui/whatif.js";
+import { initBeside } from "./ui/beside.js";
 import { initTimeline, updateTimeline } from "./ui/timeline.js";
 import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
@@ -47,6 +48,7 @@ try {
   initExplain();
   initPlaces(inspect);
   initWhatIf();
+  initBeside();
   onTap(inspect);
 } catch (err) {
   finishLoading();

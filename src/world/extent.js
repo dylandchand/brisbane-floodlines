@@ -7,6 +7,7 @@ import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, dot, abs, smoothstep, fwidth, fract, mix, color } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { doubtOverlay } from "./doubt.js";
+import { reachOverlay } from "./reach.js";
 
 export const uExtent = uniform(new THREE.Vector3(0, 0, 0));   // picks the event: (1,0,0) 2022, (0,1,0) 2011, (0,0,1) 1974
 const BITS = [1, 2, 4], YEARS = [2022, 2011, 1974];
@@ -47,6 +48,8 @@ function extentTexture() {
 // can also raise its opacity under the line.
 export function extentOverlay(col, p) {
   col = doubtOverlay(col, p);                  // the unsure edge of the model's own flood, under Council's outline
+  const rc = reachOverlay(col, p);             // another flood's furthest reach, also under it
+  col = rc.col;
   const t = extentTexture();
   const uv = vec2(p.x.div(S.DX).add((S.NX - 1) / 2 + 0.5).div(S.NX), p.z.div(S.DX).add((S.NY - 1) / 2 + 0.5).div(S.NY));
   const tx = texture(t, uv), m = dot(tx.xyz, uExtent);
@@ -62,5 +65,5 @@ export function extentOverlay(col, p) {
   let out = mix(col, ink, inside.mul(hatch.mul(0.4).add(0.07)));
   out = mix(out, color("#fbfbf2"), halo.mul(0.55));
   out = mix(out, ink, line.mul(0.95));
-  return { col: out, line: line.add(halo.mul(0.55)), inside };
+  return { col: out, line: line.add(halo.mul(0.55)).add(rc.line).min(1), inside };
 }

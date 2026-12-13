@@ -90,6 +90,11 @@
           <p class="small" id="scoreNote"></p>
         </div>
       </section>
+      <div class="grp beside" id="fBeside" hidden>
+        <span class="lab" id="fBesideL">Set beside another flood</span>
+        <div class="seg mini" id="fBesideSeg" role="group" aria-labelledby="fBesideL"></div>
+        <p class="beside-note" id="fBesideT" aria-live="polite" hidden></p>
+      </div>
       <div class="grp">
         <label for="lvl"><span id="lvlT">River level at the tile edge</span> <output id="lvlO"></output></label>
         <div class="seg mini" id="recSeg" role="group" aria-label="Recorded flood or live model" hidden><button data-r="1" aria-pressed="true">Recorded flood</button><button data-r="0">Live model</button></div>
@@ -129,6 +134,11 @@
       <div class="s-body simple-only">
         <hr>
         <label class="switch"><input type="checkbox" id="sCouncil" checked><span>Where Council mapped it <small id="sCouncilT">Hatching shows where Brisbane City Council mapped this flood, to set beside the model's water.</small></span></label>
+        <div class="grp beside" id="sBeside" hidden>
+          <span class="lab" id="sBesideL">Set beside another flood</span>
+          <div class="seg mini" id="sBesideSeg" role="group" aria-labelledby="sBesideL"></div>
+          <p class="beside-note" id="sBesideT" aria-live="polite" hidden></p>
+        </div>
         <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Follow the flood, stop by stop <small>A two-minute story of this flood</small></span></button>
         <div class="grp">
           <span class="lab">Getting around</span>
@@ -158,6 +168,7 @@
         <span id="keyValve" class="full-only" hidden><span class="dotk ring" style="--c:var(--ink)"></span>Backflow valve (brown when open)</span>
         <span id="keyPipe" hidden><span class="dotk pipe"></span>Stormwater pipe: grey empty, blue filling, navy full</span>
         <label class="keysw" id="keyUnsure" hidden><input type="checkbox" id="unsure"><span class="dotk dots"></span><span>Unsure edge <small>Floods in some runs of the model, not others</small></span></label>
+        <span id="keyBeside" hidden><span class="dotk bside"></span><span id="keyBesideT"></span></span>
         <span id="keyExtent" hidden><span class="dotk ext"></span><span id="keyExtentT">Council's flood extent</span></span>
       </span>
     </div>

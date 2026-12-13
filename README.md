@@ -130,6 +130,8 @@ The page blends between saved frames, so orbiting, walk mode, the probe, the Dep
 
 `npm run cbd:places` also writes `addresses.json` (OSM addresses and building names) for Find a place, and `npm run cbd:milestones` writes `spots.bin`: per recording, each cell's deepest water and when it first stood over 5 cm. Tap a building, or find it by address, and the card lists every flood there beside Council's maps.
 
+"Set beside another flood" (under Council's switch, and under Council's map row in the full view) draws a purple line where another real flood reached at its worst, from the same `spots.bin`, while one plays: 2011's reach over the 2022 flood, say, or the real 2022 flood beside its sea-level what-if. A line under the buttons gives that flood's most buildings and land wet (`milestones.json`), and pointing at the map says where it flooded. Share links carry it as `beside=2011`.
+
 ### Bring in your own terrain
 
 Drop a GeoTIFF (`.tif`) or ESRI ASCII grid (`.asc`) onto the page. It is averaged down to about 160 cells across, and nodata cells become walls. Your file stays in the browser tab; nothing is uploaded.

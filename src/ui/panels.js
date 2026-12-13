@@ -19,6 +19,7 @@ import { liftOff, arrivalReady } from "./arrival.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
+import { drawBeside } from "./beside.js";
 import { DEPTH } from "../sim/replay.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
 
@@ -32,6 +33,7 @@ export const app = {
   record: true,               // CBD: event presets play their recording (the gauge-record run) instead of the live model
   replay: null, replayYear: 0, // the gauge record of the recording playing now (gaugeReplay, for the clock), and its event
   replayKey: "",               // the recording playing: "2022", or a what-if's key ("2022-sea80")
+  beside: "",                  // the real flood ("2011") whose furthest reach is drawn beside the one playing (ui/beside.js)
   whatif: "",                  // the what-if chosen (a SCENARIOS kind, "sea80"), played in place of each year's real flood that has one
   len: 180,                    // a recording plays the whole flood in this many seconds
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
@@ -142,6 +144,7 @@ export function readouts() {
   drawScorecard();
   drawCompare();
   drawUnsure();
+  drawBeside();
 }
 
 // The unsure edge (world/doubt.js): offered in the legend while a recording with uncertainty runs plays.

@@ -603,3 +603,11 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
 .s-story{display:flex;align-items:center;gap:10px;width:100%;margin:12px 0 2px;padding:9px 12px;text-align:left;font-weight:600}
 .s-story svg{width:18px;height:18px;flex:none;fill:currentColor;stroke:none}
 .s-story small{display:block;font-weight:400;color:var(--mute);font-size:12px;margin-top:1px}
+
+/* Set beside another flood (ui/beside.js): the other flood's furthest reach, a purple line on the map */
+.beside .seg{flex-wrap:wrap}
+.beside-note{display:flex;gap:7px;align-items:flex-start;margin:0;font-size:13px;line-height:1.4;color:var(--mute)}
+.beside-note b{color:var(--ink)}
+.beside-note .sw{margin-top:7px}
+.sw.bside{height:3px;width:14px;border-radius:2px;background:#6b3fa0}
+.dotk.bside{width:14px;height:3px;border-radius:2px;background:#6b3fa0;vertical-align:3px}

@@ -1,6 +1,6 @@
 // A link to this moment: the flood, the time in it, the camera's view and Council's outline, in the URL hash,
 //   #flood=2022&at=2022-02-28T09:10&view=-540,270,700,36,-40&council=1
-// A what-if adds whatif=sea80 (its key after the year).
+// A what-if adds whatif=sea80 (its key after the year); another flood set beside it, beside=2011.
 // (at is Brisbane time; view is the target's x and z in world metres, the distance, the elevation and the
 // azimuth in degrees, as camera/tour.js's orbitPose takes them). Opening such a link plays that flood's
 // recording, lands the camera on the view and pauses at the moment. The share button copies one.
@@ -14,6 +14,7 @@ import { SCENARIOS } from "../sim/terrain.js";
 import { groundAt } from "../world/layout.js";
 import { orbitPose } from "../camera/tour.js";
 import { comparingYear } from "./scorecard.js";
+import { reachKey } from "../world/reach.js";
 
 const $ = id => document.getElementById(id);
 const BNE = 10 * 3600e3;                       // Brisbane, UTC+10, no daylight saving
@@ -35,6 +36,7 @@ export function readShare() {
     at: Number.isFinite(at) ? at : null,
     view: v.length === 5 && v.every(Number.isFinite) ? v : null,
     council: q.get("council") !== "0",
+    beside: EVENTS.some(e => String(e.year) === q.get("beside")) ? q.get("beside") : "",
   };
   return shared;
 }
@@ -70,6 +72,7 @@ function link() {
   }
   q.set("view", view.join(","));
   if (r) q.set("council", comparingYear() ? "1" : "0");
+  if (r && reachKey()) q.set("beside", reachKey());
   return { url: `${location.origin}${location.pathname}#${q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":")}`, words };
 }
 

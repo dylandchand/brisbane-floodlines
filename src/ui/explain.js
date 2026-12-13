@@ -14,6 +14,7 @@ import { app } from "./panels.js";
 import { depthWords } from "./inspect.js";
 import { streetNear } from "./places.js";
 import { unsureAt } from "../world/doubt.js";
+import { inReach, reachKey } from "../world/reach.js";
 
 const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
 const v = new THREE.Vector3();
@@ -67,6 +68,8 @@ function describe(hit) {
   // On the unsure edge (shown): say so, since the dots answer "might it have flooded here?"
   if (document.getElementById("unsure")?.checked && unsureAt(app.replayKey, c))
     t.extra = `<span class="sw unsure"></span>Floods in some runs, not others`;
+  // Inside the other flood's reach (shown): say so, the question the purple line asks.
+  else if (reachKey() && inReach(c)) t.extra = `<span class="sw bside"></span>${reachKey()} flooded here`;
   return t;
 }
 
