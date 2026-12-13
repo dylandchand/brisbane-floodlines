@@ -530,14 +530,27 @@ const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
 const DATA_V = { "milestones.json": 3, "features.json": 2 };   // milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines
 let cbdFiles = null;
+// streets.webp decoded on the CPU: the kerb distance (R) and railway corridors (B = 0) per 1 m, for the kerb step
+// (world/kerb.js). The ground's GPU copy is loaded separately as a texture.
+async function kerbField(buf) {
+  const bmp = await createImageBitmap(new Blob([buf], { type: "image/webp" }), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  const cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.drawImage(bmp, 0, 0);
+  const px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height, r = new Uint8Array(n), b = new Uint8Array(n);
+  for (let k = 0; k < n; k++) { r[k] = px[4 * k]; b[k] = px[4 * k + 2]; }
+  bmp.close();
+  return { r, b };
+}
+
 async function fetchCbd() {
   if (cbdFiles) return cbdFiles;
   const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
   const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
-  const [meta, grid, buildings, features, drains, gauge, survey, places, milestones, kerbmarks] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
-    optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings")]);
+  const [meta, grid, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+    optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; })]);
   app.milestones = milestones;
-  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places, milestones, kerbmarks });
+  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb });
 }
 
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.

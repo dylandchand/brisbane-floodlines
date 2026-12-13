@@ -8,9 +8,11 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from ".
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
-import { buildCity, setCityData, paintCity, city, topAt } from "./city.js";
+import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
+import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
+import { buildFootpath } from "./footpath.js";
 import { settings } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
@@ -76,6 +78,7 @@ export const rebuilds = new EventTarget();
 
 export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));
+  resetKerb(scene);
   const cbd = S.scene === "cbd";
   ground = buildGround(scene, { photo: cbd ? photoUrl() : null, surface: cbd ? import.meta.env.BASE_URL + "data/cbd/surface.png" : null,
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
@@ -83,6 +86,7 @@ export function buildWorld(probe) {
   buildCity(scene);
   buildBridges(scene);
   buildStreets(scene);
+  buildFootpath(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
@@ -106,11 +110,13 @@ export function refreshTerrain() { refreshGround(); paintWater(); }
 
 export function setVex(v, probe) {
   W.vex = v;
+  resetKerb(scene);
   refreshGround();
   buildHouses(scene);
   buildCity(scene);
   buildBridges(scene);
   buildStreets(scene);
+  buildFootpath(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildPlinth(scene);
@@ -126,7 +132,13 @@ export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
-export { updateRain, setCityData, updatePipes, spillingCount, showStand, updateStand };
+export { updateRain, updatePipes, spillingCount, showStand, updateStand };
+export function setCityData(d) { setCity(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
+// The kerb step round the walker, or round the map's target when the camera is within 400 m of it.
+export function updateKerbView(walking) {
+  const near = camera.position.distanceTo(controls.target) < 400;
+  updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);
+}
 
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;

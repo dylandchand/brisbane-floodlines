@@ -79,3 +79,44 @@ export function ringArea(r) {
   for (let k = 0, m = n - 1; k < n; m = k++) a += (r[2 * m] - r[2 * k]) * (r[2 * m + 1] + r[2 * k + 1]);
   return a / 2;
 }
+
+// Trace the edges of a set of 1 m squares ([x, y, ...] on a grid W squares wide) into rings (outer rings only,
+// flat [x, y, ...] in metres), simplified by Douglas–Peucker at `tol` m; rings under `minArea` m² are dropped.
+export function traceSquares(cells, W1, tol = 1.2, minArea = 40) {
+  const has = new Set(cells.map(([x, y]) => y * W1 + x)), next = new Map();
+  const key = (x, y) => y * (W1 + 1) + x;
+  for (const [x, y] of cells) {                   // boundary edges, square on the left (y runs south)
+    const c = y * W1 + x;
+    if (!has.has(c - W1)) next.set(key(x + 1, y), [x, y]);           // north edge, east → west
+    if (!has.has(c + W1)) next.set(key(x, y + 1), [x + 1, y + 1]);   // south edge, west → east
+    if (!has.has(c - 1) || x === 0) next.set(key(x, y), [x, y + 1]); // west edge, north → south
+    if (!has.has(c + 1)) next.set(key(x + 1, y + 1), [x + 1, y]);    // east edge, south → north
+  }
+  const rings = [];
+  while (next.size) {
+    const [k0] = next.keys(); let k = k0; const pts = [];
+    while (next.has(k)) { const [x, y] = next.get(k); next.delete(k); pts.push(x, y); k = key(x, y); }
+    if (pts.length < 8) continue;
+    let a = 0; for (let i = 0; i < pts.length; i += 2) { const j = (i + 2) % pts.length; a += pts[i] * pts[j + 1] - pts[j] * pts[i + 1]; }
+    if (a > 0 === ringSign) continue;               // a hole
+    const s = dp(pts, tol);
+    if (s.length >= 6 && Math.abs(a) / 2 >= minArea) rings.push(s);
+  }
+  return rings;
+}
+let ringSign = null;   // set from a single square: the sign an outer ring has
+{ const p = [1, 0, 0, 0, 0, 1, 1, 1]; let a = 0; for (let i = 0; i < 8; i += 2) { const j = (i + 2) % 8; a += p[i] * p[j + 1] - p[j] * p[i + 1]; } ringSign = !(a > 0); }
+function dp(pts, tol) {
+  const n = pts.length / 2, keep = new Uint8Array(n);
+  // split the closed ring at its two farthest-apart points, simplify each half
+  let far = 0, fd = -1; for (let i = 1; i < n; i++) { const d = (pts[2 * i] - pts[0]) ** 2 + (pts[2 * i + 1] - pts[1]) ** 2; if (d > fd) { fd = d; far = i; } }
+  const run = (i, j) => {          // i < j, indices mod n
+    let md = -1, mk = -1;
+    const ax = pts[2 * (i % n)], ay = pts[2 * (i % n) + 1], bx = pts[2 * (j % n)], by = pts[2 * (j % n) + 1], L = Math.hypot(bx - ax, by - ay) || 1;
+    for (let k = i + 1; k < j; k++) { const px = pts[2 * (k % n)], py = pts[2 * (k % n) + 1], d = Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / L; if (d > md) { md = d; mk = k; } }
+    if (md > tol) { keep[mk % n] = 1; run(i, mk); run(mk, j); }
+  };
+  keep[0] = keep[far] = 1; run(0, far); run(far, n);
+  const out = []; for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[2 * i], pts[2 * i + 1]);
+  return out;
+}

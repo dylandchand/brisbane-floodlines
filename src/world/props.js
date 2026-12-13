@@ -3,6 +3,7 @@
 // bushland on the hills, mangroves on the river banks. Low-poly, flat-shaded, instanced.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
+import { standAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
@@ -145,7 +146,7 @@ export function buildProps(scene, density = 1) {
   }
   for (const [px, pz, type, scale = 1] of treeSpots) {
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
-    const y = groundAt(px, pz), rot = r() * Math.PI * 2;
+    const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
     trunks.push([v(px, y - 0.2, pz), rot, v(H * 0.012 + 0.1, H * 0.66, H * 0.012 + 0.1), C(T.trunk)]);
     const list = T.sy < 0.5 ? flat : round;
@@ -161,7 +162,7 @@ export function buildProps(scene, density = 1) {
   const LEAF = C("#5f7f45");
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   for (let [cx, cz, R, cr, cg, cb, th, tx, tz] of surveyed) {
-    const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = groundAt(tx, tz), rot = r() * Math.PI * 2, sy = 0.72;
+    const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2, sy = 0.72;
     const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
     // A trunk moved off the road leans toward its crown, up to 12°; the crown stays where the photo saw it
     // unless that is beyond the trunk's top and 60% of its radius, when it comes back toward the trunk.
@@ -195,7 +196,7 @@ export function buildProps(scene, density = 1) {
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const n = (j + dj) * S.NX + i + di;
         if (S.kind[n] === KIND.ROAD || S.kind[n] === KIND.CHANNEL) continue;
-        const x = cellX(i) + di * S.DX * 0.52, z = cellZ(j) + dj * S.DX * 0.52, y = groundAt(x, z), rot = Math.atan2(-di, -dj);
+        const x = cellX(i) + di * S.DX * 0.52, z = cellZ(j) + dj * S.DX * 0.52, y = standAt(x, z), rot = Math.atan2(-di, -dj);
         poles.push([v(x, y, z), 0, v(0.16, 7.5, 0.16)]);
         arms.push([v(x - di * 0.8, y + 7.4, z - dj * 0.8), rot, v(0.1, 0.1, 1.7)]);
         heads.push([v(x - di * 1.6, y + 7.25, z - dj * 1.6), rot, v(0.35, 0.16, 0.6)]);
@@ -204,7 +205,7 @@ export function buildProps(scene, density = 1) {
     }
   }
   for (const [x, z, di, dj] of cbdLights) {
-    const y = groundAt(x, z), rot = Math.atan2(-di, -dj);
+    const y = standAt(x, z), rot = Math.atan2(-di, -dj);
     poles.push([v(x, y, z), 0, v(0.16, 8.5, 0.16)]);
     arms.push([v(x + di * 0.9, y + 8.4, z + dj * 0.9), rot, v(0.1, 0.1, 1.9)]);
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);

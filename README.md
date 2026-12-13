@@ -211,6 +211,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
 - Stormwater network: Brisbane City Council, stormwater pipes, gullies, manholes, junctions and end structures (existing), CC BY 4.0. Backflow valve locations: Council's "Backflow devices and dams" map (December 2020).
 - Kerb markings (no-stopping lines, zones, parallel parking bays; drawing only): Brisbane City Council, Parking, Line locations, CC BY 4.0.
+- Footpath detail (drawing only): awnings from the State's Brisbane 2019 LiDAR (CC BY 4.0); bus stops, kerb ramps, benches and bins from OpenStreetMap (ODbL).
 - Gauge records: Feb 2022 and Jan 2011, gauge 143838A Brisbane River at Brisbane City, through the Bureau of Meteorology's Water Data Online; © Queensland Bulk Water Supply Authority (Seqwater), CC BY 3.0 AU. Jan 1974, Port Office tide gauge 046006B; Maritime Safety Queensland, CC BY 4.0. Benchmark PSM 10210 from the State's survey control register; © State of Queensland, CC BY 4.0.
 - River slope and bridge distances: Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015).
 

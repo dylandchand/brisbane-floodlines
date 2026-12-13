@@ -7,6 +7,7 @@
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
+import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 
 let group = null, paint = [], paintOn = true;
@@ -70,7 +71,7 @@ export function buildStreets(scene) {
   const quad = (x, z, dx, dz, len, wid, out = pos) => {    // centred at (x, z), long axis (dx, dz)
     const nx = -dz * wid / 2, nz = dx * wid / 2, ax = dx * len / 2, az = dz * len / 2;
     const c = [[x - ax - nx, z - az - nz], [x + ax - nx, z + az - nz], [x + ax + nx, z + az + nz], [x - ax + nx, z - az + nz]];
-    const y = c.map(([px, pz]) => groundAt(px, pz) + 0.05);
+    const y = c.map(([px, pz]) => standAt(px, pz) + 0.05);
     out.push(c[0][0], y[0], c[0][1], c[2][0], y[2], c[2][1], c[1][0], y[1], c[1][1], c[0][0], y[0], c[0][1], c[3][0], y[3], c[3][1], c[2][0], y[2], c[2][1]);
   };
   // A line across the road from offset a to b (along the normal), as 1 m pieces kept to the carriageway.
@@ -148,6 +149,9 @@ export function buildStreets(scene) {
       if (len > BAY) walk(p, BAY, (x, y, dx, dy) => bays.push([x - ox - dy * 1.1, y - oz + dx * 1.1, dx, dy]), BAY / 2, BAY / 2);
     }
   }
+  // Tactile pads at kerb ramps (footpath.json, OSM kerb=lowered or flush): 1.2 m along the kerb, 0.6 m deep,
+  // just behind it, yellow as Brisbane lays them.
+  for (const [lx, ly, ux, uy, tactile] of city.data?.footpath?.ramps || []) if (tactile) quad(lx - ox - ux * 0.15, ly - oz - uy * 0.15, -uy, ux, 1.2, 0.6, ypos);
   const paintMesh = (list, color) => {
     if (!list.length) return;
     const g = new THREE.BufferGeometry();
@@ -211,27 +215,36 @@ export function buildStreets(scene) {
   scene.add(group);
 }
 
-// Boxy low-poly vehicles, instanced: tyres, body, glasshouse; buses get a white body with a dark window band.
+// Boxy low-poly vehicles, instanced: four wheels under a body that clears the road, a glasshouse; buses get a
+// white body with a dark window band. (Until 14 Dec 2026 one dark block stood in for the wheels, so every car sat
+// on a plinth.)
 function vehicleMeshes(cars) {
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, ...o });
-  const parts = { tyre: [], body: [], cabin: [], busBody: [], busGlass: [] };
+  const parts = { tyre: [], wheel: [], body: [], cabin: [], busBody: [], busGlass: [] };
+  const wheels = (x, z, y, h, r, half, axles) => {          // wheels at ±half across, at each axle offset along
+    const cs = Math.cos(h), sn = Math.sin(h);
+    for (const a of axles) for (const s of [-half, half]) parts.wheel.push([v(x + s * cs + a * sn, y + r, z - s * sn + a * cs), h, v(0.24, r * 2, r * 2)]);
+  };
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
   for (const [x, z, h, kind, col] of cars) {
     const y = groundAt(x, z), cs = Math.cos(h), sn = Math.sin(h), at = d => [x + sn * d, z + cs * d];
     if (kind === 2) {
-      parts.tyre.push([v(x, y, z), h, v(2.3, 0.6, 11.2)]);
-      parts.busBody.push([v(x, y + 0.35, z), h, v(2.5, 2.85, 12)]);
+      wheels(x, z, y, h, 0.5, 1.05, [-3.6, 3.9]);
+      parts.busBody.push([v(x, y + 0.42, z), h, v(2.5, 2.78, 12)]);
       parts.busGlass.push([v(x, y + 1.55, z), h, v(2.54, 1.05, 11.4)]);
       continue;
     }
     const ute = kind === 1, len = ute ? 5.2 : 4.5, [cx, cz] = at(ute ? 0.7 : -0.15);
-    parts.tyre.push([v(x, y, z), h, v(1.7, 0.55, len - 0.6)]);
-    parts.body.push([v(x, y + 0.38, z), h, v(1.8, 0.62, len), col]);
+    wheels(x, z, y, h, 0.32, 0.76, [-(len / 2 - 0.85), len / 2 - 0.95]);
+    parts.tyre.push([v(x, y + 0.2, z), h, v(1.5, 0.2, len - 0.9)]);              // the dark underbody, under the sills
+    parts.body.push([v(x, y + 0.36, z), h, v(1.8, 0.62, len), col]);
     parts.cabin.push([v(cx, y + 0.98, cz), h, v(1.58, 0.52, ute ? 2.0 : 2.4)]);
   }
-  const make = (list, mat, coloured = false) => {
-    const m = new THREE.InstancedMesh(unit, mat, Math.max(1, list.length)), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4();
+  // A wheel: a 12-sided cylinder lying across the car, unit wide and unit across, its centre at the origin.
+  const wheel = new THREE.CylinderGeometry(0.5, 0.5, 1, 12).rotateZ(Math.PI / 2);
+  const make = (list, mat, coloured = false, geo = unit) => {
+    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4();
     m.count = list.length;
     list.forEach(([p, h, s, c], k) => { m.setMatrixAt(k, M.compose(p, q.setFromAxisAngle(up, h), s)); if (coloured) m.setColorAt(k, c); });
     m.castShadow = m.receiveShadow = true;
@@ -239,6 +252,7 @@ function vehicleMeshes(cars) {
   };
   return [
     make(parts.tyre, std({ color: 0x1d1f21, roughness: 0.9 })),
+    make(parts.wheel, std({ color: 0x18191a, roughness: 0.9 }), false, wheel),
     make(parts.body, std({ roughness: 0.35, metalness: 0.5 }), true),
     make(parts.cabin, std({ color: 0x24313b, roughness: 0.12, metalness: 0.5 })),
     make(parts.busBody, std({ color: 0xf1f0ea, roughness: 0.5, metalness: 0.2 })),

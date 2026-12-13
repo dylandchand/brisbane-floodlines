@@ -10,6 +10,7 @@ import { camera, controls, view } from "../render/engine.js";
 import { S } from "../sim/solver.js";
 import { flow } from "../sim/client.js";
 import { W, groundAt, sampleCells } from "../world/layout.js";
+import { standAt } from "../world/kerb.js";
 import { occupied } from "../world/houses.js";
 import { pushOut } from "../world/city.js";
 
@@ -97,7 +98,7 @@ export function enterWalk(x, z, yaw, fly_ = true) {
   walker.pitch = -0.05;
   walker.x = x; walker.z = z;
   collide(); sense();
-  eyeY = groundAt(walker.x, walker.z) + EYE;
+  eyeY = standAt(walker.x, walker.z) + EYE;
   walker.active = true;
   view.orbit = false; view.tilt = false; controls.enabled = false;
   const land = () => {
@@ -146,7 +147,7 @@ export function exitWalk(fly_ = true) {
   });
 }
 
-export function teleport(x, z) { if (walker.flying) return; walker.x = x; walker.z = z; collide(); sense(); eyeY = groundAt(x, z) + EYE; }
+export function teleport(x, z) { if (walker.flying) return; walker.x = x; walker.z = z; collide(); sense(); eyeY = standAt(x, z) + EYE; }
 
 export function look(dx, dy) {
   if (walker.flying) return;
@@ -178,8 +179,8 @@ export function updateWalk(dt) {
   collide(); sense();
 
   // Eyes stay 1.65 m above the ground; out of your depth they ride just above the surface instead.
-  const ground = groundAt(walker.x, walker.z), surface = ground + walker.depth * W.vex;
-  const want = walker.depth > EYE - 0.3 ? surface + 0.3 : ground + EYE;
+  const ground = groundAt(walker.x, walker.z), surface = ground + walker.depth * W.vex, under = standAt(walker.x, walker.z);
+  const want = walker.depth > EYE - 0.3 ? surface + 0.3 : under + EYE;
   eyeY += (want - eyeY) * Math.min(1, dt * 8);
   place();
 }

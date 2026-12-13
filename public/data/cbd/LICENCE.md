@@ -12,7 +12,7 @@ wherever the data is shown or shared.
 | Brisbane City Council: Stormwater, Pipe, Gully, Manhole, Junction and End Structure, Existing | The stormwater network in `drains.json` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Brisbane City Council: Parking, Line locations | Kerbside markings in `kerbmarks.json` (by `tools/cbd/streets.mjs`), laid along the OpenStreetMap-derived kerbs | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
-`buildings.json`, `features.json`, `places.json`, `addresses.json`, `streets.webp`, `kerbmarks.json` and `grid.bin` contain data derived from OpenStreetMap. They are made
+`buildings.json`, `features.json`, `places.json`, `addresses.json`, `streets.webp`, `kerbmarks.json`, `footpath.json` and `grid.bin` contain data derived from OpenStreetMap. They are made
 available under the Open Database License (ODbL) 1.0; the build script in `tools/cbd/` is the means of
 reproducing them from the sources.
 

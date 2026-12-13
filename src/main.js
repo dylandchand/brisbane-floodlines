@@ -1,7 +1,8 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { initEngine, render, backendName, currentFps, renderLevel, settings } from "./render/engine.js";
-import { initSky, setClock } from "./render/sky.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera } from "./render/engine.js";
+import { walker } from "./camera/walk.js";
+import { initSky, setClock, setShadowFocus } from "./render/sky.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
@@ -89,6 +90,10 @@ function frame(now) {
   updateShare();
   updateArrival(fdt);
   updateWalkHud(fdt);
+  // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead.
+  if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
+  else setShadowFocus(null);
+  world.updateKerbView(walker.active && !walker.flying);
   updateTour(fdt);
   updateSettings(fdt);
   world.updateRain();

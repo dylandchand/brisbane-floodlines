@@ -68,14 +68,46 @@ export function initSky() {
 export function fitSky(tileSpan, at = new THREE.Vector3()) {
   span = tileSpan; centre.copy(at);
   const half = span * 0.72;          // covers the tile corners with the sun at 45° azimuth
-  sun.position.copy(centre).addScaledVector(lightDir, span * 1.4);
-  sun.target.position.copy(centre);
-  const cam = sun.shadow.camera;
-  cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
-  cam.near = span * 0.2; cam.far = span * 3;
-  cam.updateProjectionMatrix();
+  focus = null;
+  placeSun();
   scene.fog.near = span * 1.6;
   scene.fog.far = span * 6;
+}
+
+// Walk mode: the shadow map covers a square round the walker instead of the whole tile. Over the tile a texel is
+// 0.74 m and the shadow is offset 0.5 m along the surface normal (any less and the coarse map's acne shows), so
+// nothing under half a metre cast a shadow on the ground and every shadow began away from its caster's foot:
+// benches, bins, cars, shelters and trees stood on nothing. Over FOCUS × 2 m a texel is 8 cm (16 on phones), and
+// a small offset is enough. The shadow camera stays as far from its centre as for the tile, so towers well
+// outside the square, between it and a low sun, still shade it. Its centre snaps to whole texels in the light's
+// view so shadow edges don't crawl as you walk.
+const FOCUS = 160;
+let focus = null;
+export function setShadowFocus(x, z) {
+  if (x === null ? !focus : focus && Math.abs(focus.x - x) < 0.01 && Math.abs(focus.z - z) < 0.01) return;
+  focus = x === null ? null : { x, z };
+  placeSun();
+}
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _c = new THREE.Vector3();
+function placeSun() {
+  const half = focus ? FOCUS : span * 0.72, cam = sun.shadow.camera, d = span * 1.4;
+  _c.copy(centre);
+  if (focus) {
+    _c.set(focus.x, centre.y, focus.z);
+    const t = 2 * half / sun.shadow.mapSize.x;
+    _f.copy(lightDir).negate(); _r.crossVectors(_f, THREE.Object3D.DEFAULT_UP).normalize(); _u.crossVectors(_r, _f);
+    const a = _c.dot(_r), b = _c.dot(_u);
+    _c.addScaledVector(_r, Math.round(a / t) * t - a).addScaledVector(_u, Math.round(b / t) * t - b);
+  }
+  sun.position.copy(_c).addScaledVector(lightDir, d);
+  sun.target.position.copy(_c);
+  sun.target.updateMatrixWorld();
+  sun.shadow.normalBias = focus ? 0.04 : 0.5;
+  if (cam.right !== half || cam.far !== d + span * 1.6) {
+    cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+    cam.near = span * 0.2; cam.far = d + span * 1.6;
+    cam.updateProjectionMatrix();
+  }
 }
 
 // Environment lighting from the sky itself, so materials pick up its colour. Rebuilt when the mood changes.
@@ -122,7 +154,7 @@ function applyLight() {
   sky.turbidity.value = 3.2 + 6 * t;
   // The light: the sun while it is up (never lower than 3°, so shadows stay on the tile), the moon after.
   if (y > 0.02) lightDir.set(sunDir.x, Math.max(0.05, y), sunDir.z).normalize(); else lightDir.copy(MOON_DIR);
-  sun.position.copy(centre).addScaledVector(lightDir, span * 1.4);
+  placeSun();
   sun.color.copy(WARM).lerp(LOW, warm * up);
   if (y <= 0.02) sun.color.copy(MOON);
   // Keep the fill low on a clear day so shadows read; cloud swaps direct sun for soft sky light.
