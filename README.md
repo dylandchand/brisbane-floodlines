@@ -189,14 +189,14 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
-- Cells of 5 and 6 m smooth away kerbs and gutters. The kerbs, footpaths and lane lines you see are drawn from OpenStreetMap for looks, with road widths estimated from lane counts, and the model doesn't see them. 
+- Cells of 5 and 6 m smooth away kerbs and gutters. All three floods run on 2 m cells (a million, on the GPU) matched Council's maps exactly as well as on 5 m (0.79, 0.85, 0.73). They counted 15–20% more buildings wet, partly because the ring around each building is drawn differently on the finer grid, and no record says which count is right. So the site stays on 5 m. The kerbs, footpaths and lane lines you see are drawn from OpenStreetMap for looks, with road widths estimated from lane counts, and the model doesn't see them. 
 - Sound and the tilt-shift focus are presentation only.
 - Walk mode reads depth and speed blended from the nearest cells, not the current at one spot.
 - The walk gauge's hazard classes (H1–H6) follow Australian Rainfall and Runoff (Smith and others, 2014). They describe the water, not whether a person would be safe in it. Never walk or drive into floodwater.
 
 ## Roadmap
 
-1. The solver on WebGPU compute for 1–2 m cells, keeping the CPU path as a fallback. Started: the model, pipes included, runs on the GPU by default (a whole recorded flood in about 30 seconds instead of 35 minutes, with the same scores); finer cells are next.
+1. Done: the solver on WebGPU compute, keeping the CPU path as a fallback. The model, pipes included, runs on the GPU by default (a whole recorded flood in about 30 seconds instead of 35 minutes, with the same scores). A trial on 2 m cells scored the same as 5 m, so the site stays on 5 m.
 2. A second tile where the floods did far more damage (Milton, Rosalie, West End), once the solver runs on the GPU.
 3. Surveyed flood heights, to check depths and not only extent.
 

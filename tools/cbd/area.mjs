@@ -6,7 +6,9 @@ import proj4 from "proj4";
 
 proj4.defs("EPSG:7856", "+proj=utm +zone=56 +south +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs");
 
-export const AREA = { E0: 501570, N0: 6960210, W: 2000, H: 2100, DX: 5 };
+// CBD_DX builds a trial tile at other whole-metre cell sizes (tools/cbd/build.mjs with CBD_OUT); the site uses 5 m.
+export const AREA = { E0: 501570, N0: 6960210, W: 2000, H: 2100, DX: +(process.env.CBD_DX || 5) };
+if (!Number.isInteger(AREA.DX) || AREA.W % AREA.DX || AREA.H % AREA.DX) throw new Error("CBD_DX must be a whole number of metres that divides 2000 and 2100");
 export const NX = AREA.W / AREA.DX, NY = AREA.H / AREA.DX;
 
 const fwd = proj4("EPSG:4326", "EPSG:7856");

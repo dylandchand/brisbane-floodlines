@@ -145,6 +145,7 @@ function riverKm(river, NX, NY, DX) {
 // that block water count: not building:part pieces, open canopies or overhangs.
 function cbdHouses(buildings) {
   const { NX, NY, DX, kind } = S, out = [], owner = new Int32Array(NX * NY).fill(-1);
+  const rr = Math.max(1, Math.round(5 / DX));   // the door ring is about 5 m deep at any cell size (one cell at 5 m)
   buildings.forEach((b, k) => {
     if (b.part || b.open || b.mh) return;
     const cells = [];
@@ -155,7 +156,7 @@ function cbdHouses(buildings) {
     for (const c of cells) {
       const i = c % NX, j = (c / NX) | 0;
       si += i; sj += j;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) {
         const ii = i + di, jj = j + dj, e = jj * NX + ii;
         if (ii < 0 || jj < 0 || ii >= NX || jj >= NY) continue;
         if (kind[e] !== KIND.BUILDING && kind[e] !== KIND.CHANNEL) ring.add(e);

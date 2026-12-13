@@ -176,20 +176,50 @@ export function loadState({ h, time, drains = null }) {
 // A gauge record starts with the river already up (2 m), so open land below the river surface that joins it
 // (4-way, not through buildings) starts filled to that surface, as it would be after hours at that level.
 // Starting it dry sent a dam-break wave up the bank whose leading film ran 11–17 cm above the river.
+// Each cell's level is the best over paths from the river of the lowest level along the way, so cells are
+// settled highest first from a heap (a depth-first fill, as before 13 Dec 2026, gives the same levels but
+// revisited cells so often that 2 m cells never finished).
 function fillBanks() {
-  const { NX, NY, z, h, kind } = S, n = NX * NY, lev = new Float32Array(n).fill(-Infinity), stack = [];
-  for (let c = 0; c < n; c++) if (kind[c] === KIND.CHANNEL) { lev[c] = z[c] + h[c]; stack.push(c); }
-  while (stack.length) {
-    const c = stack.pop(), i = c % NX, j = (c / NX) | 0;
+  const { NX, NY, z, h, kind } = S, n = NX * NY, lev = new Float32Array(n).fill(-Infinity), heap = maxHeap();
+  const done = new Uint8Array(n);
+  for (let c = 0; c < n; c++) if (kind[c] === KIND.CHANNEL) { lev[c] = z[c] + h[c]; heap.push(lev[c], c); }
+  while (heap.size()) {
+    const c = heap.pop()[1];
+    if (done[c]) continue;                       // settled already, at its highest level (the first pop)
+    done[c] = 1;
+    const i = c % NX, j = (c / NX) | 0;
     for (const e of [i > 0 ? c - 1 : -1, i < NX - 1 ? c + 1 : -1, j > 0 ? c - NX : -1, j < NY - 1 ? c + NX : -1]) {
       if (e < 0 || kind[e] === KIND.BUILDING || kind[e] === KIND.CHANNEL) continue;
       // The river surface beside the cell, but never above the water it fills from (land beyond the river's
       // upstream end would otherwise get a level higher than any river cell).
       const top = Math.min(riverLevel(S.stage, e), lev[c]);
-      if (z[e] >= top || top <= lev[e]) continue;
-      lev[e] = top; h[e] = top - z[e]; stack.push(e);
+      if (done[e] || z[e] >= top || top <= lev[e]) continue;
+      lev[e] = top; h[e] = top - z[e]; heap.push(lev[e], e);
     }
   }
+}
+
+// A binary max-heap of (key, cell) pairs.
+function maxHeap() {
+  let k = new Float64Array(1024), v = new Int32Array(1024), n = 0;
+  const swap = (a, b) => { const tk = k[a], tv = v[a]; k[a] = k[b]; v[a] = v[b]; k[b] = tk; v[b] = tv; };
+  return {
+    size: () => n,
+    push(key, val) {
+      if (n === k.length) { const k2 = new Float64Array(n * 2), v2 = new Int32Array(n * 2); k2.set(k); v2.set(v); k = k2; v = v2; }
+      let a = n++; k[a] = key; v[a] = val;
+      while (a > 0) { const p = (a - 1) >> 1; if (k[p] >= k[a]) break; swap(a, p); a = p; }
+    },
+    pop() {
+      const out = [k[0], v[0]]; n--; k[0] = k[n]; v[0] = v[n];
+      for (let a = 0; ;) {
+        const l = 2 * a + 1, r = l + 1; let m = a;
+        if (l < n && k[l] > k[m]) m = l; if (r < n && k[r] > k[m]) m = r;
+        if (m === a) break; swap(a, m); a = m;
+      }
+      return out;
+    },
+  };
 }
 
 // One explicit step of length dt seconds.

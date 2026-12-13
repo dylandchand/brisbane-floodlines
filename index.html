@@ -513,7 +513,7 @@
         <li>Streets are drawn from OpenStreetMap: road widths are estimated from the number of lanes, so a kerb can sit a metre or two from the real one. Kerbs, footpaths and lane lines are scenery; the model doesn't see them.</li>
         <li>Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's cells and do not change how water flows.</li>
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
-        <li>5 and 6 m cells smooth away kerbs and gutters.</li>
+        <li>5 and 6 m cells smooth away kerbs and gutters. We ran all three floods again on 2 m cells (a million of them, on the GPU), and they matched Council's maps exactly as well as on 5 m: 0.79, 0.85 and 0.73. These floods back up from the river, so the river's level and the lie of the ground set where the water stops, and finer cells don't move it. The 2 m runs counted 15 to 20% more buildings with water at the door, partly because the strip of ground around each building is drawn differently on the finer grid. No record says which count is right. So the site stays on 5 m cells.</li>
         <li>In walk mode, depth and speed at your feet are blended from the nearest cells: an average over the cell, not the current at one spot. Walls stop you; fences, trees and cars don't. Swimming drift is a rough nudge along the modelled flow, not a model of a person in water.</li>
         <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise, not a recording or a model of real floodwater; the footsteps and the low city hum in walk mode are scenery. The camera's swoop into and out of the street is presentation too. Daylight follows the real sun at each hour of a recorded flood, but the sky is always clear: it rained during these floods and the model's recorded runs have no rain. After dark the lit floors and windows, the pools of lamplight, the glow and the stars are scenery, not a record of the power staying on, and floodwater is given a faint sheen so it shows against dark streets. The plinth the tile stands on is presentation too: the model ends at the tile edge, and nothing outside it floods.</li>
         <li>The walk gauge's hazard classes (H1–H6) are the Australian Rainfall and Runoff guideline (Smith and others, 2014), from depth, speed and the two multiplied. They describe the water, not whether you would be safe in it. Never walk or drive into floodwater.</li>
@@ -522,7 +522,6 @@
     <div>
       <h3>Where it goes next</h3>
       <ul>
-        <li>Move the solver to WebGPU compute so 1–2 m cells (around a million) still run live. Hackathon projects such as Deluge already do this.</li>
         <li>A second area where the floods did far more damage, such as Milton, Rosalie or West End. That needs the solver on the GPU first.</li>
         <li>Surveyed flood heights, to check depths and not only where the water reached.</li>
       </ul>

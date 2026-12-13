@@ -17,7 +17,9 @@ import { buildGauge } from "./gauge.mjs";
 import { buildDrains, NODE } from "./drains.mjs";
 import { carriageway } from "./roads.mjs";
 
-const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
+// CBD_OUT (with CBD_DX in area.mjs) writes a trial tile elsewhere, e.g. data-raw/cbd/2m/ for 2 m cells.
+const RAW = new URL("../../data-raw/cbd/", import.meta.url);
+const OUT = process.env.CBD_OUT ? new URL(`../../${process.env.CBD_OUT.replace(/\/?$/, "/")}`, import.meta.url) : new URL("../../public/data/cbd/", import.meta.url);
 fs.mkdirSync(OUT, { recursive: true });
 const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, BUILDING: 5, PARK: 6 };
 const W1 = AREA.W, H1 = AREA.H, R = AREA.DX;           // 1 m raster size, and 1 m pixels per model cell side
@@ -67,7 +69,7 @@ for (let c0 = 0; c0 < N; c0++) {
       if (d && comp[e] < 0 && voidFrac[e] >= 0.5) { comp[e] = c0; stack.push(e); }
     }
   }
-  if (edge && cells.length > 2000) for (const c of cells) kind[c] = KIND.CHANNEL;
+  if (edge && cells.length * R * R > 50000) for (const c of cells) kind[c] = KIND.CHANNEL;   // 5 ha (2,000 cells at 5 m)
   else ponds++;
 }
 // Fill remaining voids (ponds, and the void part of bank cells) from neighbours, outward in rings.
@@ -216,9 +218,9 @@ for (const p of parts) {
 let counts = { b: 0, r: 0, p: 0 };
 for (let c = 0; c < N; c++) {
   if (kind[c] === KIND.CHANNEL) continue;
-  if (bldCov[c] >= 13) { kind[c] = KIND.BUILDING; counts.b++; }
-  else if (roadCov[c] >= 10) { kind[c] = KIND.ROAD; counts.r++; }
-  else if (parkCov[c] >= 13) { kind[c] = KIND.PARK; counts.p++; }
+  if (bldCov[c] >= 0.52 * R * R) { kind[c] = KIND.BUILDING; counts.b++; }          // 13, 10 and 13 of 25 at 5 m
+  else if (roadCov[c] >= 0.4 * R * R) { kind[c] = KIND.ROAD; counts.r++; }
+  else if (parkCov[c] >= 0.52 * R * R) { kind[c] = KIND.PARK; counts.p++; }
 }
 log(`cells: ${counts.b} building, ${counts.r} road, ${counts.p} park, ${channel} river of ${N}`);
 
@@ -373,4 +375,4 @@ for (const p of drains.pipes) {
   for (let i = 1; i < p.c.length; i++) { const [x0, y0] = p.c[i - 1], [x1, y1] = p.c[i], n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1); for (let s = 0; s <= n; s++) dot(x0 + (x1 - x0) * s / n, y0 + (y1 - y0) * s / n, p.d >= 0.9 ? 1 : 0, col); }
 }
 for (const n of drains.nodes) if (n.type === NODE.OUTLET) { if (n.valve) dot(n.x, n.y, 5, [19, 36, 46]); dot(n.x, n.y, 3, [214, 18, 126]); }
-fs.writeFileSync(new URL("preview.png", RAW), png(w, h, rgb));
+fs.writeFileSync(new URL("preview.png", process.env.CBD_OUT ? OUT : RAW), png(w, h, rgb));
