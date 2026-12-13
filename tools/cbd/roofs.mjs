@@ -18,17 +18,28 @@ console.log(`roof surface: ${(have / 1e4).toFixed(1)} ha of 1 m squares with bui
 // ---- Each building's roof ----
 // The roof heights (m above the building's base) of the 1 m squares inside a footprint that hold building points,
 // and the share of its squares that do.
-import { fillRings } from "./raster.mjs";
+import { fillRings, pointInRings } from "./raster.mjs";
 const q = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
 function measure(b) {
-  const v = []; let n = 0;
-  fillRings(b.rings, W1, H1, 1, (x, y) => { n++; const z = roof[y * W1 + x]; if (z === z) v.push(z - b.base); });
+  const v = []; let n = 0, skip = partMask(b);
+  fillRings(b.rings, W1, H1, 1, (x, y) => { if (skip?.has(y * W1 + x)) return; n++; const z = roof[y * W1 + x]; if (z === z) v.push(z - b.base); });
   v.sort((a, c) => a - c);
   return { n, cover: n ? v.length / n : 0, v };
 }
 
 const PATH = new URL("buildings.json", OUT);
 const list = JSON.parse(fs.readFileSync(PATH));
+// An outline drawn with its OSM parts standing on it (build.mjs withParts) takes its height from the roof outside
+// them: its podium or hall, not the tower a part already draws. The squares its parts cover, by outline.
+const masks = new Map();
+function partMask(b) {
+  if (!b.withParts) return null;
+  if (masks.has(b)) return masks.get(b);
+  const set = new Set(), cen = r => { let x = 0, y = 0; for (let k = 0; k < r.length; k += 2) { x += r[k]; y += r[k + 1]; } return [x / (r.length / 2), y / (r.length / 2)]; };
+  for (const p of list) if (p.part && p.of == null && pointInRings(...cen(p.rings[0]), b.rings)) fillRings(p.rings, W1, H1, 1, (x, y) => set.add(y * W1 + x));
+  masks.set(b, set);
+  return set;
+}
 for (const b of list) if (b.osmH === undefined) { b.osmH = b.h; b.osmSrc = b.src; }   // the OSM figure, kept for reruns
 const all = list.map(b => ({ b, m: measure(b) }));
 
@@ -74,8 +85,8 @@ const sm = new Float32Array(W1 * H1).fill(NaN);
   }
 }
 function squares(b) {
-  const s = [];
-  fillRings(b.rings.slice(0, b.n || 1), W1, H1, 1, (x, y) => { const z = sm[y * W1 + x]; if (z === z) s.push([x, y, z - b.base]); });
+  const s = [], skip = partMask(b);
+  fillRings(b.rings.slice(0, b.n || 1), W1, H1, 1, (x, y) => { if (skip?.has(y * W1 + x)) return; const z = sm[y * W1 + x]; if (z === z) s.push([x, y, z - b.base]); });
   return s;
 }
 function otsu(v) {            // v sorted; the split index maximising the between-class variance
@@ -142,14 +153,18 @@ const added = [];
 kept.forEach((b, k) => {
   delete b.top;
   const s = squares(b), m = measure(b);
+  // Set by hand in build.mjs (KNOWN: finished after the flight, so the 2019 roof is a building site).
+  if (b.osmSrc === "known" || b.osmSrc === "estimate") { b.h = b.osmH; b.src = b.osmSrc; report.kept++; return; }
   if (m.cover < MIN_COVER || s.length < 4) { b.h = b.osmH; b.src = b.osmSrc; report.kept++; return; }
-  const v = s.map(c => c[2]).sort((a, c) => a - c), top = q(v, 0.9);
+  // An outline drawn with its parts: the median of the roof outside them, so a tower part's edge, a metre or two
+  // off in OSM, doesn't lift its podium; and its OSM height is the tower's, so it can't say "built since".
+  const v = s.map(c => c[2]).sort((a, c) => a - c), top = q(v, b.withParts ? 0.5 : 0.9);
   // A tower whose OSM height stands 25 m and two thirds again over its 2019 roof was still going up then (flown
   // Jun–Aug 2019: The One, Macrossan Residences, Upper House). Smaller gaps are OSM's error (QUT's E, B and H
   // Blocks are tagged 32–35 m on 6–7 storeys; the LiDAR's 17–21 m fits the storeys).
-  if (b.osmSrc !== "guess" && b.osmH - top > 25 && b.osmH > 1.65 * top) { b.h = b.osmH; b.src = b.osmSrc; report.later.push(`${b.name || "unnamed"} (OSM ${b.osmH} m, 2019 roof ${top.toFixed(0)} m)`); return; }
+  if (!b.withParts && b.osmSrc !== "guess" && b.osmH - top > 25 && b.osmH > 1.65 * top) { b.h = b.osmH; b.src = b.osmSrc; report.later.push(`${b.name || "unnamed"} (OSM ${b.osmH} m, 2019 roof ${top.toFixed(0)} m)`); return; }
   report.lidar++; b.src = "lidar";
-  const cuts = b.part || b.hidden || b.open ? [] : tiersOf(v, s.length);
+  const cuts = b.part || b.hidden || b.open || b.withParts ? [] : tiersOf(v, s.length);
   if (!cuts.length) { b.h = Math.max(2.5, Math.round(top * 10) / 10); return; }
   const edges = [-Infinity, ...cuts, Infinity];
   const hs = edges.slice(0, -1).map((e, i) => { const t = v.filter(z => z >= e && z < edges[i + 1]); return Math.round(q(t, 0.9) * 10) / 10; });
@@ -165,6 +180,21 @@ kept.forEach((b, k) => {
   }
   if (made) { report.tiered++; report.tiers += made; } else { b.h = Math.max(2.5, Math.round(top * 10) / 10); delete b.top; }
 });
+// OSM parts on an outline drawn with them (withParts) start at its roof, where they lie within it, so their walls
+// don't stand inside the podium's and flicker where the two share a face.
+let stood = 0;
+kept.forEach(b => {
+  if (!b.withParts) return;
+  const inside = new Set(); fillRings(b.rings, W1, H1, 1, (x, y) => inside.add(y * W1 + x));
+  const cen = r => { let x = 0, y = 0; for (let k = 0; k < r.length; k += 2) { x += r[k]; y += r[k + 1]; } return [x / (r.length / 2), y / (r.length / 2)]; };
+  for (const p of kept) {
+    if (!p.part || p.of != null || !pointInRings(...cen(p.rings[0]), b.rings)) continue;
+    let n = 0, a = 0; fillRings(p.rings, W1, H1, 1, (x, y) => { n++; if (inside.has(y * W1 + x)) a++; });
+    const floor = Math.round((b.base + b.h - p.base) * 10) / 10;
+    if (n && a / n >= 0.95 && floor > (p.mh || 0) && floor < p.h - 3) { p.mh = floor; stood++; }
+  }
+});
+console.log(`${stood} OSM parts stand on the roof of the outline drawn with them`);
 const out = [...kept, ...added];
 const hsum = out.filter(b => !b.part && !b.hidden && b.src === "lidar");
 console.log(`LiDAR heights: ${report.lidar} of ${kept.length}; ${report.kept} kept their OSM height (under ${MIN_COVER * 100}% roof cover: newer or missed);`);

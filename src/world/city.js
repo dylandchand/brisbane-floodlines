@@ -291,8 +291,9 @@ function facadeAttr(n, ground, top, style) {
   return new THREE.BufferAttribute(a, 3);
 }
 
-// A wet-count building whose outline is drawn by its parts lights up those parts' roofs; one split into tiers from
-// the LiDAR (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'.
+// A wet-count building whose outline is drawn by its parts lights up those parts' roofs; one drawn with its parts
+// standing on it (withParts) lights its own roof and theirs; one split into tiers from the LiDAR
+// (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'.
 let drawnFor = new Map();
 function linkParts() {
   drawnFor = new Map();
@@ -303,9 +304,10 @@ function linkParts() {
     else { if (!tiers.has(b.of)) tiers.set(b.of, []); tiers.get(b.of).push(k); }
   });
   data.buildings.forEach((b, k) => {
-    if (!b.hidden) { if (roofs.has(k)) drawnFor.set(k, [k, ...(tiers.get(k) || [])]); return; }
+    if (!b.hidden && !b.withParts) { if (roofs.has(k)) drawnFor.set(k, [k, ...(tiers.get(k) || [])]); return; }
     const outer = b.rings.slice(0, b.n || 1).map(r => { const v = []; for (let i = 0; i < r.length; i += 2) v.push(new THREE.Vector2(r[i], r[i + 1])); return v; });
-    drawnFor.set(k, parts.filter(p => { const r = data.buildings[p].rings[0], pt = new THREE.Vector2(r[0], r[1]); return outer.some(o => pointIn(pt, o)); }));
+    const inside = parts.filter(p => { const r = data.buildings[p].rings[0], pt = new THREE.Vector2(r[0], r[1]); return outer.some(o => pointIn(pt, o)); });
+    drawnFor.set(k, b.hidden ? inside : [...(roofs.has(k) ? [k] : []), ...inside]);
   });
 }
 

@@ -181,6 +181,19 @@ function heightOf(t) {
   const guess = { house: 6, detached: 6, terrace: 7, garage: 3, shed: 3, roof: 5, kiosk: 3, church: 14, cathedral: 22 }[t.building];
   return { h: guess ?? 7, min, src: "guess" };
 }
+// Heights OSM lacks or has wrong for buildings finished after the 2019 LiDAR, by OSM element; checked 13 Dec 2026.
+// Queen's Wharf (heights from Wikipedia's "Queen's Wharf, Brisbane" infobox, whose storeys match OSM's levels;
+// CTBUH numbers the towers differently and gives other heights): the Rosewood and Dorsett tower T1 (43 storeys),
+// the Star Grand's two curved towers T2 and T3 (26), the Residences T4 at 8 Margaret Street (63). The podium is
+// "seven storeys" with no height published: 30 m over its lowest ground is an estimate. T5 (about 250 m, due
+// 2027) and T6 aren't mapped in OSM yet, so they're missing.
+const KNOWN = {
+  w1017694360: { h: 190, name: "Rosewood and Dorsett" },
+  w1267671508: { h: 101, name: "The Star Grand" },
+  w1267671509: { h: 101, name: "The Star Grand" },
+  w1267671507: { h: 231.1, name: "Queen's Wharf Residences" },
+  r18377129: { h: 30, name: "Queen's Wharf", estimate: 1 },
+};
 const blocked = t => t.building !== "roof" && t.location !== "underground" && !(+t.layer < 0) && !(num(t.min_height) > 0) && !(num(t["building:min_level"]) > 0);
 const bldCov = cover();
 
@@ -199,19 +212,34 @@ for (const a of areas(osm, t => (t.building && t.building !== "no") || (t["build
   const outer = clip(a.outer), inner = clip(a.inner), rings = [...outer, ...inner];
   if (!outer.length || Math.abs(ringArea(outer[0])) < 4) continue;
   const isPart = !(a.tags.building && a.tags.building !== "no");
-  const { h, min, src } = heightOf(a.tags);
-  const rec = { id: a.id, h: r1(h), mh: r1(min), base: r1(baseOf(rings)), src, name: a.tags.name || "", part: isPart,
+  const known = KNOWN[a.id];
+  const { h, min, src } = known ? { h: known.h, min: 0, src: known.estimate ? "estimate" : "known" } : heightOf(a.tags);
+  const rec = { id: a.id, h: r1(h), mh: r1(min), base: r1(baseOf(rings)), src, name: known?.name || a.tags.name || "", part: isPart,
     kind: a.tags.building || a.tags["building:part"], rings: rings.map(r => r.map(r1)), outerN: outer.length };
   (isPart ? parts : outlines).push(rec);
   if (!isPart && blocked(a.tags)) fillRings(rings, W1, H1, 1, addTo(bldCov));
 }
-// An outline whose area is covered by parts is drawn by its parts instead (OSM simple 3D buildings).
+// An outline whose area is covered by parts is drawn by its parts instead (OSM simple 3D buildings). Where its
+// parts cover less than 90% of it (often only a tower mapped on a podium, or a wing of a hall), it is drawn as well,
+// and they stand on it: hiding it lost 9 ha of podiums and halls, the Convention Centre's among them.
 for (const p of parts) {
   const r = p.rings[0];
   let cx = 0, cy = 0; for (let k = 0; k < r.length; k += 2) { cx += r[k]; cy += r[k + 1]; }
   cx /= r.length / 2; cy /= r.length / 2;
   const o = outlines.find(o => pointInRings(cx, cy, o.rings));
-  if (o) { o.hasParts = true; if (!o.name && p.name) o.name = p.name; }
+  if (o) { (o.parts ||= []).push(p); if (!o.name && p.name) o.name = p.name; }
+}
+{
+  const own = new Int32Array(W1 * H1).fill(-1), got = new Int32Array(W1 * H1).fill(-1);
+  outlines.forEach((o, k) => {
+    if (!o.parts) return;
+    let area = 0, cov = 0;
+    fillRings(o.rings, W1, H1, 1, (x, y) => { own[y * W1 + x] = k; area++; });
+    for (const p of o.parts) fillRings(p.rings, W1, H1, 1, (x, y) => { const c = y * W1 + x; if (own[c] === k && got[c] !== k) { got[c] = k; cov++; } });
+    o.partCover = area ? cov / area : 1;
+  });
+  const shown = outlines.filter(o => o.parts && o.partCover < 0.9);
+  log(`outlines with parts: ${outlines.filter(o => o.parts).length}; ${shown.length} drawn as well (parts cover under 90%, ${(shown.reduce((s, o) => s + Math.abs(ringArea(o.rings[0])) * (1 - o.partCover), 0) / 1e4).toFixed(1)} ha left uncovered)`);
 }
 
 // ---- Kinds: channel > building > road > park > ground (by share of the cell's 25 pixels) ----
@@ -253,7 +281,8 @@ const keep = [...outlines, ...parts].map(b => {
   if (b.mh) o.mh = b.mh;
   if (b.name) o.name = b.name;
   if (b.part) o.part = 1;
-  if (b.hasParts) o.hidden = 1;          // drawn by its parts
+  if (b.parts && b.partCover >= 0.9) o.hidden = 1;   // drawn by its parts
+  else if (b.parts) o.withParts = 1;                 // drawn, with its parts standing on it
   if (b.kind === "roof") o.open = 1;     // a canopy: water passes under
   return o;
 });
