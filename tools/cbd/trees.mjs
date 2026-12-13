@@ -9,9 +9,19 @@
 //    more between its 10th and 90th percentiles: the Kangaroo Point cliffs) a crown hangs over ground at other
 //    heights and the top reads 30–40 m, so the median is taken there instead. Crowns the 2019 flight doesn't see (planted since, or
 //    misread in the photo) are left at six entries, and props.js keeps its rule of thumb for them.
+// 3. Trunks out of the road. A crown that overhangs a street puts its centre over the carriageway, though the
+//    trunk stands on the footpath (580 of 8,347 crowns had their centre inside the kerb line). Where a crown's
+//    centre lies inside the carriageway or within 0.6 m behind the kerb (streets.webp, run cbd:streets first), or
+//    inside a building, its trunk moves to the nearest square at least 0.7 m behind the kerb that isn't a building
+//    or the river, within 10 m; the entry gains the trunk's x and y as its eighth and ninth (the seventh is null
+//    when unmeasured). props.js leans the trunk toward the crown. Council publishes no street-tree locations
+//    (data.brisbane.qld.gov.au has a species list by precinct only), so these are placed, not surveyed.
 // The trees are scenery; nothing in the model reads them.
 import fs from "fs";
+import sharp from "sharp";
 import { surface, ground2019, OUT, W1, H1, CLASS } from "./lidar.mjs";
+import { AREA, NX } from "./area.mjs";
+import { fillRings } from "./raster.mjs";
 
 const top = await surface([CLASS.MID_VEG, CLASS.HIGH_VEG], "canopy-1m.bin", "vegetation");
 const ground = ground2019();
@@ -44,4 +54,35 @@ hs.sort((a, b) => a - b); ratio.sort((a, b) => a - b);
 console.log(`measured ${got} of ${survey.trees.length} crowns; height median ${q(hs, 0.5).toFixed(1)} m (p10 ${q(hs, 0.1).toFixed(1)}, p90 ${q(hs, 0.9).toFixed(1)}, max ${hs[hs.length - 1].toFixed(1)});`);
 console.log(`  ${nSteep} on steep ground took the median; ${hs.filter(h => h > 28).length} over 28 m`);
 console.log(`  against the rule of thumb: median ×${q(ratio, 0.5).toFixed(2)}, middle half ×${q(ratio, 0.25).toFixed(2)}–${q(ratio, 0.75).toFixed(2)}`);
+
+// ---- 3. Trunks out of the road ----
+const st = await sharp(new URL("streets.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });
+if (st.info.width !== W1 || st.info.height !== H1) throw new Error(`streets.webp is ${st.info.width} × ${st.info.height}, not ${W1} × ${H1}`);
+const kerb = p => st.data[p * st.info.channels] / 255 * 16 - 4;      // signed distance to the kerb line, m (road < 0)
+const built = new Uint8Array(W1 * H1);
+for (const b of JSON.parse(fs.readFileSync(new URL("buildings.json", OUT)))) if (!b.part && !b.open) fillRings(b.rings, W1, H1, 1, (i, j) => { built[j * W1 + i] = 1; });
+const grid = fs.readFileSync(new URL("grid.bin", OUT)), NC = grid.length / 4, R5 = AREA.DX;
+const river = (i, j) => grid[2 * NC + Math.floor(j / R5) * NX + Math.floor(i / R5)] === 1;
+const BACK = 0.7, CLOSE = 0.6, REACH = 10;
+const ring = [];
+for (let dj = -REACH; dj <= REACH; dj++) for (let di = -REACH; di <= REACH; di++) if (di * di + dj * dj <= REACH * REACH) ring.push([di, dj, Math.hypot(di, dj)]);
+ring.sort((a, b) => a[2] - b[2]);
+const stand = (i, j) => i >= 0 && j >= 0 && i < W1 && j < H1 && kerb(j * W1 + i) >= BACK && !built[j * W1 + i] && !river(i, j);
+const moved = { road: 0, kerb: 0, building: 0 }, far = [], dist = []; let left = 0;
+for (const t of survey.trees) {
+  const [x, y] = t, i = Math.floor(x), j = Math.floor(y);
+  if (i < 0 || j < 0 || i >= W1 || j >= H1 || river(i, j)) continue;
+  const p = j * W1 + i, d = kerb(p), why = built[p] ? "building" : d < 0 ? "road" : d < CLOSE ? "kerb" : null;
+  if (!why) continue;
+  const hit = ring.find(([di, dj]) => stand(i + di, j + dj));
+  if (!hit) { left++; continue; }
+  const tx = i + hit[0] + 0.5, ty = j + hit[1] + 0.5, m = Math.hypot(tx - x, ty - y);
+  if (t.length < 7) t.push(null);
+  t.push(Math.round(tx * 10) / 10, Math.round(ty * 10) / 10);
+  moved[why]++; dist.push(m); if (m > t[2]) far.push([x, y, t[2], m]);
+}
+dist.sort((a, b) => a - b);
+console.log(`trunks moved: ${moved.road} from the road, ${moved.kerb} off the kerb, ${moved.building} out of buildings; ${left} left (nowhere within ${REACH} m)`);
+if (dist.length) console.log(`  moved by median ${q(dist, 0.5).toFixed(1)} m (p90 ${q(dist, 0.9).toFixed(1)}, max ${dist[dist.length - 1].toFixed(1)}); ${far.length} farther than their crown radius`);
+if (process.argv.includes("--far")) for (const f of far) console.log("  far", f.map(v => v.toFixed(1)).join(" "));
 if (!process.argv.includes("--dry")) { fs.writeFileSync(PATH, JSON.stringify(survey)); console.log(`wrote survey.json (${(fs.statSync(PATH).size / 1024).toFixed(0)} KB)`); }
