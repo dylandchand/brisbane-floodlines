@@ -24,9 +24,22 @@ export const EVENTS = [
 ];
 
 // The peak river surface beside each cell for a City gauge reading (flat unless the tile has a river slope).
+// When the gauge record running is that flood's and carries the reach gauges' slope (S.record.up), the slope
+// changes through the flood, so each cell takes the highest surface over the record instead: upstream it
+// can come before or after the City's peak.
 export function peakSurface(level) {
   const n = S.NX * S.NY, out = new Float32Array(n);
   if (!S.riverKm || !S.profile) return out.fill(level);
+  const r = S.record;
+  if (r?.up && Math.abs(r.peakLevel - r.rise - level) < 0.005) {
+    const k0 = Math.floor(r.t0 / r.step), k1 = Math.min(r.levels.length - 1, Math.ceil((r.t0 + r.end) / r.step));
+    out.fill(-Infinity);
+    for (let k = k0; k <= k1; k++) {
+      const L = r.levels[k] - r.rise, up = r.up[k], down = r.down[k];
+      for (let c = 0; c < n; c++) { const d = S.riverKm[c], v = L + d * (d > 0 ? up : down); if (v > out[c]) out[c] = v; }
+    }
+    return out;
+  }
   const [up, down] = S.profile(level);
   for (let c = 0; c < n; c++) { const d = S.riverKm[c]; out[c] = level + d * (d > 0 ? up : down); }
   return out;

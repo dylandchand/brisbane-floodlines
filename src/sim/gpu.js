@@ -19,10 +19,11 @@ import { S, KIND, G, RISE, stepDt, freeMask } from "./solver.js";
 import { gpuDrains } from "./gpu-drains.js";
 
 const WG = 256;
-// P: parameters, written each batch. Levels of a gauge record follow from P_REC.
+// P: parameters, written each batch. Levels of a gauge record follow from P_REC (the stretch from the batch's
+// start on, at most REC_MAX readings), then its upstream and downstream slopes when it has them (P_HASSLOPE).
 const P_RAIN = 0, P_N2 = 1, P_THETA = 2, P_CFL = 3, P_TARGET = 4, P_RISE = 5, P_EDGEUP = 6, P_HASREC = 7,
-  P_RECT0 = 8, P_RECSTEP = 9, P_RECN = 10, P_LIMIT = 11, P_FREEA = 12, P_ROWS = 13, P_TABLE = 16,
-  P_DON = 32, P_VALVES = 33, P_DTMAX = 34, P_REC = 40;
+  P_RECT0 = 8, P_RECSTEP = 9, P_RECN = 10, P_LIMIT = 11, P_FREEA = 12, P_ROWS = 13, P_HASSLOPE = 14, P_TABLE = 16,
+  P_DON = 32, P_VALVES = 33, P_DTMAX = 34, P_REC = 40, REC_MAX = 600;
 // ST: state that lives on the GPU between steps. Partial sums per workgroup start at ST_PART.
 const ST_DT = 0, ST_TIME = 1, ST_STAGE = 2, ST_UP = 3, ST_DOWN = 4, ST_HMAX = 5, ST_RAIN = 6, ST_PART = 8;
 
@@ -122,26 +123,31 @@ var<workgroup> sH: array<f32, ${WG}>;
   }
 }
 
-fn recordLevel(t: f32) -> f32 {
+// A series of the gauge record (levels, or a slope) starting at P[b], at time t.
+fn series(b: u32, t: f32) -> f32 {
   let n = u32(P[${P_RECN}]);
   let x = (P[${P_RECT0}] + t) / P[${P_RECSTEP}];
-  if (x <= 0.0) { return P[${P_REC}]; }
-  if (x >= f32(n - 1u)) { return P[${P_REC}u + n - 1u]; }
+  if (x <= 0.0) { return P[b]; }
+  if (x >= f32(n - 1u)) { return P[b + n - 1u]; }
   let k = u32(floor(x)); let f = x - f32(k);
-  return P[${P_REC}u + k] + (P[${P_REC}u + k + 1u] - P[${P_REC}u + k]) * f;
+  return P[b + k] + (P[b + k + 1u] - P[b + k]) * f;
 }
 
 @compute @workgroup_size(1) fn scalar() {
   let dt = ST[${ST_DT}];
   var stage = ST[${ST_STAGE}];
-  if (P[${P_HASREC}] > 0.5) { stage = recordLevel(ST[${ST_TIME}] + dt); }
+  if (P[${P_HASREC}] > 0.5) { stage = series(${P_REC}u, ST[${ST_TIME}] + dt); }
   else { let lim = RISE * dt; stage += clamp(P[${P_TARGET}] - stage, -lim, lim); }
   ST[${ST_STAGE}] = stage;
   // The river's slope at the stage the flood had without a what-if rise (terrain.js riverProfile).
   let rows = u32(P[${P_ROWS}]);
   let s = stage - P[${P_RISE}];
   var up = 0.0; var down = 0.0;
-  if (rows > 0u && s > P[${P_TABLE}]) {
+  if (P[${P_HASSLOPE}] > 0.5) {
+    // The slope the gauges up and down the reach read at this moment (solver.js recordSlope).
+    let n = u32(P[${P_RECN}]);
+    up = series(${P_REC}u + n, ST[${ST_TIME}] + dt); down = series(${P_REC}u + 2u * n, ST[${ST_TIME}] + dt);
+  } else if (rows > 0u && s > P[${P_TABLE}]) {
     let last = ${P_TABLE}u + 3u * (rows - 1u);
     up = P[last + 1u]; down = P[last + 2u];
     for (var k = 1u; k < rows; k++) {
@@ -249,8 +255,12 @@ export async function createGpuSolver() {
     p[P_TARGET] = S.target; p[P_RISE] = S.rise; p[P_EDGEUP] = S.edgeUp; p[P_LIMIT] = S.limit ? 1 : 0;
     p[P_FREEA] = freeCount * S.DX * S.DX;
     if (r) {
-      if (r.levels.length > 2048 - P_REC) throw new Error("gauge record too long for the GPU parameters");
-      p[P_HASREC] = 1; p[P_RECT0] = r.t0 + S.time; p[P_RECSTEP] = r.step; p[P_RECN] = r.levels.length; p.set(r.levels, P_REC);
+      // From the reading before the batch's start, so the series stays short whatever the record's length.
+      const i0 = Math.max(0, Math.min(r.levels.length - 2, Math.floor((r.t0 + S.time) / r.step)));
+      const i1 = Math.min(r.levels.length, i0 + REC_MAX), n = i1 - i0;
+      p[P_HASREC] = 1; p[P_RECT0] = r.t0 + S.time - i0 * r.step; p[P_RECSTEP] = r.step; p[P_RECN] = n;
+      p.set(r.levels.subarray(i0, i1), P_REC);
+      if (r.up) { p[P_HASSLOPE] = 1; p.set(r.up.subarray(i0, i1), P_REC + n); p.set(r.down.subarray(i0, i1), P_REC + 2 * n); }
     }
     if (T && S.riverKm) { p[P_ROWS] = T.length; T.forEach((row, k) => p.set(row, P_TABLE + 3 * k)); }
     const D = S.drains;
@@ -323,6 +333,7 @@ export async function createGpuSolver() {
       let river = 0, made = 0;
       for (let w = 0; w < nParts; w++) { river += st[ST_PART + 2 * w]; made += st[ST_PART + 2 * w + 1]; }
       S.time = base.time + st[ST_TIME]; S.stage = st[ST_STAGE]; S.hmax = st[ST_HMAX];
+      S.slope = S.record?.up ? [st[ST_UP], st[ST_DOWN]] : null;
       const L = S.ledger, A = S.DX * S.DX;
       if (L && L.z === S.z) { L.river += river * A; L.rain += st[ST_RAIN]; L.created += made * A; }
       const dt = st[ST_DT];

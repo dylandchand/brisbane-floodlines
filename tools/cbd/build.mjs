@@ -13,7 +13,7 @@ import { AREA, NX, NY, toLocal } from "./area.mjs";
 import { readOsm, areas, wayCoords } from "./osm.mjs";
 import { fillRings, strokeLine, clipRing, pointInRings, ringArea } from "./raster.mjs";
 import { png } from "./png.mjs";
-import { buildGauge } from "./gauge.mjs";
+import { buildGauge, writeSlope } from "./gauge.mjs";
 import { buildDrains, NODE } from "./drains.mjs";
 import { carriageway } from "./roads.mjs";
 
@@ -327,9 +327,10 @@ const margaret = (() => {
 const drains = buildDrains({ raw: RAW, ground, kind, margaret });
 for (const line of drains.log) log(line);
 fs.writeFileSync(new URL("drains.json", OUT), JSON.stringify(drains.json));
-const gauge = buildGauge(RAW);
+const gauge = buildGauge(RAW, river.gauge);
 for (const line of gauge.log) log(line);
 fs.writeFileSync(new URL("gauge.json", OUT), JSON.stringify(gauge.json));
+writeSlope(RAW, gauge);
 
 const src = {}; for (const b of keep) src[b.src] = (src[b.src] || 0) + 1;
 const meta = {

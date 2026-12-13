@@ -67,6 +67,8 @@ const H = +(q.get("hours") || 0);
 
 // ?full&tile=2m: the same on a trial tile built at another cell size (CBD_DX=2 CBD_OUT=data-raw/cbd/2m node
 // tools/cbd/build.mjs), served by the dev server from data-raw; &years=2022,2011 picks floods.
+// &gaugeslope: the river's slope from the gauges up and down the reach (terrain.js gaugeReplay), a trial.
+// With &report, each run's deepest water per cell (Uint16 cm) is posted too, as /peak-<year>-<slope>.
 // ?full: whole recorded floods on the GPU alone (a CPU run takes 30–70 minutes each), scored against Council's
 // map with the peak extent as npm run cbd:record scores it, to set beside the CPU's figures in CLAUDE.md.
 async function full(meta, buildings, gauge, grid, pipesJson) {
@@ -76,7 +78,7 @@ async function full(meta, buildings, gauge, grid, pipesJson) {
   const years = q.get("years")?.split(",").map(Number);
   for (const ev of EVENTS) {
     if (years && !years.includes(ev.year)) continue;
-    const p = CBD_PRESETS.find(x => x.n.endsWith(ev.year)), r = gaugeReplay(gauge.events[ev.year]);
+    const p = CBD_PRESETS.find(x => x.n.endsWith(ev.year)), r = gaugeReplay(gauge.events[ev.year], { slope: q.has("gaugeslope") });
     loadCbd(meta, grid.slice(0), buildings, pipesJson); S.target = p.lvl; S.rain = 0; S.record = r; S.rise = 0;
     S.drains.valves = p.valves; resetWater(); S.hmax = 1;
     gpu.upload();
@@ -100,6 +102,11 @@ async function full(meta, buildings, gauge, grid, pipesJson) {
     log(`  highest land above the highest river so far: ${over.toFixed(2)} m at (${(overAt % S.NX) * S.DX}, ${((overAt / S.NX) | 0) * S.DX})`);
     if (over > 0.1) fail(`land stood ${over.toFixed(2)} m above the river`);
     log(`  CPU at 5 m: ${CPU[ev.year]}`);
+    log(`  river's slope: ${r.up ? "from the reach gauges" : "from the City level"}`);
+    if (report) {
+      const cm = Uint16Array.from(track.peak, v => Math.min(65535, Math.round(v * 100)));
+      await fetch(`http://localhost:${report}/peak-${ev.year}-${r.up ? "gauges" : "stage"}`, { method: "POST", body: cm.buffer, mode: "no-cors" }).catch(() => {});
+    }
     log(`  budget: ${bud(b)}; river into pipes ${(-D.toRiver / 1000).toFixed(1)}k m³, spilled ${(D.toSurface / 1000).toFixed(1)}k m³`);
     if (b.created > 1 || Math.abs(b.error) > 1e-3 * Math.abs(b.river)) fail("water budget");
   }
@@ -109,6 +116,10 @@ if (q.has("full")) {
   const get = f => fetch(q.get("tile") ? `/data-raw/cbd/${q.get("tile")}/${f}` : `/data/cbd/${f}`);
   const [meta, buildings, gauge, grid, pipesJson] = await Promise.all([get("meta.json").then(r => r.json()), get("buildings.json").then(r => r.json()),
     get("gauge.json").then(r => r.json()), get("grid.bin").then(r => r.arrayBuffer()), get("drains.json").then(r => r.json())]);
+  if (q.has("gaugeslope")) {
+    const sl = await fetch("/data-raw/cbd/gauge-slope.json").then(r => r.json());
+    for (const [y, s] of Object.entries(sl)) gauge.events[y].slope = s;
+  }
   await full(meta, buildings, gauge, grid, pipesJson);
 } else if (!q.has("cbd")) {
   const HOURS = { "Normal day": 2, "Like 2022": 3, "Like 2011": 3, "Like 1974": 4, "Storm only": 1.5 };

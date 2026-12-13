@@ -30,7 +30,7 @@ worker.onmessage = ({ data: m }) => {
   solver = m.solver;
   inFlight = false;
   if (m.epoch !== epoch) { tick(0); return; }
-  S.h = m.h; S.time = m.time; S.stage = m.stage; flow.vel = m.vel;
+  S.h = m.h; S.time = m.time; S.stage = m.stage; S.slope = m.slope ?? null; flow.vel = m.vel;
   if (m.drains && S.drains?.nn === m.drains.H.length) Object.assign(S.drains, m.drains);
   S.water = m.water;
   frameHandler(m.done);
@@ -63,6 +63,7 @@ function showAt(t) {
   if (!a || !b) return false;
   const H = rec.header, cells = rec.cells, N = cells.length;
   S.time = t; S.stage = lerp(H.stage[k], H.stage[k2], f);
+  S.slope = H.up ? [lerp(H.up[k], H.up[k2], f), lerp(H.down[k], H.down[k2], f)] : null;   // recordings made since 13 Dec 2026
   S.h = ph;
   fillChannels();                                   // river cells from the stage, along the slope
   for (let i = 0; i < N; i++) {

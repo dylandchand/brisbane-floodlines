@@ -68,6 +68,8 @@ export function replayWriter({ n, nn, held }) {
         stage: stat("stage"), toRiver: stat("toRiver"), toSurface: stat("toSurface"), fromSurface: stat("fromSurface"),
         // the land's water budget (solver.js budget()), m³ since the start: water on the land, from the river, unexplained
         ...(frames[0]?.stats.land != null ? { land: stat("land"), river: stat("river"), error: stat("error") } : {}),
+        // the river's slope up and down from the gauge (m per km), where the gauges up and down the reach set it
+        ...(frames[0]?.stats.up != null ? { up: stat("up"), down: stat("down") } : {}),
         blobs: at,
       }));
       const file = new Uint8Array(8 + head.length + off);

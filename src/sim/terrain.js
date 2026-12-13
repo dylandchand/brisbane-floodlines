@@ -47,13 +47,18 @@ export const CBD_EVENTS = { 1: { year: 2022, bit: 1 }, 2: { year: 2011, bit: 2 }
 // simulated time; `clock0` is the real time (ms since 1970) at simulated time 0, for the page's clock.
 // rise: a what-if sea-level rise (m) added to every reading; the window is the flood's own, so a what-if runs
 // over the same hours as the real event and the two can be compared moment by moment.
-export function gaugeReplay(e, { from = 2.0, after = 12 * 3600, rise = 0 } = {}) {
+// slope: take the river's slope from the gauges up and down the reach (e.slope, from data-raw/cbd/gauge-slope.json,
+// 2022 and 2011; gauge.mjs) instead of
+// from the City level. A trial (13 Dec 2026), off until the recordings are made with it: the player draws the
+// river from a recording's own slopes, and a hand-off to the live model must find the same river.
+export function gaugeReplay(e, { from = 2.0, after = 12 * 3600, rise = 0, slope = false } = {}) {
   const L = e.levels, k = L.indexOf(Math.max(...L));
   let i0 = 0;
   for (let i = k; i >= 0; i--) if (L[i] <= from) { i0 = i; break; }
   const t0 = i0 * e.step;
+  const sl = slope && e.slope && { up: Float32Array.from(e.slope.up_), down: Float32Array.from(e.slope.down_) };
   return {
-    levels: Float32Array.from(L, v => v + rise), step: e.step, t0, rise,
+    levels: Float32Array.from(L, v => v + rise), step: e.step, t0, rise, ...sl,
     clock0: Date.parse(e.start) + t0 * 1000, peak: (k - i0) * e.step, peakLevel: L[k] + rise, end: (k - i0) * e.step + after,
   };
 }

@@ -26,19 +26,26 @@ export const S = {
   debt: 0,                                   // simulated seconds owed to the next frame (see advance)
   drains: null,                              // CBD: the stormwater network (drains.js), or null
   record: null,                              // a gauge record the stage follows instead of easing to the target:
-                                             // { levels (m), step (s), t0 (s into the record at time 0) }, or null
+                                             // { levels (m), step (s), t0 (s into the record at time 0) }, or null;
+                                             // with up and down (m per km) where gauges up and down the reach read it
+  slope: null,                               // the river's slope now, [up, down] m per km, from such a record; else null
   limit: true,                               // flux limiter: no cell gives more water in a step than it holds
   ledger: null,                              // the water budget of the free (not held) cells since the last reset, m³
 };
 
 // The stage a gauge record gives at simulated time t (linear between readings, held past either end).
-export function recordLevel(r, t) {
-  const x = (r.t0 + t) / r.step, n = r.levels.length;
-  if (x <= 0) return r.levels[0];
-  if (x >= n - 1) return r.levels[n - 1];
+const seriesAt = (a, r, t) => {
+  const x = (r.t0 + t) / r.step, n = a.length;
+  if (x <= 0) return a[0];
+  if (x >= n - 1) return a[n - 1];
   const k = Math.floor(x), f = x - k;
-  return r.levels[k] + (r.levels[k + 1] - r.levels[k]) * f;
-}
+  return a[k] + (a[k + 1] - a[k]) * f;
+};
+export const recordLevel = (r, t) => seriesAt(r.levels, r, t);
+// The river's slope [up, down] (m per km) a record gives at time t, from the gauges up and down the reach
+// (gauge.json, terrain.js gaugeReplay); null for a record without them (1974), whose slope follows the stage.
+export const recordSlope = (r, t) => (r?.up ? [seriesAt(r.up, r, t), seriesAt(r.down, r, t)] : null);
+function setFromRecord(t) { S.stage = recordLevel(S.record, t); S.slope = recordSlope(S.record, t); }
 
 export function alloc() {
   const n = S.NX * S.NY;
@@ -78,10 +85,11 @@ export function fillChannels() {
 // falls downstream of it, by an amount per km that depends on the stage (terrain.js); otherwise it is flat.
 // With a what-if sea-level rise (S.rise) the stage includes it, but the slope is the flood's own: the profile
 // is read at the stage the flood had without the rise, and the whole surface lifted by it.
+// While a record with reach gauges plays, the slope is theirs at that moment (S.slope) instead.
 export function riverLevel(stage, c) {
   const km = S.riverKm;
   if (!km || !S.profile) return stage;
-  const [up, down] = S.profile(stage - S.rise), d = km[c];
+  const [up, down] = S.slope || S.profile(stage - S.rise), d = km[c];
   return stage + d * (d > 0 ? up : down);
 }
 
@@ -109,7 +117,7 @@ function holdRiver(dn) {
   for (const f of fx) S.qx[f] = 0;
   for (const f of fy) S.qy[f] = 0;
   if (!km || !S.profile) { for (const c of held) h[c] = Math.max(0, dn - z[c]); return; }
-  const [up, down] = S.profile(dn - S.rise);             // the flood's own slope, as riverLevel
+  const [up, down] = S.slope || S.profile(dn - S.rise);   // the flood's own slope, as riverLevel
   for (const c of held) { const d = km[c]; h[c] = Math.max(0, dn + d * (d > 0 ? up : down) - z[c]); }
 }
 
@@ -155,7 +163,8 @@ export function budget() {
 export function resetWater() {
   alloc();
   S.time = 0; S.debt = 0;
-  S.stage = S.record ? recordLevel(S.record, 0) : S.start != null ? Math.min(S.start, S.target) : S.target - 0.5;
+  if (S.record) setFromRecord(0);
+  else { S.stage = S.start != null ? Math.min(S.start, S.target) : S.target - 0.5; S.slope = null; }
   fillChannels();
   if (S.record) fillBanks();
   if (S.drains) { resetDrains(S.drains); if (S.record) fillPipes(S.drains, S); }
@@ -167,7 +176,7 @@ export function resetWater() {
 export function loadState({ h, time, drains = null }) {
   alloc();
   S.h.set(h); S.time = time; S.debt = 0;
-  if (S.record) S.stage = recordLevel(S.record, time);
+  if (S.record) setFromRecord(time);
   fillChannels();
   if (S.drains && drains) setDrainLevels(S.drains, drains);
   startBudget();
@@ -310,7 +319,7 @@ export function step(dt) {
 
   // Boundaries: stage follows the gauge record, or eases toward the target. Either the listed river cells are
   // held at the stage (land at the tile edge is then a closed wall), or every edge cell is (top edge higher).
-  if (S.record) S.stage = recordLevel(S.record, S.time + dt);
+  if (S.record) setFromRecord(S.time + dt);
   else { const ds = S.target - S.stage, lim = RISE * dt; S.stage += ds > lim ? lim : ds < -lim ? -lim : ds; }
   const up = S.stage + S.edgeUp, dn = S.stage;
   if (S.held) holdRiver(dn);

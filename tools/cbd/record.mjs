@@ -31,7 +31,8 @@ for (const { ev, key, rise, scenario } of jobs) {
       }
       const D = S.drains, b = budget();
       w.add(S.h, cellVelocities(), D.H, { stage: +S.stage.toFixed(3), toRiver: Math.round(D.toRiver), toSurface: Math.round(D.toSurface), fromSurface: Math.round(D.fromSurface),
-        land: Math.round(freeVolume()), river: Math.round(b.river), error: +b.error.toFixed(2) });
+        land: Math.round(freeVolume()), river: Math.round(b.river), error: +b.error.toFixed(2),
+        ...(S.slope ? { up: +S.slope[0].toFixed(4), down: +S.slope[1].toFixed(4) } : {}) });
     },
   });
   if (bad) failed = true;

@@ -108,3 +108,12 @@ if (part("gauge")) {
     await get(`${KIWIS}&ts_id=${LEVEL}&from=${from}T00:00:00%2B10:00&to=${to}T00:00:00%2B10:00`, `gauge/bc-${year}.json`);
   await get("https://www.data.qld.gov.au/dataset/5e98e38b-c45c-479b-88c2-26e51fc04b9a/resource/57d26334-8b4c-45fa-a35f-5e0aa109ad50/download/r046006b_port-office-brisbane-river_1974_60min.csv", "gauge/po-1974.csv");
 }
+// Council's river gauges up and down the reach, for the river's slope through each flood (gauge.mjs REACH).
+// The BoM moved the service to https; the http address answers with a redirect.
+if (part("gauge") || part("reach")) {
+  const { REACH } = await import("./gauge.mjs");
+  fs.mkdirSync(new URL("gauge/reach/", OUT), { recursive: true });
+  const K = KIWIS.replace("http://", "https://");
+  for (const [year, { from, to, up, down }] of Object.entries(REACH)) for (const g of [up, down])
+    await get(`${K}&ts_id=${g.ts}&from=${from}T00:00:00%2B10:00&to=${to}T00:00:00%2B10:00`, `gauge/reach/${g.station}-${year}.json`);
+}

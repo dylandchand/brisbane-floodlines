@@ -80,7 +80,7 @@ async function handle(m) {
       const h = S.h.slice(), vel = cellVelocities(), D = S.drains;
       // The pipes: each node's water level, and what has crossed the network's boundaries so far.
       const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
-      self.postMessage({ type: "frame", epoch, h, vel, drains, water: waterBudget(), solver: ran ? "gpu" : "cpu", done, time: S.time, stage: S.stage }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
+      self.postMessage({ type: "frame", epoch, h, vel, drains, water: waterBudget(), solver: ran ? "gpu" : "cpu", done, time: S.time, stage: S.stage, slope: S.slope }, drains ? [h.buffer, vel.buffer, drains.H.buffer] : [h.buffer, vel.buffer]);
       break;
     }
   }

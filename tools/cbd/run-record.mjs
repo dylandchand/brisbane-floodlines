@@ -60,7 +60,8 @@ export function runEvent(ev, { every = 600, onFrame = null, rise = 0, setup = nu
   while (S.time < r.end) {
     if (onFrame && S.time >= frameAt) { onFrame(S.time); frameAt += every; }
     step(stepDt()); steps++;
-    if (S.stage > sMax) { sMax = S.stage; for (const c of S.held) top = Math.max(top, riverLevel(S.stage, c)); }
+    // The highest river so far; with the reach gauges' slope it can peak upstream when the City doesn't.
+    if (S.slope || S.stage > sMax) { sMax = S.stage; for (const c of S.held) top = Math.max(top, riverLevel(S.stage, c)); }
     if (steps % 20 === 0) track.update();
     if (steps % 50 === 0) {
       const o = overshoot(top);
