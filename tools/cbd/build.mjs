@@ -142,6 +142,28 @@ const bridges = [];
 const DRIVE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
   "service", "busway", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
 const roads = [], crossings = [], walks = [];
+// Junctions, signals and crossings, from the road graph and its tagged nodes (drawing only, streets.js):
+// a node where three or more road segments meet (driveways, car park aisles and tunnels left out) is a junction;
+// each road gets the stretches along it to leave unmarked there (`j`: arc length and half length, the widest
+// other road's half kerb width plus 1.5 m), and stop lines where OSM maps traffic signals at the stop line with
+// the direction of travel they face (`sl`: arc length, 1 with the way, −1 against it). Crossings are the
+// highway=crossing nodes on a road: [x, y, road dx, dy, kerb width, kind] with kind 1 zebra, 2 at signals;
+// unmarked ones are left out.
+const isDrive = t => DRIVE.has(t.highway) && !(t.highway === "service" && t.service && t.service !== "alley")
+  && !((t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes") && t.area !== "yes";
+const segs = new Map(), atNode = new Map();
+for (const w of osm.ways.values()) if (isDrive(w.tags)) w.nds.forEach((id, k) => {
+  segs.set(id, (segs.get(id) || 0) + (k > 0) + (k < w.nds.length - 1));
+  if (!atNode.has(id)) atNode.set(id, []); atNode.get(id).push(w);
+});
+const halfK = w => carriageway(w.tags).k / 2;
+const crossKind = t => {
+  const m = t["crossing:markings"];
+  if (t.crossing === "traffic_signals") return m === "no" ? 0 : 2;
+  if (m === "no" || t.crossing === "unmarked" || t.crossing === "no") return 0;
+  return ["zebra", "marked", "uncontrolled"].includes(t.crossing) || ["zebra", "yes", "ladder"].includes(m) ? 1 : 0;
+};
+const seenCrossing = new Set(); let nJ = 0, nStop = 0; const nCross = [0, 0, 0];
 for (const w of osm.ways.values()) {
   const t = w.tags, hw = t.highway, rail = t.railway;
   const isBridge = t.bridge && t.bridge !== "no", isTunnel = (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
@@ -155,10 +177,30 @@ for (const w of osm.ways.values()) {
     const c = wayCoords(osm, w);
     if (c && DRIVE.has(hw) && !(hw === "service" && t.service && t.service !== "alley")) {
       const lanes = Math.max(1, Math.round(+t.lanes || (hw === "service" || hw === "living_street" ? 1 : 2)));
-      roads.push({ c: hw.replace("_link", ""), l: lanes, o: t.oneway === "yes" || t.junction === "roundabout" || hw === "motorway" ? 1 : 0,
-        w: WIDTH[hw] ?? (hw === "busway" ? 8 : 6), ...carriageway(t), p: local(c).map(r1).flat() });
-    } else if (c && hw === "footway" && t.footway === "crossing") crossings.push(local(c).map(r1).flat());
-    else if (c && hw === "footway" && t.footway === "sidewalk") walks.push(local(c).map(r1).flat());
+      const p = local(c).map(r1).flat(), o = t.oneway === "yes" || t.junction === "roundabout" || hw === "motorway" ? 1 : 0;
+      const rd = { c: hw.replace("_link", ""), l: lanes, o, w: WIDTH[hw] ?? (hw === "busway" ? 8 : 6), ...carriageway(t), p };
+      if (!o && +t["lanes:forward"] > 0 && +t["lanes:forward"] < lanes) rd.f = +t["lanes:forward"];
+      const j = [], sl = [], n = p.length / 2;
+      for (let i = 0, s = 0; i < n; i++) {
+        if (i) s += Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]);
+        const id = w.nds[i], nt = osm.nodeTags.get(id);
+        if (segs.get(id) >= 3) { j.push(r1(s), r1(Math.max(...atNode.get(id).filter(o => o !== w).map(halfK), 0) + 1.5)); nJ++; }
+        if (nt?.highway === "traffic_signals") {
+          const d = nt["traffic_signals:direction"] || nt.direction;
+          if (d === "forward" || d === "backward") { sl.push(r1(s), d === "forward" ? 1 : -1); nStop++; }
+        }
+        if (nt?.highway === "crossing" && !seenCrossing.has(id) && n > 1) {
+          seenCrossing.add(id);
+          const kind = crossKind(nt); nCross[kind]++;
+          const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+          const dx = p[2 * b] - p[2 * a], dy = p[2 * b + 1] - p[2 * a + 1], L = Math.hypot(dx, dy) || 1;
+          if (kind) crossings.push([p[2 * i], p[2 * i + 1], r1(dx / L * 100) / 100, r1(dy / L * 100) / 100, rd.k, kind]);
+        }
+      }
+      if (j.length) rd.j = j;
+      if (sl.length) rd.sl = sl;
+      roads.push(rd);
+    } else if (c && hw === "footway" && t.footway === "sidewalk") walks.push(local(c).map(r1).flat());
   }
   if (!hw || isTunnel || !(hw in WIDTH)) continue;
   const c = wayCoords(osm, w);
@@ -289,6 +331,7 @@ const keep = [...outlines, ...parts].map(b => {
 fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
 
 const trees = osm.trees.map(([lon, lat]) => toLocal(lon, lat).map(r1)).filter(([x, y]) => x > 0 && y > 0 && x < W1 && y < H1);
+log(`roads: ${nJ} junction cuts, ${nStop} stop lines at signals; crossings on roads: ${nCross[2]} at signals, ${nCross[1]} zebra, ${nCross[0]} unmarked (not drawn)`);
 fs.writeFileSync(new URL("features.json", OUT), JSON.stringify({ bridges, trees, roads, crossings, walks }));
 
 

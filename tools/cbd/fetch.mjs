@@ -6,6 +6,8 @@
 //   floods   Brisbane City Council historic flood extents (2022, 2011, 1974), clipped to the box
 //   drains   Brisbane City Council stormwater network: pipes, gullies, manholes, junctions and outlets
 //            (end structures), in the tile's own grid (EPSG:7856), with 50 m to spare around it
+//   parking  Brisbane City Council kerbside pavement markings (Parking_Line_locations: no-stopping lines, loading
+//            zones, bus bays, parking bay corners), in EPSG:7856 with 50 m to spare; drawn only (streets.mjs)
 //   gauge    river level records at the City for the three floods: Feb 2022 and Jan 2011 from Seqwater's
 //            gauge 143838A "Brisbane R at Brisbane City" (Bureau of Meteorology Water Data Online, m AHD); Jan 1974
 //            from the Port Office tide gauge 046006B (Maritime Safety Queensland, hourly, m above LAT)
@@ -97,6 +99,26 @@ if (part("drains")) for (const [file, layer] of Object.entries(DRAINS)) {
   }
   fs.writeFileSync(new URL(`drains-${file}.geojson`, OUT), JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`drains-${file}.geojson: ${features.length} features`);
+}
+
+// Council's kerbside pavement markings, paged like the drains.
+if (part("parking")) {
+  const features = [];
+  for (let offset = 0; ; offset += 2000) {
+    const q = new URLSearchParams({
+      geometry: JSON.stringify({ xmin: AREA.E0 - PAD, ymin: AREA.N0 - PAD, xmax: AREA.E0 + AREA.W + PAD, ymax: AREA.N0 + AREA.H + PAD }),
+      geometryType: "esriGeometryEnvelope", inSR: 7856, outSR: 7856, spatialRel: "esriSpatialRelIntersects",
+      outFields: "PAVEMENTMARKINGSUBTYPE,MARKINGCOLOUR,ASSETLIFECYCLE,STREET", orderByFields: "OBJECTID", resultOffset: offset, resultRecordCount: 2000, f: "geojson",
+    });
+    const url = `${FS}/Parking_Line_locations/FeatureServer/0/query?${q}`, res = await fetch(url, { headers: HEAD });
+    if (!res.ok) throw new Error(`${res.status} for ${url}`);
+    const page = await res.json();
+    if (page.error) throw new Error(`parking: ${JSON.stringify(page.error)}`);
+    features.push(...page.features);
+    if (page.features.length < 2000) break;
+  }
+  fs.writeFileSync(new URL("parking-lines.geojson", OUT), JSON.stringify({ type: "FeatureCollection", features }));
+  console.log(`parking-lines.geojson: ${features.length} features`);
 }
 
 // River level records at the City gauge (see gauge.mjs for how they are turned into m AHD).

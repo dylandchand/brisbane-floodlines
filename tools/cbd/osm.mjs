@@ -8,7 +8,7 @@ const unescape = s => s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) =>
 const attr = (line, k) => { const m = line.match(new RegExp(`\\s${k}="([^"]*)"`)); return m ? unescape(m[1]) : undefined; };
 
 export function readOsm(path) {
-  const nodes = new Map(), ways = new Map(), rels = [], trees = [];
+  const nodes = new Map(), ways = new Map(), rels = [], trees = [], nodeTags = new Map();
   let cur = null;
   for (const raw of fs.readFileSync(path, "utf8").split("\n")) {
     const line = raw.trim();
@@ -28,6 +28,7 @@ export function readOsm(path) {
       cur.tags[attr(line, "k")] = attr(line, "v");
     } else if (line.startsWith("</node")) {
       if (cur?.tags.natural === "tree") trees.push([cur.lon, cur.lat]);
+      if (cur && Object.keys(cur.tags).length) nodeTags.set(cur.id, cur.tags);
       cur = null;
     } else if (line.startsWith("</way")) {
       ways.set(cur.id, cur); cur = null;
@@ -35,7 +36,7 @@ export function readOsm(path) {
       rels.push(cur); cur = null;
     }
   }
-  return { nodes, ways, rels, trees };
+  return { nodes, ways, rels, trees, nodeTags };
 }
 
 // Coordinates of a way, or null if any node is missing (outside what the API returned).

@@ -1,17 +1,22 @@
-// CBD street furniture from OpenStreetMap (features.json: roads, crossings, built by tools/cbd/build.mjs):
-// lane lines and centre lines painted on the carriageways, zebra crossings, and traffic: cars and buses
-// standing in the lanes, queued toward the corners as if at the lights. All decorative; the model never sees
-// them. Parked traffic stays put in a flood, so the water rising round the cars shows its depth.
+// CBD street furniture (features.json from tools/cbd/build.mjs: roads with their junctions and stop lines,
+// crossings; kerbmarks.json from tools/cbd/streets.mjs: Council's kerbside markings): lane and centre lines that
+// stop short of junctions, stop lines where OSM maps signals, crossings as zebras or, at signals, two parallel
+// lines, yellow no-stopping and zone lines along the kerb, parallel parking bays, and traffic: cars and buses
+// keeping left, queued back from the stop lines, and cars parked in the bays. All decorative; the model never
+// sees them. Parked traffic stays put in a flood, so the water rising round the cars shows its depth.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
 import { city } from "./city.js";
 
-let group = null, paint = null, paintOn = true;
-// Lane lines and crossings show only with the map colours; the aerial photo has the real ones.
-export function setStreetPaint(on) { paintOn = on; if (paint) paint.visible = on; }
+let group = null, paint = [], paintOn = true;
+// Painted markings show only with the map colours; the aerial photo has the real ones.
+export function setStreetPaint(on) { paintOn = on; for (const m of paint) m.visible = on; }
 const LINE = 0.15, DASH = 3, GAP = 6;            // m: Australian urban lane lines, 3 m dashes and 6 m gaps
-const END = 9;                                   // m: no markings or traffic this close to a way's ends (junctions)
+const BAR = 0.3;                                 // m: stop lines and the lines of a crossing at signals
+const KERB_LINE = 0.12;                          // m: yellow kerbside lines
+const BAY = 6;                                   // m: parallel parking bay length
+const END = 9;                                   // m: with no stop line, a queue starts this far from the way's end
 
 // Points along a polyline (flat x, y list, local metres) every `step` m from `from` to `len - to`, with the
 // unit direction there: f(x, y, dx, dy, s).
@@ -30,7 +35,8 @@ function walk(p, step, f, from = 0, to = 0) {
 }
 
 export function buildStreets(scene) {
-  if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; paint = null; }
+  if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
+  paint = [];
   const F = city.data?.features;
   if (S.scene !== "cbd" || !F?.roads) return;
   group = new THREE.Group();
@@ -60,43 +66,100 @@ export function buildStreets(scene) {
   const r = rng(90210);
 
   // ---------- paint: quads lying on the ground ----------
-  const pos = [];
-  const quad = (x, z, dx, dz, len, wid) => {            // centred at (x, z), long axis (dx, dz)
+  const pos = [], ypos = [];
+  const quad = (x, z, dx, dz, len, wid, out = pos) => {    // centred at (x, z), long axis (dx, dz)
     const nx = -dz * wid / 2, nz = dx * wid / 2, ax = dx * len / 2, az = dz * len / 2;
     const c = [[x - ax - nx, z - az - nz], [x + ax - nx, z + az - nz], [x + ax + nx, z + az + nz], [x - ax + nx, z - az + nz]];
     const y = c.map(([px, pz]) => groundAt(px, pz) + 0.05);
-    pos.push(c[0][0], y[0], c[0][1], c[2][0], y[2], c[2][1], c[1][0], y[1], c[1][1], c[0][0], y[0], c[0][1], c[3][0], y[3], c[3][1], c[2][0], y[2], c[2][1]);
+    out.push(c[0][0], y[0], c[0][1], c[2][0], y[2], c[2][1], c[1][0], y[1], c[1][1], c[0][0], y[0], c[0][1], c[3][0], y[3], c[3][1], c[2][0], y[2], c[2][1]);
   };
-  // Lanes sit in the travel width (rd.t), centred between the kerbs (rd.k); see tools/cbd/roads.mjs.
+  // A line across the road from offset a to b (along the normal), as 1 m pieces kept to the carriageway.
+  const across = (x, z, dx, dz, a, b, wid) => {
+    for (let t = a; t < b - 0.05; t += 1) {
+      const e = Math.min(b, t + 1), m = (t + e) / 2, px = x - dz * m, pz = z + dx * m;
+      if (onRoad(px, pz)) quad(px, pz, -dz, dx, e - t, wid);
+    }
+  };
+  // Lanes sit in the travel width (rd.t), centred between the kerbs (rd.k); see tools/cbd/roads.mjs. Traffic keeps
+  // left: with x east and z south, the normal (−dy, dx) points to the right of the way's direction, so the lanes at
+  // negative offsets run with the way and the rest (two-way roads) against it; `f` lanes run with it.
   const widthOf = rd => rd.t ?? rd.w + Math.max(0, rd.l - 2) * 3;
+  const fwdOf = rd => rd.o ? rd.l : rd.f ?? rd.l / 2;
+  const inCut = (rd, s, pad = 0) => { if (rd.j) for (let k = 0; k < rd.j.length; k += 2) if (Math.abs(s - rd.j[k]) < rd.j[k + 1] + pad) return true; return false; };
+  // Crossing points, bucketed, so stop lines step back from them and traffic keeps off them.
+  const XB = new Map(), xkey = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
+  for (const c of F.crossings) if (c.length === 6) { const k = xkey(c[0] - ox, c[1] - oz); if (!XB.has(k)) XB.set(k, []); XB.get(k).push(c); }
+  const crossingNear = (x, z, rad) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || [])
+      if ((c[0] - ox - x) ** 2 + (c[1] - oz - z) ** 2 < rad * rad) return c;
+    return null;
+  };
+  // Whether a point lies on a crossing's band (within 2.6 m of it along the road, inside its kerbs): lane lines stop there.
+  const onCrossing = (x, z) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || []) {
+      const ex = x - (c[0] - ox), ez = z - (c[1] - oz);
+      if (Math.abs(ex * c[2] + ez * c[3]) < 2.6 && Math.abs(-ex * c[3] + ez * c[2]) < c[4] / 2) return true;
+    }
+    return false;
+  };
+  // The point and unit direction at arc length s along a way, as world x, z.
+  const at = (p, s) => { let r = null; walk(p, 1e9, (x, y, dx, dy) => { r = [x - ox, y - oz, dx, dy]; }, s, 0); return r; };
   for (const rd of F.roads) {
     if (rd.c === "service" || rd.l < 2 && !rd.o) continue;
-    const wc = widthOf(rd), lw = wc / rd.l;
+    const wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     for (let k = 1; k < rd.l; k++) {
-      const off = -wc / 2 + k * lw, centre = !rd.o && k === rd.l / 2;
-      walk(rd.p, centre ? 2 : DASH + GAP, (x, y, dx, dy) => {
-        const wx = x - ox - dy * off, wz = y - oz + dx * off;
-        if (!onRoad(wx, wz)) return;
+      const off = -wc / 2 + k * lw, centre = !rd.o && k === f;
+      walk(rd.p, centre ? 2 : DASH + GAP, (x, y, dx, dy, s) => {
+        if (inCut(rd, s) || inCut(rd, s + (centre ? 2 : DASH))) return;
+        const wx = x - ox - dy * off, wz = y - oz + dx * off, L = centre ? 2 : DASH;
+        if (!onRoad(wx, wz) || onCrossing(wx, wz) || onCrossing(wx + dx * L, wz + dy * L)) return;
         if (centre) for (const d of [-0.18, 0.18]) quad(wx - dy * d, wz + dx * d, dx, dy, 2.05, LINE);   // double centre line
         else quad(wx + dx * DASH / 2, wz + dy * DASH / 2, dx, dy, DASH, LINE);
-      }, END, END);
+      });
+    }
+    // Stop lines across the lanes a signal faces, 2.5 m back from a crossing there.
+    if (rd.sl) for (let k = 0; k < rd.sl.length; k += 2) {
+      const q = at(rd.p, rd.sl[k]); if (!q) continue;
+      let [x, z, dx, dz] = q;
+      const dir = rd.sl[k + 1], [a, b] = rd.o ? [-wc / 2, wc / 2] : dir > 0 ? [-wc / 2, -wc / 2 + f * lw] : [-wc / 2 + f * lw, wc / 2];
+      const c = crossingNear(x, z, 3.5);
+      if (c) { const t = (c[0] - ox - x) * dx * dir + (c[1] - oz - z) * dz * dir; x += dx * dir * (t - 2.5); z += dz * dir * (t - 2.5); }
+      across(x, z, dx, dz, a, b, BAR);
     }
   }
-  // Zebra crossings: bars 0.6 m wide every 1.2 m across the road, 3 m long along it.
-  for (const p of F.crossings) walk(p, 1.2, (x, y, dx, dy) => {
-    const wx = x - ox, wz = y - oz;
-    if (onRoad(wx, wz)) quad(wx, wz, -dy, dx, 3, 0.6);
-  });
-  if (pos.length) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.computeVertexNormals();
-    const m = new THREE.MeshStandardNodeMaterial({ color: 0xe9e6dc, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    paint = new THREE.Mesh(g, m);
-    paint.receiveShadow = true;
-    paint.visible = paintOn;
-    group.add(paint);
+  // Crossings: zebra bars 0.6 m wide every 1.2 m, 3 m long along the road; at signals two lines 3 m apart.
+  for (const c of F.crossings) {
+    if (c.length !== 6) continue;
+    const [lx, ly, dx, dz, k, kind] = c, x = lx - ox, z = ly - oz, h = k / 2 - 0.5;
+    if (kind === 1) { for (let t = -h + 0.3; t <= h - 0.3; t += 1.2) { const px = x - dz * t, pz = z + dx * t; if (onRoad(px, pz)) quad(px, pz, dx, dz, 3, 0.6); } }
+    else for (const d of [-1.5, 1.5]) across(x + dx * d, z + dz * d, dx, dz, -h, h, BAR);
   }
+  // Council's kerbside markings: yellow lines 0.3 m off the kerb; parallel parking bays as T marks every 6 m,
+  // the bar 2.2 m out. Polylines run with the road to their right (normal (−dy, dx)).
+  const K = city.data?.kerbmarks, bays = [];
+  if (K) {
+    for (const p of K.y) walk(p, 1, (x, y, dx, dy) => quad(x - ox + dx * 0.5, y - oz + dy * 0.5, dx, dy, 1.02, KERB_LINE, ypos));
+    for (const p of K.bays) {
+      const len = walk(p, BAY, (x, y, dx, dy) => {
+        const wx = x - ox, wz = y - oz, nx = -dy, nz = dx;
+        quad(wx + nx * 1.85, wz + nz * 1.85, nx, nz, 0.7, LINE);
+        quad(wx + nx * 2.2, wz + nz * 2.2, dx, dy, 0.9, LINE);
+      });
+      if (len > BAY) walk(p, BAY, (x, y, dx, dy) => bays.push([x - ox - dy * 1.1, y - oz + dx * 1.1, dx, dy]), BAY / 2, BAY / 2);
+    }
+  }
+  const paintMesh = (list, color) => {
+    if (!list.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(list, 3));
+    g.computeVertexNormals();
+    const m = new THREE.MeshStandardNodeMaterial({ color, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.receiveShadow = true; mesh.visible = paintOn;
+    paint.push(mesh); group.add(mesh);
+  };
+  paintMesh(pos, 0xe9e6dc);
+  paintMesh(ypos, 0xe0b52c);
 
   // ---------- traffic: cars and buses in the lanes ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#e9e9e4", "#c9ccce", "#a7abae", "#8d9194", "#2b2e31", "#1f2226", "#a32a2a", "#2d4f86", "#3f5f4a", "#e8e2d2"].map(c => new THREE.Color(c));
@@ -115,25 +178,32 @@ export function buildStreets(scene) {
     cars.push([x, z, h, kind, col]);
     return true;
   };
+  // Parked in Council's parallel parking bays, about half of them taken, facing the way the kerb lane runs.
+  for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS));
   for (const rd of F.roads) {
-    const busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l;
+    const busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
+    const len = walk(rd.p, 1e9, () => {});
+    const ok = s => s > 3 && s < len - 3 && !inCut(rd, s, 2.5);
     for (let k = 0; k < rd.l; k++) {
-      const off = -wc / 2 + (k + 0.5) * lw, back = !rd.o && k < rd.l / 2;   // two-way: half the lanes run the other way
-      const len = walk(rd.p, 1e9, () => {});
-      // A queue back from the corner it drives toward, then scattered cars.
+      const off = -wc / 2 + (k + 0.5) * lw, back = !rd.o && k >= f;   // two-way: the lanes right of the way run against it
+      const dir = back ? -1 : 1, head = (dx, dy) => Math.atan2(dx * dir, dy * dir);
+      const put = (s, kind) => walk(rd.p, 1e9, (x, y, dx, dy) => {
+        const wx = x - ox - dy * off, wz = y - oz + dx * off;
+        if (!crossingNear(wx, wz, 4.5)) place(wx, wz, head(dx, dy), kind, kind === 2 ? null : pickFrom(r, CARS));
+      }, s, 0);
+      // A queue back from a stop line this lane faces, else from the end of the way it drives toward.
+      const stops = []; if (rd.sl) for (let q = 0; q < rd.sl.length; q += 2) if (rd.sl[q + 1] === dir) stops.push(rd.sl[q]);
+      const from = stops.length ? stops[Math.floor(r() * stops.length)] - dir * 3.5 : back ? END : len - END;
       const queue = r() < busy * 1.4 ? Math.floor(r() * 6 * busy + 1) : 0;
       for (let q = 0; q < queue; q++) {
-        const s = back ? END + 1 + q * 7 : len - END - 1 - q * 7;
-        if (s < END || s > len - END) break;
-        walk(rd.p, 1e9, (x, y, dx, dy) => {
-          const wx = x - ox - dy * off, wz = y - oz + dx * off;
-          place(wx, wz, Math.atan2(back ? -dx : dx, back ? -dy : dy), r() < 0.15 ? 1 : 0, pickFrom(r, CARS));
-        }, s, 0);
+        const s = from - dir * q * 6.5;
+        if (!ok(s)) break;
+        put(s, r() < 0.15 ? 1 : 0);
       }
-      walk(rd.p, () => 14 + r() * 50 / busy, (x, y, dx, dy) => {
-        if (r() > busy * 1.6) return;
-        const wx = x - ox - dy * off, wz = y - oz + dx * off, bus = (rd.c === "busway" || rd.c === "primary") && r() < 0.12;
-        place(wx, wz, Math.atan2(back ? -dx : dx, back ? -dy : dy), bus ? 2 : r() < 0.15 ? 1 : 0, bus ? null : pickFrom(r, CARS));
+      walk(rd.p, () => 14 + r() * 50 / busy, (x, y, dx, dy, s) => {
+        if (r() > busy * 1.6 || !ok(s)) return;
+        const bus = (rd.c === "busway" || rd.c === "primary") && r() < 0.12;
+        put(s, bus ? 2 : r() < 0.15 ? 1 : 0);
       }, END + r() * 10, END);
     }
   }

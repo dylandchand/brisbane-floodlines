@@ -18,6 +18,14 @@
 //     (CBD footpaths run to the building line); plus pedestrian streets and areas (malls, plazas), and
 //     footways, cycleways and paths at 2.5 m (sidewalks mapped as their own ways at 3 m);
 //   - none of it on the river or on railway corridors (railway=rail or light_rail, 7 m wide).
+//
+//   public/data/cbd/kerbmarks.json  Council's kerbside markings (Parking_Line_locations, fetch.mjs parking; CC BY
+//     4.0, © Brisbane City Council) laid on this kerb: `y` yellow lines (no stopping, loading, bus, taxi and other
+//     zones) 0.3 m inside it, `bays` stretches of parallel parking (Council maps these as one line along the kerb;
+//     the paint is T marks every bay), on the kerb line, each polyline turned so the road lies to its right
+//     (x east, y south). Council's kerbs are surveyed and these OSM-width kerbs are not, so lines are resampled
+//     every 2 m and each point moved along the distance field's gradient; points more than 4 m from this kerb
+//     (or that won't settle) are dropped, splitting the line. Motorcycle, angle and accessible bays are left out.
 import fs from "fs";
 import sharp from "sharp";
 import { AREA } from "./area.mjs";
@@ -145,6 +153,60 @@ const dG = sdf(grown), dK = new Float32Array(N);
 for (let p = 0; p < N; p++) dK[p] = Math.max(Math.min(U[p], dG[p] + R + 0.35), -dWet[p]);
 blur(dK, 1);
 const closed = new Uint8Array(N); for (let p = 0; p < N; p++) closed[p] = dK[p] < 0 ? 1 : 0;
+
+// ---- Council's kerbside markings, laid on this kerb ----
+const KM = new URL("parking-lines.geojson", RAW);
+if (fs.existsSync(KM)) {
+  const dAt = (x, y) => {
+    const fx = Math.max(0, Math.min(W - 1.001, x / P - 0.5)), fy = Math.max(0, Math.min(H - 1.001, y / P - 0.5));
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, p = j * W + i;
+    return (dK[p] * (1 - u) + dK[p + 1] * u) * (1 - v) + (dK[p + W] * (1 - u) + dK[p + W + 1] * u) * v;
+  };
+  const snap = (x, y, to) => {
+    if (Math.abs(dAt(x, y) - to) > 4) return null;
+    for (let it = 0; it < 4; it++) {
+      const gx = dAt(x + 0.5, y) - dAt(x - 0.5, y), gy = dAt(x, y + 0.5) - dAt(x, y - 0.5), g = Math.hypot(gx, gy);
+      if (g < 0.2) return null;
+      const d = dAt(x, y) - to; x -= gx / g * d; y -= gy / g * d;
+    }
+    return Math.abs(dAt(x, y) - to) < 0.15 && x >= 0 && y >= 0 && x <= AREA.W && y <= AREA.H ? [x, y] : null;
+  };
+  const dp = (pts, tol) => {                                   // Douglas–Peucker on [[x, y], ...]
+    if (pts.length < 3) return pts;
+    const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1], L = Math.hypot(bx - ax, by - ay) || 1e-9;
+    let worst = 0, at = 0;
+    for (let k = 1; k < pts.length - 1; k++) { const e = Math.abs((bx - ax) * (ay - pts[k][1]) - (ax - pts[k][0]) * (by - ay)) / L; if (e > worst) { worst = e; at = k; } }
+    return worst <= tol ? [pts[0], pts[pts.length - 1]] : [...dp(pts.slice(0, at + 1), tol).slice(0, -1), ...dp(pts.slice(at), tol)];
+  };
+  const marks = { y: [], bays: [] }; let gone = 0, all = 0;
+  for (const f of JSON.parse(fs.readFileSync(KM)).features) {
+    const pr = f.properties, kind = pr.MARKINGCOLOUR === "Yellow" ? "y" : /Parallel Parking Bays - Corner/.test(pr.PAVEMENTMARKINGSUBTYPE) ? "bays" : null;
+    if (!kind || pr.ASSETLIFECYCLE !== "In Service" || !f.geometry) continue;
+    const to = kind === "y" ? -0.3 : 0;
+    for (const L of f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.coordinates) {
+      const pts = L.map(([e, n]) => [e - AREA.E0, AREA.N0 + AREA.H - n]), dense = [];
+      for (let k = 1; k < pts.length; k++) {
+        const [ax, ay] = pts[k - 1], [bx, by] = pts[k], m = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
+        for (let t = k === 1 ? 0 : 1; t <= m; t++) dense.push([ax + (bx - ax) * t / m, ay + (by - ay) * t / m]);
+      }
+      let run = [];
+      const flush = () => {
+        if (run.length >= 2) {
+          const mid = Math.floor(run.length / 2), a = run[Math.max(0, mid - 1)], b = run[Math.min(run.length - 1, mid + 1)];
+          const dx = b[0] - a[0], dy = b[1] - a[1], g = Math.hypot(dx, dy) || 1, [mx, my] = run[mid];
+          if (dAt(mx - dy / g * 0.5, my + dx / g * 0.5) > dAt(mx, my)) run.reverse();   // road to the right: (−dy, dx)
+          marks[kind].push(dp(run, 0.08).flat().map(v => Math.round(v * 10) / 10));
+        }
+        run = [];
+      };
+      for (const [x, y] of dense) { all++; const q = snap(x, y, to); if (q) run.push(q); else { gone++; flush(); } }
+      flush();
+    }
+  }
+  const len = list => list.reduce((s, p) => { for (let k = 2; k < p.length; k += 2) s += Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]); return s; }, 0);
+  fs.writeFileSync(new URL("kerbmarks.json", OUT), JSON.stringify({ source: "Brisbane City Council, Parking — Line locations, CC BY 4.0", ...marks }));
+  console.log(`kerbmarks.json: ${(len(marks.y) / 1000).toFixed(1)} km yellow, ${(len(marks.bays) / 1000).toFixed(1)} km of parallel parking; ${(100 * gone / all).toFixed(0)}% of points too far from this kerb; ${(fs.statSync(new URL("kerbmarks.json", OUT)).size / 1024).toFixed(0)} KB`);
+}
 
 // Footpath edge: within 3 m of the kerb, or between kerb and a building less than 11 m away (CBD footpaths run
 // to the building line), or on a mapped path or mall; never on the carriageway, river or railway.
