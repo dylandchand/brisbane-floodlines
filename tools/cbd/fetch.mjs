@@ -12,6 +12,7 @@
 //   heritage Brisbane City Council City Plan heritage and character overlays (State and local heritage places,
 //            commercial character and pre-1911 buildings): lot polygons, for building facades only
 //   wikidata the year each building OSM links to Wikidata was built (inception or opening), for facades only
+//   wikifacts what Wikidata says of those buildings (floors, material, style, architect, height, image), facades only
 //   gauge    river level records at the City for the three floods: Feb 2022 and Jan 2011 from Seqwater's
 //            gauge 143838A "Brisbane R at Brisbane City" (Bureau of Meteorology Water Data Online, m AHD); Jan 1974
 //            from the Port Office tide gauge 046006B (Maritime Safety Queensland, hourly, m above LAT)
@@ -189,6 +190,46 @@ if (part("wikidata")) {
   }
   fs.writeFileSync(new URL("wikidata.json", OUT), JSON.stringify(years));
   console.log(`wikidata.json: ${Object.keys(years).length} of ${list.length} items with a year`);
+}
+
+// What Wikidata says of each building OSM links to it, for its facade only (build.mjs `facts`): floors above
+// ground (P1101), what it is made of (P186), architectural style (P149), architect (P84), height (P2048), and the
+// Commons image (P18), with the English labels of the items they name, into wikidata-facts.json. Needs osm.xml. CC0.
+if (part("wikifacts")) {
+  const { readOsm } = await import("./osm.mjs");
+  const osm = readOsm(new URL("osm.xml", OUT)), ids = new Set();
+  for (const w of [...osm.ways.values(), ...osm.rels]) if ((w.tags.building || w.tags["building:part"]) && /^Q\d+$/.test(w.tags.wikidata || "")) ids.add(w.tags.wikidata);
+  const get50 = async (list, props) => {
+    const out = {};
+    for (let k = 0; k < list.length; k += 50) {
+      const q = new URLSearchParams({ action: "wbgetentities", ids: list.slice(k, k + 50).join("|"), props, languages: "en", format: "json" });
+      const res = await fetch(`https://www.wikidata.org/w/api.php?${q}`, { headers: HEAD });
+      if (!res.ok) throw new Error(`${res.status} from Wikidata`);
+      Object.assign(out, (await res.json()).entities || {});
+    }
+    return out;
+  };
+  const ents = await get50([...ids], "claims|labels"), facts = {}, refs = new Set();
+  const vals = (e, p) => (e.claims?.[p] || []).filter(c => c.rank !== "deprecated").map(c => c.mainsnak?.datavalue?.value).filter(v => v != null);
+  for (const [id, e] of Object.entries(ents)) {
+    const f = { label: e.labels?.en?.value };
+    const floors = vals(e, "P1101").map(v => +v.amount).filter(v => v > 0);
+    if (floors.length) f.floors = Math.max(...floors);
+    const h = vals(e, "P2048").filter(v => /Q11573$/.test(v.unit)).map(v => +v.amount);   // in metres
+    if (h.length) f.height = Math.max(...h);
+    for (const [p, k] of [["P186", "material"], ["P149", "style"], ["P84", "architect"]]) {
+      const q = vals(e, p).map(v => v.id).filter(Boolean);
+      if (q.length) { f[k] = q; q.forEach(x => refs.add(x)); }
+    }
+    const img = vals(e, "P18");
+    if (img.length) f.image = img[0];
+    facts[id] = f;
+  }
+  const labels = await get50([...refs], "labels");
+  for (const f of Object.values(facts)) for (const k of ["material", "style", "architect"]) if (f[k]) f[k] = f[k].map(q => labels[q]?.labels?.en?.value || q);
+  fs.writeFileSync(new URL("wikidata-facts.json", OUT), JSON.stringify(facts, null, 1));
+  const n = k => Object.values(facts).filter(f => f[k]).length;
+  console.log(`wikidata-facts.json: ${Object.keys(facts).length} items; floors ${n("floors")}, material ${n("material")}, style ${n("style")}, architect ${n("architect")}, height ${n("height")}, image ${n("image")}`);
 }
 
 // River level records at the City gauge (see gauge.mjs for how they are turned into m AHD).

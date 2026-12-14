@@ -11,7 +11,8 @@ wherever the data is shown or shared.
 | Brisbane City Council: Flood Awareness, Historic, Brisbane River (and Creek) Floods, Feb 2022, Jan 2011, Jan 1974 | Flood-extent bits in `grid.bin` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Brisbane City Council: Stormwater, Pipe, Gully, Manhole, Junction and End Structure, Existing | The stormwater network in `drains.json` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Brisbane City Council: City Plan 2014 overlays: Heritage (State heritage area, Local heritage area), Commercial character building, Pre-1911 building | Which outlines in `buildings.json` are drawn as heritage buildings (`her`); facades only, the model doesn't read it | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Wikidata | Construction or opening years (`yr`) of buildings OpenStreetMap links to Wikidata; facades only | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Wikidata | Construction or opening years (`yr`), floors above ground (`lv` where OpenStreetMap has none) and materials (`mat`) of buildings OpenStreetMap links to Wikidata; facades only | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| State of Queensland: Queensland LiDAR Data, Brisbane 2019 Project (classified point cloud) | Building heights in `buildings.json` (`h`, tiers), and its facade glass share (`gs`) and storey heights (`st`) from the returns off walls (`tools/cbd/walls.mjs`); facades only | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Brisbane City Council: Parking, Line locations | Kerbside markings in `kerbmarks.json` (by `tools/cbd/streets.mjs`), laid along the OpenStreetMap-derived kerbs | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Brisbane City Council: Parking, Sign locations | Parking sign posts in `footpath.json` (`psigns`, by `tools/cbd/footpath.mjs`), moved onto the OpenStreetMap-derived footpaths | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -19,7 +20,7 @@ wherever the data is shown or shared.
 available under the Open Database License (ODbL) 1.0; the build script in `tools/cbd/` is the means of
 reproducing them from the sources.
 
-The photo files and what is read from them (`survey.json`, `surface.webp`) are under CC BY-NC 4.0, not CC BY: the State applies it to its imagery services while it
+The photo files and what is read from them (`survey.json`, `surface.webp`, and the wall colours `wc` that `tools/cbd/walls.mjs` reads into `buildings.json`) are under CC BY-NC 4.0, not CC BY: the State applies it to its imagery services while it
 reviews their licensing. They may not be used commercially.
 
 Made up, not measured: the river bed below the water line (LiDAR doesn't see through water), and the

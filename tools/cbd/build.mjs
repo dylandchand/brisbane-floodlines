@@ -257,6 +257,9 @@ const USE = { apartments: "res", residential: "res", house: "res", detached: "re
   hotel: "hotel", commercial: "off", office: "off", retail: "ret", supermarket: "ret", kiosk: "ret",
   church: "civ", cathedral: "civ", chapel: "civ", government: "civ", public: "civ", civic: "civ", museum: "civ", train_station: "civ", transportation: "civ",
   university: "edu", college: "edu", school: "edu", parking: "park", garage: "svc", garages: "svc", service: "svc", industrial: "svc", warehouse: "svc", shed: "svc" };
+// OSM's building:material, as the facade reads it (others, such as "mud" on the Skytower, are left out).
+const MATERIAL = { glass: "glass", brick: "brick", concrete: "concrete", stone: "stone", sandstone: "sandstone", granite: "stone",
+  metal: "metal", steel: "metal", aluminium: "metal", plaster: "render", render: "render", stucco: "render", wood: "timber", timber: "timber" };
 const CIVIC = ["courthouse", "library", "townhall", "arts_centre", "theatre", "conference_centre", "police", "community_centre", "place_of_worship"];
 function facts(t) {
   const use = ["hotel", "hostel", "motel"].includes(t.tourism) ? "hotel" : t.tourism === "apartment" ? "res"
@@ -265,7 +268,8 @@ function facts(t) {
   const lv = num(t["building:levels"]), o = {};
   if (use) o.use = use;
   if (lv > 0) o.lv = lv;
-  if (t["building:material"]) o.mat = t["building:material"];
+  const mat = MATERIAL[t["building:material"]];
+  if (mat) o.mat = mat;
   if (t["building:colour"]) o.col = t["building:colour"];
   if ((t.heritage && t.heritage !== "no") || t.historic === "yes" || t.historic === "building") o.osmHer = 1;
   if (t.wikipedia || t.wikidata) o.wiki = t.wikidata || 1;
@@ -283,7 +287,7 @@ for (const a of areas(osm, t => (t.building && t.building !== "no") || (t["build
   const known = KNOWN[a.id];
   const { h, min, src } = known ? { h: known.h, min: 0, src: known.estimate ? "estimate" : "known" } : heightOf(a.tags);
   const rec = { id: a.id, h: r1(h), mh: r1(min), base: r1(baseOf(rings)), src, name: known?.name || a.tags.name || "", part: isPart,
-    kind: a.tags.building || a.tags["building:part"], rings: rings.map(r => r.map(r1)), outerN: outer.length, ...facts(a.tags) };
+    osm: a.id, kind: a.tags.building || a.tags["building:part"], rings: rings.map(r => r.map(r1)), outerN: outer.length, ...facts(a.tags) };
   (isPart ? parts : outlines).push(rec);
   if (!isPart && blocked(a.tags)) fillRings(rings, W1, H1, 1, addTo(bldCov));
 }
@@ -424,6 +428,89 @@ function facades() {
   log(`facades: ${nShop} outlines with shops mapped inside, ${nDoor} doors facing a street; uses ${Object.entries(all.reduce((m, b) => (b.part || (m[b.use || "?"] = (m[b.use || "?"] || 0) + 1), m), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
 }
 
+// ---- Facade facts: what this building itself looks like, where anyone knows (city.js `styleFor`) ----
+// Per outline (a tower tier takes its outline's): `wc` wall colour "#rrggbb"; `mat` material (glass, concrete,
+// sandstone, stone, brick, render, metal, timber); `gs` glass share of the upper walls, 0–1; `win` window rhythm
+// [bay m, window width as a share of the bay, window height as a share of the storey]; `st` storey height, m; `lv`
+// storeys; `bal` balcony depth, m (0: none). Left out where nothing is known, and city.js then draws the building by
+// its type as before. From, in order of trust:
+//   SEEN  read by eye off a Wikimedia Commons photo of the building (the file Wikidata links, P18), as reference
+//         only: no photo is used as a texture. Keyed by Wikidata item.
+//   data-raw/cbd/facade-measured.json  measured by walls.mjs: glass share and storey height from the 2019 LiDAR's
+//         returns off the walls, wall colour off the 2022 aerial photo where a tower's sunlit wall shows.
+//   OSM   building:material, building:colour (kept as `col`, mixed half way into the palette), building:levels.
+//   Wikidata (data-raw/cbd/wikidata-facts.json, fetch.mjs wikifacts; CC0): floors above ground (P1101) where OSM
+//         has no levels, and material (P186).
+// Council's heritage citations would say more of the old buildings, but they are licensed for non-commercial use
+// only, so they aren't used.
+const SEEN = {
+  // Curtain walls
+  Q4652700: { gs: 0.95, wc: "#8a7556", mat: "glass", win: [1.5, 0.95, 0.88] },   // AMP Place: bronze mirror glass
+  Q7974089: { gs: 0.9, wc: "#3f6e8a", mat: "glass", win: [1.5, 0.96, 0.8] },     // Waterfront Place: blue-green glass, banded
+  Q7603395: { gs: 0.92, wc: "#2e4a68", mat: "glass" },                           // State Law Building: dark blue glass
+  Q112206622: { gs: 0.95, wc: "#3d6c75", mat: "glass" },                         // Brisbane Club Tower: green-blue glass
+  Q4596031: { gs: 0.9, wc: "#8b7b64", mat: "glass", win: [1.5, 0.85, 0.88] },    // 1 William Street: bronze glass, fins
+  Q4631224: { gs: 0.85, wc: "#41709c", mat: "glass" },                           // Brisbane Skytower: blue glass
+  Q4968615: { gs: 0.7, wc: "#3a3c40", mat: "glass", win: [1.5, 0.96, 0.62] },    // Brisbane Square: charcoal glass in bands
+  Q4632527: { gs: 0.65, wc: "#4b4e53", win: [1.5, 0.92, 0.72] },                 // 275 George Street: grey piers, glass between
+  Q2050653: { gs: 0.8, wc: "#86a99b", mat: "glass" },                            // State Library: green glass and fins
+  // Solid walls with windows
+  Q7338447: { gs: 0.45, wc: "#e9e7e1", mat: "concrete", win: [1.5, 0.96, 0.45], bal: 0 },   // Riverside Centre: white, dark ribbon windows
+  Q5061672: { gs: 0.5, wc: "#d9dcde", mat: "metal", win: [1.5, 0.96, 0.48], bal: 0 },       // Central Plaza 1: silver bands, dark ribbons
+  Q111407783: { gs: 0.35, wc: "#e4e2dc", mat: "concrete", win: [1.5, 0.55, 0.52], bal: 0 },  // Sofitel: white, small punched windows
+  Q4547314: { gs: 0.4, wc: "#e2e0da", mat: "concrete", win: [1.5, 0.62, 0.6], bal: 0 },     // 111 George Street: white grid
+  Q4968590: { gs: 0.6, wc: "#e6e6e3" },                                                     // Magistrates Court: white, glass
+  Q7270943: { gs: 0.5, wc: "#d8d9d6" },                                                     // Gallery of Modern Art
+  Q7270976: { gs: 0.05, wc: "#e5e0d5", mat: "concrete", bal: 0 },                           // QPAC: off-white concrete, few windows
+  Q7270900: { gs: 0.15, wc: "#d9d2c3", mat: "concrete", bal: 0 },                           // Queensland Art Gallery
+  Q1537684: { gs: 0.25, wc: "#dcd8cf", mat: "concrete" },                                   // Queensland Museum
+  // Old buildings: stone and render
+  Q4968552: { wc: "#d6b88b", mat: "sandstone" },   // City Hall
+  Q7836792: { wc: "#e0d6c0", mat: "sandstone" },   // Treasury Building
+  Q7836793: { wc: "#ddcfb3", mat: "sandstone" },   // Treasury (Lands Administration) Building
+  Q5532113: { wc: "#ccb38b", mat: "sandstone" },   // General Post Office
+  Q1146279: { wc: "#d3bf99", mat: "sandstone" },   // Customs House
+  Q153825: { wc: "#b9967f", mat: "sandstone" },    // Parliament House
+  Q7085088: { wc: "#d7c69f", mat: "sandstone" },   // Old State Library
+  Q5152612: { wc: "#cbb793", mat: "sandstone" },   // Commissariat Store
+  Q19873296: { wc: "#d8c39f", mat: "sandstone" },  // Family Services Building
+  Q19872851: { wc: "#d8c7a5", mat: "sandstone" },  // Department of Primary Industries Building
+  Q6721722: { wc: "#d5b68e", mat: "sandstone" },   // MacArthur Chambers
+  Q19817728: { wc: "#e2dbc5", mat: "render" },     // Anzac Square Building
+};
+// The same, by OSM element, where OSM's Wikidata link sits on another outline.
+const SEEN_OSM = {
+  w140809008: { wc: "#d5b68e", mat: "sandstone" },   // MacArthur Chambers (the link is on Macarthur Central, the arcade)
+};
+const WIKI_MAT = { sandstone: "sandstone", brick: "brick", concrete: "concrete", glass: "glass", granite: "stone", stone: "stone", steel: "metal" };
+const FACT_KEYS = ["wc", "mat", "gs", "win", "st", "lv", "bal"];
+function facadeFacts() {
+  const all = [...outlines, ...parts], read = name => { const p = new URL(name, RAW); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p)) : {}; };
+  const wiki = read("wikidata-facts.json"), measured = read("facade-measured.json");
+  for (const b of all) {
+    const src = b.fsrc = {};
+    for (const k of FACT_KEYS) if (b[k] != null) src[k] = "OSM";
+    const w = typeof b.wiki === "string" ? wiki[b.wiki] : null;
+    if (w?.floors && b.lv == null) { b.lv = w.floors; src.lv = "Wikidata"; }
+    const wm = w?.material?.map(m => WIKI_MAT[m.toLowerCase()]).find(Boolean);
+    if (wm && b.mat == null) { b.mat = wm; src.mat = "Wikidata"; }
+    const m = measured[b.osm] || {};
+    for (const [k, why] of [["gs", "LiDAR wall returns"], ["wc", "aerial photo"]]) if (m[k] != null) { b[k] = m[k]; src[k] = why; }
+    if (m.st != null && b.lv == null) { b.st = m.st; src.st = "LiDAR storey spacing"; }
+    const seen = SEEN_OSM[b.osm] || (typeof b.wiki === "string" ? SEEN[b.wiki] : null);
+    if (seen) for (const [k, v] of Object.entries(seen)) { b[k] = v; src[k] = "Commons photo"; }
+  }
+  const outl = outlines.filter(o => !o.parts || o.partCover < 0.9), count = k => outl.filter(o => o.fsrc[k]).length;
+  log(`facade facts (outlines drawn): ${FACT_KEYS.map(k => `${k} ${count(k)}`).join(", ")} of ${outl.length}; the rest by type`);
+}
+// Every outline and part with what decides each fact (a source, or "rule": its type), into data-raw/cbd/facade-facts.csv.
+function writeFactReport(list) {
+  if (process.env.CBD_OUT) return;
+  const rows = [["index", "osm", "name", "osm_height", ...FACT_KEYS.flatMap(k => [k, `${k}_from`])]];
+  list.forEach((b, i) => rows.push([i, b.osm, JSON.stringify(b.name || ""), b.h, ...FACT_KEYS.flatMap(k => [b[k] == null ? "" : JSON.stringify(b[k]).replace(/,/g, " "), b.fsrc?.[k] || "rule"])]));
+  fs.writeFileSync(new URL("facade-facts.csv", RAW), rows.map(r => r.join(",")).join("\n"));
+}
+
 // ---- Kinds: channel > building > road > park > ground (by share of the cell's 25 pixels) ----
 let counts = { b: 0, r: 0, p: 0 };
 for (let c = 0; c < N; c++) {
@@ -457,6 +544,7 @@ const zcm = new Int16Array(N);
 for (let c = 0; c < N; c++) zcm[c] = Math.round(ground[c] * 100);
 fs.writeFileSync(new URL("grid.bin", OUT), Buffer.concat([Buffer.from(zcm.buffer), Buffer.from(kind), Buffer.from(floods)]));
 
+facadeFacts();
 const keep = [...outlines, ...parts].map(b => {
   const o = { h: b.h, base: b.base, src: b.src, rings: b.rings };
   if (b.outerN > 1) o.n = b.outerN;      // rings[0 .. n-1] are outer rings, the rest holes (default n = 1)
@@ -467,9 +555,13 @@ const keep = [...outlines, ...parts].map(b => {
   else if (b.parts) o.withParts = 1;                 // drawn, with its parts standing on it
   if (b.kind === "roof") o.open = 1;     // a canopy: water passes under
   for (const k of ["use", "lv", "mat", "col", "her", "yr", "shop", "door"]) if (b[k] != null) o[k] = b[k];   // facades (facades() above)
+  for (const k of ["wc", "gs", "win", "st", "bal"]) if (b[k] != null) o[k] = b[k];                       // facade facts (facadeFacts())
   return o;
 });
 fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
+// The OSM element of each, in the same order, for tools that measure buildings (walls.mjs); not shipped.
+if (!process.env.CBD_OUT) fs.writeFileSync(new URL("building-ids.json", RAW), JSON.stringify([...outlines, ...parts].map(b => b.osm)));
+writeFactReport([...outlines, ...parts]);
 
 const trees = osm.trees.map(([lon, lat]) => toLocal(lon, lat).map(r1)).filter(([x, y]) => x > 0 && y > 0 && x < W1 && y < H1);
 log(`roads: ${nJ} junction cuts, ${nStop} stop lines at signals; crossings on roads: ${nCross[2]} at signals, ${nCross[1]} zebra, ${nCross[0]} unmarked (not drawn)`);
