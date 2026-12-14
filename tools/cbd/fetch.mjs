@@ -7,7 +7,8 @@
 //   drains   Brisbane City Council stormwater network: pipes, gullies, manholes, junctions and outlets
 //            (end structures), in the tile's own grid (EPSG:7856), with 50 m to spare around it
 //   parking  Brisbane City Council kerbside pavement markings (Parking_Line_locations: no-stopping lines, loading
-//            zones, bus bays, parking bay corners), in EPSG:7856 with 50 m to spare; drawn only (streets.mjs)
+//            zones, bus bays, parking bay corners), in EPSG:7856 with 50 m to spare; drawn only (streets.mjs); and
+//            the parking signs (Parking_Sign_locations: restriction type, direction), drawn only (footpath.mjs)
 //   heritage Brisbane City Council City Plan heritage and character overlays (State and local heritage places,
 //            commercial character and pre-1911 buildings): lot polygons, for building facades only
 //   wikidata the year each building OSM links to Wikidata was built (inception or opening), for facades only
@@ -122,6 +123,27 @@ if (part("parking")) {
   }
   fs.writeFileSync(new URL("parking-lines.geojson", OUT), JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`parking-lines.geojson: ${features.length} features`);
+}
+// Council's parking signs (points), paged the same way: the restriction, which way along the kerb the sign's
+// arrow points, and whether a plate carries several signs.
+if (part("parking") || part("signs")) {
+  const features = [];
+  for (let offset = 0; ; offset += 2000) {
+    const q = new URLSearchParams({
+      geometry: JSON.stringify({ xmin: AREA.E0 - PAD, ymin: AREA.N0 - PAD, xmax: AREA.E0 + AREA.W + PAD, ymax: AREA.N0 + AREA.H + PAD }),
+      geometryType: "esriGeometryEnvelope", inSR: 7856, outSR: 7856, spatialRel: "esriSpatialRelIntersects",
+      outFields: "ASSETID,STREET,PARKINGRESTRICTIONTYPE,SIGNCATEGORY,ASSETLIFECYCLE,SIGNDIRECTION,SIGNTEMPORARY,RELATEDSIGNS,MULTISIGNSEGMENT,PARKINGRESTRICTIONCODE",
+      orderByFields: "OBJECTID", resultOffset: offset, resultRecordCount: 2000, f: "geojson",
+    });
+    const url = `${FS}/Parking_Sign_locations/FeatureServer/0/query?${q}`, res = await fetch(url, { headers: HEAD });
+    if (!res.ok) throw new Error(`${res.status} for ${url}`);
+    const page = await res.json();
+    if (page.error) throw new Error(`parking signs: ${JSON.stringify(page.error)}`);
+    features.push(...page.features);
+    if (page.features.length < 2000) break;
+  }
+  fs.writeFileSync(new URL("parking-signs.geojson", OUT), JSON.stringify({ type: "FeatureCollection", features }));
+  console.log(`parking-signs.geojson: ${features.length} features`);
 }
 
 // Council's City Plan 2014 heritage and character overlays: lot polygons of State and local heritage places, commercial
