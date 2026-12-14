@@ -26,7 +26,8 @@ export function signalState(g, ph, t) {
 }
 export const signalGreen = (g, ph, t) => signalState(g, ph, t) === 0;
 // Pedestrians: walk for the first 60% of the other phase's green, then a flashing red man to its amber's end.
-function walkState(g, ph, t) {
+// people.js waits for the walking man with it.
+export function walkState(g, ph, t) {
   const c = ((t + offsetOf(g)) % CYCLE + CYCLE) % CYCLE - (1 - ph) * HALF, u = (c + CYCLE) % CYCLE;
   return u < GREEN * 0.6 ? 0 : u < GREEN + AMBER ? 1 : 2;   // 0 walk, 1 flashing don't walk, 2 don't walk
 }
