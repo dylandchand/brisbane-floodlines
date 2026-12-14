@@ -18,6 +18,7 @@ import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
 import { params, quality, camera, MIRROR_SKIP } from "../render/engine.js";
 import { wakeNode } from "./wake.js";
+import { onProbeDraw } from "../render/probe.js";
 import { nightLightAt } from "../world/nightlight.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
@@ -223,6 +224,8 @@ export function updateWater() { uVex.value = W.vex; updateField(); }
 const pickMat = () => mats[walking && (mirrorOn || !mirror) && mode === "real" ? "walk" : mode];
 export function setWaterMode(m) { mode = m; if (mesh) mesh.material = pickMat(); }
 export function setWaterWalk(on) { walking = on; if (mesh) mesh.material = pickMat(); }
+// The glass's reflection probe draws the water without the mirror (its pass is set up for the main camera).
+onProbeDraw(on => { if (mesh && walking) mesh.material = on ? mats.real : pickMat(); });
 
 // Set the mirror's plane to the water near where the walker looks: the median surface of wet cells within
 // 50 m of a point 20 m ahead. Floods here are backwater, level to a few centimetres across a street. With no

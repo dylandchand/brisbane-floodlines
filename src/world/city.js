@@ -12,6 +12,7 @@ import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
+import { probeEnv } from "../render/probe.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
 import { surfaceAt } from "../water/field.js";
 
@@ -262,7 +263,11 @@ function facadeMaterial() {
   const over = p.y.sub(surfaceAt(p).mul(W.vex));
   const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
   const silt = smoothstep(0.3, 0.36, over).mul(smoothstep(0.36, 0.42, over).oneMinus()).mul(side);
-  m.colorNode = mix(col.mul(wet.mul(0.45).oneMinus()), vec3(0.32, 0.27, 0.19), silt.mul(0.35));
+  // Contact shade at the foot of a wall, over its first metre above the pavement (grime, and the light the street
+  // and wall hide from each other). Desktop's ambient occlusion already darkens the corner, so it is light there;
+  // phones have no AO pass and get more.
+  const foot = smoothstep(0, 1, ys).oneMinus().mul(side).mul(quality === "low" ? 0.32 : 0.14);
+  m.colorNode = mix(col.mul(wet.mul(0.45).oneMinus()).mul(foot.oneMinus()), vec3(0.32, 0.27, 0.19), silt.mul(0.35));
   // After dark: offices light whole floors (cleaners, late work), about one floor in eight, most of its windows,
   // plus a scatter of single windows; half the shopfronts. Glass towers mostly cool fluorescent, the rest warm.
   // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow. Signs
@@ -289,6 +294,10 @@ function facadeMaterial() {
     .mul(uNight);
   m.roughnessNode = mix(mix(float(0.82), float(0.18), win), float(0.5), sign);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
+  // At street level, windows reflect the street from the reflection probe (glass fully, other windows half),
+  // the rest the sky as before (render/probe.js).
+  const env = probeEnv(win.mul(mix(float(0.5), float(1), isGlass)).mul(float(1).sub(sign)));
+  if (env) m.envNode = env;
   return m;
 }
 

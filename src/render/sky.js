@@ -4,9 +4,9 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform, positionWorldDirection, color, mix, smoothstep, max, floor, fract, sin, dot, vec3, step } from "three/tsl";
+import { uniform, positionWorldDirection, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
-import { scene, renderer, quality, look, params } from "./engine.js";
+import { scene, renderer, quality, look, params, beforeRender } from "./engine.js";
 import { sunDirection } from "./solar.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
@@ -56,6 +56,7 @@ export function initSky() {
   sun.shadow.normalBias = 0.5;
   sun.shadow.radius = 2;
   scene.add(sun, sun.target);
+  if (TWO) twoMaps();
 
   hemi = new THREE.HemisphereLight(0xcfe3f5, 0x5d5a44, 0.55);
   scene.add(hemi);
@@ -67,8 +68,7 @@ export function initSky() {
 // Fit the sun's shadow camera to the terrain tile so every house and tree casts a crisp shadow.
 export function fitSky(tileSpan, at = new THREE.Vector3()) {
   span = tileSpan; centre.copy(at);
-  const half = span * 0.72;          // covers the tile corners with the sun at 45° azimuth
-  focus = null;
+  focus = null;                      // the tile's map: half-width span × 0.72 covers its corners with the sun at 45° azimuth
   placeSun();
   scene.fog.near = span * 1.6;
   scene.fog.far = span * 6;
@@ -81,33 +81,100 @@ export function fitSky(tileSpan, at = new THREE.Vector3()) {
 // a small offset is enough. The shadow camera stays as far from its centre as for the tile, so towers well
 // outside the square, between it and a low sun, still shade it. Its centre snaps to whole texels in the light's
 // view so shadow edges don't crawl as you walk.
-const FOCUS = 160;
+//
+// Two maps (desktop tier): the sharp square only reaches 160 m, and past it nothing cast a shadow, so the far half
+// of a long street, and tower shadows across the river at a low sun, were flat. So the sun has two maps: the sharp
+// one round the focus (`near`) and the whole tile at 0.74 m a texel (`far`), and each pixel takes the near map
+// inside its square, the far map outside, blending over the square's last 6% (TwoMapShadow). In the map view the
+// near square is centred on the orbit target and sized by the camera's distance (in steps of ×1.25, so zooming
+// doesn't make edges swim), so a close view gets crisp shadows too; from far out it is off and the far map alone is
+// today's single map. The far map's casters barely move (buildings, trees; cars and people are a few texels), so
+// it is redrawn every third frame, and at once when the sun moves; the near map every frame,
+// but only once a frame: three redraws a shadow map for every camera that renders the scene (the water's mirror
+// pass, the glass's reflection probe), which they don't need. Phones keep the single map.
+const FOCUS = 160, TWO = quality !== "low" && !params.has("onemap");   // ?onemap: the single map, for comparison
 let focus = null;
-export function setShadowFocus(x, z) {
-  if (x === null ? !focus : focus && Math.abs(focus.x - x) < 0.01 && Math.abs(focus.z - z) < 0.01) return;
-  focus = x === null ? null : { x, z };
+// x, z: the centre of the sharp square; half: its half-width in metres (default FOCUS); null: the tile's map only.
+export function setShadowFocus(x, z, half = FOCUS) {
+  if (x === null ? !focus : focus && Math.abs(focus.x - x) < 0.01 && Math.abs(focus.z - z) < 0.01 && focus.half === half) return;
+  focus = x === null ? null : { x, z, half };
   placeSun();
 }
+// The map view's sharp square for a camera d metres from its target: about 0.8 d across each way, in steps of
+// ×1.25 from FOCUS; 0 (the tile's map alone) once that passes 0.4 of the tile, or on phones.
+export function mapShadowHalf(d) {
+  if (!TWO) return 0;
+  const half = FOCUS * 1.25 ** Math.max(0, Math.ceil(Math.log(d * 0.8 / FOCUS) / Math.log(1.25)));
+  return half > span * 0.4 ? 0 : half;
+}
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _c = new THREE.Vector3();
-function placeSun() {
-  const half = focus ? FOCUS : span * 0.72, cam = sun.shadow.camera, d = span * 1.4;
-  _c.copy(centre);
-  if (focus) {
-    _c.set(focus.x, centre.y, focus.z);
-    const t = 2 * half / sun.shadow.mapSize.x;
+// One square map of the sun's light: centred at c (snapped to whole texels when snap), half-width half.
+function aim(light, shadow, c, half, snap) {
+  const cam = shadow.camera, d = span * 1.4;
+  _c.copy(c);
+  if (snap) {
+    const t = 2 * half / shadow.mapSize.x;
     _f.copy(lightDir).negate(); _r.crossVectors(_f, THREE.Object3D.DEFAULT_UP).normalize(); _u.crossVectors(_r, _f);
     const a = _c.dot(_r), b = _c.dot(_u);
     _c.addScaledVector(_r, Math.round(a / t) * t - a).addScaledVector(_u, Math.round(b / t) * t - b);
   }
-  sun.position.copy(_c).addScaledVector(lightDir, d);
-  sun.target.position.copy(_c);
-  sun.target.updateMatrixWorld();
-  sun.shadow.normalBias = focus ? 0.04 : 0.5;
+  light.position.copy(_c).addScaledVector(lightDir, d);
+  light.target.position.copy(_c);
+  light.updateMatrixWorld(); light.target.updateMatrixWorld();
+  // The offset along the normal: about half a texel (8 cm texels: 4 cm; the tile's 0.74 m: 0.5 m).
+  shadow.normalBias = Math.max(0.04, Math.min(0.5, 0.55 * 2 * half / shadow.mapSize.x));
   if (cam.right !== half || cam.far !== d + span * 1.6) {
     cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
     cam.near = span * 0.2; cam.far = d + span * 1.6;
     cam.updateProjectionMatrix();
   }
+  shadow.updateMatrices(light);
+}
+const _at = new THREE.Vector3();
+function placeSun() {
+  if (!TWO) {
+    aim(sun, sun.shadow, focus ? _at.set(focus.x, centre.y, focus.z) : centre, focus ? focus.half : span * 0.72, !!focus);
+    return;
+  }
+  aim(sun, sun.shadow, centre, span * 0.72, false);                 // the light itself (its direction) and nothing else
+  aim(maps.far, maps.far.shadow, centre, span * 0.72, false);
+  maps.uNear.value = focus ? 1 : 0;
+  if (focus) aim(maps.near, maps.near.shadow, _at.set(focus.x, centre.y, focus.z), focus.half, true);
+  maps.farDirty = true;
+}
+
+// The sun's two maps and the node that picks between them per pixel.
+class TwoMapShadow extends THREE.ShadowBaseNode {
+  constructor(light, near, far, uNear) {
+    super(light);
+    this.updateBeforeType = "none";            // the maps are marked for redrawing by beforeRender, not here
+    // Made once: each shadow node owns its map, so one per material would draw the map once per material.
+    this.nearS = shadowOf(near, near.shadow); this.farS = shadowOf(far, far.shadow);
+    this.M = uniform(near.shadow.matrix); this.uNear = uNear;
+  }
+  setup() {
+    const { nearS, farS, M, uNear } = this;
+    // Both maps are read and blended. Picking one in an If (as CSMShadowNode does) left the second's shared
+    // set-up (the normal offset, the shadow position) inside the first branch, and it read garbage: no shadows.
+    return Fn(b => {
+      this.setupShadowPosition(b);
+      const q = M.mul(vec4(shadowPositionWorld, 1)), uv = q.xy.div(q.w);
+      const edge = min(min(uv.x, uv.x.oneMinus()), min(uv.y, uv.y.oneMinus()));
+      return mix(farS, nearS, smoothstep(0, 0.06, edge).mul(uNear));
+    })();
+  }
+}
+let maps = null;
+function twoMaps() {
+  const mk = () => { const o = new THREE.Object3D(); o.target = new THREE.Object3D(); o.castShadow = true; o.shadow = sun.shadow.clone(); scene.add(o, o.target); return o; };
+  maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0 };
+  maps.near.shadow.autoUpdate = maps.far.shadow.autoUpdate = false;
+  sun.shadow.shadowNode = new TwoMapShadow(sun, maps.near, maps.far, maps.uNear);
+  // Once a frame, before it is drawn: the near map (when in use), the far map every third frame or when moved.
+  beforeRender.push(() => {
+    if (focus) maps.near.shadow.needsUpdate = true;
+    if (maps.farDirty || ++maps.n % 3 === 0) { maps.far.shadow.needsUpdate = true; maps.farDirty = false; }
+  });
 }
 
 // Environment lighting from the sky itself, so materials pick up its colour. Rebuilt when the mood changes.
