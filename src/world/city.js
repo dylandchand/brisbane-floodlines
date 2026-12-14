@@ -106,7 +106,7 @@ function styleFor(b, r) {
 // share alone scales the window to match it (width and height alike).
 const RHYTHM = { [-1]: [3.2, 0.6, 0.52, 0], 0: [1.6, 0.92, 0.75, 0.68], 1: [3.2, 0.6, 0.52, 0.42], 2: [2.6, 0.4, 0.52, 0.42],
   3: [3, 0.4, 0.56, 0.3], 4: [3, 0.8, 0.82, 0.62], 5: [8, 0.92, 0.54, 0.42] };
-function rhythm(style, o) {
+export function rhythm(style, o) {
   let [bay, ww, wh, gs] = RHYTHM[style];
   if (style === FACADE.plain || style === FACADE.heritage) return { gs: o.gs ?? gs, bay, ww, wh };
   if (o.win) { [bay, ww, wh] = o.win; gs = o.gs ?? ww * wh; }

@@ -16,7 +16,7 @@ import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
 import { W } from "./layout.js";
-import { facadeMaterial, addRoof } from "./city.js";
+import { facadeMaterial, addRoof, rhythm } from "./city.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
 export const LANDMARKS = new Set();
@@ -95,6 +95,9 @@ function kit(ground) {
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
     g.setAttribute("facade", new THREE.BufferAttribute(fa, 3));
     g.setAttribute("facade2", new THREE.BufferAttribute(fb, 4));
+    const rh = rhythm(style, {}), fc = new Float32Array(n * 4);   // city.js's facade3: glass share and window rhythm by style
+    for (let v = 0; v < n; v++) fc.set([rh.gs, rh.bay, rh.ww, rh.wh], v * 4);
+    g.setAttribute("facade3", new THREE.BufferAttribute(fc, 4));
     g.setAttribute("street", new THREE.BufferAttribute(new Float32Array(n).fill(ground + (o.base ?? 0)), 1));
     (o.roof ? roof : rest).push(g);
   };
