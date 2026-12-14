@@ -2,7 +2,7 @@
 // model's per-cell kinds (road, channel, levee, house; park and building on the CBD) from two small textures.
 // Linear filtering gives smooth fields, so roads get rounded corners, kerbs and footpaths without extra
 // geometry. On the CBD, ground that is not park is paved (plazas, footpaths, car parks). Where the 2022 aerial
-// photo could be read (public/data/cbd/surface.png, 1 m, from tools/cbd/survey.mjs), its lawn, ground under
+// photo could be read (public/data/cbd/surface.webp, 1 m, from tools/cbd/survey.mjs), its lawn, ground under
 // trees, asphalt and paving replace the map's guesses, in the same palette. Settings can instead drape the
 // photo itself (photo.webp, 0.5 m; 1 m on the low tier); that is off by default.
 // Streets on the CBD come from streets.webp (tools/cbd/streets.mjs): distance fields to the kerb line and to the

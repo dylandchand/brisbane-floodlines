@@ -9,7 +9,7 @@ import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
 import { setTrafficClock } from "./world/traffic.js";
-import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap } from "./ui/panels.js";
+import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap, prefetchCbd } from "./ui/panels.js";
 import { initInspect, inspect, updateInspect } from "./ui/inspect.js";
 import { initPlaces } from "./ui/places.js";
 import { initWhatIf } from "./ui/whatif.js";
@@ -32,6 +32,7 @@ const view = document.getElementById("view"), perf = document.getElementById("pe
 readShare();         // a shared link: which flood, when and from where
 applyStoredMode();   // simple or full view, before the panel fills in
 startLoading("Starting the 3D view");
+prefetchCbd();       // the CBD's files download while the 3D view starts
 
 try {
   await initEngine(view);

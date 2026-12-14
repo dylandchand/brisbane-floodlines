@@ -61,7 +61,13 @@ export function leadIn(r) {
   return best;
 }
 // The first load is over (or has failed over to something else): drop the loading card, let the camera land.
-function loaded() { finishLoading(); arrivalReady(); }
+// Files the first view doesn't need wait until it is ready, so they don't share the line with the first flood.
+let afterFirst = null;
+function loaded() {
+  finishLoading(); arrivalReady();
+  if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
+  performance.mark("first-flood");
+}
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
 const probeDepth = () => S.h[app.probe.j * S.NX + app.probe.i];
@@ -542,15 +548,23 @@ async function kerbField(buf) {
   return { r, b };
 }
 
-async function fetchCbd() {
-  if (cbdFiles) return cbdFiles;
+// One download, however many ask: main.js starts it before the 3D view (WebGPU can take seconds to start on a
+// phone), and showCbd waits on the same promise.
+let cbdLoad = null;
+const fetchCbd = () => (cbdLoad ||= fetchCbdFiles().catch(e => { cbdLoad = null; throw e; }));
+export function prefetchCbd() { fetchCbd().catch(() => {}); }
+async function fetchCbdFiles() {
   const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
   const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
-  const [meta, grid, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb] = await Promise.all([get("meta.json", "json"), get("grid.bin", "arrayBuffer"), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  // grid.bin is binary, which Cloudflare doesn't compress, so it is sent gzipped (grid.bin.gz, written by the gzip-data
+  // plugin in vite.config.js; 672 → 221 KB). A host that inflates it on the way (Content-Encoding) hands back the plain
+  // bytes, so look for gzip's magic number rather than trusting the name.
+  const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
     get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; })]);
   app.milestones = milestones;
-  return (cbdFiles = { meta, grid, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb });
+  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb });
 }
 
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.
@@ -572,12 +586,20 @@ function loadExtras(meta) {
 export async function showCbd() {
   try {
     if (loading()) stage("Fetching the ground, buildings and drains"); else status("Loading the Brisbane CBD…");
+    const first = loading();
     const d = await fetchCbd();
+    if (first) {
+      // Start the first flood's recording now, so it downloads while the city is being built instead of after
+      // (applyRecord picks up the same promise). Not beside the city's files: on a slow line they would only share it.
+      const l = sharedLink(), y = l?.year || 2022;
+      if (l?.whatif) app.whatif = SCENARIOS.find(s => s.key === l.whatif)?.kind || "";
+      loadRecording(recKey(y)).catch(() => {});
+    }
     if (loading()) { stage("Building the city"); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }   // let the label paint first
     showScene("cbd");
     world.setCityData(d);
     setPlaces(d.places, d.meta);
-    loadExtras(d.meta);
+    if (loading()) afterFirst = () => loadExtras(d.meta); else loadExtras(d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
     // the 2022 flood, or the one a shared link names
     const link = sharedLink(), ev = EVENTS.find(e => e.year === (link?.year || 2022));

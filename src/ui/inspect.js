@@ -142,8 +142,8 @@ function draw() {
       let rg = "";
       if (g) {
         const lo = Math.min(g.lo, f.peak), hi = Math.max(g.hi, f.peak);
-        if (f.peak >= 0.05 && hi - lo >= 0.05) rg = ` <span class="rg">(${lo < 0.05 ? "dry" : lo.toFixed(2)}–${hi.toFixed(2)})</span>`;
-        else if (f.peak < 0.05 && hi >= 0.05) rg = ` <span class="rg">(up to ${m2(hi)})</span>`;
+        if (f.peak >= 0.05 && hi - lo >= 0.05) rg = `<span class="rg"> (${lo < 0.05 ? "dry" : lo.toFixed(2)}–${hi.toFixed(2)})</span>`;
+        else if (f.peak < 0.05 && hi >= 0.05) rg = `<span class="rg"> (up to ${m2(hi)})</span>`;
         if (rg) ranged = true;
       }
       const depth = !model ? "" : !f ? "–" : f.peak >= 0.05 ? `${m2(f.peak)}${rg}, ${depthWords(f.peak)}${f.first ? `<small>water from ${when(f.first)}</small>` : ""}` : `stayed dry${rg}`;

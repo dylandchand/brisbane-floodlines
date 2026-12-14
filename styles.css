@@ -202,7 +202,7 @@ body.touring:not(.story) .labels{display:none}
 .morebtn .i-less,.morebtn[aria-expanded=true] .i-more{display:none}
 .morebtn[aria-expanded=true] .i-less{display:inline}
 .roundbtn svg{width:22px;height:22px}
-.card.roundbtn,.card.compass{background:var(--card)}   /* .icon clears backgrounds; these sit on the map, which can be dark */
+.card.roundbtn,.card.compass,.card.walkbtn{background:var(--card)}   /* .icon clears backgrounds; these sit on the map, which can be dark */
 .roundbtn[aria-pressed=true],.roundbtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
 #soundBtn .on,#wSound .on{display:none}#soundBtn[aria-pressed=true] .on,#wSound[aria-pressed=true] .on{display:inline}#soundBtn[aria-pressed=true] .off,#wSound[aria-pressed=true] .off{display:none}
 /* the time bar while walking: top middle of the map; on phones along the bottom */
@@ -499,14 +499,16 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .attrib{display:none}
   .layers li,.credits li{grid-template-columns:minmax(0,1fr);gap:2px}
   .gauge{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;max-width:none;width:auto;gap:10px;padding:8px 10px 8px 8px}
-  .gauge .btn{padding:6px 10px;font-size:13px;white-space:nowrap;margin-left:auto}
+  .gauge .btn{padding:6px 10px;font-size:13px;white-space:nowrap;margin-left:auto;flex-shrink:0}   /* long swimming and hazard lines wrap instead of squeezing the button */
   .haz{border-radius:7px;font-size:12px}
-  .gtext{min-width:0}
+  .gtext{min-width:0;flex:1}
   .gtext b{font-size:18px}
   .person{width:26px;height:64px}
   .minimap{top:auto;bottom:calc(var(--sheet-h) + var(--gap))}   /* bottom right, opposite the stick */
   .walktime{top:auto;bottom:0;left:0;right:0;transform:none;width:auto;max-width:none;border-radius:16px 16px 0 0;border-bottom:0;grid-template-columns:auto minmax(0,1fr) auto auto;padding:8px 12px calc(10px + env(safe-area-inset-bottom)) 10px}
-  .walktime .seg{grid-column:1/-1;grid-row:3}
+  .walktime .seg{grid-column:1/3;grid-row:3}
+  .walktime #wPeak{grid-column:3/-1;grid-row:3}   /* beside the speeds, so the date beside the clock has room */
+  .walktime #wPeak[hidden]+.seg{grid-column:1/-1}
   .wclock b{font-size:18px}
   .wclock span{white-space:normal;font-size:12px;line-height:1.25}
   body.walking .minimap{bottom:calc(var(--wt-h,0px) + var(--gap))}
