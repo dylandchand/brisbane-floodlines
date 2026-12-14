@@ -61,6 +61,9 @@ log(`ground: ${(patched / 1e4).toFixed(2)} ha of 2019 construction pits filled f
 // Story Bridge's approaches) the deck stays in the ground for now: lowering it there changes the river's edge,
 // and every recording would have to be made again. The drains keep the ground as it was (`unDecked`): their pits'
 // levels are in the recordings, and none of them stands within 2 m of any flood.
+// CBD_DECK_MIN (m AHD, default 8) moves that limit, and CBD_DECK_DRAINS=1 builds the drains on the patched ground,
+// for a trial tile (CBD_OUT).
+const DECK_MIN = process.env.CBD_DECK_MIN != null ? +process.env.CBD_DECK_MIN : 8;
 let decked = 0;
 const unDecked = new Map();   // 1 m square → its 2019 height before the patch
 {
@@ -70,7 +73,7 @@ const unDecked = new Map();   // 1 m square → its 2019 height before the patch
     const c = wayCoords(osm, w);
     if (c) strokeLine(local(c), bridgeWidth(w.tags) / 2 + 2, W1, H1, 1, (x, y) => { near[y * W1 + x] = 1; });
   }
-  for (let p = 0; p < z19.length; p++) if (near[p] && z19[p] > z14[p] + 2 && z14[p] >= 8) { unDecked.set(p, z19[p]); z19[p] = z14[p]; decked++; }
+  for (let p = 0; p < z19.length; p++) if (near[p] && z19[p] > z14[p] + 2 && z14[p] >= DECK_MIN) { unDecked.set(p, z19[p]); z19[p] = z14[p]; decked++; }
 }
 log(`ground: ${(decked / 1e4).toFixed(2)} ha of bridge deck taken for ground in 2019 lowered to 2014`);
 
@@ -564,7 +567,7 @@ const margaret = (() => {
   return best;
 })();
 const drainGround = ground.slice();
-for (const c of new Set([...unDecked.keys()].map(p => (((p / W1) | 0) / R | 0) * NX + ((p % W1) / R | 0)))) {
+if (!process.env.CBD_DECK_DRAINS) for (const c of new Set([...unDecked.keys()].map(p => (((p / W1) | 0) / R | 0) * NX + ((p % W1) / R | 0)))) {
   const i = c % NX, j = (c / NX) | 0;
   let s = 0, n = 0;
   for (let y = j * R; y < (j + 1) * R; y++) for (let x = i * R; x < (i + 1) * R; x++) {
