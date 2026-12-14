@@ -7,7 +7,8 @@ import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
-import { buildProps, updateTrees } from "./props.js";
+import { buildProps, updateTrees, lamps } from "./props.js";
+import { buildNightLight } from "./nightlight.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
@@ -95,6 +96,7 @@ export function buildWorld(probe) {
   buildClosures(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
+  nightLight();
   buildWater(scene);
   buildPlinth(scene);
   buildPipes(scene);
@@ -109,6 +111,12 @@ export function buildWorld(probe) {
   placePin(probe);
   paintRoofs(roofFlags);
   rebuilds.dispatchEvent(new Event("after"));
+}
+
+// The light map for after dark, from the lamps, lit shop and lobby windows and awnings just built.
+function nightLight() {
+  const m = city.data?.meta, cbd = S.scene === "cbd";
+  buildNightLight({ lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0] });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -127,6 +135,7 @@ export function setVex(v, probe) {
   buildClosures(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
+  nightLight();
   buildPlinth(scene);
   paintWater();
   placePin(probe);

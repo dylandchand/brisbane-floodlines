@@ -18,6 +18,7 @@ import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
 import { params, quality, camera, MIRROR_SKIP } from "../render/engine.js";
 import { wakeNode } from "./wake.js";
+import { nightLightAt } from "../world/nightlight.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
 // brown water read as dirt. At street level (walking, or the camera within about 130 m) it is the silty brown real
@@ -161,6 +162,8 @@ function realistic(tex, refl = null, wake = false) {
   // After dark floodwater lost its colour against the streets: it carries a little of its own silty colour, as
   // if lit by the city, and the wrack line a little more. Linear light.
   let glow = mix(col, color("#ece6d4"), foam).mul(mix(float(refl ? 0.03 : 0.11), float(0.1), foam)).mul(uNight).mul(fade);
+  // Under a lamp or in front of a lit shopfront the silty water is lit too (the night light map, nightlight.js).
+  glow = glow.add(col.mul(nightLightAt(positionWorld.xz).col).mul(refl ? fres.oneMinus().mul(0.35) : float(0.3)).mul(uNight).mul(fade));
   if (refl) {
     // The mirror, rippled: the street seen in the water, linear light from the reflection pass.
     refl.uvNode = refl.uvNode.add(pert.mul(0.35));

@@ -10,12 +10,14 @@
 // texels, instead of following the model's 5 m road cells. Railway corridors are left as they were.
 import * as THREE from "three/webgpu";
 import { surfaceAt } from "../water/field.js";
-import { texture, uniform, positionWorld, cameraPosition, vec2, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
+import { texture, uniform, positionWorld, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
 import { quality } from "../render/engine.js";
 import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
+import { nightLightAt } from "./nightlight.js";
+import { uNight } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
 let mesh, kindTex, urbTex, uVex, uHill, uUrban, zRange;
@@ -44,6 +46,7 @@ function urbanData() {
   return d;
 }
 
+const SHOP_GAIN = 0.4, LAMP_GAIN = 0.8;    // how strongly the ground takes the night light map's two parts
 function material(zlo, zhi, photo = null, surface = null, streets = null) {
   uVex = uniform(W.vex);
   uHill = uniform(S.proc ? 6.5 : zlo + 0.62 * (zhi - zlo));
@@ -179,8 +182,15 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
   col = col.mul(wet.mul(0.4).oneMinus());
   rough = mix(rough, float(0.3), wet);
 
+  col = col.toVar();                          // used by colour and the night light: computed once
   const m = new THREE.MeshStandardNodeMaterial();
   m.colorNode = extentOverlay(col, p).col;
+  // After dark, light from lamps, lit windows and awnings (nightlight.js) on the ground, by its own colour.
+  // Dark asphalt takes the light as if a little paler (its sheen under a lamp reads as the pool), so pools show on
+  // the road as well as the footpath.
+  const nl = nightLightAt(p.xz);
+  m.emissiveNode = max(col, vec3(0.08)).mul(vec3(1, 0.86, 0.68)).mul(nl.shop.mul(SHOP_GAIN))
+    .add(max(col, vec3(0.2)).mul(vec3(1, 0.76, 0.5)).mul(nl.lamp.mul(LAMP_GAIN))).mul(uNight);
   m.roughnessNode = rough;
   m.userData.photo = photo; m.userData.surface = surface; m.userData.streets = streets;
   m.metalnessNode = float(0);
