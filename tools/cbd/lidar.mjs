@@ -96,3 +96,15 @@ export function ground2019() {
   });
   return z;
 }
+
+// A 1 m surface median-filtered over 3 × 3 squares (masts, rails and stray points out), NaN where empty.
+export function median3x3(src) {
+  const out = new Float32Array(W1 * H1).fill(NaN), w = [];
+  for (let y = 1; y < H1 - 1; y++) for (let x = 1; x < W1 - 1; x++) {
+    const c = y * W1 + x; if (src[c] !== src[c]) continue;
+    w.length = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const z = src[c + j * W1 + i]; if (z === z) w.push(z); }
+    w.sort((a, b) => a - b); out[c] = w[w.length >> 1];
+  }
+  return out;
+}

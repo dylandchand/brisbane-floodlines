@@ -67,7 +67,8 @@ try {
 if (import.meta.env.DEV) {
   const engine = await import("./render/engine.js");
   const field = await import("./water/field.js"), { flow } = await import("./sim/client.js");
-  window.__flood = { ...engine, S, app, world, field, flow };
+  const { city } = await import("./world/city.js");
+  window.__flood = { ...engine, S, app, world, field, flow, city };
 }
 
 let simDone = 0;
