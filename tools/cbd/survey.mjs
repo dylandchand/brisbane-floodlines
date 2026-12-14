@@ -3,7 +3,7 @@
 //   public/data/cbd/survey.json  trees: [x, y, crown radius, r, g, b] in local metres (x east, y south from the
 //                                tile's NW corner), one per crown found; roofs: per buildings.json index, the
 //                                roof's colour as "#rrggbb", or null where the photo can't tell
-//   public/data/cbd/surface.png  ground classes at 1 m, RGBA: R lawn, G ground under tree canopy, B asphalt,
+//   public/data/cbd/surface.webp ground classes at 1 m, RGBA: R lawn, G ground under tree canopy, B asphalt,
 //                                A 255 where the photo could be read (unread: shadow, buildings, river)
 //   data-raw/cbd/survey-preview.png  the classes and crowns drawn over the photo, to check by eye
 // Photo: Queensland Digital Orthophoto, Brisbane CBD 2022, © State of Queensland, CC BY-NC 4.0.
@@ -193,7 +193,7 @@ for (let j = 0; j < SH; j++) for (let i = 0; i < SW; i++) {
   surf[o] = Math.round(255 * n[1] / read); surf[o + 1] = Math.round(255 * n[2] / read); surf[o + 2] = Math.round(255 * n[3] / read);
   surf[o + 3] = Math.round(255 * read / 4);
 }
-await sharp(surf, { raw: { width: SW, height: SH, channels: 4 } }).png({ compressionLevel: 9 }).toFile(new URL("surface.png", OUT).pathname.slice(1));
+await sharp(surf, { raw: { width: SW, height: SH, channels: 4 } }).webp({ lossless: true, effort: 6, exact: true }).toFile(new URL("surface.webp", OUT).pathname.slice(1));
 fs.writeFileSync(new URL("survey.json", OUT), JSON.stringify({ source: "Queensland Digital Orthophoto, Brisbane CBD 2022, © State of Queensland, CC BY-NC 4.0", trees, roofs }));
 
 // Preview at 1 m: classes tinted over the photo, crowns as rings.
@@ -211,4 +211,4 @@ await sharp(pv, { raw: { width: SW, height: SH, channels: 3 } }).png().toFile(ne
 const share = k => (cls.reduce((s, v) => s + (v === k), 0) * P * P / 1e4).toFixed(1);
 console.log(`ground (ha): lawn ${share(1)}, canopy ${share(2)}, asphalt ${share(3)}, paving ${share(4)}, unread ${share(0)}`);
 console.log(`trees: ${trees.length}; roofs coloured: ${roofs.filter(Boolean).length} of ${buildings.length}`);
-for (const f of ["survey.json", "surface.png"]) console.log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
+for (const f of ["survey.json", "surface.webp"]) console.log(`${f}: ${(fs.statSync(new URL(f, OUT)).size / 1024).toFixed(0)} KB`);
