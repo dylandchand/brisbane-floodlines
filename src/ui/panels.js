@@ -560,11 +560,11 @@ async function fetchCbdFiles() {
   // plugin in vite.config.js; 672 → 221 KB). A host that inflates it on the way (Content-Encoding) hands back the plain
   // bytes, so look for gzip's magic number rather than trusting the name.
   const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
-  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, decks] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
-    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; })]);
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), optional("decks.json", "bridge deck heights")]);
   app.milestones = milestones;
-  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb });
+  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, decks });
 }
 
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.

@@ -43,10 +43,10 @@ function header(buf) {
   };
 }
 
-// The highest point per 1 m square among the given ASPRS classes, moved to GDA2020 (the ICSM seven-parameter
-// transformation, about 1.5 m here): a surface (NaN where there are none), cached in data-raw/cbd/<cache> (delete it
-// to read the tiles again; about 2 minutes for the 9 tiles).
-export async function surface(classes, cache, label) {
+// The highest point per 1 m square among the given ASPRS classes (the lowest with `lowest`), moved to GDA2020 (the
+// ICSM seven-parameter transformation, about 1.5 m here): a surface (NaN where there are none), cached in
+// data-raw/cbd/<cache> (delete it to read the tiles again; about 2 minutes for the 9 tiles).
+export async function surface(classes, cache, label, lowest = false) {
   const CACHE = new URL(cache, RAW);
   if (fs.existsSync(CACHE)) {
     const b = fs.readFileSync(CACHE);
@@ -76,7 +76,7 @@ export async function surface(classes, cache, label) {
       const x = Math.floor(E - AREA.E0), y = Math.floor(AREA.N0 + AREA.H - N);
       if (x < 0 || y < 0 || x >= W1 || y >= H1) continue;
       const z = dv.getInt32(8, true) * hd.scale[2] + hd.offset[2], c = y * W1 + x;
-      if (!(top[c] >= z)) top[c] = z;
+      if (lowest ? !(top[c] <= z) : !(top[c] >= z)) top[c] = z;
       kept++;
     }
     zip.delete(); L._free(pp); L._free(ptr);
@@ -91,6 +91,17 @@ export function ground2019() {
   const z = new Float32Array(W1 * H1).fill(NaN), n = W1 * (H1 / 2);
   ["north", "south"].forEach((k, o) => {
     const b = fs.readFileSync(new URL(`dem2019-${k}.bsq`, RAW));
+    const f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 4)), m = b.subarray(n * 4);
+    for (let i = 0; i < n; i++) if ((m[i >> 3] >> (7 - (i & 7))) & 1) z[o * n + i] = f[i];
+  });
+  return z;
+}
+
+// Either year's bare-earth DEM at 1 m (2019 or 2014, fetched by cbd:fetch), NaN where void.
+export function dem(year) {
+  const z = new Float32Array(W1 * H1).fill(NaN), n = W1 * (H1 / 2);
+  ["north", "south"].forEach((k, o) => {
+    const b = fs.readFileSync(new URL(`dem${year}-${k}.bsq`, RAW));
     const f = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 4)), m = b.subarray(n * 4);
     for (let i = 0; i < n; i++) if ((m[i >> 3] >> (7 - (i & 7))) & 1) z[o * n + i] = f[i];
   });
