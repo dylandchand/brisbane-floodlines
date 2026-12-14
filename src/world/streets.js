@@ -3,12 +3,13 @@
 // stop short of junctions, stop lines where OSM maps signals, crossings as zebras or, at signals, two parallel
 // lines, yellow no-stopping and zone lines along the kerb, parallel parking bays, and traffic: cars and buses
 // keeping left, queued back from the stop lines, and cars parked in the bays. All decorative; the model never
-// sees them. Parked traffic stays put in a flood, so the water rising round the cars shows its depth.
+// sees them. What a flood does to the cars is in vehicles.js.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
+import { vehicleMeshes } from "./vehicles.js";
 
 let group = null, paint = [], paintOn = true;
 // Painted markings show only with the map colours; the aerial photo has the real ones.
@@ -168,22 +169,22 @@ export function buildStreets(scene) {
   // ---------- traffic: cars and buses in the lanes ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#e9e9e4", "#c9ccce", "#a7abae", "#8d9194", "#2b2e31", "#1f2226", "#a32a2a", "#2d4f86", "#3f5f4a", "#e8e2d2"].map(c => new THREE.Color(c));
   const BUSY = { motorway: 0.5, trunk: 0.55, primary: 0.5, secondary: 0.4, tertiary: 0.3, unclassified: 0.2, residential: 0.15, living_street: 0.1, busway: 0.12, service: 0.08 };
-  const cars = [];   // [x, z, heading, kind (0 car, 1 ute, 2 bus), colour]
+  const cars = [];   // [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked]
   const grid = new Map(), key = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
   const near = (x, z, rad) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [tx, tz, tr] of grid.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || [])
       if ((tx - x) ** 2 + (tz - z) ** 2 < (tr + rad) ** 2) return true;
     return false;
   };
-  const place = (x, z, h, kind, col) => {
+  const place = (x, z, h, kind, col, parked = false) => {
     const rad = kind === 2 ? 6 : 2.6;
     if (!onRoad(x, z) || near(x, z, rad)) return false;
     const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, z, rad]);
-    cars.push([x, z, h, kind, col]);
+    cars.push([x, z, h, kind, col, parked]);
     return true;
   };
   // Parked in Council's parallel parking bays, about half of them taken, facing the way the kerb lane runs.
-  for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS));
+  for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
   for (const rd of F.roads) {
     const busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     const len = walk(rd.p, 1e9, () => {});
@@ -213,49 +214,4 @@ export function buildStreets(scene) {
   }
   group.add(...vehicleMeshes(cars));
   scene.add(group);
-}
-
-// Boxy low-poly vehicles, instanced: four wheels under a body that clears the road, a glasshouse; buses get a
-// white body with a dark window band. (Until 14 Dec 2026 one dark block stood in for the wheels, so every car sat
-// on a plinth.)
-function vehicleMeshes(cars) {
-  const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, ...o });
-  const parts = { tyre: [], wheel: [], body: [], cabin: [], busBody: [], busGlass: [] };
-  const wheels = (x, z, y, h, r, half, axles) => {          // wheels at ±half across, at each axle offset along
-    const cs = Math.cos(h), sn = Math.sin(h);
-    for (const a of axles) for (const s of [-half, half]) parts.wheel.push([v(x + s * cs + a * sn, y + r, z - s * sn + a * cs), h, v(0.24, r * 2, r * 2)]);
-  };
-  const v = (x, y, z) => new THREE.Vector3(x, y, z);
-  for (const [x, z, h, kind, col] of cars) {
-    const y = groundAt(x, z), cs = Math.cos(h), sn = Math.sin(h), at = d => [x + sn * d, z + cs * d];
-    if (kind === 2) {
-      wheels(x, z, y, h, 0.5, 1.05, [-3.6, 3.9]);
-      parts.busBody.push([v(x, y + 0.42, z), h, v(2.5, 2.78, 12)]);
-      parts.busGlass.push([v(x, y + 1.55, z), h, v(2.54, 1.05, 11.4)]);
-      continue;
-    }
-    const ute = kind === 1, len = ute ? 5.2 : 4.5, [cx, cz] = at(ute ? 0.7 : -0.15);
-    wheels(x, z, y, h, 0.32, 0.76, [-(len / 2 - 0.85), len / 2 - 0.95]);
-    parts.tyre.push([v(x, y + 0.2, z), h, v(1.5, 0.2, len - 0.9)]);              // the dark underbody, under the sills
-    parts.body.push([v(x, y + 0.36, z), h, v(1.8, 0.62, len), col]);
-    parts.cabin.push([v(cx, y + 0.98, cz), h, v(1.58, 0.52, ute ? 2.0 : 2.4)]);
-  }
-  // A wheel: a 12-sided cylinder lying across the car, unit wide and unit across, its centre at the origin.
-  const wheel = new THREE.CylinderGeometry(0.5, 0.5, 1, 12).rotateZ(Math.PI / 2);
-  const make = (list, mat, coloured = false, geo = unit) => {
-    const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length)), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4();
-    m.count = list.length;
-    list.forEach(([p, h, s, c], k) => { m.setMatrixAt(k, M.compose(p, q.setFromAxisAngle(up, h), s)); if (coloured) m.setColorAt(k, c); });
-    m.castShadow = m.receiveShadow = true;
-    return m;
-  };
-  return [
-    make(parts.tyre, std({ color: 0x1d1f21, roughness: 0.9 })),
-    make(parts.wheel, std({ color: 0x18191a, roughness: 0.9 }), false, wheel),
-    make(parts.body, std({ roughness: 0.35, metalness: 0.5 }), true),
-    make(parts.cabin, std({ color: 0x24313b, roughness: 0.12, metalness: 0.5 })),
-    make(parts.busBody, std({ color: 0xf1f0ea, roughness: 0.5, metalness: 0.2 })),
-    make(parts.busGlass, std({ color: 0x1e2830, roughness: 0.1, metalness: 0.4 })),
-  ];
 }

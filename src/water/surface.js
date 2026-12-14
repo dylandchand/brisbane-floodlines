@@ -41,7 +41,7 @@ export function setSiltView(target, dt) {
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the water out
 const uVex = uniform(1);
-let mesh, mats = {}, mode = "real", walking = false, mirror = null;
+let mesh, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;
 
 const SUB = 2;                          // surface vertices per model cell along each axis
 
@@ -113,7 +113,10 @@ function realistic(tex, refl = null) {
   // Scum lines drawn out along the flow, carried with it, so water that moves shows which way.
   const dir = vel.div(max(speed, 0.01)), across = vec2(dir.y.negate(), dir.x);
   const streak = (ph, seed) => { const q = p.sub(vel.mul(ph.mul(period))); return mx_noise_float(vec3(dot(q, dir).mul(0.22), dot(q, across).mul(2.2), seed)); };
-  const streaks = smoothstep(0.25, 0.6, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.4).mul(near);
+  // Phones (low tier) skip the scum lines and floating specks: five more noise and hash layers on every water
+  // pixel, for detail only seen close up.
+  const lite = quality === "low";
+  const streaks = lite ? float(0) : smoothstep(0.25, 0.6, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.4).mul(near);
   const foam = clamp(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), 0, 1);
   // Floating leaves, sticks and litter, carried by the flow: a scatter of specks in each flow layer, scattered
   // afresh each cycle while that layer is faded out. Close up only (they would shimmer farther off).
@@ -126,9 +129,9 @@ function realistic(tex, refl = null) {
     return vec2(smoothstep(0.035, 0.07, r).oneMinus().mul(step(hash(k), 0.09)), hash(k.add(5.5)));
   };
   const s0 = specks(ph0, cyc, 0), s1 = specks(ph1, cyc.add(0.5), 50);
-  const speck = s0.x.mul(w0).add(s1.x.mul(w0.oneMinus())).mul(near).mul(smoothstep(0.04, 0.12, h));
+  const speck = lite ? float(0) : s0.x.mul(w0).add(s1.x.mul(w0.oneMinus())).mul(near).mul(smoothstep(0.04, 0.12, h));
   const speckCol = mix(mix(color("#3d3220"), color("#56622c"), step(0.5, s0.y)), color("#d8d2c0"), step(0.82, mix(s1.y, s0.y, w0)));
-  const surfCol = mix(mix(col, color("#ece6d4"), foam), speckCol, speck);
+  const surfCol = lite ? mix(col, color("#ece6d4"), foam) : mix(mix(col, color("#ece6d4"), foam), speckCol, speck);
   // Fresnel: water mirrors the street at a glancing look and lets you see into it looking down.
   const toEye = cameraPosition.sub(positionWorld).normalize();
   const fres = pow(abs(toEye.y).oneMinus().max(0), 5).mul(0.98).add(0.02);
@@ -203,21 +206,24 @@ export function buildWater(scene) {
 
 export function updateWater() { uVex.value = W.vex; updateField(); }
 
-const pickMat = () => mats[walking && mode === "real" ? "walk" : mode];
+const pickMat = () => mats[walking && mirrorOn && mode === "real" ? "walk" : mode];
 export function setWaterMode(m) { mode = m; if (mesh) mesh.material = pickMat(); }
 export function setWaterWalk(on) { walking = on; if (mesh) mesh.material = pickMat(); }
 
 // Set the mirror's plane to the water near where the walker looks: the median surface of wet cells within
-// 30 m of a point 15 m ahead. Floods here are backwater, level to a few centimetres across a street.
+// 50 m of a point 20 m ahead. Floods here are backwater, level to a few centimetres across a street. With no
+// water there the mirror is switched off: the reflection pass draws the whole scene again, and in a dry street
+// it would be paid for nothing (water farther off keeps the sky's reflection).
 let lastPlane = 0;
 export function placeMirror(x, z, yaw) {
   if (!mirror || !walking) return;
   const t = performance.now(); if (t - lastPlane < 200) return; lastPlane = t;
-  const d = fieldTex.image.data, cx = x - Math.sin(yaw) * 15, cz = z - Math.cos(yaw) * 15;
-  const i0 = Math.round(cx / S.DX + (S.NX - 1) / 2), j0 = Math.round(cz / S.DX + (S.NY - 1) / 2), r = Math.ceil(30 / S.DX);
+  const d = fieldTex.image.data, cx = x - Math.sin(yaw) * 20, cz = z - Math.cos(yaw) * 20;
+  const i0 = Math.round(cx / S.DX + (S.NX - 1) / 2), j0 = Math.round(cz / S.DX + (S.NY - 1) / 2), r = Math.ceil(50 / S.DX);
   const v = [];
   for (let j = Math.max(0, j0 - r); j <= Math.min(S.NY - 1, j0 + r); j++)
     for (let i = Math.max(0, i0 - r); i <= Math.min(S.NX - 1, i0 + r); i++) { const o = (j * S.NX + i) * 4; if (d[o + 1] > 0.02) v.push(d[o]); }
+  if (!v.length !== !mirrorOn) { mirrorOn = v.length > 0; if (mesh) mesh.material = pickMat(); }
   if (!v.length) return;
   v.sort((a, b) => a - b);
   mirror.target.position.set(cx, v[v.length >> 1] * W.vex, cz);

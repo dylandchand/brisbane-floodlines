@@ -10,6 +10,7 @@ import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps } from "./props.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
+import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath } from "./footpath.js";
@@ -78,7 +79,7 @@ export const rebuilds = new EventTarget();
 
 export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));
-  resetKerb(scene);
+  resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
   ground = buildGround(scene, { photo: cbd ? photoUrl() : null, surface: cbd ? import.meta.env.BASE_URL + "data/cbd/surface.png" : null,
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
@@ -110,7 +111,7 @@ export function refreshTerrain() { refreshGround(); paintWater(); }
 
 export function setVex(v, probe) {
   W.vex = v;
-  resetKerb(scene);
+  resetKerb(scene); resetVehicles();
   refreshGround();
   buildHouses(scene);
   buildCity(scene);
@@ -135,6 +136,8 @@ export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
 export function setCityData(d) { setCity(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it.
+export { updateVehicles };
+
 export function updateKerbView(walking) {
   const near = camera.position.distanceTo(controls.target) < 400;
   updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);

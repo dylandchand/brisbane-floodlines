@@ -102,6 +102,7 @@ function frame(now) {
   { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
     setSiltView(1 - t * t * (3 - 2 * t), fdt); }
   world.updateKerbView(walker.active && !walker.flying);
+  world.updateVehicles();
   updateTour(fdt);
   updateSettings(fdt);
   world.updateRain();

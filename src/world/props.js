@@ -7,6 +7,7 @@ import { standAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
+import { vehicleMeshes } from "./vehicles.js";
 import { vec3, uv, float, smoothstep } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
@@ -238,18 +239,8 @@ export function buildProps(scene, density = 1) {
     const side = r() < 0.5 ? -1 : 1, off = S.DX * 0.42;
     spots.push({ x: cellX(i) + (alongX ? 0 : side * off), z: cellZ(j) + (alongX ? side * off : 0), rot: alongX ? Math.PI / 2 : 0, r: r() });
   }
-  const bodies = [], cabins = [], tyres = [];
-  for (const s of spots) {
-    const y = groundAt(s.x, s.z), col = CARS[Math.floor(s.r * CARS.length)];
-    const ute = s.r > 0.8, len = ute ? 5.2 : 4.5;
-    tyres.push([v(s.x, y, s.z), s.rot, v(1.7, 0.55, len - 0.6), null]);
-    bodies.push([v(s.x, y + 0.42, s.z), s.rot, v(1.8, 0.62, len), col]);
-    const cabZ = ute ? 0.7 : -0.15, cs = Math.cos(s.rot), sn = Math.sin(s.rot);
-    cabins.push([v(s.x + sn * cabZ, y + 1.0, s.z + cs * cabZ), s.rot, v(1.6, 0.55, ute ? 2.0 : 2.5), col]);
-  }
-  group.add(instanced(unit, std({ color: 0x1d1f21, roughness: 0.9 }), tyres, false));
-  group.add(instanced(unit, std({ roughness: 0.35, metalness: 0.5 }), bodies));
-  group.add(instanced(unit, std({ color: 0x23303a, roughness: 0.1, metalness: 0.5 }), cabins, false));
+  // The same vehicles as the CBD's, all parked: they float, then fill, as the water rises (vehicles.js).
+  group.add(...vehicleMeshes(spots.map(s => [s.x, s.z, s.rot, s.r > 0.8 ? 1 : 0, CARS[Math.floor(s.r * CARS.length)], true])));
 
   scene.add(group);
 }
