@@ -24,6 +24,7 @@
     "cbd:roofshapes": "node tools/cbd/roofshapes.mjs",
     "cbd:walls": "node --max-old-space-size=8192 tools/cbd/walls.mjs",
     "cbd:trees": "node tools/cbd/trees.mjs",
+    "cbd:decks": "node tools/cbd/decks.mjs",
     "cbd:footpath": "node tools/cbd/footpath.mjs",
     "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs",
     "cbd:places": "node tools/cbd/places.mjs",

@@ -11,6 +11,7 @@ import { buildProps, updateTrees, lamps } from "./props.js";
 import { buildNightLight } from "./nightlight.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
+import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
@@ -90,6 +91,7 @@ export function buildWorld(probe) {
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
   buildHouses(scene);
   buildCity(scene);
+  buildLandmarks(scene);
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
@@ -130,6 +132,7 @@ export function setVex(v, probe) {
   refreshGround();
   buildHouses(scene);
   buildCity(scene);
+  buildLandmarks(scene);
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
@@ -153,7 +156,7 @@ let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
-export function setCityData(d) { setCity(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
+export function setCityData(d) { setCity(d); setLandmarkData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
 export { updateVehicles, updatePeople };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.
@@ -186,7 +189,7 @@ export function houseAt(c) {
   return owner.get(c) || null;
 }
 export function inspectAt(e) {
-  const hit = pick(e, city.mesh ? [city.mesh, ground] : [ground]);
+  const hit = pick(e, [city.mesh, landmarks.mesh, ground].filter(Boolean));
   if (!hit) return null;
   const p = hit.point.clone();
   if (hit.object !== ground) { const d = p.clone().sub(camera.position).normalize(); p.addScaledVector(d, 1.5); }

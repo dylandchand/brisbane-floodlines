@@ -1,6 +1,7 @@
 // CBD bridges and viaducts from OpenStreetMap (bridge=yes ways: road, rail, foot), drawn as decks on piers.
-// OSM gives a bridge's line and class, not its height, so heights are estimated: ways that share end points
-// are chained into one structure, its free ends sit on the ground (the abutments), and in between the deck
+// OSM gives a bridge's line and class, not its height. Where the 2019 LiDAR saw the deck, its height is measured
+// (decks.json, tools/cbd/decks.mjs: at every 5 m along each way). Elsewhere it is estimated: ways that share end
+// points are chained into one structure, its free ends sit on the ground (the abutments), and in between the deck
 // rises at no more than 8% to clear the ground by a fixed margin. Over the river, heights are measured from the
 // highest tide, never from the bed (the tile's bed is a made-up channel 9.8 m deep, and a clearance over it put
 // the Captain Cook Bridge under the 2022 flood): a deck that crosses to the other bank keeps the published
@@ -11,6 +12,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundCell } from "./layout.js";
 import { city } from "./city.js";
+import { densify } from "./deckline.js";
 
 const SLOPE = 0.08, THICK = 1.4, PIER_EVERY = 38;
 const CLEAR = { road: 6.5, rail: 6.5, foot: 4 };                    // over land (and along the river, over the tide), m
@@ -76,16 +78,20 @@ export function buildBridges(scene) {
   // or over the river, and its runs over the river with the bank before and after (−1 off the tile).
   const bankAt = (x, y, off) => off ? -1 : bank[cellOf(x, y)];
   const all = [];
-  for (const chain of chains(features.bridges)) {
-    const pts = chain.pts, n = pts.length / 2;
-    const xs = [], ys = [], s = [];
-    for (let k = 0; k < n; k++) {
-      const x = pts[k * 2], y = pts[k * 2 + 1];
-      if (k) {
-        const px = xs[xs.length - 1], py = ys[ys.length - 1], L = Math.hypot(x - px, y - py), m = Math.ceil(L / 5);
-        for (let q = 1; q <= m; q++) { xs.push(px + (x - px) * q / m); ys.push(py + (y - py) * q / m); s.push(s[s.length - 1] + L / m); }
-      } else { xs.push(x); ys.push(y); s.push(0); }
-    }
+  // Each way cut into 5 m steps as decks.mjs cut it, with its measured heights (m AHD, null where unmeasured).
+  const measured = city.data.decks?.ways;
+  const ways = features.bridges.map((w, i) => {
+    const d = densify(w.pts), z = measured?.[i];
+    const pts = []; for (let k = 0; k < d.xs.length; k++) pts.push(d.xs[k], d.ys[k]);
+    return { ...w, pts, z: z && z.length === d.xs.length ? z.map(v => v == null ? null : v / 100) : null };
+  });
+  // Where a road at ground level (features.json roads: bridges and tunnels left out) touches a bridge way, the deck
+  // meets the street: an abutment, even where two bridge ways start there (the Creek Street and Wickham Terrace
+  // ramps fork off Creek Street at grade behind Central Station).
+  const grade = new Set();
+  for (const r of features.roads || []) for (let k = 0; k < r.p.length; k += 2) grade.add(`${Math.round(r.p[k])},${Math.round(r.p[k + 1])}`);
+  for (const chain of chains(ways, grade)) {
+    const { xs, ys, s, z: mz } = densify(chain.pts, chain.z);
     const N = xs.length, len = s[N - 1];
     if (len < 8) continue;
     const off = xs.map((x, k) => Math.abs(x - ox) > hx + S.DX / 2 || Math.abs(ys[k] - oz) > hz + S.DX / 2);
@@ -103,7 +109,7 @@ export function buildBridges(scene) {
     // A crossing: land on different banks before and after. A run cut by the tile edge crosses only if the
     // structure is a known bridge (named in AIR) or runs beside one (pass 2).
     for (const r of runs) r.cross = r.a > 0 && r.b > 0 && r.a !== r.b ? 1 : (r.a < 0 || r.b < 0) && r.e - r.k > 8 ? (air !== undefined ? 1 : -1) : 0;
-    all.push({ chain, xs, ys, s, N, len, off, g, wet, runs, air });
+    all.push({ chain, xs, ys, s, N, len, off, g, wet, runs, air, mz });
   }
   // Pass 2: an unnamed run cut by the edge (the Story Bridge's footways, a second carriageway) takes the
   // clearance of a named crossing within 30 m of its middle, else counts as running along the river.
@@ -118,7 +124,8 @@ export function buildBridges(scene) {
   // middle half of the river (the navigation span; all of a run cut by the edge, whose middle is unknown); over
   // other river the deck clears the tide as it would land; off the tile nothing is required. A free end lands
   // on the ground (on a tidal flat, no lower than the tide); an end off the tile is not an end.
-  for (const { chain, xs, ys, s, N, len, off, g, wet, runs, air: a } of all) {
+  let nMeasured = 0;
+  for (const { chain, xs, ys, s, N, len, off, g, wet, runs, air: a, mz } of all) {
     const low = [...chain.names].some(nm => LOW.test(nm)), land = low ? 0.6 : CLEAR[chain.kind], air = a ?? AIR_DEFAULT;
     const ge = g.map((v, k) => wet[k] ? Math.max(v, HAT) : v);
     const need = g.map((v, k) => off[k] ? -Infinity : wet[k] ? HAT + (low ? 1.2 : land) : v + land);
@@ -139,6 +146,30 @@ export function buildBridges(scene) {
       if (free0) d = Math.min(d, a0 + SLOPE * s[k]);
       if (free1) d = Math.min(d, a1 + SLOPE * (len - s[k]));
       deck[k] = d;
+    }
+    // Measured: where the LiDAR saw the deck, its height; between two measured points, the line between them; from
+    // the last one to a free end, straight down to the ground there; to an end that isn't free, level. A structure
+    // seen along under a third of its length keeps the estimate: it was built after the 2019 flight (the Kangaroo
+    // Point and Neville Bonner bridges), and what was seen is something else at its landing.
+    const seen = []; for (let k = 0; k < N; k++) if (mz[k] != null) seen.push(k);
+    if (seen.length >= N / 3) {
+      nMeasured++;
+      const f = seen[0], l = seen[seen.length - 1];
+      for (let k = 0, p = f; k < N; k++) {
+        if (mz[k] != null) { deck[k] = mz[k]; p = k; continue; }
+        if (k < f) deck[k] = free0 ? ge[0] + (mz[f] - ge[0]) * s[k] / Math.max(1e-6, s[f]) : mz[f];
+        else if (k > l) deck[k] = free1 ? ge[N - 1] + (mz[l] - ge[N - 1]) * (len - s[k]) / Math.max(1e-6, len - s[l]) : mz[l];
+        else { let q = k + 1; while (mz[q] == null) q++; deck[k] = mz[p] + (mz[q] - mz[p]) * (s[k] - s[p]) / (s[q] - s[p]); }
+      }
+      // Where the survey kept a deck in its ground (along the river, below 8 m: tools/cbd/build.mjs), deck and
+      // ground are one surface: keep the deck just over it.
+      // A free end is an abutment: the deck comes down to the street there at no more than 10% (the squares nearest
+      // an end read the ramp beyond it).
+      for (let k = 0; k < N; k++) {
+        if (free0) deck[k] = Math.min(deck[k], ge[0] + 0.1 * s[k]);
+        if (free1) deck[k] = Math.min(deck[k], ge[N - 1] + 0.1 * (len - s[k]));
+        deck[k] = Math.max(deck[k], g[k] + 0.15);
+      }
     }
     if (wet.some(Boolean)) {
       let lo = Infinity, span = -Infinity;
@@ -184,6 +215,7 @@ export function buildBridges(scene) {
       parts.push(p);
     }
   }
+  bridgeAudit.measured = nMeasured;
   labelBridges(features.bridges, decks, ox, oz);
   if (!parts.length) return;
   const merged = mergeGeometries(parts);
@@ -213,9 +245,9 @@ function labelBridges(ways, decks, ox, oz) {
   }
 }
 
-// Join bridge ways whose ends meet (within 1 m) into chains. A chain end that meets no other bridge way is
-// free: it lands on the ground.
-function chains(ways) {
+// Join bridge ways whose ends meet (within 1 m) into chains. A chain end that meets no other bridge way, or meets a
+// road at ground level (`grade`: keys of their points), is free: it lands on the ground.
+function chains(ways, grade = new Set()) {
   const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
   const ends = new Map(), add = (k, i) => { if (!ends.has(k)) ends.set(k, []); ends.get(k).push(i); };
   const info = ways.map((w, i) => {
@@ -223,25 +255,26 @@ function chains(ways) {
     add(a, i); add(b, i); return { a, b };
   });
   const used = new Uint8Array(ways.length), out = [];
-  const nextAt = (k, not) => (ends.get(k) || []).find(i => !used[i] && i !== not && ways[i].kind === ways[not].kind);
+  const nextAt = (k, not) => grade.has(k) ? undefined : (ends.get(k) || []).find(i => !used[i] && i !== not && ways[i].kind === ways[not].kind);
   for (let i = 0; i < ways.length; i++) {
     if (used[i]) continue;
     used[i] = 1;
-    let pts = ways[i].pts.slice(), head = info[i].a, tail = info[i].b;
+    const zOf = j => ways[j].z || new Array(ways[j].pts.length / 2).fill(null);
+    let pts = ways[i].pts.slice(), zs = zOf(i), head = info[i].a, tail = info[i].b;
     const names = new Set(ways[i].name ? [ways[i].name] : []);
     // Grow forward from the tail, then backward from the head; reverse ways as needed.
     for (let j; (j = nextAt(tail, i)) !== undefined;) {
       used[j] = 1; if (ways[j].name) names.add(ways[j].name);
-      const p = info[j].a === tail ? ways[j].pts : reverse(ways[j].pts);
-      pts = pts.concat(p.slice(2)); tail = info[j].a === tail ? info[j].b : info[j].a;
+      const fwd = info[j].a === tail, p = fwd ? ways[j].pts : reverse(ways[j].pts), zp = fwd ? zOf(j) : zOf(j).slice().reverse();
+      pts = pts.concat(p.slice(2)); zs = zs.concat(zp.slice(1)); tail = fwd ? info[j].b : info[j].a;
     }
     for (let j; (j = nextAt(head, i)) !== undefined;) {
       used[j] = 1; if (ways[j].name) names.add(ways[j].name);
-      const p = info[j].b === head ? ways[j].pts : reverse(ways[j].pts);
-      pts = p.slice(0, -2).concat(pts); head = info[j].b === head ? info[j].a : info[j].b;
+      const fwd = info[j].b === head, p = fwd ? ways[j].pts : reverse(ways[j].pts), zp = fwd ? zOf(j) : zOf(j).slice().reverse();
+      pts = p.slice(0, -2).concat(pts); zs = zp.slice(0, -1).concat(zs); head = fwd ? info[j].a : info[j].b;
     }
-    const free = k => (ends.get(k) || []).length < 2;
-    out.push({ pts, kind: ways[i].kind, w: ways[i].w, name: ways[i].name, names, free0: free(head), free1: free(tail) });
+    const free = k => (ends.get(k) || []).length < 2 || grade.has(k);
+    out.push({ pts, z: zs, kind: ways[i].kind, w: ways[i].w, name: ways[i].name, names, free0: free(head), free1: free(tail) });
   }
   return out;
 }

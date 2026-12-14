@@ -25,6 +25,18 @@ const KIND = { GROUND: 0, CHANNEL: 1, ROAD: 2, BUILDING: 5, PARK: 6 };
 const W1 = AREA.W, H1 = AREA.H, R = AREA.DX;           // 1 m raster size, and 1 m pixels per model cell side
 const log = (...a) => console.log(...a);
 
+// ---- OpenStreetMap ----
+const osm = readOsm(new URL("osm.xml", RAW));
+log(`osm: ${osm.nodes.size} nodes, ${osm.ways.size} ways, ${osm.rels.length} relations`);
+const local = ring => { const out = []; for (const [lon, lat] of ring) out.push(...toLocal(lon, lat)); if (out[0] === out[out.length - 2] && out[1] === out[out.length - 1]) out.length -= 2; return out; };
+const r1 = v => Math.round(v * 10) / 10;
+// Typical widths of a road by class, m (road strokes below, and bridge decks).
+const WIDTH = { motorway: 16, trunk: 14, primary: 13, secondary: 11, tertiary: 10, unclassified: 8, residential: 8,
+  living_street: 7, service: 5, pedestrian: 7, footway: 3, cycleway: 3, path: 2.5, motorway_link: 8, trunk_link: 8,
+  primary_link: 7, secondary_link: 7, tertiary_link: 7 };
+const isBridgeWay = t => t.bridge && t.bridge !== "no" && (t.highway || t.railway === "rail" || t.railway === "light_rail");
+const bridgeWidth = t => t.railway ? 9 : WIDTH[t.highway] ?? 6;
+
 // ---- Ground: Brisbane 2019 LiDAR DEM at 1 m; construction pits dug by 2019 filled from the 2014 survey ----
 function readDem(year) {
   const z = new Float32Array(W1 * H1).fill(NaN), n = W1 * (H1 / 2);
@@ -40,6 +52,30 @@ const z19 = readDem(2019), z14 = readDem(2014);
 let patched = 0;
 for (let p = 0; p < z19.length; p++) if (z19[p] < z14[p] - 2) { z19[p] = z14[p]; patched++; }
 log(`ground: ${(patched / 1e4).toFixed(2)} ha of 2019 construction pits filled from 2014`);
+// Decks the 2019 survey kept as ground. Its classification left some bridge decks in the ground class, so the
+// bare-earth DEM carries them: behind Central Station the Turbot Street viaduct stood as a 28 m plateau with a
+// 15 m wall down to the railway beneath it, and the Riverside Expressway and the Story Bridge's approaches did
+// the same. Within 2 m of a bridge way's deck (OSM), 2019 ground more than 2 m above 2014's is the deck, so 2014
+// is used there, where 2014's ground stands at 8 m AHD or more: above any river or flood here (the highest held
+// river is about 6 m), so the flood model is unchanged. Lower down (the Riverside Expressway along the bank, the
+// Story Bridge's approaches) the deck stays in the ground for now: lowering it there changes the river's edge,
+// and every recording would have to be made again. The drains keep the ground as it was (`unDecked`): their pits'
+// levels are in the recordings, and none of them stands within 2 m of any flood.
+// CBD_DECK_MIN (m AHD, default 8) moves that limit, and CBD_DECK_DRAINS=1 builds the drains on the patched ground,
+// for a trial tile (CBD_OUT).
+const DECK_MIN = process.env.CBD_DECK_MIN != null ? +process.env.CBD_DECK_MIN : 8;
+let decked = 0;
+const unDecked = new Map();   // 1 m square → its 2019 height before the patch
+{
+  const near = new Uint8Array(W1 * H1);
+  for (const w of osm.ways.values()) {
+    if (!isBridgeWay(w.tags)) continue;
+    const c = wayCoords(osm, w);
+    if (c) strokeLine(local(c), bridgeWidth(w.tags) / 2 + 2, W1, H1, 1, (x, y) => { near[y * W1 + x] = 1; });
+  }
+  for (let p = 0; p < z19.length; p++) if (near[p] && z19[p] > z14[p] + 2 && z14[p] >= DECK_MIN) { unDecked.set(p, z19[p]); z19[p] = z14[p]; decked++; }
+}
+log(`ground: ${(decked / 1e4).toFixed(2)} ha of bridge deck taken for ground in 2019 lowered to 2014`);
 
 // ---- River: the LiDAR has no ground under water. Cells at least half void and joined to the tile edge in a
 // large body are river; small voids (ponds) are filled with the surrounding ground. ----
@@ -114,11 +150,7 @@ let channel = 0;
 for (let c = 0; c < N; c++) if (kind[c] === KIND.CHANNEL) { ground[c] = -Math.min(9.8, 0.8 + dist[c] / 6); channel++; }
 log(`river: ${(channel * R * R / 1e4).toFixed(1)} ha of channel cells; ${ponds} small voids filled as ground`);
 
-// ---- OpenStreetMap ----
-const osm = readOsm(new URL("osm.xml", RAW));
-log(`osm: ${osm.nodes.size} nodes, ${osm.ways.size} ways, ${osm.rels.length} relations`);
-const local = ring => { const out = []; for (const [lon, lat] of ring) out.push(...toLocal(lon, lat)); if (out[0] === out[out.length - 2] && out[1] === out[out.length - 1]) out.length -= 2; return out; };
-const r1 = v => Math.round(v * 10) / 10;
+// ---- OpenStreetMap (read above, with the ground) ----
 
 // Counts of 1 m pixels per model cell covered by each layer, so a cell takes a kind when mostly covered.
 const cover = () => new Uint8Array(N);
@@ -131,10 +163,7 @@ const GREEN = t => ["park", "garden", "pitch", "playground", "golf_course", "nat
 const parkCov = cover();
 for (const a of areas(osm, GREEN)) fillRings([...a.outer, ...a.inner].map(local), W1, H1, 1, addTo(parkCov));
 
-// Roads at ground level, as strokes of a typical width by class (bridges and tunnels left out).
-const WIDTH = { motorway: 16, trunk: 14, primary: 13, secondary: 11, tertiary: 10, unclassified: 8, residential: 8,
-  living_street: 7, service: 5, pedestrian: 7, footway: 3, cycleway: 3, path: 2.5, motorway_link: 8, trunk_link: 8,
-  primary_link: 7, secondary_link: 7, tertiary_link: 7 };
+// Roads at ground level, as strokes of a typical width by class (bridges and tunnels left out; WIDTH is above).
 const roadCov = cover();
 const bridges = [];
 // For drawing only (src/world/streets.js): carriageway centrelines with class, lanes, one-way and width;
@@ -166,11 +195,11 @@ const crossKind = t => {
 const seenCrossing = new Set(); let nJ = 0, nStop = 0; const nCross = [0, 0, 0];
 for (const w of osm.ways.values()) {
   const t = w.tags, hw = t.highway, rail = t.railway;
-  const isBridge = t.bridge && t.bridge !== "no", isTunnel = (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
-  if (isBridge && (hw || rail === "rail" || rail === "light_rail")) {
+  const isBridge = isBridgeWay(t), isTunnel = (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
+  if (isBridge) {
     const c = wayCoords(osm, w);
     if (c) bridges.push({ kind: rail ? "rail" : ["footway", "cycleway", "path", "pedestrian"].includes(hw) ? "foot" : "road",
-      w: rail ? 9 : WIDTH[hw] ?? 6, layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1) });
+      w: bridgeWidth(t), layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1) });
     continue;
   }
   if (hw && !isTunnel && t.area !== "yes") {
@@ -629,7 +658,17 @@ const margaret = (() => {
   }
   return best;
 })();
-const drains = buildDrains({ raw: RAW, ground, kind, margaret });
+const drainGround = ground.slice();
+if (!process.env.CBD_DECK_DRAINS) for (const c of new Set([...unDecked.keys()].map(p => (((p / W1) | 0) / R | 0) * NX + ((p % W1) / R | 0)))) {
+  const i = c % NX, j = (c / NX) | 0;
+  let s = 0, n = 0;
+  for (let y = j * R; y < (j + 1) * R; y++) for (let x = i * R; x < (i + 1) * R; x++) {
+    const e = unDecked.get(y * W1 + x) ?? z19[y * W1 + x];
+    if (!Number.isNaN(e)) { s += e; n++; }
+  }
+  drainGround[c] = s / n;
+}
+const drains = buildDrains({ raw: RAW, ground: drainGround, kind, margaret });
 for (const line of drains.log) log(line);
 fs.writeFileSync(new URL("drains.json", OUT), JSON.stringify(drains.json));
 const gauge = buildGauge(RAW, river.gauge);
