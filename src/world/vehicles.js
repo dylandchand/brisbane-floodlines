@@ -118,7 +118,8 @@ export function updateVehicles() {
       if (car.parked) {
         lift = liftAt(depthAt(car.x, car.z) * W.vex, car.kind);
         if (lift > 0) { state = 2; afloat.push(car); }
-      } else if (!car.move) {
+      } else if (car.move) state = car.move.off ? 1 : 0;   // traffic.js: off the road (fewer cars now)
+      else {
         const sn = Math.sin(car.h) * 6, cs = Math.cos(car.h) * 6;
         const d = Math.max(depthAt(car.x, car.z), depthAt(car.x + sn, car.z + cs), depthAt(car.x - sn, car.z - cs));
         if (d > CLOSED) state = 1;

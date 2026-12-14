@@ -61,6 +61,8 @@ function riseAt(x, z, d) {
   }
   return f;
 }
+// Distance behind the kerb line at a world point (negative on the road), or null without the street layout.
+export const kerbAt = (x, z) => (F && S.scene === "cbd" ? kerbDist(x, z) : null);
 export const raiseAt = (x, z) => (F && S.scene === "cbd" ? KERB * riseAt(x, z, kerbDist(x, z)) : 0);
 export const standAt = (x, z) => groundAt(x, z) + raiseAt(x, z);
 

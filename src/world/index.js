@@ -16,6 +16,7 @@ import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath } from "./footpath.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
+import { buildClosures } from "./closures.js";
 import { settings } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
@@ -91,6 +92,7 @@ export function buildWorld(probe) {
   buildStreets(scene);
   buildFootpath(scene);
   buildStreetLife(scene);
+  buildClosures(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
@@ -122,6 +124,7 @@ export function setVex(v, probe) {
   buildStreets(scene);
   buildFootpath(scene);
   buildStreetLife(scene);
+  buildClosures(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildPlinth(scene);
