@@ -5,7 +5,7 @@
 // single draw call. Drawn at true height whatever the vertical exaggeration; only the base follows the ground.
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import { Fn, If, length, attribute, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
@@ -393,6 +393,72 @@ function roomsBehind(o) {
 // most roofs over 8 m a scatter of air-conditioning units; now and then a water tank on mid-rise roofs. Every
 // piece must fit inside the footprint. Returns [{ g, top, tone, col }] (col: own colour, else the roof's).
 const UNIT = C("#d9d7d0"), TANK = C("#b9b6ad");
+// Roof shapes from the LiDAR (tools/cbd/roofshapes.mjs; roofshapes.bin, gzip inflated by the loader): per
+// building, the eave its walls stop at and a mesh of its roof surface (clipped to the footprint, with a skirt down
+// to the eave along the walls: gable ends, a dome's drum, a parapet), and for parts or tiers standing on such a
+// roof a lower floor. → { roofs: Map(k → { eave, x0, y0, verts, idx, roofTris }), floors: Map(k → mh) }
+export function parseRoofShapes(buf) {
+  const dv = new DataView(buf.buffer || buf, buf.byteOffset || 0), roofs = new Map(), floors = new Map();
+  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== "FLRS" || dv.getUint32(4, true) !== 2) return null;
+  let o = 12;
+  for (let n = dv.getUint32(8, true); n > 0; n--) {
+    const k = dv.getUint16(o, true), kind = dv.getUint8(o + 2); o += 3;
+    if (kind === 2) { floors.set(k, dv.getFloat32(o, true)); o += 4; continue; }
+    const eave = dv.getFloat32(o, true), x0 = dv.getFloat32(o + 4, true), y0 = dv.getFloat32(o + 8, true);
+    const nv = dv.getUint32(o + 12, true), nt = dv.getUint32(o + 16, true), counts = [0, 1].map(i => dv.getUint32(o + 20 + 4 * i, true)); o += 28;
+    const verts = new Uint16Array(nv * 3); for (let i = 0; i < nv * 3; i++, o += 2) verts[i] = dv.getUint16(o, true);
+    const big = nv > 65535, idx = new Uint32Array(nt * 3);
+    for (let i = 0; i < nt * 3; i++) { idx[i] = big ? dv.getUint32(o, true) : dv.getUint16(o, true); o += big ? 4 : 2; }
+    roofs.set(k, { eave, x0, y0, verts, idx, counts });
+  }
+  return { roofs, floors };
+}
+
+// An extrusion without its top cap (a shaped roof stands there instead). Caps are group 0, sides group 1.
+function withoutTopCap(g, topY) {
+  const P = g.attributes.position.array, cap = g.groups.find(x => x.materialIndex === 0);
+  if (!cap) return g;
+  const keep = [];
+  for (let v = cap.start; v < cap.start + cap.count; v += 3) if (![0, 1, 2].every(i => Math.abs(P[(v + i) * 3 + 1] - topY) < 1e-3)) keep.push(v);
+  const n = g.attributes.position.count - cap.count + keep.length * 3, out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) {
+    const a = g.attributes[name], w = a.itemSize, arr = new Float32Array(n * w);
+    let o = 0;
+    for (const v of keep) { arr.set(a.array.subarray(v * w, (v + 3) * w), o); o += 3 * w; }
+    for (let v = 0; v < g.attributes.position.count; v++) if (v < cap.start || v >= cap.start + cap.count) { arr.set(a.array.subarray(v * w, (v + 1) * w), o); o += w; }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, w));
+  }
+  out.addGroup(0, keep.length * 3, 0); out.addGroup(keep.length * 3, n - keep.length * 3, 1);
+  g.dispose();
+  return out;
+}
+
+// A shaped roof as triangles: the faces looking up first (roof colour; these turn pink when the
+// building is wet, userData.up of them), then steep faces and the skirt (wall colour).
+function shapedRoof(sh, ground, ox, oz, roof, wall) {
+  const { verts: V, idx: I, x0, y0 } = sh, nt = I.length / 3, at = i => [x0 + V[i * 3] / 100 - ox, ground + V[i * 3 + 2] / 100, y0 + V[i * 3 + 1] / 100 - oz];
+  const up = [], steep = [];
+  for (let t = 0; t < nt; t++) {
+    const a = at(I[t * 3]), b = at(I[t * 3 + 1]), c = at(I[t * 3 + 2]);
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.hypot(nx, ny, nz) || 1;
+    (t < sh.counts[0] && ny / L > 0.3 ? up : steep).push([a, b, c, nx / L, ny / L, nz / L]);
+  }
+  const all = [...up, ...steep], n = all.length * 3, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  all.forEach((T, t) => {
+    const c = t < up.length ? roof : wall;
+    for (let i = 0; i < 3; i++) { const o = (t * 3 + i) * 3; pos.set(T[i], o); nor[o] = T[3]; nor[o + 1] = T[4]; nor[o + 2] = T[5]; col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b; }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  // Smooth across gentle bends (a dome, a saddle), sharp at ridges, hips and steps.
+  const out = toCreasedNormals(g, 0.55);
+  out.userData.up = up.length * 3;
+  return out;
+}
+
 function roofKit(b, ox, oz, top, r) {
   if (b.open || b.h < 8) return [];
   const ring = b.rings[0];
@@ -467,14 +533,19 @@ export function buildCity(scene) {
   data.buildings.forEach((b, k) => {
     if (b.hidden) return;
     const r = rng(7001 + k * 131), st = styleFor(b, r), wall = st.wall, roof = roofColour(k, b);
-    const bottom = b.open ? Math.max(b.mh || 0, b.h - 0.6) : b.mh || 0, grounded = bottom === 0;
-    const depth = b.h - bottom + (grounded ? SINK : 0);
+    // A roof shaped from the LiDAR (roofshapes.bin): the walls stop at its eave and the mesh stands on them. A part
+    // or tier standing on such a roof may start lower (at that roof's eave), so it doesn't float over a pitch.
+    const shape = data.roofShapes?.roofs.get(k), mh = data.roofShapes?.floors.get(k) ?? b.mh;
+    const bottom = b.open ? Math.max(mh || 0, b.h - 0.6) : mh || 0, grounded = bottom === 0;
+    const wallTop = shape ? shape.eave : b.h;
+    const depth = wallTop - bottom + (grounded ? SINK : 0);
     if (depth <= 0.2) return;
     let g;
     try { g = new THREE.ExtrudeGeometry(shapesOf(b, ox, oz), { depth, bevelEnabled: false, curveSegments: 1 }); }
     catch { return; }                               // a degenerate footprint: skip it rather than stop the build
     g.rotateX(-Math.PI / 2);
     g.translate(0, b.base * W.vex + bottom - (grounded ? SINK : 0), 0);
+    if (shape) g = withoutTopCap(g, b.base * W.vex + wallTop);
     // Colour: caps (group 0) as roof, sides (group 1) as wall.
     const n = g.attributes.position.count, col = new Float32Array(n * 3);
     for (const grp of g.groups) {
@@ -482,7 +553,7 @@ export function buildCity(scene) {
       for (let v = grp.start; v < grp.start + grp.count; v++) { col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    const ground = b.base * W.vex, top = ground + b.h;
+    const ground = b.base * W.vex, top = ground + wallTop;
     // The street level the storeys count from: at the door, else the middle of the levels round the walls; a tier
     // or raised part takes its outline's, so its floors line up with the podium's.
     const beside = grounded ? streetLevels(g) : null;
@@ -498,12 +569,21 @@ export function buildCity(scene) {
     if (st.style === FACADE.flats) balconies(b, k, st, ref, top, r, feet, slabs);
     if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz);
     const cap = g.groups.find(grp => grp.materialIndex === 0);
-    if (cap) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
+    if (cap && !shape) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
     offset += n;
     g.clearGroups();
     delete g.attributes.uv;
     parts.push(g);
-    for (const plant of roofKit(b, ox, oz, top, r)) {
+    if (shape) {
+      const rg = shapedRoof(shape, ground, ox, oz, roof, wall);
+      rg.setAttribute("facade", facadeAttr(rg.attributes.position.count, ref, top, FACADE.plain));
+      rg.setAttribute("facade2", facade2Attr(rg, { storey: STOREY[FACADE.plain], flags: 0 }, null));
+      rg.setAttribute("street", flatAttr(rg.attributes.position.count, ref));
+      roofs.set(k, { start: offset, count: rg.userData.up, col: roof });
+      offset += rg.attributes.position.count;
+      parts.push(rg);
+    }
+    for (const plant of shape ? [] : roofKit(b, ox, oz, top, r)) {
       const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = (plant.col || roof).clone().multiplyScalar(plant.tone);
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));

@@ -19,6 +19,7 @@ import { liftOff, arrivalReady } from "./arrival.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
+import { parseRoofShapes } from "../world/city.js";
 import { drawBeside } from "./beside.js";
 import { DEPTH } from "../sim/replay.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
@@ -534,7 +535,7 @@ export function showSample() {
 const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // Files whose format this code depends on carry a version in their address, so a browser holding an older copy
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
-const DATA_V = { "milestones.json": 3, "features.json": 2 };   // milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines
+const DATA_V = { "milestones.json": 3, "features.json": 2, "roofshapes.bin": 2 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines
 let cbdFiles = null;
 // streets.webp decoded on the CPU: the kerb distance (R) and railway corridors (B = 0) per 1 m, for the kerb step
 // (world/kerb.js). The ground's GPU copy is loaded separately as a texture.
@@ -560,11 +561,13 @@ async function fetchCbdFiles() {
   // plugin in vite.config.js; 672 → 221 KB). A host that inflates it on the way (Content-Encoding) hands back the plain
   // bytes, so look for gzip's magic number rather than trusting the name.
   const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
-  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  // Roof shapes from the LiDAR (drawing only), gzipped like grid.bin.
+  const roofShapes = () => get("roofshapes.bin", "arrayBuffer").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u) : u; }).then(parseRoofShapes).catch(e => { console.warn("roof shapes not loaded:", e); return null; });
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
-    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; })]);
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes()]);
   app.milestones = milestones;
-  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb });
+  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs });
 }
 
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.

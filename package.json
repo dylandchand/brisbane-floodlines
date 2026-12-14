@@ -21,6 +21,7 @@
     "cbd:photo": "node tools/cbd/photo.mjs",
     "cbd:survey": "node --max-old-space-size=8192 tools/cbd/survey.mjs",
     "cbd:roofs": "node tools/cbd/roofs.mjs",
+    "cbd:roofshapes": "node tools/cbd/roofshapes.mjs",
     "cbd:trees": "node tools/cbd/trees.mjs",
     "cbd:footpath": "node tools/cbd/footpath.mjs",
     "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs",
@@ -34,6 +35,7 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "delatin": "0.2.0",
     "laz-perf": "0.0.7",
     "proj4": "2.23.0",
     "vite": "6.4.6",
