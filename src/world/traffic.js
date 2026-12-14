@@ -6,8 +6,9 @@
 //
 // The flood and the hour:
 //   closures  where the model puts water on a road, the stretch from junction to junction is closed, with barriers
-//             at its dry ends (closures.js). Cars don't turn into it; one that meets a barrier waits, then turns
-//             back if the road is two-way (else it waits, and leaves once out of sight). Reopens once dry.
+//             at its dry ends (closures.js). Cars don't turn into it; one that meets a barrier stops with room
+//             to turn, waits, then turns back if the road is two-way (else it waits, and leaves once out of
+//             sight). Reopens once dry.
 //   how many  the share of cars on the road follows the hour of the flood's own clock (a made-up weekday curve,
 //             lower at weekends) and falls as the river rises (a quarter of normal from 3.4 m at the City gauge):
 //             people were told to stay out of the city. Cars leave and come back out of sight, except when the
@@ -18,8 +19,9 @@
 // traffic going straight or left; a car gives way to one already in the junction; where both ways in have signals
 // the lights decide, where only one has, the other gives way, and where neither has, a car gives way to one on a
 // bigger road, and on an equal road to one coming from its right. Nobody
-// goes in without room for the whole car beyond it. Cars slow for turns, and ease their heading and lane across
-// the corner instead of snapping. A car kept waiting over 6–10 s goes anyway (no deadlocks).
+// goes in without room for the whole car beyond it. A car kept waiting over 6–10 s goes anyway (no deadlocks).
+// Cars slow for turns and follow one curve through each corner (`corner`), from their lane to the new one; at a
+// closure they turn back in one sweep where the road is wide enough, else in a three-point turn (`turnBack`).
 // Decorative: the model never sees them.
 import { S } from "../sim/solver.js";
 import { groundAt } from "./layout.js";
@@ -37,7 +39,7 @@ const OPEN = 0.02;                          // a closed road reopens once no wat
 const AWAY = 180;                           // m from the eye: cars leave and come back only farther off than this
 // Share of the day's busiest traffic by hour (Brisbane time), a made-up weekday curve with two peaks.
 const HOURS = [0.12, 0.08, 0.06, 0.06, 0.08, 0.18, 0.45, 0.85, 1, 0.85, 0.75, 0.75, 0.8, 0.8, 0.8, 0.85, 0.95, 1, 0.8, 0.55, 0.45, 0.38, 0.3, 0.2];
-let R = null, movers = [], active = false, wasActive = false, lastWet = 0, clock = null, lastClock = null, share = 1;
+let now = 0, R = null, movers = [], active = false, wasActive = false, lastWet = 0, clock = null, lastClock = null, share = 1;
 
 export const setTrafficView = on => { active = on; showClosures(on && !!R); };
 export const resetTraffic = () => { R = null; movers = []; wasActive = false; lastClock = null; };
@@ -294,41 +296,120 @@ function respawn(car, lanes) {
     if (Math.hypot(t.x - cx, t.z - cz) < AWAY || entryClosed(ri, d) || wetAt(ri, d, Math.min(q0 + AHEAD, w.len))) continue;
     if ((lanes.get(LK(ri, d, r)) || []).some(o => Math.abs(o.move.q - q0) < 14)) continue;
     Object.assign(m, { ri, dir: d, r, q: q0, v: w.v0 * 0.6, wait: 0, waitJ: 0 }); route(m);
-    car.turn = null; car.snap = true;
+    car.turn = null; car.snap = true; m.cv = null;
     return true;
   }
   return false;
 }
 function goOff(car) { const m = car.move; m.off = true; m.retire = false; m.v = 0; car.turn = null; car.state = 1; car.dirty = true; }
 
-// Turn back: into the lane nearest the middle going the other way, swinging round over a few seconds.
-const TURN = 4;
+// Turn back: into the lane nearest the middle going the other way. A car drives it as a driver would: in one
+// sweep where the road is wide enough for its turning circle, else a three-point turn (forward on full lock toward
+// the far side, back on the other lock, forward into the lane), each leg slowing to a stop. Its place in the new
+// lane is where the manoeuvre ends.
+const LOCK = [4.6, 5.6, 9.5];               // m: turning radius of a car, a ute, a bus
+const rightOf = a => [Math.cos(a), -Math.sin(a)];
+const turning = new Map();                 // lane key → [q, until]: a car turning out of the lane there
 function turnBack(car, m) {
-  const w = R.ways[m.ri];
-  car.turn = { t: 0, x0: car.x, z0: car.z, h0: car.h };
-  Object.assign(m, { dir: -m.dir, q: w.len - m.q, r: w.lanes[-m.dir] - 1, v: 0, wait: 0 }); route(m);
+  const w = R.ways[m.ri], x0 = car.x, z0 = car.z, h0 = car.h, f = [Math.sin(h0), Math.cos(h0)], rg = [-f[1], f[0]];
+  const from = [LK(m.ri, m.dir, m.r), m.q];
+  Object.assign(m, { dir: -m.dir, q: w.len - m.q, r: w.lanes[-m.dir] - 1, v: 0, wait: 0 });
+  const tg = {}; place(tg, m, true);
+  let L = (tg.x - x0) * rg[0] + (tg.z - z0) * rg[1];
+  const Y = (tg.x - x0) * f[0] + (tg.z - z0) * f[1], side = L < 0 ? -1 : 1; L = Math.max(1, Math.abs(L));
+  // Legs (heading from a0 to a1, radius R; on the turn, x is across toward the new lane, y ahead).
+  let Rr = LOCK[car.kind] || 4.6, th = 0;
+  if (L >= 2 * Rr) Rr = L / 2;
+  else { let lo = 0, hi = Math.PI / 3; for (let k = 0; k < 30; k++) { th = (lo + hi) / 2; if (2 * Rr * (1 - Math.cos(th) + Math.cos(2 * th)) > L) lo = th; else hi = th; } }
+  const legs = [], P = [0, 0];
+  const leg = (a0, a1, rev) => {
+    const c = rightOf(a0), C = rev ? [P[0] - Rr * c[0], P[1] - Rr * c[1]] : [P[0] + Rr * c[0], P[1] + Rr * c[1]];
+    const len = Rr * (a1 - a0), dur = Math.max(1.2, len / (rev ? 1.3 : 2.2) * 1.5);
+    legs.push({ a0, a1, rev, C, dur });
+    const e = rightOf(a1); P[0] = C[0] + (rev ? Rr : -Rr) * e[0]; P[1] = C[1] + (rev ? Rr : -Rr) * e[1];
+  };
+  if (th > 0.01) { leg(0, th, false); leg(th, 2 * th, true); leg(2 * th, Math.PI, false); } else leg(0, Math.PI, false);
+  // Into the new lane where the turn ends: P[1] metres ahead of the start, which is behind in the new direction.
+  m.q = Math.max(0, Math.min(w.len, m.q + (Y - P[1])));
+  car.turn = { t: 0, x0, z0, f, rg: [rg[0] * side, rg[1] * side], R: Rr, legs, T: legs.reduce((a, l) => a + l.dur + 0.4, -0.4) };
+  turning.set(from[0], [from[1], now + car.turn.T + 1]);
+  m.cv = null; route(m);
 }
 function swing(car) {
-  const T = car.turn, u0 = Math.min(1, T.t / TURN), u = u0 * u0 * (3 - 2 * u0), k = 2.4;
-  const f0x = Math.sin(T.h0), f0z = Math.cos(T.h0), f1x = Math.sin(car.h), f1z = Math.cos(car.h);
-  const P = [T.x0, T.z0, T.x0 + f0x * k, T.z0 + f0z * k, car.x - f1x * k, car.z - f1z * k, car.x, car.z];
-  const a = (1 - u) ** 3, b = 3 * (1 - u) ** 2 * u, c = 3 * (1 - u) * u * u, d = u ** 3;
-  const da = -3 * (1 - u) ** 2, db = 3 * (1 - u) * (1 - 3 * u), dc = 3 * u * (2 - 3 * u), dd = 3 * u * u;
-  const x = a * P[0] + b * P[2] + c * P[4] + d * P[6], z = a * P[1] + b * P[3] + c * P[5] + d * P[7];
-  const tx = da * P[0] + db * P[2] + dc * P[4] + dd * P[6], tz = da * P[1] + db * P[3] + dc * P[5] + dd * P[7];
-  car.x = x; car.z = z; if (tx * tx + tz * tz > 1e-6) car.h = Math.atan2(tx, tz);
-  car.y = groundAt(x, z);
+  const U = car.turn, Rr = U.R;
+  let t = U.t, g = U.legs[U.legs.length - 1], u = 1;
+  for (const l of U.legs) { if (t <= l.dur) { g = l; u = t / l.dur; break; } t -= l.dur + 0.4; if (t < 0) { g = l; u = 1; break; } }
+  u = u * u * (3 - 2 * u);
+  const a = g.a0 + (g.a1 - g.a0) * u, e = rightOf(a);
+  const px = g.C[0] + (g.rev ? Rr : -Rr) * e[0], py = g.C[1] + (g.rev ? Rr : -Rr) * e[1];
+  car.x = U.x0 + px * U.rg[0] + py * U.f[0]; car.z = U.z0 + px * U.rg[1] + py * U.f[1];
+  const hx = Math.sin(a) * U.rg[0] + Math.cos(a) * U.f[0], hz = Math.sin(a) * U.rg[1] + Math.cos(a) * U.f[1];
+  car.h = Math.atan2(hx, hz);
+  car.reversing = g.rev && u < 1;
+  car.y = groundAt(car.x, car.z);
+}
+// When a turn ends, the lane takes over: any gap between where the turn left the car and its lane fades out.
+function endTurn(car, m) {
+  const x = car.x, z = car.z, h = car.h;
+  car.turn = null; car.reversing = false; place(car, m);
+  car.snap = false; car.ox = x - car.x; car.oz = z - car.z; car.hv = h; car.x = x; car.z = z; car.h = h;
+  car.px = x; car.pz = z;
 }
 
-// Draw a car eased across corners: on to a new way, the jump between the two lanes fades over the next few metres
-// driven, and the heading turns toward the lane's over a few metres (instead of snapping at each bend).
+// Through a corner: from a few metres before the end of a way (about where its junction begins) to as far along
+// the next, the car follows one curve from its lane to the new one, tangent to both, so it sweeps round instead
+// of pivoting where the ways meet.
+// How far either side of the join: about the junction's half width plus a little for a turn (at least 5 m, the
+// tightest a car turns comfortably), longer where it only runs on (lanes that don't line up shift gently), and
+// never more than under half of either way.
+function cornerLen(w, dir, v, d, ha, hb) {
+  let a = Math.abs(hb - ha); a = Math.min(a, 2 * Math.PI - a);
+  const want = a < 0.5 ? 15 : Math.max(5, Math.min(9, endHalf(w, dir) + 1.5));
+  return Math.max(1, Math.min(want, w.len * 0.45, v.len * 0.45));
+}
+function corner(car, m) {
+  car.cvOn = false;
+  let cv = m.cv, s;
+  if (cv && cv.rj === m.ri && cv.d === m.dir && m.q < cv.e) s = cv.e + m.q;
+  else {
+    const w = R.ways[m.ri];
+    if (!m.next) { m.cv = null; return; }
+    const [rj, d] = m.next, v = R.ways[rj];
+    if (!cv || cv.ri !== m.ri || cv.dir !== m.dir || cv.rj !== rj || cv.d !== d || cv.r !== m.r) {
+      const a = {}, b = {}, r2 = Math.min(m.r, v.lanes[d] - 1);
+      place(a, { ri: m.ri, dir: m.dir, q: w.len - 0.01, r: m.r }, true); place(b, { ri: rj, dir: d, q: 0.01, r: r2 }, true);
+      const e = cornerLen(w, m.dir, v, d, a.h, b.h);
+      place(a, { ri: m.ri, dir: m.dir, q: w.len - e, r: m.r }, true);
+      place(b, { ri: rj, dir: d, q: e, r: r2 }, true);
+      const ta = [Math.sin(a.h), Math.cos(a.h)], tb = [Math.sin(b.h), Math.cos(b.h)];
+      // Handles as for a circular arc through the turn's angle (a third of the chord when it only runs on).
+      let al = Math.abs(b.h - a.h); al = Math.min(al, 2 * Math.PI - al);
+      const ch = Math.hypot(b.x - a.x, b.z - a.z), k = al > 0.2 ? 4 / 3 * Math.tan(al / 4) * ch / (2 * Math.sin(al / 2)) : ch / 3;
+      cv = m.cv = { ri: m.ri, dir: m.dir, r: m.r, rj, d, e, P: [a.x, a.z, a.x + ta[0] * k, a.z + ta[1] * k, b.x - tb[0] * k, b.z - tb[1] * k, b.x, b.z] };
+    }
+    if (m.q < w.len - cv.e) return;
+    s = m.q - (w.len - cv.e);
+  }
+  const u = Math.max(0, Math.min(1, s / (2 * cv.e))), P = cv.P;
+  const a = (1 - u) ** 3, b = 3 * (1 - u) ** 2 * u, c = 3 * (1 - u) * u * u, d = u ** 3;
+  const da = -3 * (1 - u) ** 2, db = 3 * (1 - u) * (1 - 3 * u), dc = 3 * u * (2 - 3 * u), dd = 3 * u * u;
+  car.x = a * P[0] + b * P[2] + c * P[4] + d * P[6]; car.z = a * P[1] + b * P[3] + c * P[5] + d * P[7];
+  const tx = da * P[0] + db * P[2] + dc * P[4] + dd * P[6], tz = da * P[1] + db * P[3] + dc * P[5] + dd * P[7];
+  if (tx * tx + tz * tz > 1e-6) car.h = Math.atan2(tx, tz);
+  car.y = groundAt(car.x, car.z);
+  car.cvOn = true;
+}
+
+// Draw a car eased where its lane jumps (a gap left by a turn, or lanes that don't line up from one way to the
+// next): the jump fades over the next few metres driven, and the heading turns toward the lane's over a few metres
+// at bends in a way. On a corner curve the heading is the curve's own.
 function ease(car, m, dt, onto) {
   if (car.snap || car.hv === undefined) { car.snap = false; car.ox = car.oz = 0; car.hv = car.h; }
-  else if (onto) { car.ox = car.px - car.x; car.oz = car.pz - car.z; }
-  const k = 1 - Math.exp(-m.v * dt / 3.5), kh = 1 - Math.exp(-m.v * dt / 2.2);
+  else if (onto && !car.cvOn) { car.ox = car.px - car.x; car.oz = car.pz - car.z; }
+  const k = 1 - Math.exp(-m.v * dt / 3.5), kh = 1 - Math.exp(-m.v * dt / 1.2);
   car.ox *= 1 - k; car.oz *= 1 - k;
-  let d = car.h - car.hv; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
-  car.hv += d * kh;
+  if (car.cvOn) car.hv = car.h;
+  else { let d = car.h - car.hv; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; car.hv += d * kh; }
   car.x += car.ox; car.z += car.oz; car.h = car.hv;
   if (Math.abs(car.ox) + Math.abs(car.oz) > 0.02) car.y = groundAt(car.x, car.z);
   car.px = car.x; car.pz = car.z;
@@ -349,7 +430,7 @@ function targetShare() {
 // Once a frame: move every car, and return those to redraw (within DRAW of the eye, or just hidden or back).
 export function moveTraffic(dt, t) {
   if (!R || !movers.length || !active || dt <= 0) { wasActive = active && wasActive; return null; }
-  dt = Math.min(dt, 0.1);
+  dt = Math.min(dt, 0.1); now = t;
   // A jump: the first frame in view, or the flood's clock moved over 10 minutes since the last frame (a scrub).
   const jump = !wasActive || (clock == null) !== (lastClock == null) || clock != null && Math.abs(clock - lastClock) > 600e3;
   wasActive = true; lastClock = clock;
@@ -385,7 +466,7 @@ export function moveTraffic(dt, t) {
     const w = R.ways[m.ri], half = LEN[car.kind] / 2;
     if (car.turn) {                                       // swinging round: stays put until it has
       place(car, m); car.turn.t += dt; swing(car);
-      if (car.turn.t >= TURN) { car.turn = null; car.snap = true; }
+      if (car.turn.t >= car.turn.T) endTurn(car, m);
       out.push(car); continue;
     }
     // The gap to the car ahead in the lane, or to the last car on the lane of the way it goes on to.
@@ -395,10 +476,12 @@ export function moveTraffic(dt, t) {
       const v = R.ways[m.next[0]], nr = Math.min(m.r, v.lanes[m.next[1]] - 1), nl = lanes.get(LK(m.next[0], m.next[1], nr));
       if (nl?.length) { lead = nl[0]; gap = w.len - m.q + lead.move.q - half - LEN[lead.kind] / 2; }
     }
+    const tb = turning.get(LK(m.ri, m.dir, m.r));
+    if (tb) { if (t > tb[1]) turning.delete(LK(m.ri, m.dir, m.r)); else if (tb[0] > m.q) gap = Math.min(gap, tb[0] - m.q - half - 3.5); }
     const gapLead = gap;
-    // A closed road ahead: stop short of the barrier (and its board); at the end of a way with every way on closed,
+    // A closed road ahead: stop short of the barrier (and its board), with room to turn; at the end of a way with every way on closed,
     // short of the end.
-    const bar = Math.min(closureAhead(m) - 2.6, m.stuck ? w.len - endHalf(w, m.dir) - 1 : Infinity);
+    const bar = Math.min(closureAhead(m) - 5.5, m.stuck ? w.len - endHalf(w, m.dir) - 4.5 : Infinity);
     const toBar = bar - half - m.q;
     gap = Math.min(gap, toBar + GAP);
     // The next stop line ahead: stop 1.5 m short of it on red, or on amber when there's room to.
@@ -435,7 +518,7 @@ export function moveTraffic(dt, t) {
         m.wait = 0;
         const back = w.lanes[-m.dir] && lanes.get(LK(m.ri, -m.dir, w.lanes[-m.dir] - 1));
         const clear = !back || back.every(o => Math.abs(o.move.q - (w.len - m.q)) > 9);
-        if (w.lanes[-m.dir] && clear) { place(car, m); turnBack(car, m); place(car, m); swing(car); out.push(car); continue; }
+        if (w.lanes[-m.dir] && clear) { turnBack(car, m); swing(car); out.push(car); continue; }
         if (w.lanes[-m.dir]) m.wait = 2 + 6 * m.seed;                   // the other lane is busy here: try again soon
         if (far(car)) respawn(car, lanes); else route(m);
       }
@@ -454,7 +537,7 @@ export function moveTraffic(dt, t) {
       const W2 = R.ways[m.ri], qa = Math.min(W2.len, m.q + AHEAD);
       if (depth(car.x, car.z) > WET) respawn(car, lanes);
       else if (closureAhead(m) - 2.6 > qa && wetAt(m.ri, m.dir, qa)) {
-        if (W2.lanes[-m.dir] && !far(car)) { place(car, m); turnBack(car, m); }
+        if (W2.lanes[-m.dir] && !far(car)) turnBack(car, m);
         else respawn(car, lanes);
       }
     }
@@ -463,7 +546,7 @@ export function moveTraffic(dt, t) {
     place(car, m);
     if (car.turn) swing(car);
     if (!onTile(car) && m.q > (R.ways[m.ri].qIn[m.dir] ?? 0) + 2 && respawn(car, lanes) && !m.off) place(car, m);
-    if (!car.turn) { if (m.near) ease(car, m, dt, m.ri !== ri0); else car.snap = true; }
+    if (!car.turn) { if (m.near) { corner(car, m); ease(car, m, dt, m.ri !== ri0); } else { car.snap = true; car.cvOn = false; } }
     if (car.dirty || (car.x - cx) ** 2 + (car.z - cz) ** 2 < DRAW * DRAW) out.push(car);
   }
   // Cars just hidden or brought back, wherever they are.
