@@ -51,7 +51,7 @@ function updateGauge() {
   $("gWater").setAttribute("y", y); $("gWater").setAttribute("height", 100 - y);
   $("gLine").setAttribute("y1", y); $("gLine").setAttribute("y2", y);
   $("gDepth").innerHTML = d < 0.02 ? "Dry" : `${d.toFixed(2)} m${DOT}${word(d).toLowerCase()}`;
-  $("gFlow").textContent = d < 0.02 ? "No water here" : walker.swimming ? `Swimming: the current carries you at ${v.toFixed(1)} m/s` : v < 0.05 ? "Still water" : `Flowing at ${v.toFixed(1)} m/s`;
+  $("gFlow").textContent = d < 0.02 ? "No water here" : walker.swimming ? (v < 0.05 ? "Swimming in still water" : `Swimming: the current carries you at ${v.toFixed(1)} m/s`) : v < 0.05 ? "Still water" : `Flowing at ${v.toFixed(1)} m/s`;
   const h = $("gHaz");
   h.hidden = !hz;
   if (hz) { h.innerHTML = `${hz[3]}${DOT}${hz[4]}`; h.style.setProperty("--hz", hz[5]); }

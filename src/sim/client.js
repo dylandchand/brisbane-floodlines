@@ -94,7 +94,9 @@ function playTick(want) {
 }
 
 export const sim = {
-  onFrame(fn) { frameHandler = fn; },
+  // A recording can be showing before the page hands over its handler (the first one is fetched early and may be
+  // ready before main.js gets here): give the handler that frame, or a paused first view never reaches it.
+  onFrame(fn) { frameHandler = fn; if (rec && ph && S.h === ph) fn(0); },
   tick,
   loadSample() { loadSample(); send({ type: "sample" }, true); tick(0); },
   loadCbd(meta, buf, buildings, target, drains = null) {
