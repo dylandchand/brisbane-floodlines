@@ -12,7 +12,7 @@
 // direction from the probe to where the reflected ray leaves the sphere), and it fades out toward the sphere's
 // edge, where the sky takes over again.
 //
-// The material (city.js) mixes it with the sky by a weight it builds: windows, glass fully and the rest half.
+// Materials opt in with reflectGlass(material, share) (below); the city's facades pass a glass share per pixel.
 // Not on the low tier, and not in the map view, where the sky's reflection reads as glass from above.
 import * as THREE from "three/webgpu";
 import { uniform, pmremTexture, positionWorld, vec3, float, dot, sqrt, max, mix, smoothstep, length } from "three/tsl";
@@ -62,11 +62,18 @@ class ProbeEnv extends THREE.Node {
 }
 const skyNodes = [];   // every material's copy of the sky lookup, pointed at the new texture when the sky re-bakes
 
-export function probeEnv(weight) {
-  if (!PROBE || !scene.environment) return null;
+// The one place glass gets the street's reflection: give any MeshStandardNodeMaterial (or physical) a share of
+// glass, 0 … 1 (a number or a TSL node; per pixel for a facade whose windows are glass and walls aren't), and its
+// reflections take the probe there and the sky elsewhere. The reflection follows the material's own normal,
+// roughness and Fresnel (three's lighting does the lookup), so any shape works: towers, shaped roofs, landmark
+// meshes, balcony glass. Which surfaces are glass, and how much, is the caller's business; nothing here knows any
+// building. Where the probe isn't used (phones, ?noprobe) the material keeps the plain sky environment.
+export function reflectGlass(material, share) {
+  if (!PROBE || !scene.environment) return material;
   if (!rt) init();
   if (!skyNode) skyNode = { value: scene.environment };
-  return new ProbeEnv(weight);
+  material.envNode = new ProbeEnv(typeof share === "number" ? float(share) : share);
+  return material;
 }
 
 // Each frame, from main.js: where the walker's eyes are, or null when not walking.
