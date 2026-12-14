@@ -248,6 +248,32 @@ function baseOf(rings) {
   return v[Math.floor(v.length * 0.1)];
 }
 
+// What OSM says a building is, for its facade (src/world/city.js; the model never reads these): `use` res (apartments,
+// houses), hotel, off (offices, commercial), ret (shops), civ (churches, public buildings, museums), edu, park (car
+// parks) or svc (sheds, garages, industry), from the building tag and the amenity, tourism and shop tags on the outline;
+// `lv` building:levels; `mat` building:material; `col` building:colour. Most buildings are tagged only
+// building=yes or carry no level count, and city.js falls back on height.
+const USE = { apartments: "res", residential: "res", house: "res", detached: "res", terrace: "res", semidetached_house: "res", dormitory: "res",
+  hotel: "hotel", commercial: "off", office: "off", retail: "ret", supermarket: "ret", kiosk: "ret",
+  church: "civ", cathedral: "civ", chapel: "civ", government: "civ", public: "civ", civic: "civ", museum: "civ", train_station: "civ", transportation: "civ",
+  university: "edu", college: "edu", school: "edu", parking: "park", garage: "svc", garages: "svc", service: "svc", industrial: "svc", warehouse: "svc", shed: "svc" };
+const CIVIC = ["courthouse", "library", "townhall", "arts_centre", "theatre", "conference_centre", "police", "community_centre", "place_of_worship"];
+function facts(t) {
+  const use = ["hotel", "hostel", "motel"].includes(t.tourism) ? "hotel" : t.tourism === "apartment" ? "res"
+    : CIVIC.includes(t.amenity) || ["museum", "gallery"].includes(t.tourism) ? "civ" : t.amenity === "parking" ? "park"
+    : t.shop ? "ret" : USE[t.building] || USE[t["building:part"]];
+  const lv = num(t["building:levels"]), o = {};
+  if (use) o.use = use;
+  if (lv > 0) o.lv = lv;
+  if (t["building:material"]) o.mat = t["building:material"];
+  if (t["building:colour"]) o.col = t["building:colour"];
+  if ((t.heritage && t.heritage !== "no") || t.historic === "yes" || t.historic === "building") o.osmHer = 1;
+  if (t.wikipedia || t.wikidata) o.wiki = t.wikidata || 1;
+  const yr = parseInt(t.start_date);
+  if (yr > 1800) o.yr = yr;
+  return o;
+}
+
 const outlines = [], parts = [];
 for (const a of areas(osm, t => (t.building && t.building !== "no") || (t["building:part"] && t["building:part"] !== "no"))) {
   const clip = list => list.map(local).map(r => clipRing(r, W1, H1)).filter(r => r.length >= 6);
@@ -257,7 +283,7 @@ for (const a of areas(osm, t => (t.building && t.building !== "no") || (t["build
   const known = KNOWN[a.id];
   const { h, min, src } = known ? { h: known.h, min: 0, src: known.estimate ? "estimate" : "known" } : heightOf(a.tags);
   const rec = { id: a.id, h: r1(h), mh: r1(min), base: r1(baseOf(rings)), src, name: known?.name || a.tags.name || "", part: isPart,
-    kind: a.tags.building || a.tags["building:part"], rings: rings.map(r => r.map(r1)), outerN: outer.length };
+    kind: a.tags.building || a.tags["building:part"], rings: rings.map(r => r.map(r1)), outerN: outer.length, ...facts(a.tags) };
   (isPart ? parts : outlines).push(rec);
   if (!isPart && blocked(a.tags)) fillRings(rings, W1, H1, 1, addTo(bldCov));
 }
@@ -282,6 +308,120 @@ for (const p of parts) {
   });
   const shown = outlines.filter(o => o.parts && o.partCover < 0.9);
   log(`outlines with parts: ${outlines.filter(o => o.parts).length}; ${shown.length} drawn as well (parts cover under 90%, ${(shown.reduce((s, o) => s + Math.abs(ringArea(o.rings[0])) * (1 - o.partCover), 0) / 1e4).toFixed(1)} ha left uncovered)`);
+}
+facades();
+
+// ---- Facade facts that need the whole map (src/world/city.js; the model never reads these) ----
+// `her`: the building stands on a heritage or character site in Council's City Plan (data-raw/cbd/heritage.geojson,
+// from fetch.mjs): 1 State heritage place, 2 local heritage place, 3 commercial character or pre-1911 building, where
+// at least half its footprint lies on one; else 2 when OSM tags it heritage or historic. Sites are land lots: on a lot
+// of over a hectare (QUT's campus, the Cultural Centre, the Botanic Gardens, Queen's Wharf) only a building OSM links
+// to Wikipedia or Wikidata counts, and a tower on a small heritage lot is marked too (city.js keeps tall ones modern).
+// `yr`: the year it was built, from OSM's start_date or Wikidata (data-raw/cbd/wikidata.json, fetch.mjs), where known;
+// city.js draws a listed building built from 1940 on (QPAC, the Art Gallery) as modern. `shop`: shops, cafes, restaurants,
+// bars and banks mapped as points inside it (OSM). `door`: [x, y, nx, ny], the middle of the wall that faces the
+// nearest street (a road, pedestrian street or mapped footpath) with no building in between, and its outward normal;
+// left out when no street lies within about 45 m of a free wall.
+function facades() {
+  const all = [...outlines, ...parts];
+  const her = new Uint8Array(W1 * H1), wpath = new URL("wikidata.json", RAW);
+  const years = fs.existsSync(wpath) ? JSON.parse(fs.readFileSync(wpath)) : {};
+  for (const b of all) if (!b.yr && years[b.wiki]) b.yr = years[b.wiki];
+  const hpath = new URL("heritage.geojson", RAW);
+  if (fs.existsSync(hpath)) {
+    const BIT = { state: 1, local: 2, character: 4, pre1911: 4 }, gj = JSON.parse(fs.readFileSync(hpath));
+    for (const f of gj.features) {
+      const polys = f.geometry?.type === "Polygon" ? [f.geometry.coordinates] : f.geometry?.coordinates || [];
+      for (const p of polys) {
+        const rings = p.map(r => r.flatMap(([e, n]) => [e - AREA.E0, AREA.N0 + AREA.H - n]));
+        const big = Math.abs(ringArea(rings[0])) > 1e4 ? 8 : 0;   // 8: on a lot over a hectare
+        fillRings(rings, W1, H1, 1, (x, y) => { her[y * W1 + x] |= BIT[f.properties.layer] | big; });
+      }
+    }
+  } else log("heritage.geojson missing (node tools/cbd/fetch.mjs heritage): no heritage marks");
+  const nHer = [0, 0, 0, 0];
+  for (const b of all) {
+    let n = 0; const c = [0, 0, 0];
+    fillRings(b.rings, W1, H1, 1, (x, y) => { n++; const v = her[y * W1 + x]; if (v & 8 && !b.wiki) return; if (v & 1) c[0]++; if (v & 2) c[1]++; if (v & 4) c[2]++; });
+    const k = c.findIndex(v => n && v >= 0.5 * n);
+    if (k >= 0) b.her = k + 1; else if (b.osmHer) b.her = 2;
+    if (b.her && !b.part) nHer[b.her]++;
+  }
+  log(`heritage: ${nHer[1]} outlines on State heritage places, ${nHer[2]} local (or tagged in OSM), ${nHer[3]} commercial character or pre-1911`);
+
+  // Shops and the like mapped as points inside an outline.
+  const SHOPLIKE = ["restaurant", "cafe", "fast_food", "bar", "pub", "bank", "pharmacy", "ice_cream", "food_court", "nightclub", "cinema"];
+  const pois = [];
+  for (const [id, t] of osm.nodeTags) if (t.shop || SHOPLIKE.includes(t.amenity)) { const p = osm.nodes.get(id); if (p) pois.push(toLocal(...p)); }
+  let nShop = 0;
+  for (const o of outlines) {
+    const r = o.rings[0]; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (let k = 0; k < r.length; k += 2) { x0 = Math.min(x0, r[k]); x1 = Math.max(x1, r[k]); y0 = Math.min(y0, r[k + 1]); y1 = Math.max(y1, r[k + 1]); }
+    const n = pois.filter(([x, y]) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && pointInRings(x, y, o.rings)).length;
+    if (n) { o.shop = n; nShop++; }
+  }
+  // OSM parts take their outline's use and shops where they have none of their own.
+  for (const o of outlines) for (const p of o.parts || []) { if (!p.use && o.use) p.use = o.use; }
+
+  // Streets at 1 m (centrelines 2 m wide, pedestrian areas filled; bridges and tunnels left out), then the distance
+  // to them; buildings at 1 m (canopies left out).
+  const street = new Float32Array(W1 * H1).fill(1e9), solid = new Uint8Array(W1 * H1);
+  const STREET = new Set([...DRIVE, "pedestrian", "living_street"]);
+  for (const w of osm.ways.values()) {
+    const t = w.tags, hw = t.highway;
+    if (!hw || (t.bridge && t.bridge !== "no") || (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes") continue;
+    if (!(STREET.has(hw) && !(hw === "service" && t.service && t.service !== "alley")) && !(hw === "footway" && t.footway === "sidewalk")) continue;
+    const c = wayCoords(osm, w); if (!c) continue;
+    const p = []; for (const [lon, lat] of c) p.push(...toLocal(lon, lat));
+    const at = (x, y) => { street[y * W1 + x] = 0; };
+    if (t.area === "yes") fillRings([p], W1, H1, 1, at); else strokeLine(p, 1, W1, H1, 1, at);
+  }
+  for (const a of areas(osm, t => t["area:highway"] || (t.highway === "pedestrian" && t.area === "yes")))
+    fillRings(a.outer.map(local), W1, H1, 1, (x, y) => { street[y * W1 + x] = 0; });
+  for (let pass = 0; pass < 2; pass++) {            // chamfer distance, 1 and √2
+    const s = pass ? -1 : 1;
+    for (let y = pass ? H1 - 1 : 0; y >= 0 && y < H1; y += s) for (let x = pass ? W1 - 1 : 0; x >= 0 && x < W1; x += s) {
+      const c = y * W1 + x; let d = street[c];
+      if (x - s >= 0 && x - s < W1) d = Math.min(d, street[c - s] + 1);
+      if (y - s >= 0 && y - s < H1) {
+        d = Math.min(d, street[c - s * W1] + 1);
+        if (x - s >= 0 && x - s < W1) d = Math.min(d, street[c - s * W1 - s] + Math.SQRT2);
+        if (x + s >= 0 && x + s < W1) d = Math.min(d, street[c - s * W1 + s] + Math.SQRT2);
+      }
+      street[c] = d;
+    }
+  }
+  for (const b of all) if (b.kind !== "roof") fillRings(b.rings, W1, H1, 1, (x, y) => { solid[y * W1 + x] = 1; });
+  const px = (x, y) => { const i = Math.floor(x), j = Math.floor(y); return i < 0 || j < 0 || i >= W1 || j >= H1 ? -1 : j * W1 + i; };
+  let nDoor = 0;
+  for (const o of outlines) {
+    if (o.kind === "roof") continue;
+    const outer = o.rings.slice(0, o.outerN);
+    let best = null;
+    for (const r of outer) {
+      const n = r.length / 2;
+      for (let k = 0; k < n; k++) {
+        const ax = r[2 * k], ay = r[2 * k + 1], bx = r[2 * ((k + 1) % n)], by = r[2 * ((k + 1) % n) + 1], L = Math.hypot(bx - ax, by - ay);
+        if (L < 2.5) continue;
+        const mx = (ax + bx) / 2, my = (ay + by) / 2;
+        let nx = (by - ay) / L, ny = -(bx - ax) / L;
+        if (pointInRings(mx + nx * 0.3, my + ny * 0.3, o.rings)) { nx = -nx; ny = -ny; }
+        // March out from the wall: the score is the steps taken plus the street's distance there, so a wall that
+        // looks straight at a street scores its distance to it. A building in the way stops the march (a party wall
+        // stops it at once).
+        let score = Infinity;
+        for (let s = 1; s <= 40; s++) {
+          const c = px(mx + nx * s, my + ny * s);
+          if (c < 0 || solid[c]) break;
+          score = Math.min(score, s + street[c]);
+        }
+        score -= Math.min(L, 20) * 0.1;          // a long frontage over a short return, other things equal
+        if (!best || score < best.score) best = { score, door: [r1(mx), r1(my), Math.round(nx * 100) / 100, Math.round(ny * 100) / 100] };
+      }
+    }
+    if (best && best.score < 45) { o.door = best.door; nDoor++; }
+  }
+  log(`facades: ${nShop} outlines with shops mapped inside, ${nDoor} doors facing a street; uses ${Object.entries(all.reduce((m, b) => (b.part || (m[b.use || "?"] = (m[b.use || "?"] || 0) + 1), m), {})).map(([k, v]) => `${v} ${k}`).join(", ")}`);
 }
 
 // ---- Kinds: channel > building > road > park > ground (by share of the cell's 25 pixels) ----
@@ -326,6 +466,7 @@ const keep = [...outlines, ...parts].map(b => {
   if (b.parts && b.partCover >= 0.9) o.hidden = 1;   // drawn by its parts
   else if (b.parts) o.withParts = 1;                 // drawn, with its parts standing on it
   if (b.kind === "roof") o.open = 1;     // a canopy: water passes under
+  for (const k of ["use", "lv", "mat", "col", "her", "yr", "shop", "door"]) if (b[k] != null) o[k] = b[k];   // facades (facades() above)
   return o;
 });
 fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
@@ -419,6 +560,7 @@ const meta = {
     { what: "River level records, Feb 2022 and Jan 2011", from: "Gauge 143838A Brisbane R at Brisbane City, Water Course Level, via the Bureau of Meteorology's Water Data Online", by: "Queensland Bulk Water Supply Authority (trading as Seqwater)", licence: "CC BY 3.0 AU" },
     { what: "River level record, Jan 1974", from: "Port Office Brisbane River tide gauge 046006B, archived interval recordings", by: "Maritime Safety Queensland", licence: "CC BY 4.0" },
     { what: "Port Office benchmark level (PSM 10210)", from: "Queensland survey control register", by: "State of Queensland", licence: "CC BY 4.0" },
+    { what: "Heritage and character sites (for building facades only)", from: "City Plan 2014 Heritage overlay (State and local heritage places), Commercial character building and Pre-1911 building overlays", by: "Brisbane City Council; State of Queensland", licence: "CC BY 4.0" },
     { what: "Backflow valve location", from: "Backflow device locations map (December 2020), location 5, Margaret Street", by: "Brisbane City Council", licence: "used for one location only" },
   ],
   madeUp: ["River bed below the water line (LiDAR does not see through water)", "Heights of buildings with no OSM height or levels tag",

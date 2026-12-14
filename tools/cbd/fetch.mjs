@@ -8,6 +8,9 @@
 //            (end structures), in the tile's own grid (EPSG:7856), with 50 m to spare around it
 //   parking  Brisbane City Council kerbside pavement markings (Parking_Line_locations: no-stopping lines, loading
 //            zones, bus bays, parking bay corners), in EPSG:7856 with 50 m to spare; drawn only (streets.mjs)
+//   heritage Brisbane City Council City Plan heritage and character overlays (State and local heritage places,
+//            commercial character and pre-1911 buildings): lot polygons, for building facades only
+//   wikidata the year each building OSM links to Wikidata was built (inception or opening), for facades only
 //   gauge    river level records at the City for the three floods: Feb 2022 and Jan 2011 from Seqwater's
 //            gauge 143838A "Brisbane R at Brisbane City" (Bureau of Meteorology Water Data Online, m AHD); Jan 1974
 //            from the Port Office tide gauge 046006B (Maritime Safety Queensland, hourly, m above LAT)
@@ -119,6 +122,51 @@ if (part("parking")) {
   }
   fs.writeFileSync(new URL("parking-lines.geojson", OUT), JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`parking-lines.geojson: ${features.length} features`);
+}
+
+// Council's City Plan 2014 heritage and character overlays: lot polygons of State and local heritage places, commercial
+// character buildings and pre-1911 buildings, in EPSG:7856. build.mjs marks the buildings that stand on them, for
+// their facades only (src/world/city.js). Each feature carries `layer`.
+const HERITAGE = { state: "Heritage_overlay_State_heritage_area", local: "Hertiage_overlay_Local_heritage_area",
+  character: "Commercial_character_building_overlay", pre1911: "Pre1911_building_overlay" };
+if (part("heritage")) {
+  const features = [];
+  for (const [layer, name] of Object.entries(HERITAGE)) for (let offset = 0; ; offset += 2000) {
+    const q = new URLSearchParams({
+      geometry: JSON.stringify({ xmin: AREA.E0 - PAD, ymin: AREA.N0 - PAD, xmax: AREA.E0 + AREA.W + PAD, ymax: AREA.N0 + AREA.H + PAD }),
+      geometryType: "esriGeometryEnvelope", inSR: 7856, outSR: 7856, spatialRel: "esriSpatialRelIntersects",
+      outFields: "OBJECTID,OVL2_DESC", orderByFields: "OBJECTID", resultOffset: offset, resultRecordCount: 2000, f: "geojson",
+    });
+    const url = `${FS}/${name}/FeatureServer/0/query?${q}`, res = await fetch(url, { headers: HEAD });
+    if (!res.ok) throw new Error(`${res.status} for ${url}`);
+    const page = await res.json();
+    if (page.error) throw new Error(`heritage ${layer}: ${JSON.stringify(page.error)}`);
+    for (const f of page.features) f.properties.layer = layer;
+    features.push(...page.features);
+    if (page.features.length < 2000) break;
+  }
+  fs.writeFileSync(new URL("heritage.geojson", OUT), JSON.stringify({ type: "FeatureCollection", features }));
+  console.log(`heritage.geojson: ${features.length} features`);
+}
+
+// When the buildings OSM links to Wikidata were built: the earliest year of inception (P571), else of official
+// opening (P1619), by item, into wikidata.json. Needs osm.xml. CC0.
+if (part("wikidata")) {
+  const { readOsm } = await import("./osm.mjs");
+  const osm = readOsm(new URL("osm.xml", OUT)), ids = new Set();
+  for (const w of [...osm.ways.values(), ...osm.rels]) if ((w.tags.building || w.tags["building:part"]) && /^Q\d+$/.test(w.tags.wikidata || "")) ids.add(w.tags.wikidata);
+  const years = {}, list = [...ids];
+  for (let k = 0; k < list.length; k += 50) {
+    const q = new URLSearchParams({ action: "wbgetentities", ids: list.slice(k, k + 50).join("|"), props: "claims", format: "json" });
+    const res = await fetch(`https://www.wikidata.org/w/api.php?${q}`, { headers: HEAD });
+    if (!res.ok) throw new Error(`${res.status} from Wikidata`);
+    for (const [id, e] of Object.entries((await res.json()).entities || {})) for (const p of ["P571", "P1619"]) {
+      const ys = (e.claims?.[p] || []).map(c => c.mainsnak?.datavalue?.value?.time).filter(Boolean).map(t => parseInt(t.slice(1, 5))).filter(y => y >= 1800);
+      if (ys.length) { years[id] = Math.min(...ys); break; }
+    }
+  }
+  fs.writeFileSync(new URL("wikidata.json", OUT), JSON.stringify(years));
+  console.log(`wikidata.json: ${Object.keys(years).length} of ${list.length} items with a year`);
 }
 
 // River level records at the City gauge (see gauge.mjs for how they are turned into m AHD).

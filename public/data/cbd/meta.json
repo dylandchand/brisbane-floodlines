@@ -1,6 +1,6 @@
 {
  "name": "Brisbane CBD",
- "built": "2026-12-13",
+ "built": "2026-12-14",
  "crs": "EPSG:7856 (GDA2020 / MGA zone 56)",
  "origin": {
   "east": 501570,
@@ -226,6 +226,12 @@
    "what": "Port Office benchmark level (PSM 10210)",
    "from": "Queensland survey control register",
    "by": "State of Queensland",
+   "licence": "CC BY 4.0"
+  },
+  {
+   "what": "Heritage and character sites (for building facades only)",
+   "from": "City Plan 2014 Heritage overlay (State and local heritage places), Commercial character building and Pre-1911 building overlays",
+   "by": "Brisbane City Council; State of Queensland",
    "licence": "CC BY 4.0"
   },
   {
