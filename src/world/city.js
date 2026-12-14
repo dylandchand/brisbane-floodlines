@@ -6,11 +6,13 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { attribute, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth } from "three/tsl";
+import { Fn, If, length, attribute, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
+import { quality } from "../render/engine.js";
+import { bidOf, nightLightAt } from "./nightlight.js";
 import { surfaceAt } from "../water/field.js";
 
 const C = s => new THREE.Color(s);
@@ -36,7 +38,8 @@ const parapetOf = style => style === FACADE.heritage ? 1.6 : 1.1;
 
 const WET = C("#d6127e");
 let mesh = null, data = null, roofs = new Map(), shown = new Map();   // building index → roof vertex ranges; wet state shown
-export const city = { get data() { return data; }, get mesh() { return mesh; } };
+let frontage = [];                               // ground storeys' walls whose windows light up (nightlight.js)
+export const city = { get data() { return data; }, get mesh() { return mesh; }, get frontage() { return frontage; } };
 export function setCityData(d) { data = d; tiersOf = null; }
 
 // Split a building's rings into shapes: outer rings, each with the holes that fall inside it.
@@ -233,7 +236,7 @@ function facadeMaterial() {
   const doorFrame = max(doorAt(float(0.15)).sub(door), door.mul(span(dh.sub(0.75), dh.sub(0.65), ys, dY)));
   const raw = upperWin.mul(upper).add(groundWin.mul(ground)).mul(clear.oneMinus());
   const avg = mix(mix(mix(float(0.42), float(0.68), isGlass), float(0.3), isHer), float(0.62), isFlats);
-  const win = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(street, p.y));
+  const win = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(street, p.y)).toVar();
   // Each pane a slightly different tone (blinds, lights, reflections).
   const colId = mix(gcol.mul(isGlass).add(pcol.mul(isPunch.add(isBrick))).add(hcol.mul(isHer)).add(rcol.mul(isFlats)).add(floor(kU).mul(isPark)), scol, ground.mul(shop));
   const id = row.mul(37).add(colId.mul(11));
@@ -253,6 +256,7 @@ function facadeMaterial() {
   col = mix(col, inkCol, letters.mul(fade).mul(side));
   col = mix(col, mix(paneDark.mul(0.8), v3(TIMBER), isHer), door.mul(fade).mul(side));
   col = mix(col, mix(v3(FRAME), trim, isHer), doorFrame.mul(fade).mul(side));
+  col = col.toVar();                              // used by the colour and the night light on walls: computed once
   // Where floodwater stands against a wall, the wall above it is wet and darker for a band that soaks up and
   // splashes, with a faint silt line at the top. Built at the current height exaggeration (a rebuild follows it).
   const over = p.y.sub(surfaceAt(p).mul(W.vex));
@@ -263,17 +267,126 @@ function facadeMaterial() {
   // plus a scatter of single windows; half the shopfronts. Glass towers mostly cool fluorescent, the rest warm.
   // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow. Signs
   // and lobbies glow too; car parks stay dark inside.
+  // Lamps and lit shopfronts light the walls beside them (the night light map, a metre out from the wall): lamps up
+  // the first few storeys, a shop's own light round its frame and sign.
+  const nl = nightLightAt(p.xz.add(n.xz.mul(0.8)));
+  const wallLit = col.mul(win.oneMinus()).mul(side).mul(step(street.sub(0.2), p.y)).mul(
+    vec3(1, 0.76, 0.5).mul(nl.lamp).mul(smoothstep(2, 13, ys).oneMinus()).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(smoothstep(0.5, 4.5, ys).oneMinus()).mul(0.6))).mul(0.4);
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
-  const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus());
+  const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).toVar();
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
-  const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool).mul(hash(id.mul(2.9).add(bid)).mul(0.5).add(0.75));
-  m.emissiveNode = light.mul(win).mul(mix(float(0.016), litOn.mul(mix(float(0.32), float(0.5), ground)), fade))   // linear light: 0.1 already reads clearly
-    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(mix(float(0.3), float(0.12), isHer))).mul(fade).mul(side))
+  const light = mix(mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool), vec3(1, 0.9, 0.76), ground.mul(shop).mul(0.6)).mul(hash(id.mul(2.9).add(bid)).mul(0.5).add(0.75));
+  // Close up, a lit window shows a room behind it (interior mapping, roomsBehind), fading to the even glow by 120 m
+  // or once a pixel spans 20 cm up the wall, before its edges could crawl. (Along the wall a pixel grows huge at a
+  // slant, where the room's side wall is what shows, so that isn't the test.)
+  const roomOn = quality === "low" ? float(0) : smoothstep(0.08, 0.2, dY).oneMinus().mul(near);
+  const room = quality === "low" ? vec3(1)
+    : roomsBehind({ p, n, u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(win).mul(litOn).mul(uNight).toVar() });
+  m.emissiveNode = light.mul(win).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground))), fade))   // linear light: 0.1 already reads clearly
+    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(mix(float(0.18), float(0.1), isHer))).mul(fade).mul(side))
+    .add(wallLit)
     .mul(uNight);
   m.roughnessNode = mix(mix(float(0.82), float(0.18), win), float(0.5), sign);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
   return m;
+}
+
+// The room behind a lit window, by interior mapping: no geometry, the view ray is traced through a box behind the
+// glass and the face it meets is shaded. Rooms are cells along the wall (offices 4.8–6.4 m, flats 6 m, a shop 8 m,
+// a lobby 9.6 m), a storey high and 5–12 m deep, each its own by a hash: lit ceilings (office panels on a 2.4 m grid,
+// a pendant in homes, strip lights in shops), paler walls near the ceiling, a darker floor deeper in, and in front of
+// the back wall what stands in a room: desks with a monitor's glow, a shop counter and shelves of goods, a sofa back;
+// now and then a person; blinds part-drawn in offices and curtains in homes, on the glass. A brightness multiplier on
+// the window's own light (about 1 on average, so it fades into the even glow without a step). For the look only.
+const DESK = C("#3a3631"), GOODS = ["#c94b3c", "#e0b445", "#4a7fb8", "#5aa368", "#e8e4dc", "#8a5aa3"].map(C);
+function roomsBehind(o) {
+  const { p, n, ym, sH, row, bid, ground, shop, isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb, band, span, hash, show } = o;
+  return Fn(() => {
+    const v3 = c => vec3(c.r, c.g, c.b);
+    // Everything taken from outside the branch is fixed here first, and the size of a pixel (radians), since
+    // derivatives can't be taken inside it.
+    const V = p.sub(cameraPosition).normalize().toVar(), pix = max(length(fwidth(V)), 1e-4).toVar(), d0 = p.sub(cameraPosition).length().toVar();
+    const u = o.u.toVar(), y0in = ym.toVar(), sHv = sH.toVar(), rowV = row.toVar(), bidV = bid.toVar(), gr = ground.toVar(), sp = shop.toVar();
+    const her = isHer.toVar(), fl = isFlats.toVar(), gl = isGlass.toVar(), pu = isPunch.toVar(), br = isBrick.toVar(), pk = isPark.toVar(), hbv = hb.toVar();
+    const nx = n.x.toVar(), nz = n.z.toVar();
+    const out = vec3(1).toVar(), showV = show.toVar();
+    If(showV.greaterThan(0.002), () => {
+      const dx = V.x.mul(nz.negate()).add(V.z.mul(nx)), dy = V.y, dz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.02);
+      const kShop = gr.mul(sp), kHome = max(fl, her).mul(gr.oneMinus()), kOffice = kShop.add(kHome).oneMinus();
+      const upW = gl.mul(4.8).add(pu.mul(6.4)).add(br.mul(5.2)).add(her.mul(hbv.mul(2))).add(fl.mul(6)).add(pk.mul(8));
+      const W = max(mix(upW, mix(float(9.6), float(8), sp), gr), 3);      // plain walls (no style) get 3 m: no NaN
+      const cell = floor(u.div(W)), x0 = u.sub(cell.mul(W));
+      const rid = cell.mul(17.3).add(rowV.mul(31.7)).add(bidV);
+      const h1 = hash(rid), h2 = hash(rid.add(41.3)), h3 = hash(rid.mul(1.37).add(7.9)), h4 = hash(rid.mul(2.11).add(3.3));
+      const H = sHv.mul(0.96), y0 = min(y0in, H.sub(0.02));
+      const D = mix(mix(float(8).add(h2.mul(4)), float(5).add(h2.mul(2)), kHome), float(9), gr);
+      // The ray from the glass (x0, y0, 0) into the box [0, W] × [0, H] × [0, D].
+      const sx = step(0, dx), sy = step(0, dy);
+      const tx = min(sx.mul(W).sub(x0).div(dx.add(sx.mul(2e-4).sub(1e-4))), 60);
+      const ty = min(sy.mul(H).sub(y0).div(dy.add(sy.mul(2e-4).sub(1e-4))), 60);
+      const tz = min(D.div(dz), 60);
+      const tw = min(tx, tz), t = min(tw, ty);
+      const hx = x0.add(dx.mul(t)), hy = y0.add(dy.mul(t)), hz = dz.mul(t);
+      // A pixel's width (m) at the hit point, at a slant: the width every edge inside the room is softened by.
+      const aa = max(pix.mul(d0.add(t)).mul(1.5), 0.004);
+      const soft = (d, a) => smoothstep(a.negate(), a, d);
+      const onY = soft(tw.sub(ty), aa.mul(4)), onZ = soft(tx.sub(tz), aa.mul(4));   // a ceiling or floor nearer; the back wall nearer than a side
+      const deep = hz.div(D), vf = mix(float(0.5), float(1), clamp(hy.div(H), 0, 1)).mul(mix(float(1), float(0.7), deep));
+      // Ceiling and floor.
+      const cX = hx.div(2.4), cZ = hz.div(2.4), a24 = aa.div(2.4);
+      const panel = band(0.3, 0.7, fract(cX.add(h1)), a24).mul(band(0.38, 0.62, fract(cZ), a24));
+      const pend = smoothstep(0, 1.1, vec2(hx.sub(W.mul(0.5)), hz.sub(D.mul(0.4))).length()).oneMinus();
+      const sZ = hz.div(1.8), strip = band(0.44, 0.56, fract(sZ), aa.div(1.8)).mul(span(float(0.6), W.sub(0.6), hx, aa));
+      const fit = panel.mul(kOffice).mul(step(0.12, h4)).add(pend.mul(kHome)).add(strip.mul(kShop));
+      const ceil = fit.mul(mix(float(3), float(1.8), kShop)).add(0.7);
+      const floorTint = mix(mix(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.45, 0.3), kHome), vec3(0.8, 0.78, 0.74), kShop);
+      const flo = floorTint.mul(mix(float(1), float(0.55), deep)).mul(0.8);
+      const surf = mix(vec3(ceil), flo, sy.oneMinus());
+      // Walls, a warm or cool white by room; on the back wall a door or the lift core in offices, a picture in
+      // homes; shelves of goods in shops.
+      const wallT = mix(vec3(0.95, 0.9, 0.8), mix(vec3(0.85, 0.88, 0.9), vec3(0.8, 0.86, 0.78), step(0.7, h3)), step(0.45, h3));
+      const dl = W.mul(h1.mul(0.5).add(0.2));
+      const doorM = span(dl, dl.add(1), hx, aa).mul(smoothstep(2.1, aa.add(2.1), hy).oneMinus()).mul(kOffice);
+      const pic = span(W.mul(0.38), W.mul(0.62), hx, aa).mul(span(float(1.3), float(1.9), hy, aa)).mul(kHome).mul(step(0.4, h4));
+      const along = mix(hz, hx, onZ), shelfY = hy.div(0.45), lot = floor(along.div(0.32)).add(floor(shelfY).mul(7.1)).add(rid);
+      const goodsC = GOODS.slice(1).reduce((c, g, i) => mix(c, v3(g), step((i + 1) / GOODS.length, hash(lot))), v3(GOODS[0]));
+      const shelf = step(hy, 2.2).mul(kShop).mul(step(0.25, hash(lot.add(5.1))));
+      const shelfLine = band(0, 0.1, fract(shelfY), aa.div(0.45)).mul(step(hy, 2.25)).mul(kShop);
+      const wallC = wallT.mul(mix(float(0.55), float(0.7), onZ)).mul(vf).toVar();
+      wallC.assign(mix(wallC, wallC.mul(0.45), max(doorM, pic.mul(0.6)).mul(onZ)));
+      wallC.assign(mix(wallC, goodsC.mul(vf).mul(0.9), shelf.mul(0.85)));
+      wallC.assign(mix(wallC, vec3(0.15), shelfLine));
+      const col = mix(wallC, surf, onY).toVar();
+      // What stands in the room, as a plane across it: desks (with a monitor's glow), a shop's counter, a sofa back.
+      const zd = mix(mix(float(1.3).add(h1.mul(1.4)), float(2.6), kShop), float(1.6).add(h2.mul(1.2)), kHome);
+      const td = zd.div(dz), yd = y0.add(dy.mul(td)), xd = x0.add(dx.mul(td)), aD = max(pix.mul(d0.add(td)).mul(1.5), 0.004);
+      const fH = mix(mix(float(0.75), float(1.05), kShop), float(0.85), kHome);
+      const inRoom = step(td, t).mul(span(W.mul(0.1), W.mul(0.9), xd, aD));
+      const furn = inRoom.mul(smoothstep(fH, fH.add(aD), yd).oneMinus()).mul(step(0, yd)).mul(step(0.2, h2));
+      col.assign(mix(col, v3(DESK).mul(mix(float(0.35), float(0.6), smoothstep(fH.sub(0.06), fH, yd))), furn));
+      const mU = xd.div(1.6), mon = band(0.3, 0.7, fract(mU.add(h3)), aD.div(1.6)).mul(span(fH.add(0.08), fH.add(0.42), yd, aD))
+        .mul(inRoom).mul(kOffice).mul(step(0.35, h3));
+      col.assign(mix(col, vec3(0.55, 0.75, 1.3), mon));
+      // Someone in about one lit room in eight: a figure on a plane between the furniture and the back wall.
+      const zp = zd.add(0.7).add(h4.mul(max(D.sub(zd).sub(1.2), 0))), tp = zp.div(dz), yp = y0.add(dy.mul(tp)), xp = x0.add(dx.mul(tp));
+      const xc = W.mul(h2.mul(0.5).add(0.25)), aP = max(pix.mul(d0.add(tp)).mul(1.5), 0.004);
+      const torso = span(xc.sub(0.21), xc.add(0.21), xp, aP).mul(span(float(0), float(1.4), yp, aP));
+      const headM = smoothstep(0.11, aP.add(0.11), vec2(xp.sub(xc), yp.sub(1.58)).length()).oneMinus();
+      const person = max(torso, headM).mul(step(tp, t)).mul(step(0.87, h4)).mul(kShop.oneMinus());
+      col.assign(mix(col, vec3(0.05, 0.045, 0.04), person.mul(max(step(tp, td), furn.oneMinus()))));
+      // On the glass: office blinds part-way down; curtains drawn to the sides in homes (now and then right across).
+      const a0 = max(pix.mul(d0).mul(1.5), 0.004);
+      const bl = H.mul(h1.mul(0.4).add(0.55));
+      const blind = step(0.5, h2).mul(smoothstep(bl, bl.add(a0), y0)).mul(kOffice);
+      const cw = W.mul(h3.mul(0.22).add(0.08));
+      const curtain = max(max(smoothstep(cw, cw.add(a0), x0).oneMinus(), smoothstep(W.sub(cw).sub(a0), W.sub(cw), x0)), step(0.82, h1)).mul(kHome);
+      col.assign(mix(col, vec3(0.78, 0.74, 0.68), blind));
+      col.assign(mix(col, mix(vec3(0.95, 0.8, 0.6), vec3(0.7, 0.75, 0.85), step(0.6, h4)).mul(0.75), curtain));
+      out.assign(mix(vec3(1), col.mul(1.15), showV));
+    });
+    return out;
+  })();
 }
 
 // Roof clutter on flat roofs: on towers (24 m and up) a plant room near the middle and a lift overrun; on
@@ -348,7 +461,7 @@ export function buildCity(scene) {
   if (balconyGroup) { scene.remove(balconyGroup); balconyGroup.children.forEach(c => c.geometry.dispose()); balconyGroup = null; }
   if (S.scene !== "cbd" || !data) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, parts = [];
-  roofs = new Map(); shown = new Map();
+  roofs = new Map(); shown = new Map(); frontage = [];
   const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map();
   let offset = 0;
   data.buildings.forEach((b, k) => {
@@ -383,6 +496,7 @@ export function buildCity(scene) {
     g.setAttribute("facade2", facade2Attr(g, st, grounded ? doors : null));
     g.setAttribute("street", beside ? beside.attr : flatAttr(n, ref));
     if (st.style === FACADE.flats) balconies(b, k, st, ref, top, r, feet, slabs);
+    if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz);
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
     offset += n;
@@ -410,6 +524,27 @@ export function buildCity(scene) {
   linkParts();
   balconyGroup = balconyMeshes(slabs);
   if (balconyGroup) scene.add(balconyGroup);
+}
+
+// The walls of a ground storey whose windows light up at night, for the light they throw on the pavement
+// (nightlight.js): the cell width the facade shader lights them by (shops 4 m bays; otherwise the style's own
+// window columns), how bright (shops 1, lobbies 0.6, small windows 0.35), and the building's seed.
+function addFrontage(b, st, ref, top, ox, oz) {
+  const shop = st.flags & FLAG.shop, s = st.style;
+  const cellW = shop ? 4 : s === FACADE.glass ? 1.6 : s === FACADE.punched ? 3.2 : s === FACADE.brick ? 2.6 : s === FACADE.flats ? 3
+    : s === FACADE.heritage ? Math.min(3.6, Math.max(2.6, st.storey * 0.72)) : 0;
+  if (!cellW) return;
+  const power = shop ? 1 : s === FACADE.glass || s === FACADE.punched || s === FACADE.flats ? 0.6 : 0.35, bid = bidOf(ref, top);
+  for (const ring of b.rings.slice(0, b.n || 1)) {
+    const m = ring.length / 2;
+    for (let e = 0; e < m; e++) {
+      const ax = ring[2 * e], ay = ring[2 * e + 1], bx = ring[2 * ((e + 1) % m)], by = ring[2 * ((e + 1) % m) + 1], L = Math.hypot(bx - ax, by - ay);
+      if (L < 1.5) continue;
+      let nx = (by - ay) / L, ny = -(bx - ax) / L;
+      if (inFlat((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
+      frontage.push({ ax: ax - ox, az: ay - oz, bx: bx - ox, bz: by - oz, nx, nz: ny, cellW, bid, power });
+    }
+  }
 }
 
 // Walls for walk mode: every footprint edge that reaches the ground, in 10 m buckets.

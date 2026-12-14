@@ -36,7 +36,7 @@ function pickQuality() {
 
 export async function initEngine(container) {
   quality = pickQuality();
-  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has("webgl") });
+  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has("webgl"), trackTimestamp: params.has("gputime") });   // ?gputime: GPU time per frame (renderer.resolveTimestampsAsync), for checking costs
   level = quality === "low" ? "medium" : "high";
   renderer.setPixelRatio(pixelRatioFor(level));
   // Khronos PBR Neutral keeps the diorama's colours true; AgX greyed them out.

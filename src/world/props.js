@@ -9,7 +9,7 @@ import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { treeMaker } from "./trees.js";
-import { vec3, uv, float, smoothstep } from "three/tsl";
+import { vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
@@ -71,6 +71,7 @@ function walkLine(p, step, f) {
   }
 }
 
+export let lamps = [];
 const std = (o = {}) => new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, ...o });
 
 function instanced(geometry, material, items, coloured = true) {
@@ -193,17 +194,9 @@ export function buildProps(scene, density = 1) {
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
   lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).add(0.2));   // a faint glow by day, lit after dark
   group.add(instanced(centred, lamp, heads, false));
-  // After dark each lamp throws a warm pool on the ground below it: a flat disc added onto the scene's light
-  // (no real light source: hundreds of them would cost far too much). Off by day.
-  const pool = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const rr = uv().sub(0.5).length().mul(2), fall = smoothstep(0, 1, rr).oneMinus();
-  pool.colorNode = vec3(1, 0.74, 0.45).mul(fall.mul(fall)).mul(uNight).mul(float(0.22));
-  pool.polygonOffset = true; pool.polygonOffsetFactor = -2; pool.polygonOffsetUnits = -2;
-  const disc = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  const pools = instanced(disc, pool, heads.map(([p]) => [v(p.x, p.y - 7.1, p.z), 0, v(20, 1, 20)]), false);
-  pools.castShadow = pools.receiveShadow = false;
-  pools.renderOrder = 2;
-  group.add(pools);
+  // After dark each lamp throws a pool of light on the ground below it: drawn by the ground from the night light map
+  // (nightlight.js), which reads these heads: [x, head height, z, ground].
+  lamps = heads.map(([p], k) => [p.x, p.y, p.z, poles[k][0].y]);
 
   // ---------- cars: on driveways, plus some parked along the kerb ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#c9ccce", "#8d9194", "#2b2e31", "#a32a2a", "#2d4f86", "#e8e2d2"].map(C);
