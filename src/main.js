@@ -2,8 +2,9 @@
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
-import { initSky, setClock, setShadowFocus } from "./render/sky.js";
+import { initSky, setClock, setShadowFocus, mapShadowHalf } from "./render/sky.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
+import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
@@ -97,10 +98,12 @@ function frame(now) {
   updateShare();
   updateArrival(fdt);
   updateWalkHud(fdt);
-  // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead.
+  // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead; in the
+  // map view round what the camera looks at, sized by its distance (none from far out).
   if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
-  else setShadowFocus(null);
+  else { const half = walker.active ? 0 : mapShadowHalf(camera.position.distanceTo(controls.target)); half ? setShadowFocus(controls.target.x, controls.target.z, half) : setShadowFocus(null); }
   if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
+  updateProbe(walker.active && !walker.flying ? camera.position : null, fdt);
   updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
   // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
   // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the

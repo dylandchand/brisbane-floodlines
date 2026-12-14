@@ -181,6 +181,10 @@ let frames = 0, acc = 0, fps = 0;
 // How far the orbit target may wander from the tile's centre (world metres, set by world/index.js), so a pan
 // or a zoom toward the cursor can't lose the city off screen.
 export const bounds = { hx: Infinity, hz: Infinity };
+// Called once a frame just before it is drawn (sky.js marks which shadow maps to redraw).
+export const beforeRender = [];
+// Called once a frame just after it is drawn (the glass's reflection probe draws a face).
+export const afterRender = [];
 const shift = new THREE.Vector3();
 export function render(dt) {
   if (view.orbit) {
@@ -191,7 +195,9 @@ export function render(dt) {
   }
   judgeFrame(performance.now());
   updateTilt(dt);
+  for (const f of beforeRender) f();
   pipeline.render();
+  for (const f of afterRender) f();
   frames++; acc += dt;
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }
 }
