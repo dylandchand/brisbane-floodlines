@@ -9,7 +9,8 @@
 //             at its dry ends (closures.js). Cars don't turn into it; one that meets a barrier stops with room
 //             to turn, waits, then turns back if the road is two-way (else it waits, and leaves once out of
 //             sight). Reopens once dry.
-//   how many  the share of cars on the road follows the hour of the flood's own clock (a made-up weekday curve,
+//   how many  at most 45% of the lane cars streets.js places are on the road (all of them made queues at every
+//             corner); the share follows the hour of the flood's own clock (a made-up weekday curve,
 //             lower at weekends) and falls as the river rises (a quarter of normal from 3.4 m at the City gauge):
 //             people were told to stay out of the city. Cars leave and come back out of sight, except when the
 //             clock jumps (a scrub), when it is set at once.
@@ -19,7 +20,10 @@
 // traffic going straight or left; a car gives way to one already in the junction; where both ways in have signals
 // the lights decide, where only one has, the other gives way, and where neither has, a car gives way to one on a
 // bigger road, and on an equal road to one coming from its right. Nobody
-// goes in without room for the whole car beyond it. A car kept waiting over 6–10 s goes anyway (no deadlocks).
+// goes in without room for the whole car beyond it. A car kept waiting over 6–10 s goes anyway (no deadlocks),
+// but never through another: every car near the eye also looks along its own heading for any car in its path,
+// whatever lane or way that car is on, and brakes for it (`sense`); of two that each block the other, one goes
+// first. Two cars never come back onto the road at one spot.
 // Cars slow for turns and follow one curve through each corner (`corner`), from their lane to the new one; at a
 // closure they turn back in one sweep where the road is wide enough, else in a three-point turn (`turnBack`).
 // Decorative: the model never sees them.
@@ -37,6 +41,8 @@ const AHEAD = 10, WET = 0.05;               // a car leaves if this much water s
 const DRAW = 400;                           // m: cars farther than this from the eye aren't redrawn
 const OPEN = 0.02;                          // a closed road reopens once no water over this stands on it
 const AWAY = 180;                           // m from the eye: cars leave and come back only farther off than this
+const DENSITY = 0.45;                       // share of the placed lane cars on the road at the busiest hour
+const SEE = 16;                             // m: grid for the look-ahead
 // Share of the day's busiest traffic by hour (Brisbane time), a made-up weekday curve with two peaks.
 const HOURS = [0.12, 0.08, 0.06, 0.06, 0.08, 0.18, 0.45, 0.85, 1, 0.85, 0.75, 0.75, 0.8, 0.8, 0.8, 0.85, 0.95, 1, 0.8, 0.55, 0.45, 0.38, 0.3, 0.2];
 let now = 0, R = null, movers = [], active = false, wasActive = false, lastWet = 0, clock = null, lastClock = null, share = 1;
@@ -160,7 +166,7 @@ export function addMover(car, ri, dir, k, s) {
   const m = { ri, dir, r: dir > 0 ? k : w.rd.l - 1 - k, q: dir > 0 ? s : w.len - s, v: 0, next: null, seed: Math.random(),
     rank: Math.random(), off: false, retire: false, wait: 0, waitJ: 0, stuck: false, brake: false };
   m.v = w.v0 * 0.5; route(m);
-  car.move = m; car.snap = true; movers.push(car);
+  car.move = m; car.snap = true; car.tid = movers.length; movers.push(car);
 }
 
 const depth = (x, z) => {
@@ -285,6 +291,7 @@ function updateClosures() {
 // Back at the start of a dry way out of sight (now and then one coming in from the tile's edge), so the streets
 // keep about the traffic they started with.
 // A car leaving for good (fewer on the road now) is hidden instead.
+let fresh = [];                              // spots cars came back to this frame (not in the lane lists yet)
 function respawn(car, lanes) {
   const m = car.move, cx = camera.position.x, cz = camera.position.z;
   if (m.retire || m.rank >= share) { goOff(car); return true; }
@@ -295,8 +302,10 @@ function respawn(car, lanes) {
     place(t, { ri, dir: d, q: q0, r }, true);
     if (Math.hypot(t.x - cx, t.z - cz) < AWAY || entryClosed(ri, d) || wetAt(ri, d, Math.min(q0 + AHEAD, w.len))) continue;
     if ((lanes.get(LK(ri, d, r)) || []).some(o => Math.abs(o.move.q - q0) < 14)) continue;
+    if (fresh.some(f => f[0] === LK(ri, d, r) && Math.abs(f[1] - q0) < 14)) continue;
     Object.assign(m, { ri, dir: d, r, q: q0, v: w.v0 * 0.6, wait: 0, waitJ: 0 }); route(m);
     car.turn = null; car.snap = true; m.cv = null;
+    fresh.push([LK(ri, d, r), q0]);              // so the next car back this frame doesn't land on it (two used to)
     return true;
   }
   return false;
@@ -415,6 +424,33 @@ function ease(car, m, dt, onto) {
   car.px = car.x; car.pz = car.z;
 }
 
+// The look-ahead: how far along its heading (sg 1 forward, −1 reversing) the nearest part of another car lies within
+// `D` m, across a band a little wider than the car; Infinity if none. Of two cars that each have the other in their
+// path, the one placed first goes (so they can't both wait for ever).
+let grid = new Map();
+const cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096);
+function inPath(a, b, sg, D) {
+  const fx = Math.sin(a.h) * sg, fz = Math.cos(a.h) * sg, bh = (LEN[b.kind] / 2) * 0.9, bs = Math.sin(b.h) * bh, bc = Math.cos(b.h) * bh;
+  let best = Infinity;
+  for (let k = -1; k <= 1; k++) {
+    const rx = b.x + bs * k - a.x, rz = b.z + bc * k - a.z, al = rx * fx + rz * fz;
+    if (al > 0.3 && al < D && Math.abs(rx * fz - rz * fx) < 1.75 && al < best) best = al;
+  }
+  return best;
+}
+function sense(a, sg, D) {
+  const mx = a.x + Math.sin(a.h) * sg * D / 2, mz = a.z + Math.cos(a.h) * sg * D / 2, i0 = Math.floor(mx / SEE), j0 = Math.floor(mz / SEE);
+  const r = Math.ceil(D / 2 / SEE);
+  let best = Infinity;
+  for (let i = i0 - r; i <= i0 + r; i++) for (let j = j0 - r; j <= j0 + r; j++) for (const b of grid.get(cellKey(i, j)) || []) {
+    if (b === a || b.move.off) continue;
+    const al = inPath(a, b, sg, D); if (al >= best) continue;
+    if (b.tid > a.tid && !b.turn && inPath(b, a, 1, 30) < Infinity) continue;   // each in the other's way: a goes first
+    best = al;
+  }
+  return best;
+}
+
 // How many cars should be on the road now (0–1): by the hour of the flood's clock and the river's height.
 function targetShare() {
   let f = 0.85;
@@ -424,7 +460,7 @@ function targetShare() {
     if (d.getUTCDay() === 0 || d.getUTCDay() === 6) f *= 0.6;
   }
   const x = Math.max(0, Math.min(1, ((S.stage ?? 0) - 1.8) / 1.6));
-  return Math.max(0.03, Math.min(1, f * (1 - 0.75 * x * x * (3 - 2 * x))));
+  return Math.max(0.02, Math.min(1, f * (1 - 0.75 * x * x * (3 - 2 * x)))) * DENSITY;
 }
 
 // Once a frame: move every car, and return those to redraw (within DRAW of the eye, or just hidden or back).
@@ -437,6 +473,7 @@ export function moveTraffic(dt, t) {
   const lanes = new Map(), lk = m => LK(m.ri, m.dir, m.r);
   for (const car of movers) { if (car.move.off) continue; const k = lk(car.move); (lanes.get(k) || lanes.set(k, []).get(k)).push(car); }
   for (const list of lanes.values()) list.sort((a, b) => a.move.q - b.move.q);
+  fresh = [];
   const checkWet = jump || t - lastWet > 0.5; if (checkWet) lastWet = t;
   const cx = camera.position.x, cz = camera.position.z, out = [];
   const far = car => (car.x - cx) ** 2 + (car.z - cz) ** 2 > AWAY * AWAY;
@@ -455,9 +492,12 @@ export function moveTraffic(dt, t) {
   // Who is in or coming to each junction: only cars within sight (DRAW, and a little) give way and ease round
   // corners; farther ones aren't drawn.
   const jun = new Map(), NEAR = (DRAW + 60) ** 2;
+  grid = new Map();
   for (const list of lanes.values()) for (const car of list) {
     const m = car.move; m.jn = null; m.near = (car.x - cx) ** 2 + (car.z - cz) ** 2 < NEAR;
-    if (m.off || car.turn || !m.near) continue;
+    if (m.off || !m.near) continue;
+    const gk = cellKey(Math.floor(car.x / SEE), Math.floor(car.z / SEE)); (grid.get(gk) || grid.set(gk, []).get(gk)).push(car);
+    if (car.turn) continue;
     const a = junctionOf(car, m); if (!a) continue;
     m.jn = a; (jun.get(a.J) || jun.set(a.J, []).get(a.J)).push(a);
   }
@@ -465,7 +505,8 @@ export function moveTraffic(dt, t) {
     const car = list[i], m = car.move; if (m.off) continue;
     const w = R.ways[m.ri], half = LEN[car.kind] / 2;
     if (car.turn) {                                       // swinging round: stays put until it has
-      place(car, m); car.turn.t += dt; swing(car);
+      if (!(m.near && sense(car, car.reversing ? -1 : 1, 3) < LEN[car.kind] / 2 + 0.8)) car.turn.t += dt;
+      place(car, m); swing(car);
       if (car.turn.t >= car.turn.T) endTurn(car, m);
       out.push(car); continue;
     }
@@ -504,6 +545,10 @@ export function moveTraffic(dt, t) {
       cap = a.inside ? vt : Math.sqrt(vt * vt + 2 * BRAKE * 0.6 * Math.max(0, a.dist));
     }
     m.waitJ = yielding && m.v < 0.5 ? (m.waitJ || 0) + dt : 0;
+    // Whatever is in the way: brake for any car in the path ahead, whichever lane or way it is on.
+    let sensed = false;
+    if (m.near) { const gs = sense(car, 1, Math.max(8, m.v * m.v / (2 * BRAKE * 0.8) + 8)) - half; if (gs < gap) { gap = gs; sensed = gs < GAP + 3; } }
+    m.blockT = sensed && m.v < 0.3 ? (m.blockT || 0) + dt : 0;
     const want = Math.min(w.v0 * (0.85 + 0.3 * m.seed), cap, Math.sqrt(Math.max(0, 2 * BRAKE * 0.8 * (gap - GAP))));
     const v0 = m.v;
     m.v = Math.max(0, m.v + Math.max(-BRAKE * 2 * dt, Math.min(ACC * dt, want - m.v)));
@@ -512,6 +557,8 @@ export function moveTraffic(dt, t) {
     // Waiting at a closure (first in the queue): after a while turn back if the road is two-way; else leave once
     // out of sight.
     const ahead = i + 1 < list.length ? list[i + 1].move.q - LEN[list[i + 1].kind] / 2 - m.q - half : Infinity;
+    // Held up by a car across its path for a long while (a knot in a junction): out of sight, it leaves.
+    if (m.blockT > 15 && far(car)) { m.blockT = 0; respawn(car, lanes); }
     if (toBar < 4 && m.v < 0.2 && ahead > toBar) {
       m.wait += dt;
       if (m.wait > 3 + 6 * m.seed) {
