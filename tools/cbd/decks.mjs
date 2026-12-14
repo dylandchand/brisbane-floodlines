@@ -16,6 +16,9 @@
 // A height more than 1.2 m off the median of the measured ones within 20 m either side is dropped: where one deck
 // passes over another, the lower one's squares read the upper deck. So is any point under a bridge of a higher layer
 // (within its half width + 1 m): Creek Street's piece under the Turbot Street viaduct read the viaduct, 6 m up.
+// Over a bridge of a lower layer that crosses it (at 30° or more, within its half width + 1 m), a narrow deck's
+// squares hold the lower deck beside it (Kurilpa Bridge read the Riverside Expressway, 6.5 m down), so there the
+// 90th percentile is taken instead of the 40th.
 // A sidewalk drawn as its own bridge way (OSM footway=sidewalk, `sw` in features.json) takes the height of the road
 // bridge beside it (the same layer if one lies within 15 m, else any within 12 m): OSM's sidewalk lines stray off
 // the deck, and along Turbot Street's they read the lower bridges beside the viaduct. Heights are in cm AHD.
@@ -39,11 +42,31 @@ const segDist = (pts, x, y) => {
   return d;
 };
 const under = (b, x, y) => features.bridges.some(o => o !== b && o.layer > b.layer && segDist(o.pts, x, y) < o.w / 2 + 1);
+// The unit direction of the segment of pts nearest (x, y).
+const dirNear = (pts, x, y) => {
+  let best = Infinity, dir = [1, 0];
+  for (let k = 0; k + 3 < pts.length; k += 2) {
+    const ax = pts[k], ay = pts[k + 1], dx = pts[k + 2] - ax, dy = pts[k + 3] - ay, L2 = dx * dx + dy * dy || 1e-9;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
+    if (d < best) { best = d; const L = Math.sqrt(L2); dir = [dx / L, dy / L]; }
+  }
+  return dir;
+};
+const over = (b, x, y) => {
+  const [bx, by] = dirNear(b.pts, x, y);
+  return features.bridges.some(o => {
+    if (o === b || o.layer >= b.layer || segDist(o.pts, x, y) >= o.w / 2 + 1) return false;
+    const [ox, oy] = dirNear(o.pts, x, y);
+    return Math.abs(bx * ox + by * oy) < 0.87;
+  });
+};
+tally.over = 0;
 tally.under = 0;
 const ways = features.bridges.map(b => {
   const { xs, ys } = densify(b.pts), r = Math.max(1.5, b.w / 2 - 0.5), z = [];
   for (let k = 0; k < xs.length; k++) {
     if (under(b, xs[k], ys[k])) { z.push(null); tally.under++; continue; }
+    const q = over(b, xs[k], ys[k]) ? (tally.over++, 0.9) : 0.4;
     const d = [], g = [];
     let n = 0;
     for (let y = Math.floor(ys[k] - r); y <= ys[k] + r; y++) for (let x = Math.floor(xs[k] - r); x <= xs[k] + r; x++) {
@@ -53,7 +76,7 @@ const ways = features.bridges.map(b => {
       if (deck[p] === deck[p]) d.push(deck[p]);
       if (z19[p] > z14[p] + 2) g.push(z19[p]);
     }
-    if (n && d.length >= n / 3) { z.push(pct(d, 0.4)); tally.deck++; }
+    if (n && d.length >= n / 3) { z.push(pct(d, q)); tally.deck++; }
     else if (n && g.length >= n / 3) { z.push(pct(g, 0.4)); tally.ground++; }
     else { z.push(null); tally.none++; }
   }
@@ -94,5 +117,5 @@ const measured = ways.filter(Boolean).length;
 fs.writeFileSync(new URL("decks.json", OUT), JSON.stringify({
   about: "Bridge deck heights, cm AHD, per point of each features.json bridge way cut into 5 m steps (src/world/deckline.js); null where not measured. From the Queensland LiDAR Data - Brisbane 2019 Project point cloud, State of Queensland, CC BY 4.0.",
   ways }));
-console.log(`decks: ${measured} of ${ways.length} bridge ways measured; points from the deck class ${tally.deck}, from 2019 ground ${tally.ground}, none ${tally.none}; ${tally.under} under a higher deck; ${tally.dropped} dropped as off their neighbours; ${tally.sidewalk} sidewalk points from their road`);
+console.log(`decks: ${measured} of ${ways.length} bridge ways measured; points from the deck class ${tally.deck}, from 2019 ground ${tally.ground}, none ${tally.none}; ${tally.under} under a higher deck, ${tally.over} over a lower one; ${tally.dropped} dropped as off their neighbours; ${tally.sidewalk} sidewalk points from their road`);
 console.log(`wrote decks.json (${(fs.statSync(new URL("decks.json", OUT)).size / 1024).toFixed(0)} KB)`);

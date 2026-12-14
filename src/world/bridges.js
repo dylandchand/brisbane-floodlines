@@ -30,6 +30,8 @@ const HAT = 1.5;
 const AIR = { "Bradfield Highway": 30, "Pacific Motorway": 12.7, "Goodwill Bridge": 13.25, "William Jolly Bridge": 12,
   "Kurilpa Bridge": 11.4, "Neville Bonner Bridge": 11.8, "Kangaroo Point Bridge": 12.7, "Victoria Bridge": 11.4 };
 const AIR_DEFAULT = 11.4;
+// Published deck widths where OSM's footway (3 m by default) is narrower than the bridge (Wikipedia, Structurae).
+const WIDTH = { "Goodwill Bridge": 6.5, "Kurilpa Bridge": 6.5 };
 // Walkways along the bank sit just above it: a boardwalk 0.6 m over the ground, 1.2 m over the tide offshore.
 const LOW = /boardwalk|riverwalk|mangrove walk/i;
 const TOP = { road: new THREE.Color("#55585c"), rail: new THREE.Color("#6d655b"), foot: new THREE.Color("#a59e8e") };
@@ -200,7 +202,7 @@ export function buildBridges(scene) {
     }
     // Raised walkway levels laid by hand (junctions.js LEVELS): footways inside stand at the level, and a footbridge
     // running in eases to it over the last `ease` metres outside.
-    let wide = chain.w;
+    let wide = Math.max(chain.w, ...[...chain.names].map(nm => WIDTH[nm] ?? 0));
     if (chain.kind === "foot") {
       const lv = xs.map((x, k) => levelAt(x, ys[k]));
       const ins = []; for (let k = 0; k < N; k++) if (lv[k]) ins.push(k);
@@ -388,7 +390,7 @@ export function buildBridges(scene) {
   // Named river bridges drawn by hand (signature/*.js), each once with all its segments, before the generic piers.
   const clear = [];
   const drawn = segs.filter(g => !g.merged && !g.stair).map(g => ({ names: g.chain.names, kind: g.kind, w: g.w, xs: g.xs, ys: g.ys,
-    s: g.s, Y: g.Y, deck: g.deck, hw: g.hw, wet: g.wet || g.xs.map(() => false), N: g.N }));
+    s: g.s, Y: g.Y, deck: g.deck, hw: g.hw, wet: g.wet || g.xs.map(() => false), N: g.N, wall: g.wall }));
   signatureInput.length = 0; signatureInput.push(...drawn);
   for (const sig of SIGNATURES) {
     const mine = drawn.filter(g => sig.match(g.names));

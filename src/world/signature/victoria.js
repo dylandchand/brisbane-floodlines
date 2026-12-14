@@ -108,6 +108,18 @@ export function build({ segs, all, ox, oz, groundY }) {
   const hB = mid.h;                                                // the busway's half width as drawn
   const U = o => up * o;                                           // an offset toward upstream, as an offset to the left
   const dEdge = oF + hF + 0.3;                                     // the downstream edge, beyond the footway's parapet
+  // One deck: no parapet between the busway and the third bus lane, nor on the footway's side facing it (the barrier
+  // below stands between them). A segment's wall[0] is its left side.
+  if (bus.wall) for (let k = 0; k < bus.N; k++) {
+    const tk = tOf(bus.s[k]); if (tk < -2 || tk > L + 2) continue;
+    bus.wall[up < 0 ? 0 : 1][k] = 0;
+  }
+  if (foot && foot.wall) for (let k = 0; k < foot.N; k++) {
+    const pk = proj(bus, foot.xs[k], foot.ys[k]), tk = tOf(pk.q); if (tk < -2 || tk > L + 2) continue;
+    const P = A.at(pk.q), F = along(foot, ox, oz).at(foot.s[k]);
+    const toBus = (P.x - F.x) * -F.dy + (P.y - F.y) * F.dx;        // > 0: the busway lies to the footway's left
+    foot.wall[toBus > 0 ? 0 : 1][k] = 0;
+  }
 
   // Depth of the girder, road surface to soffit: the drop-in's depth leaves the published clearance under the middle
   // of the main span; haunched to 6.2 m over the piers; thin at the abutments, where the Riverside Expressway passes

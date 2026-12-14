@@ -4,7 +4,8 @@
 // where ctx = { segs (the matching segments), all (every drawn segment), ox, oz, hx, hz (tile centre and half size,
 // local metres), groundY(x, y) (drawn ground height at a local point) }. A segment is { names, kind, w, xs, ys, s,
 // Y, deck, hw, wet, N } (see bridgekit.js `along`). `clear` lists circles (local metres) where bridges.js draws none of
-// its generic piers. build runs once per bridge with all its segments (twin carriageways, footways).
+// its generic piers; a module may set a segment's `wall[side][k]` (0 left, 1 right; 1 = parapet) to 0 to open a
+// parapet. build runs once per bridge with all its segments (twin carriageways, footways).
 // The kit for drawing is bridgekit.js. Scenery only: the flood model never sees bridges.
 import * as nevilleBonner from "./nevillebonner.js";
 import * as story from "./story.js";
