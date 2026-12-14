@@ -94,9 +94,12 @@ function shopFlag(b, o, r) {
   if (o.shop || o.use === "ret") return FLAG.shop;
   return (!o.use || o.use === "off") && b.h < 40 && r() < 0.2 ? FLAG.shop : 0;
 }
-// OSM's building:colour, half way toward the palette's choice (named colours are pure hues).
+// OSM's building:colour, half way toward the palette's choice. Named colours are pure web hues (a tower tagged
+// "blue" stood out royal blue from across the city), so the common ones are read as cladding tones instead.
+const NAMED = { blue: "#4d6a88", green: "#5c7658", orange: "#b5713f", yellow: "#c4a650", red: "#94463a", white: "#e6e3dc", black: "#2b2d30", grey: "#8c8f92", gray: "#8c8f92", silver: "#b4b7ba", brown: "#7a5a44", beige: "#d6c9ad" };
 function colourOf(s, wall) {
-  try { return new THREE.Color(s.trim().toLowerCase()).lerp(wall, 0.5); } catch { return wall; }
+  const k = s.trim().toLowerCase();
+  try { return new THREE.Color(NAMED[k] || k).lerp(wall, 0.5); } catch { return wall; }
 }
 const flatPts = r => { const v = []; for (let k = 0; k < r.length; k += 2) v.push(new THREE.Vector2(r[k], r[k + 1])); return v; };
 
@@ -110,7 +113,9 @@ const flatPts = r => { const v = []; for (let k = 0; k < r.length; k += 2) v.pus
 // windows over rusticated stone, or windows. One door on the wall facing the street. Detail fades to its average
 // tone with distance, before it can shimmer; masonry joints and glazing bars show only close up.
 const TRIM = C("#ece3cd"), FRAME = C("#3b4045"), TIMBER = C("#5a3a26");
-const SIGNS = ["#b3202a", "#1f3a68", "#1d6b45", "#1b1b1b", "#f2efe6", "#e2a417"].map(C);
+// Shop fascias, mostly dark or neutral (a street of saturated panels read as toy blocks), and lettering accents.
+const SIGNS = ["#1c1f22", "#1c1f22", "#26282c", "#2a2420", "#e8e3d6", "#e8e3d6", "#24324a", "#5e1e22", "#22392b"].map(C);
+const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262e", "#3a8fd0"].map(C);
 function facadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4");
@@ -182,15 +187,29 @@ function facadeMaterial() {
   // Flats: floor-to-ceiling sliding doors in 3 m bays. Car parks: open decks between piers every 8 m.
   const rU = u.div(3), rcol = floor(rU), flats = band(0.04, 0.86, fy, dF).mul(band(0.1, 0.9, fract(rU), fwidth(rU)));
   const kU = u.div(8), park = band(0.38, 0.92, fy, dF).mul(band(0.04, 0.96, fract(kU), fwidth(kU)));
-  // Ground storey: shopfronts in 4 m bays, glass over a low sill with a door in each bay down to the pavement and a
-  // sign band above; lobbies glazed in 2.4 m panels.
+  // Ground storey: shopfronts in 4 m bays, glass over a low sill with a door in each bay down to the pavement, and
+  // over each shop (two bays) a fascia with a line of block lettering that shows close up; lobbies glazed in 2.4 m panels.
   const sU = u.div(4), su = fract(sU), dS = fwidth(sU), scol = floor(sU);
   const shopDoor = band(-1, 0.72, fy, dF).mul(band(0.1, 0.32, su, dS));
   const shopWin = max(band(0.07, 0.72, fy, dF).mul(band(0.05, 0.95, su, dS)), shopDoor);
-  const sign = band(0.78, 0.95, fy, dF).mul(band(0.02, 0.98, su, dS)).mul(shop).mul(ground);
-  const sh = hash(scol.mul(7.3).add(bid));
-  const signCol = SIGNS.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / SIGNS.length, sh)), v3(SIGNS[0]));
-  const lU = u.div(2.4), lobby = band(0.03, 0.9, fy, dF).mul(band(0.03, 0.97, fract(lU), fwidth(lU)));
+  const tU = u.div(8), tu = fract(tU), tcol = floor(tU), dT = fwidth(tU);
+  const sign = band(0.78, 0.95, fy, dF).mul(band(0.012, 0.988, tu, dT)).mul(shop).mul(ground);
+  const sh = hash(tcol.mul(7.3).add(bid)), sh2 = hash(tcol.mul(3.1).add(bid).add(17.7));
+  const pick = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
+  const signCol = pick(SIGNS, sh);
+  const pale = step(0.4, dot(signCol, vec3(0.3, 0.59, 0.11)));
+  const inkCol = mix(mix(v3(INK), v3(INK_DARK), pale), pick(ACCENTS, fract(sh2.mul(7))), step(0.72, sh2));
+  const lU = u.div(0.34), half = sh2.mul(0.18).add(0.14);
+  // Each letter a random glyph on a 3 × 3 grid with its left stroke always on, so it reads as words rather than
+  // bars; past a few pixels a glyph cell would alias, so the letters become solid blocks, then fade into the fascia.
+  const lx = fract(lU).sub(0.12).div(0.74), ly = fy.sub(0.825).div(0.08), lid = floor(lU);
+  const gx = floor(clamp(lx, 0, 0.999).mul(3)), gy = floor(clamp(ly, 0, 0.999).mul(3));
+  const cell = max(step(gx, 0.5), step(0.42, hash(lid.mul(9.1).add(gx.mul(1.7)).add(gy.mul(5.3)).add(tcol))));
+  const glyph = mix(float(1), cell, smoothstep(0.05, 0.1, fwidth(lU)).oneMinus());
+  const letters = band(0.12, 0.86, fract(lU), fwidth(lU)).mul(step(0.14, hash(lid.add(tcol.mul(5.3))))).mul(glyph)
+    .mul(span(half.negate().add(0.5), half.add(0.5), tu, dT)).mul(band(0.825, 0.905, fy, dF))
+    .mul(smoothstep(0.12, 0.25, fwidth(lU)).oneMinus()).mul(sign);
+  const bU = u.div(2.4), lobby = band(0.03, 0.9, fy, dF).mul(band(0.03, 0.97, fract(bU), fwidth(bU)));
   const groundWin = mix(lobby.mul(isGlass.add(isPunch).add(isFlats)).add(punched.mul(isBrick)).add(hwin.mul(isHer)).add(park.mul(isPark)), shopWin, shop);
   const upperWin = glass.mul(isGlass).add(punched.mul(isPunch.add(isBrick))).add(hwin.mul(isHer)).add(flats.mul(isFlats)).add(park.mul(isPark));
   // The front door: on the wall facing the street (tools/cbd/build.mjs), 2.7 m high (old buildings 3.3 m), in a frame,
@@ -218,6 +237,7 @@ function facadeMaterial() {
   col = mix(col, pane, win);
   col = mix(col, trim, bars.mul(her));
   col = mix(col, signCol, sign.mul(fade).mul(side));
+  col = mix(col, inkCol, letters.mul(fade).mul(side));
   col = mix(col, mix(paneDark.mul(0.8), v3(TIMBER), isHer), door.mul(fade).mul(side));
   col = mix(col, mix(v3(FRAME), trim, isHer), doorFrame.mul(fade).mul(side));
   // Where floodwater stands against a wall, the wall above it is wet and darker for a band that soaks up and
@@ -236,7 +256,7 @@ function facadeMaterial() {
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
   const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool).mul(hash(id.mul(2.9).add(bid)).mul(0.5).add(0.75));
   m.emissiveNode = light.mul(win).mul(mix(float(0.016), litOn.mul(mix(float(0.32), float(0.5), ground)), fade))   // linear light: 0.1 already reads clearly
-    .add(signCol.mul(sign).mul(0.22).add(vec3(1, 0.8, 0.55).mul(door).mul(mix(float(0.3), float(0.12), isHer))).mul(fade).mul(side))
+    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(mix(float(0.3), float(0.12), isHer))).mul(fade).mul(side))
     .mul(uNight);
   m.roughnessNode = mix(mix(float(0.82), float(0.18), win), float(0.5), sign);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
