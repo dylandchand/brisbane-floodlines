@@ -1,9 +1,10 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus } from "./render/sky.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
+import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
@@ -95,6 +96,7 @@ function frame(now) {
   if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
   else setShadowFocus(null);
   if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
+  updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
   // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
   // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the
   // water, so the band is narrow and the view rarely rests in it.
