@@ -11,6 +11,7 @@ import { quality } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
+import { deckOver } from "./bridges.js";
 
 let group = null, lamps = null, heads = [], lastT = -1;
 const SHOW = 700;                        // m: hidden when the map camera is farther than this from its target
@@ -142,9 +143,13 @@ export function buildStreetLife(scene) {
     list.push([new THREE.Vector3(px, y, pz), h, new THREE.Vector3(sx, sy, sz), extra]);
   };
 
+  // Nothing stands where a deck passes lower than its top (a post on the street under a viaduct's end would come up
+  // through the road on it).
+  const covered = (x, z, y0, h) => deckOver(x, z) < y0 + h + 0.3;
   // ---------- signals ----------
   for (const s of F.signals) {
     const x = s[0] - ox, z = s[1] - oz, y0 = standAt(x, z), arm = s[2];
+    if (covered(x, z, y0, arm ? 6.6 : 4.1)) continue;
     const hs = []; for (let k = 5; k < s.length; k += 5) hs.push(s.slice(k, k + 5));
     const veh = hs.some(h => h[0] !== 3);
     const used = [];                                 // headings taken on the post, and how high
@@ -202,6 +207,7 @@ export function buildStreetLife(scene) {
   for (const [lx, ly, ax, ay, bx, by, na, nb, onPole] of F.names) {
     const x = lx - ox, z = ly - oz, y0 = standAt(x, z);
     const base = onPole ? 4.55 : 2.75;
+    if (covered(x, z, y0, base + 0.3)) continue;
     if (!onPole) put(P.pole, x, z, 0, 0, 0, y0, 0.03, base + 0.3, 0.03);
     else put(P.pole, x, z, 0, 0, 0, y0 + 4.0, 0.03, base + 0.3 - 4.0, 0.03);
     [[ax, ay, na, 0], [bx, by, nb, 0.25]].forEach(([ux, uy, name, dy]) => {
@@ -221,6 +227,7 @@ export function buildStreetLife(scene) {
     // left, that traffic comes from the +(tx, ty) side; (ux, uz) points to the road.
     const x = s[0] - ox, z = s[1] - oz, y0 = standAt(x, z), plates = s.slice(4);
     const ux = s[3], uz = -s[2], c = Math.cos(0.61), sn = Math.sin(0.61), h = Math.atan2(c * ux + sn * s[2], c * uz + sn * s[3]);
+    if (covered(x, z, y0, 2.58 + (plates.length - 1) * 0.47)) continue;
     put(P.pole, x, z, 0, 0, 0, y0, 0.03, 2.58 + (plates.length - 1) * 0.47, 0.03);
     plates.forEach((k, n) => {
       put(P.plate, x, z, h, 0, 0.035, y0 + 2.56 + (plates.length - 1 - n) * 0.47, 0.225, 0.45, 0.015);
@@ -231,6 +238,7 @@ export function buildStreetLife(scene) {
   // ---------- bollards ----------
   for (let k = 0; k < F.bollards.length; k += 2) {
     const x = F.bollards[k] - ox, z = F.bollards[k + 1] - oz, y0 = standAt(x, z);
+    if (covered(x, z, y0, 1)) continue;
     put(P.bollard, x, z, 0, 0, 0, y0, 0.11, 1.0, 0.11);
     put(P.cap, x, z, 0, 0, 0, y0 + 0.9, 0.115, 0.06, 0.115);
   }

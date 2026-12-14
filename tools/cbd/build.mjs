@@ -15,7 +15,8 @@ import { fillRings, strokeLine, clipRing, pointInRings, ringArea } from "./raste
 import { png } from "./png.mjs";
 import { buildGauge, writeSlope } from "./gauge.mjs";
 import { buildDrains, NODE } from "./drains.mjs";
-import { carriageway } from "./roads.mjs";
+import { carriageway, underBridge } from "./roads.mjs";
+import { fillLevel } from "../../src/world/junctions.js";
 
 // CBD_OUT (with CBD_DX in area.mjs) writes a trial tile elsewhere, e.g. data-raw/cbd/2m/ for 2 m cells.
 const RAW = new URL("../../data-raw/cbd/", import.meta.url);
@@ -76,6 +77,118 @@ const unDecked = new Map();   // 1 m square → its 2019 height before the patch
   for (let p = 0; p < z19.length; p++) if (near[p] && z19[p] > z14[p] + 2 && z14[p] >= DECK_MIN) { unDecked.set(p, z19[p]); z19[p] = z14[p]; decked++; }
 }
 log(`ground: ${(decked / 1e4).toFixed(2)} ha of bridge deck taken for ground in 2019 lowered to 2014`);
+// Roads under a deck. Behind Central Station, Creek Street and the Wickham Terrace underpass run under the Turbot
+// Street viaduct (OSM covered=yes), between bridges of their own over the rail cutting. The patch above dropped
+// their stretch under the viaduct to 2014's ground, the cutting's floor, so each road sank into a pit between its
+// two ends. So along every road or path that isn't a bridge or a tunnel, the patched squares within its half width
+// + 2 m take the road's own profile: straight between the nearest heights along it that weren't patched, or, at an
+// end joined to a bridge, that bridge's deck height near the end where no higher bridge stands over it (from the
+// point cloud's deck class, or the 2019 ground where the survey kept the deck as ground). Above 8 m AHD like the patch, so the flood model is unchanged.
+let underDeck = 0;
+{
+  const ends = new Map();       // node → bridges ending there
+  const bridgeWays = [];
+  for (const w of osm.ways.values()) if (isBridgeWay(w.tags)) {
+    const c = wayCoords(osm, w); if (!c) continue;
+    const b = { pts: local(c), layer: +w.tags.layer || 1, hw: bridgeWidth(w.tags) / 2, first: w.nds[0], last: w.nds.at(-1) };
+    bridgeWays.push(b);
+    for (const id of [w.nds[0], w.nds.at(-1)]) { if (!ends.has(id)) ends.set(id, []); ends.get(id).push(b); }
+  }
+  const segDist = (pts, x, y) => {
+    let d = Infinity;
+    for (let k = 0; k + 3 < pts.length; k += 2) {
+      const ax = pts[k], ay = pts[k + 1], dx = pts[k + 2] - ax, dy = pts[k + 3] - ay, L2 = dx * dx + dy * dy || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      d = Math.min(d, Math.hypot(ax + t * dx - x, ay + t * dy - y));
+    }
+    return d;
+  };
+  // The bridge deck as the 2019 point cloud saw it (class 17, the lowest return per 1 m square), cached by
+  // `npm run cbd:decks` (decks.mjs). Where it's there, a bridge's height comes from it or from a deck the survey kept
+  // as ground, never from 2019 ground under the deck: the Wickham Terrace bridge's ground is the rail cutting, 6 m
+  // below its deck. Without it (first build), from the 2019 ground as before.
+  const deckLow = (() => {
+    const u = new URL("decks-low-1m.bin", RAW); if (!fs.existsSync(u)) return null;
+    const b = fs.readFileSync(u); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + W1 * H1 * 4));
+  })();
+  const deckAt = pix => {
+    if (!deckLow) return unDecked.get(pix) ?? z19[pix];
+    const d = deckLow[pix]; return d === d ? d : unDecked.get(pix) ?? NaN;
+  };
+  const covered = (b, x, y) => bridgeWays.some(o => o !== b && o.layer > b.layer && segDist(o.pts, x, y) < o.hw + 1.5);
+  // A bridge's own 2019 height near its end at node `id`: walk in from that end, 1 m at a time, up to 40 m, and take
+  // the first 15 m clear of a higher deck; a short
+  // piece wholly under a higher deck hands on to the bridges at its other end.
+  const bridgeEnd = (b, id, depth = 0) => {
+    const p = b.pts, fwd = id === b.first, n = p.length / 2;
+    let prev = null, walked = 0, from = -1;
+    const vals = [];
+    for (let q = 0; q < n && walked <= 40; q++) {
+      const k = fwd ? q : n - 1 - q, x = p[2 * k], y = p[2 * k + 1];
+      if (prev) {
+        const L = Math.hypot(x - prev[0], y - prev[1]);
+        for (let s = 0; s < L && walked <= 40; s += 1, walked += 1) {
+          const sx = prev[0] + (x - prev[0]) * s / L, sy = prev[1] + (y - prev[1]) * s / L;
+          if (covered(b, sx, sy) || (from >= 0 && walked > from + 15)) continue;
+          const pix = Math.floor(sy) * W1 + Math.floor(sx), v = deckAt(pix);
+          if (v === v) { if (from < 0) from = walked; vals.push(v); }
+        }
+      }
+      prev = [x, y];
+    }
+    // The lower quarter of the first 15 m clear of higher decks: the edge of the deck over it reads high.
+    if (vals.length) return vals.sort((u, v) => u - v)[Math.floor(vals.length / 4)];
+    if (depth >= 3) return null;
+    const other = id === b.first ? b.last : b.first;
+    const hs = (ends.get(other) || []).filter(o => o !== b).map(o => bridgeEnd(o, other, depth + 1)).filter(v => v != null);
+    return hs.length ? Math.min(...hs) : null;
+  };
+  for (const w of osm.ways.values()) {
+    const t = w.tags;
+    if (!t.highway || isBridgeWay(t) || (t.tunnel && t.tunnel !== "no" && t.tunnel !== "building_passage") || t.area === "yes") continue;
+    const c = wayCoords(osm, w); if (!c) continue;
+    const p = local(c), hw = (WIDTH[t.highway] ?? 4) / 2 + 2;
+    // The way at 1 m steps: position, distance along, and the height there if it wasn't patched.
+    const xs = [], ys = [], zs = [];
+    let hit = false;
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const L = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]), m = Math.max(1, Math.ceil(L));
+      for (let q = k ? 1 : 0; q <= m; q++) {
+        const x = p[k] + (p[k + 2] - p[k]) * q / m, y = p[k + 1] + (p[k + 3] - p[k + 1]) * q / m;
+        const pix = Math.floor(y) * W1 + Math.floor(x), out = x < 0 || y < 0 || x >= W1 || y >= H1;
+        xs.push(x); ys.push(y);
+        if (!out && unDecked.has(pix)) { hit = true; zs.push(null); } else zs.push(out ? null : z19[pix]);
+      }
+    }
+    if (!hit) continue;
+    // Ends inside the patch that join a bridge take the bridge's height there.
+    for (const [id, at] of [[w.nds[0], 0], [w.nds.at(-1), zs.length - 1]]) {
+      if (zs[at] != null) continue;
+      const hs = (ends.get(id) || []).map(b => bridgeEnd(b, id)).filter(v => v != null);
+      if (hs.length) zs[at] = Math.min(...hs);
+    }
+    // Fill the gaps straight between known heights (or level with the only one).
+    const known = zs.map((v, k) => v == null || v !== v ? -1 : k).filter(k => k >= 0);
+    if (!known.length) continue;
+    const prof = zs.map((v, k) => {
+      if (v != null && v === v) return v;
+      let a = -1, b = -1;
+      for (const q of known) { if (q < k) a = q; else { b = q; break; } }
+      if (a < 0) return zs[b]; if (b < 0) return zs[a];
+      return zs[a] + (zs[b] - zs[a]) * (k - a) / (b - a);
+    });
+    // Each patched square near the way takes the profile at its nearest step.
+    const x0 = Math.max(0, Math.floor(Math.min(...xs) - hw)), x1 = Math.min(W1 - 1, Math.ceil(Math.max(...xs) + hw));
+    const y0 = Math.max(0, Math.floor(Math.min(...ys) - hw)), y1 = Math.min(H1 - 1, Math.ceil(Math.max(...ys) + hw));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const pix = y * W1 + x; if (!unDecked.has(pix)) continue;
+      let best = -1, bd = hw * hw;
+      for (let k = 0; k < xs.length; k++) { const d = (xs[k] - x - 0.5) ** 2 + (ys[k] - y - 0.5) ** 2; if (d <= bd) { bd = d; best = k; } }
+      if (best >= 0 && prof[best] > z19[pix]) { z19[pix] = prof[best]; underDeck++; }
+    }
+  }
+}
+log(`ground: ${(underDeck / 1e4).toFixed(2)} ha of roads under a deck set to their own profile`);
 
 // ---- River: the LiDAR has no ground under water. Cells at least half void and joined to the tile edge in a
 // large body are river; small voids (ponds) are filled with the surrounding ground. ----
@@ -193,13 +306,15 @@ const crossKind = t => {
   return ["zebra", "marked", "uncontrolled"].includes(t.crossing) || ["zebra", "yes", "ladder"].includes(m) ? 1 : 0;
 };
 const seenCrossing = new Set(); let nJ = 0, nStop = 0; const nCross = [0, 0, 0];
+const atGrade = underBridge(osm, wayCoords, toLocal);   // covered ways under a bridge: streets, not tunnels (roads.mjs)
 for (const w of osm.ways.values()) {
   const t = w.tags, hw = t.highway, rail = t.railway;
-  const isBridge = isBridgeWay(t), isTunnel = (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
+  const isBridge = isBridgeWay(t), isTunnel = (t.tunnel && t.tunnel !== "no") || ((+t.layer < 0 || t.covered === "yes") && !atGrade.has(w.id));
   if (isBridge) {
     const c = wayCoords(osm, w);
     if (c) bridges.push({ kind: rail ? "rail" : ["footway", "cycleway", "path", "pedestrian"].includes(hw) ? "foot" : "road",
-      w: bridgeWidth(t), layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1) });
+      w: bridgeWidth(t), layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1),
+      ...(t.footway === "sidewalk" ? { sw: 1 } : {}) });
     continue;
   }
   if (hw && !isTunnel && t.area !== "yes") {
@@ -550,6 +665,20 @@ for (let c = 0; c < N; c++) {
 }
 log(`cells: ${counts.b} building, ${counts.r} road, ${counts.p} park, ${channel} river of ${N}`);
 
+// ---- Junctions laid out by hand (src/world/junctions.js): ground under the Turbot Street viaduct level with the
+// lower roads, and Ann Street's corner. Open cells only (a building's base and the drawn walls keep their survey
+// ground); all above 13 m AHD, so no flood reaches them. The drains keep the ground as it was (`handLaid`). ----
+const handLaid = new Map();
+{
+  let n = 0;
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+    const c = j * NX + i; if (kind[c] === KIND.BUILDING || kind[c] === KIND.CHANNEL) continue;
+    const z = fillLevel((i + 0.5) * R, (j + 0.5) * R); if (z == null) continue;
+    handLaid.set(c, ground[c]); ground[c] = z; n++;
+  }
+  log(`ground: ${n} cells laid by hand at junctions`);
+}
+
 // ---- Council flood extents, as bits per cell ----
 const floods = new Uint8Array(N);
 const EVENTS = [[2022, 1], [2011, 2], [1974, 4]];
@@ -659,6 +788,7 @@ const margaret = (() => {
   return best;
 })();
 const drainGround = ground.slice();
+for (const [c, z] of handLaid) drainGround[c] = z;
 if (!process.env.CBD_DECK_DRAINS) for (const c of new Set([...unDecked.keys()].map(p => (((p / W1) | 0) / R | 0) * NX + ((p % W1) / R | 0)))) {
   const i = c % NX, j = (c / NX) | 0;
   let s = 0, n = 0;

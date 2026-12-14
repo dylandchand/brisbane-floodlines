@@ -8,6 +8,7 @@ import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFr
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
+import { deckOver } from "./bridges.js";
 import { treeMaker } from "./trees.js";
 import { vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
@@ -175,6 +176,7 @@ export function buildProps(scene, density = 1) {
         const n = (j + dj) * S.NX + i + di;
         if (S.kind[n] === KIND.ROAD || S.kind[n] === KIND.CHANNEL) continue;
         const x = cellX(i) + di * S.DX * 0.52, z = cellZ(j) + dj * S.DX * 0.52, y = standAt(x, z), rot = Math.atan2(-di, -dj);
+        if (Math.min(deckOver(x, z), deckOver(x - di * 1.6, z - dj * 1.6)) < y + 9) break;   // a deck overhead
         poles.push([v(x, y, z), 0, v(0.16, 7.5, 0.16)]);
         arms.push([v(x - di * 0.8, y + 7.4, z - dj * 0.8), rot, v(0.1, 0.1, 1.7)]);
         heads.push([v(x - di * 1.6, y + 7.25, z - dj * 1.6), rot, v(0.35, 0.16, 0.6)]);
@@ -184,6 +186,7 @@ export function buildProps(scene, density = 1) {
   }
   for (const [x, z, di, dj] of cbdLights) {
     const y = standAt(x, z), rot = Math.atan2(-di, -dj);
+    if (Math.min(deckOver(x, z), deckOver(x + di * 1.8, z + dj * 1.8)) < y + 9) continue;   // a deck overhead: no lamp through it
     poles.push([v(x, y, z), 0, v(0.16, 8.5, 0.16)]);
     arms.push([v(x + di * 0.9, y + 8.4, z + dj * 0.9), rot, v(0.1, 0.1, 1.9)]);
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);

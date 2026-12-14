@@ -31,14 +31,15 @@ import sharp from "sharp";
 import { AREA } from "./area.mjs";
 import { readOsm, areas, wayCoords } from "./osm.mjs";
 import { fillRings, strokeLine } from "./raster.mjs";
-import { carriageway } from "./roads.mjs";
+import { carriageway, underBridge } from "./roads.mjs";
 import { toLocal } from "./area.mjs";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
 const P = 0.5, W = AREA.W / P, H = AREA.H / P, N = W * H;
 const osm = readOsm(new URL("osm.xml", RAW));
 const local = c => { const out = []; for (const [lon, lat] of c) out.push(...toLocal(lon, lat)); return out; };
-const off = t => (t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes";
+const atGrade = underBridge(osm, wayCoords, toLocal);   // covered ways under a bridge are streets (roads.mjs)
+const off = (t, id) => (t.tunnel && t.tunnel !== "no") || ((+t.layer < 0 || t.covered === "yes") && !atGrade.has(id));
 const bridge = t => t.bridge && t.bridge !== "no";
 
 // ---- Squared Euclidean distance transform (Felzenszwalb & Huttenlocher), in pixels ----
@@ -100,15 +101,15 @@ function blur(a, rad) {
 // half-metre jogs every few metres on streets a few degrees off the grid).
 function tubes(list, hi = 12) {
   const f = new Float32Array(N).fill(hi);
-  for (const { pts, hw } of list) for (let k = 0; k + 3 < pts.length; k += 2) {
+  for (const { pts, hw: hw0, hws } of list) for (let k = 0; k + 3 < pts.length; k += 2) {
     const ax = pts[k], ay = pts[k + 1], bx = pts[k + 2], by = pts[k + 3], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
-    const m = hw + hi;
+    const hA = hws ? hws[k / 2] : hw0, hB = hws ? hws[k / 2 + 1] : hw0, m = Math.max(hA, hB) + hi;
     const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - m) / P)), i1 = Math.min(W - 1, Math.floor((Math.max(ax, bx) + m) / P));
     const j0 = Math.max(0, Math.floor((Math.min(ay, by) - m) / P)), j1 = Math.min(H - 1, Math.floor((Math.max(ay, by) + m) / P));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const px = (i + 0.5) * P, py = (j + 0.5) * P;
       const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L2));
-      const ex = ax + t * dx - px, ey = ay + t * dy - py, d = Math.sqrt(ex * ex + ey * ey) - hw, q = j * W + i;
+      const ex = ax + t * dx - px, ey = ay + t * dy - py, d = Math.sqrt(ex * ex + ey * ey) - (hA + (hB - hA) * t), q = j * W + i;
       if (d < f[q]) f[q] = d;
     }
   }
@@ -123,7 +124,7 @@ let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 21474836
 const roadLines = [], pathLines = [];
 for (const w of osm.ways.values()) {
   const t = w.tags, hw = t.highway;
-  if (off(t) || bridge(t)) continue;
+  if (off(t, w.id) || bridge(t)) continue;
   if ((t.railway === "rail" || t.railway === "light_rail")) {
     const c = wayCoords(osm, w); if (c) strokeLine(local(c), 3.5, W, H, P, (i, j) => { rail[j * W + i] = 1; });
     continue;
@@ -133,11 +134,38 @@ for (const w of osm.ways.values()) {
   const pts = local(c);
   if (DRIVE.has(hw) && !(hw === "service" && t.service && t.service !== "alley")) {
     const { k } = carriageway(t), tone = 0.35 + rnd() * 0.3 + (hw.startsWith("motorway") || hw.startsWith("trunk") ? 0.15 : 0);
-    roadLines.push({ pts, hw: k / 2 });
+    roadLines.push({ pts, hw: k / 2, ends: [w.nds[0], w.nds[w.nds.length - 1]] });
     strokeLine(pts, k / 2 + 1, W, H, P, (i, j) => { const p = j * W + i; road[p] = 1; toneSum[p] += tone; toneN[p]++; });
   } else if (hw === "pedestrian") pathLines.push({ pts, hw: 4 });
   else if (["footway", "cycleway", "path", "steps", "corridor"].includes(hw) && t.footway !== "crossing")
     pathLines.push({ pts, hw: t.footway === "sidewalk" ? 1.5 : 1.25 });
+}
+// A road bridge that starts at grade (an end on an at-grade road's node) carries the carriageway on under its first
+// 8 m, so the street's kerb runs on beside the ramp instead of returning round its end.
+{
+  const gradeNodes = new Set();
+  for (const w of osm.ways.values()) {
+    const t = w.tags;
+    if (!off(t, w.id) && !bridge(t) && DRIVE.has(t.highway)) for (const id of w.nds) gradeNodes.add(id);
+  }
+  for (const w of osm.ways.values()) {
+    const t = w.tags;
+    if (!bridge(t) || !DRIVE.has(t.highway) || (t.tunnel && t.tunnel !== "no")) continue;
+    const c = wayCoords(osm, w); if (!c) continue;
+    const pts = local(c), { k } = carriageway(t);
+    for (const [e, sgn] of [[0, 1], [w.nds.length - 1, -1]]) {
+      if (!gradeNodes.has(w.nds[e])) continue;
+      const out = [pts[2 * e], pts[2 * e + 1]];
+      let left = 8;
+      for (let i = e; left > 0 && i + sgn >= 0 && i + sgn < w.nds.length; i += sgn) {
+        const x0 = pts[2 * i], y0 = pts[2 * i + 1], x1 = pts[2 * (i + sgn)], y1 = pts[2 * (i + sgn) + 1], d = Math.hypot(x1 - x0, y1 - y0);
+        const f = Math.min(1, left / d); out.push(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f); left -= d;
+      }
+      const tone = 0.5;
+      roadLines.push({ pts: out, hw: k / 2 });
+      strokeLine(out, k / 2 + 1, W, H, P, (i, j) => { const p = j * W + i; road[p] = 1; toneSum[p] += tone; toneN[p]++; });
+    }
+  }
 }
 for (const a of areas(osm, t => (t.highway === "pedestrian" && t.area === "yes") || t["area:highway"] === "pedestrian"))
   fillRings([...a.outer, ...a.inner].map(local), W, H, P, (i, j) => { mall[j * W + i] = 1; });
@@ -147,6 +175,47 @@ const dWet = sdf(wet);                           // negative on river and railwa
 // Kerb line: the exact union of carriageway tubes, with kerb returns rounded at corners by closing it by 3 m.
 // Closing needs a distance transform (pixels), so it is used only where it moves the kerb by more than the
 // pixel error (fillets at corners and filled medians); straight kerbs keep the exact distance.
+// Where one street runs on into another of a different width (a node that ends exactly two carriageways, meeting
+// within 37° of straight), both ease to their mean width at the join over up to 20 m, so the kerb flares
+// instead of stepping. Lines are cut into steps of at most 2 m to carry the width.
+{
+  const at = new Map();
+  roadLines.forEach((r, li) => r.ends && r.ends.forEach((id, e) => { if (!at.has(id)) at.set(id, []); at.get(id).push([li, e]); }));
+  const dense = r => {
+    if (r.hws) return;
+    const p = r.pts, out = [p[0], p[1]];
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const n = Math.max(1, Math.ceil(Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]) / 2));
+      for (let q = 1; q <= n; q++) out.push(p[k] + (p[k + 2] - p[k]) * q / n, p[k + 1] + (p[k + 3] - p[k + 1]) * q / n);
+    }
+    r.pts = out; r.hws = new Float32Array(out.length / 2).fill(r.hw);
+    r.s = [0]; for (let k = 2; k < out.length; k += 2) r.s.push(r.s[r.s.length - 1] + Math.hypot(out[k] - out[k - 2], out[k + 1] - out[k - 1]));
+  };
+  const away = (r, e) => {                                     // unit direction from the end into the line
+    const p = r.pts, n = p.length;
+    const [x0, y0, x1, y1] = e ? [p[n - 2], p[n - 1], p[n - 4], p[n - 3]] : [p[0], p[1], p[2], p[3]];
+    const m = Math.hypot(x1 - x0, y1 - y0) || 1; return [(x1 - x0) / m, (y1 - y0) / m];
+  };
+  let eased = 0;
+  for (const list of at.values()) {
+    if (list.length !== 2) continue;
+    const [[la, ea], [lb, eb]] = list, A = roadLines[la], B = roadLines[lb];
+    if (la === lb || Math.abs(A.hw - B.hw) < 0.2) continue;
+    const [ax, ay] = away(A, ea), [bx, by] = away(B, eb);
+    if (ax * bx + ay * by > -0.8) continue;
+    const mid = (A.hw + B.hw) / 2;
+    for (const [r, e] of [[A, ea], [B, eb]]) {
+      dense(r);
+      const len = r.s[r.s.length - 1], L = Math.min(20, len * 0.45), s0 = e ? len : 0;
+      for (let q = 0; q < r.hws.length; q++) {
+        const u = Math.abs(r.s[q] - s0) / L; if (u >= 1) continue;
+        const f = u * u * (3 - 2 * u); r.hws[q] = mid + (r.hws[q] - mid) * f;
+      }
+    }
+    eased++;
+  }
+  console.log(`${eased} joins between carriageways of different widths eased`);
+}
 const R = 3, U = tubes(roadLines);
 const grown = new Uint8Array(N); for (let p = 0; p < N; p++) grown[p] = U[p] < R ? 1 : 0;
 const dG = sdf(grown), dK = new Float32Array(N);

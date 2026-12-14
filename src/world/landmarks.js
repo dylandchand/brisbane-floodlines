@@ -419,28 +419,96 @@ const BUILD = {
 
   // Queen's Wharf (opened 2024): the seven-storey podium (OSM's height, 30 m, an estimate), Rosewood and Dorsett
   // (190 m, 43 floors), Queen's Wharf Residences (231.1 m, 63 floors) and the Star Grand's two curved towers (101 m),
-  // joined at the top by the Sky Deck, about 100 m up (Wikipedia). Glass tints and the deck's section are a guess; the
-  // LiDAR (2019) saw a building site. Towers 5 and 6 aren't built.
+  // joined at the top by the Sky Deck. Glass tints are a guess; the LiDAR (2019) saw a building site. Towers 5 and 6
+  // aren't built.
   wharf(K, b, bs, ks) {
+    let top = 101;
     for (const k of ks) {
       const t = bs[k];
       if (t.of != null || (t.part && !WHARF.includes(t.name))) continue;
       const d = t.base - b.base, h = d + t.h;
       const res = t.name === "Queen's Wharf Residences", star = t.name === "The Star Grand", pod = t.name === "Queen's Wharf";
-      if (pod) { K.prism(t.rings[0], -4, t.h, { col: C("#c8b79c"), style: FACADE.glass, storey: 4.3, cap: C("#8f8d86"), top: t.h }); continue; }
+      if (pod) {
+        K.prism(t.rings[0], -4, t.h, { col: C("#c8b79c"), style: FACADE.glass, storey: 4.3, cap: C("#8f8d86"), top: t.h });
+        // Its roof is the resort's level 7 recreation deck (Queen's Wharf Brisbane, 2022: 12,000 m²). What stands on
+        // it isn't published: a glass balustrade round the edge, a pool with a paved surround toward the river and
+        // trees in planters are a guess.
+        K.prism(t.rings[0], t.h, t.h + 1.1, { col: C("#a9c3cc"), cap: null });
+        const pool = (x, y, a, L, W) => { const c = Math.cos(a), s = Math.sin(a), p = [];
+          for (const [u, v] of [[-L, -W], [L, -W], [L, W], [-L, W]]) p.push(x + u / 2 * c - v / 2 * s, y + u / 2 * s + v / 2 * c); return p; };
+        K.prism(pool(948, 1262, -0.72, 34, 16), t.h, t.h + 0.12, { col: C("#d8d2c4"), cap: C("#d8d2c4"), capRoof: false });   // surround
+        K.prism(pool(948, 1262, -0.72, 26, 9), t.h, t.h + 0.16, { col: C("#d8d2c4"), cap: C("#3d9fc4"), capRoof: false });     // water
+        for (const [x, y] of [[925, 1250], [932, 1278], [966, 1240], [958, 1228], [940, 1222], [985, 1222], [915, 1232], [945, 1281]]) {
+          K.cyl(x, y, 1.6, 1.6, t.h, t.h + 0.9, { col: C("#d9d4c8"), sides: 10 });
+          K.cyl(x, y, 2.6, 1.6, t.h + 0.9, t.h + 4.5, { col: C("#58763f"), sides: 8 });
+        }
+        continue;
+      }
       K.prism(t.rings[0], d - 4, h, { col: star ? GLASS_BRONZE : res ? C("#8c9aa2") : GLASS_BLUE, style: FACADE.glass, storey: star ? 3.6 : 3.2, cap: C("#8f8d86"), top: h });
       if (res) for (let y = d + 36; y < h - 4; y += 3.2) K.prism(grow(t.rings[0], 1.04), y - 0.3, y, { col: WHITE, cap: WHITE, capRoof: false });
-      K.prism(grow(t.rings[0], 1.0), h, h + 3, { col: C("#d4d2cc"), cap: C("#9a9891"), capRoof: false });
+      if (star) {
+        top = h;
+        // The facade's lighting pillars (Wikipedia: 350 of them): slim white fins up the walls from the podium's
+        // roof, one every 3.6 m along the outline.
+        const r = t.rings[0], [cx, cy] = K.centre(r);
+        for (let i = 0; i + 3 < r.length; i += 2) {
+          const ax = r[i], ay = r[i + 1], bx = r[i + 2], by = r[i + 3], L = Math.hypot(bx - ax, by - ay);
+          if (L < 1) continue;
+          let nx = (by - ay) / L, ny = -(bx - ax) / L;
+          if (nx * ((ax + bx) / 2 - cx) + ny * ((ay + by) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+          for (let u = 1.8; u < L - 0.6; u += 3.6) {
+            const x = ax + (bx - ax) * u / L, y = ay + (by - ay) * u / L, tx = (bx - ax) / L * 0.2, ty = (by - ay) / L * 0.2;
+            const fin = [x - tx, y - ty, x + tx, y + ty, x + tx + nx * 0.7, y + ty + ny * 0.7, x - tx + nx * 0.7, y - ty + ny * 0.7];
+            K.prism(fin, 30, h, { col: C("#eeece6"), cap: C("#eeece6"), capRoof: false });
+          }
+        }
+      } else K.prism(grow(t.rings[0], 1.0), h, h + 3, { col: C("#d4d2cc"), cap: C("#9a9891"), capRoof: false });
     }
-    // The Sky Deck: a band round the tops of the Star Grand's towers and across between them, on the side away from
-    // the river (an arc about a centre between them).
-    const star = ks.filter(k => bs[k].name === "The Star Grand");
-    if (star.length === 2) {
-      const cx = 905, cy = 1262, R = 41, h0 = 100 + bs[star[0]].base - b.base, pts = [];
-      for (let a = 0.6; a <= 4.02; a += 0.06) pts.push([cx + Math.cos(a) * R, cy + Math.sin(a) * R]);
-      const inner = pts.map(([x, y]) => [cx + (x - cx) * 0.8, cy + (y - cy) * 0.8]).reverse(), ring = [...pts, ...inner].flat();
-      K.prism(ring, h0 + 1, h0 + 4.6, { col: C("#3d4a52"), style: FACADE.glass, storey: 3.6, cap: C("#d9d7d1"), capRoof: false, top: h0 + 4.6 });
-      K.prism(ring, h0 + 4.6, h0 + 5.2, { col: C("#e4e2dc"), cap: C("#e4e2dc"), capRoof: false });
+    // The Sky Deck (2024): a 250 m crescent on level 23, 100 m above William Street, along the tops of the Star
+    // Grand's two curved towers, across the 25 m gap between them and on to the Residences tower (Queen's Wharf
+    // Brisbane's construction releases, 2022–23; Wikipedia). The two towers and the Residences stand on one circle,
+    // centre (909, 1265) local and about 49 m out, fitted to the towers' outlines; the deck follows it from the
+    // western tower's north tip (−114°, angles with y south) round the south to the Residences (−2°): 250 m along its
+    // middle at 57 m. Its depth (26 m, overhanging the towers' outer walls by about 3 m), its section (a white slab,
+    // a glazed storey of bars and restaurants, an open deck with glass balustrades and planting) and colours are a
+    // guess: no published plan gives them.
+    const cx = 909, cy = 1265, a0 = -2 * Math.PI / 180, a1 = 246 * Math.PI / 180, aLink = 29 * Math.PI / 180;
+    // Over the Star Grand the deck is 26 m deep about a middle 57 m out; the link from the south tower's east end
+    // (29°) to the Residences narrows to 16 m, a bridge to the tower rather than a slab across it.
+    const half = a => { const u = Math.max(0, Math.min(1, (aLink - a) / (aLink - a0))); return 13 - 5 * u * u * (3 - 2 * u); };
+    const lo = a => 57 - half(a), hi = a => 57 + half(a);
+    // It stops at the Residences' wall: for each radius, the angle (coming round from the Star Grand) at which
+    // that circle meets the tower's outline, so the end follows the facade's curve.
+    const resK = ks.find(k => bs[k].name === "Queen's Wharf Residences" && bs[k].of == null), resRing = resK != null ? bs[resK].rings[0] : null;
+    const endAt = r => {
+      if (!resRing) return a0;
+      for (let a = aLink; a > a0 - 0.3; a -= 0.002) if (inRing(cx + Math.cos(a) * r, cy + Math.sin(a) * r, resRing)) return a + 0.004;
+      return a0;
+    };
+    // A band of the deck between radii fl(a) and fh(a), from the Residences round to the north tip.
+    const band = (fl, fh) => {
+      const ae = r => endAt(r), aL = ae(fl(aLink)), aH = ae(fh(aLink)), out = [];
+      const n = Math.ceil((a1 - aH) / 0.035);
+      for (let i = 0; i <= n; i++) { const a = aH + (a1 - aH) * i / n, r = fh(a); out.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+      const m = Math.ceil((a1 - aL) / 0.035);
+      for (let i = m; i >= 0; i--) { const a = aL + (a1 - aL) * i / m, r = fl(a); out.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+      for (let q = 1; q < 8; q++) {                                    // the end, along the tower's wall
+        const aG = aL + (aH - aL) * q / 8, r = fl(aG) + (fh(aG) - fl(aG)) * q / 8, a = ae(r);
+        out.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      }
+      return out;
+    };
+    const h0 = top;
+    K.prism(band(lo, hi), h0 - 0.6, h0 + 1.0, { col: C("#f0efea"), cap: C("#f0efea"), capRoof: false });                       // white slab, soffit
+    K.prism(band(a => lo(a) + 1.2, a => hi(a) - 1.2), h0 + 1.0, h0 + 4.6, { col: C("#2f3a42"), style: FACADE.glass, storey: 3.6, cap: null, top: h0 + 4.6 });  // the glazed storey
+    K.prism(band(lo, hi), h0 + 4.6, h0 + 5.4, { col: C("#f0efea"), cap: C("#b8a88c"), capRoof: false });                       // the open deck (timber-toned)
+    for (const [fl, fh] of [[lo, a => lo(a) + 0.12], [a => hi(a) - 0.12, hi]])                                                // glass balustrades
+      K.prism(band(fl, fh), h0 + 5.4, h0 + 6.6, { col: C("#a9c3cc"), cap: C("#e0e6e6"), capRoof: false });
+    const aStop = endAt(57) + 4 / 57;
+    for (let a = a1 - 0.06; a > aStop; a -= 10 / 57) {                                                                       // planters along the middle
+      const x = cx + Math.cos(a) * 57, y = cy + Math.sin(a) * 57;
+      K.cyl(x, y, 1.3, 1.3, h0 + 5.4, h0 + 6.2, { col: C("#d9d4c8"), sides: 10 });
+      K.cyl(x, y, 1.5, 0.9, h0 + 6.2, h0 + 7.6, { col: C("#58763f"), sides: 8 });
     }
   },
 

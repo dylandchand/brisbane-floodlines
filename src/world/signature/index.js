@@ -1,0 +1,17 @@
+// Named river bridges drawn by hand over the decks bridges.js lays: each module exports
+//   match(names: Set<string>) → whether a drawn segment belongs to it (its OSM names, e.g. "Bradfield Highway"), and
+//   build(ctx) → { parts: BufferGeometry[], clear: [[x, y, r], ...] }
+// where ctx = { segs (the matching segments), all (every drawn segment), ox, oz, hx, hz (tile centre and half size,
+// local metres), groundY(x, y) (drawn ground height at a local point) }. A segment is { names, kind, w, xs, ys, s,
+// Y, deck, hw, wet, N } (see bridgekit.js `along`). `clear` lists circles (local metres) where bridges.js draws none of
+// its generic piers. build runs once per bridge with all its segments (twin carriageways, footways).
+// The kit for drawing is bridgekit.js. Scenery only: the flood model never sees bridges.
+import * as nevilleBonner from "./nevillebonner.js";
+import * as story from "./story.js";
+import * as kangarooPoint from "./kangaroopoint.js";
+import * as captainCook from "./captaincook.js";
+import * as victoria from "./victoria.js";
+import * as goodwill from "./goodwill.js";
+import * as kurilpa from "./kurilpa.js";
+
+export const SIGNATURES = [nevilleBonner, story, kangarooPoint, captainCook, victoria, goodwill, kurilpa];
