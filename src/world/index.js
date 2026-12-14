@@ -7,7 +7,7 @@ import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
-import { buildProps } from "./props.js";
+import { buildProps, updateTrees } from "./props.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
@@ -135,12 +135,14 @@ export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on)
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
 export function setCityData(d) { setCity(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
-// The kerb step round the walker, or round the map's target when the camera is within 400 m of it.
 export { updateVehicles };
+// The kerb step round the walker, or round the map's target when the camera is within 400 m of it; and the trees'
+// leaf clumps round the camera.
 
 export function updateKerbView(walking) {
   const near = camera.position.distanceTo(controls.target) < 400;
   updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);
+  updateTrees(camera.position);
 }
 
 export function placePin(probe) {

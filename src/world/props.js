@@ -1,6 +1,6 @@
 // Props: trees, street lights and parked cars. All decorative: none of them affects the flow model.
 // Trees are placed on a jittered grid and chosen by where they land: street verges, back yards,
-// bushland on the hills, mangroves on the river banks. Low-poly, flat-shaded, instanced.
+// bushland on the hills, mangroves on the river banks. Each tree is drawn by trees.js (trunk, limbs, leaf clumps), instanced.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { standAt } from "./kerb.js";
@@ -8,24 +8,14 @@ import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFr
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
+import { treeMaker } from "./trees.js";
 import { vec3, uv, float, smoothstep } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
-let group;
-
-// A lumpy, flat-shaded canopy blob.
-function canopyGeometry(seed, detail = 1) {
-  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, r = rng(seed), bump = new Map();
-  for (let k = 0; k < p.count; k++) {
-    const key = `${p.getX(k).toFixed(3)},${p.getY(k).toFixed(3)},${p.getZ(k).toFixed(3)}`;
-    if (!bump.has(key)) bump.set(key, 0.82 + r() * 0.34);
-    const s = bump.get(key);
-    p.setXYZ(k, p.getX(k) * s, p.getY(k) * s, p.getZ(k) * s);
-  }
-  g.computeVertexNormals();
-  return g;
-}
+let group, trees = null;
+// Each frame, with the camera's position: near trees get their leaf clumps (trees.js).
+export const updateTrees = p => trees?.update(p);
 
 // type: height range, canopy radius, vertical squash, canopy colours, blob count
 const TREES = {
@@ -101,7 +91,7 @@ export function buildProps(scene, density = 1) {
   const v = (x, y, z) => new THREE.Vector3(x, y, z), r = rng(424242);
 
   // ---------- trees ----------
-  const trunks = [], round = [], flat = [];
+  trees = treeMaker(density < 1);
   const step = 6.5 / Math.sqrt(density), half = tileSpan() / 2 - 4;
   const treeSpots = [], cbdLights = [], surveyed = [];
   for (let z = -half; z < half; z += step) for (let x = -half; x < half; x += step) {
@@ -149,18 +139,13 @@ export function buildProps(scene, density = 1) {
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
-    trunks.push([v(px, y - 0.2, pz), rot, v(H * 0.012 + 0.1, H * 0.66, H * 0.012 + 0.1), C(T.trunk)]);
-    const list = T.sy < 0.5 ? flat : round;
-    list.push([v(px, y + H - R * T.sy * 0.9, pz), rot, v(R, R * T.sy, R), tint]);
-    if (T.blobs > 1) {
-      const a = r() * Math.PI * 2, o = R * 0.6;
-      list.push([v(px + Math.cos(a) * o, y + H - R * T.sy * 1.7, pz + Math.sin(a) * o), rot + 1, v(R * 0.75, R * 0.75 * T.sy, R * 0.75), tint.clone().offsetHSL(0, 0, -0.03)]);
-    }
+    if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
+    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), flat: T.sy < 0.5 });
   }
   // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
   // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
-  // palette so the city's trees read as one family. Broad crowns get a second, lower blob.
-  const LEAF = C("#5f7f45");
+  // palette so the city's trees read as one family. trees.js builds each from a trunk, limbs and leaf clumps.
+  const LEAF = C("#5f7f45"), BARK = C("#6f604f"), r2 = rng(5150);
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   for (let [cx, cz, R, cr, cg, cb, th, tx, tz] of surveyed) {
     const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2, sy = 0.72;
@@ -174,19 +159,10 @@ export function buildProps(scene, density = 1) {
       q = lean.setFromAxisAngle(axis.set(dz / off, 0, -dx / off), tilt).clone().multiply(spin.setFromAxisAngle(UP, rot));
       cx = tx + dx / off * reach; cz = tz + dz / off * reach;
     }
-    const px = cx, pz = cz;
-    trunks.push([v(tx, y - 0.2, tz), q, v(H * 0.013 + 0.12, Ht, H * 0.013 + 0.12), C("#6a5848")]);
-    round.push([v(px, y + H - R * sy * 0.9, pz), rot, v(R, R * sy, R), tint]);
-    if (R > 3.5) {
-      const a = r() * Math.PI * 2, o = R * 0.45;
-      round.push([v(px + Math.cos(a) * o, y + H - R * sy * 1.5, pz + Math.sin(a) * o), rot + 1, v(R * 0.7, R * 0.7 * sy, R * 0.7), tint.clone().offsetHSL(0, 0, -0.035)]);
-    }
+    if (R > 3.5) r();
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: BARK.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08) });
   }
-  const trunkGeo = new THREE.CylinderGeometry(0.6, 1, 1, 6).translate(0, 0.5, 0);
-  group.add(instanced(trunkGeo, std({ roughness: 0.95 }), trunks));
-  const detail = density < 1 ? 1 : 2;   // finer canopies on the high tier read as foliage up close   // finer canopies on the high tier read as foliage up close
-  group.add(instanced(canopyGeometry(11, detail), std({ roughness: 0.9 }), round));
-  group.add(instanced(canopyGeometry(23, detail), std({ roughness: 0.9 }), flat));
+  group.add(...trees.meshes(instanced, std));
 
   // ---------- street lights: on footpaths, every seventh road-edge cell ----------
   const poles = [], arms = [], heads = [];

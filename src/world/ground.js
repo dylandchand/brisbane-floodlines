@@ -10,7 +10,9 @@
 // texels, instead of following the model's 5 m road cells. Railway corridors are left as they were.
 import * as THREE from "three/webgpu";
 import { surfaceAt } from "../water/field.js";
-import { texture, uniform, positionWorld, vec2, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
+import { texture, uniform, positionWorld, cameraPosition, vec2, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
+import { quality } from "../render/engine.js";
+import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
@@ -56,6 +58,10 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
 
   const broad = mx_fractal_noise_float(p.xz.mul(0.03), 3).mul(0.5).add(0.5);
   const fine = mx_noise_float(p.xz.mul(0.6));
+  // Near the viewer, soft blends between surfaces (the 5 m park cells, the 1 m photo read) become sharper, ragged
+  // edges: a blend over metres reads as a smear at your feet.
+  const nearS = smoothstep(28, 40, p.sub(cameraPosition).length()).oneMinus();
+  const crisp = (x, lo = 0.36, hi = 0.64) => mix(smoothstep(lo, hi, x), smoothstep(0.42, 0.58, x.add(fine.mul(0.16))), nearS);
   const patch = mx_noise_float(p.xz.mul(0.007)).mul(0.5).add(0.5);
 
   // Lawns and paddocks: two greens, sun-dried patches, a little grain.
@@ -63,16 +69,28 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
   col = mix(col, color("#a89c5c"), smoothstep(0.45, 0.85, patch).mul(0.55));
   col = col.mul(fine.mul(0.09).add(1));
   const lawn = col;
+  // Weights of each surface for the detail near the viewer (grounddetail.js), kept alongside the colour.
+  let wGrass = float(1), wPave = float(0), wTar = float(0), wUnder = float(0);
+  const cover = (k, g, pv, t, u) => {   // the colour so far gives way to a new surface by k
+    const keep = float(1).sub(k);
+    wGrass = wGrass.mul(keep).add(k.mul(g)); wPave = wPave.mul(keep).add(k.mul(pv));
+    wTar = wTar.mul(keep).add(k.mul(t)); wUnder = wUnder.mul(keep).add(k.mul(u));
+  };
   // Bushland on the higher ground.
   const bush = mix(color("#56633a"), color("#7d7150"), broad);
-  col = mix(col, bush, smoothstep(uHill, uHill.add(3), elev).mul(uUrban.oneMinus()));
+  const kBush = smoothstep(uHill, uHill.add(3), elev).mul(uUrban.oneMinus());
+  col = mix(col, bush, kBush);
+  cover(kBush, 0, 0, 0, 1);
   // City paving wherever the CBD has no park, and building pads a shade darker.
   const paving = mix(color("#b8b2a4"), color("#a69f90"), broad).mul(fine.mul(0.05).add(1));
-  col = mix(col, paving, uUrban.mul(smoothstep(0.35, 0.65, urb.r).oneMinus()));
+  const kPave = uUrban.mul(crisp(urb.r, 0.35, 0.65).oneMinus());
+  col = mix(col, paving, kPave);
+  cover(kPave, 0, 1, 0, 0);
   col = mix(col, color("#99948a"), uUrban.mul(smoothstep(0.5, 0.8, urb.g)));
   // River and creek banks: sand at the edge, mud below.
   const ch = cell.g;
   col = mix(col, color("#c3ae86"), smoothstep(0.06, 0.24, ch));
+  cover(smoothstep(0.06, 0.24, ch), 0, 0, 0, 0);
   col = mix(col, mix(color("#6b5940"), color("#8a775a"), fine.mul(0.5).add(0.5)), smoothstep(0.3, 0.55, ch));
   // Streets from the model's road cells: footpath, kerb, asphalt (the sample, DEMs, and the CBD until its
   // street layout has loaded). (On the CBD the footpath band runs along every building: darker city stone.)
@@ -81,23 +99,31 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
     col = mix(col, mix(color("#d9d2c2"), color("#aaa395"), uUrban), smoothstep(0.38, 0.42, rd));
     col = mix(col, mix(color("#c8c1b2"), color("#9a9487"), uUrban), smoothstep(0.6, 0.62, rd));
     col = mix(col, color("#55585c").mul(fine.mul(0.06).add(1)), smoothstep(0.68, 0.71, rd));
+    cover(smoothstep(0.38, 0.42, rd), 0, 1, 0, 0);
+    cover(smoothstep(0.68, 0.71, rd), 0, 0, 1, 0);
   }
   const puv = vec2(p.x.div(S.NX * S.DX).add(0.5), p.z.div(S.NY * S.DX).add(0.5));
   // Surface read from the aerial photo (CBD): R lawn, G ground under canopy, B asphalt, A read at all; the rest
   // of what was read is paving. Unread ground (deep shadow) keeps the map's colours. Not on river banks.
   if (surface) {
-    const sv = texture(surface, puv);
+    const raw = texture(surface, puv);
+    const sharp = x => mix(x, crisp(x), nearS);
+    const sv = vec4(sharp(raw.r), sharp(raw.g), raw.b, raw.a);
     const under = mix(color("#56713c"), color("#6e6447"), broad).mul(fine.mul(0.08).add(1));
     const tar = color("#5a5d61").mul(fine.mul(0.06).add(1));
     let sc = mix(color("#b8b2a4"), color("#a69f90"), broad).mul(fine.mul(0.05).add(1));
     sc = mix(sc, lawn, sv.r);
     sc = mix(sc, under, sv.g);
     if (!streets) sc = mix(sc, tar, sv.b);          // with the street layout, asphalt comes from OSM instead
-    col = mix(col, sc, smoothstep(0.25, 0.75, sv.a).mul(smoothstep(0.06, 0.24, ch).oneMinus()));
+    const kRead = crisp(sv.a, 0.25, 0.75).mul(smoothstep(0.06, 0.24, ch).oneMinus());
+    col = mix(col, sc, kRead);
+    const sg = sv.r.mul(sv.g.oneMinus());
+    cover(kRead, sg, float(1).sub(sg).sub(sv.g).max(0), 0, sv.g);
   }
   // Street layout (CBD): R kerb distance (−4 … 12 m), G footpath-edge distance (−4 … 4 m), B asphalt tone
   // (0 on railway corridors, which keep the colours above).
   let rough = mix(float(0.96), float(0.82), smoothstep(0.68, 0.71, rd));
+  let kerbD = null, ang = null, seams = null;
   if (streets) {
     const st = texture(streets, puv);
     const d = st.r.mul(16).sub(4), f = st.g.mul(8).sub(4);
@@ -111,6 +137,11 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
     const slab = mx_noise_float(p.xz.mul(0.45)).mul(0.5).add(0.5);
     const pave = mix(color("#b6afa1"), color("#a59e90"), slab).mul(grain.mul(0.035).add(1)).mul(broad.mul(0.06).add(0.97));
     col = mix(col, pave, below(f, 0, aaF).mul(notRail));
+    cover(below(f, 0, aaF).mul(notRail), 0, 1, 0, 0);
+    // The kerb's direction, for the paving joints: the kerb distance one texel east and south.
+    const tx = 1 / (streets.image?.width || S.NX * S.DX), tz = 1 / (streets.image?.height || S.NY * S.DX);
+    ang = kerbAngle(st.r, texture(streets, puv.add(vec2(tx, 0))).r, texture(streets, puv.add(vec2(0, tz))).r);
+    kerbD = d;
     // Kerb and channel: kerb top (0 … 0.2 m outside the line), a dark hairline for the kerb face's shadow,
     // and a concrete channel 0.45 m wide on the road side.
     const kerbTop = color("#cdc8bc"), channel = color("#a4a097"), faceShadow = color("#5f5c57");
@@ -125,10 +156,18 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
     tar = mix(tar, color("#6d6c68"), smoothstep(-1.4, -0.45, d).mul(0.35));
     const onTar = below(d, -0.45, aa).mul(notRail);
     col = mix(col, tar, onTar);
+    cover(onTar, 0, 0, 1, 0);
+    seams = { n: patchN, fw: fwidth(patchN) };
     rough = mix(rough, float(0.86), onTar);
   }
   // Aerial photo drape (CBD, Settings): replaces the painted ground, under the levees.
   if (photo) col = mix(col, texture(photo, puv).rgb, uPhoto);
+  // Detail by surface within about 35 m of the camera (not over the photo, whose own grain is the detail).
+  const wk = photo ? uPhoto.oneMinus() : float(1);
+  col = col.mul(groundDetail({
+    p, d: kerbD, ang, patch: seams, fw: max(fwidth(p.x), fwidth(p.z)), low: quality === "low",
+    w: { grass: wGrass.mul(wk), pave: wPave.mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk) },
+  }));
   // House pads and user-built levees (contour brown).
   col = mix(col, color("#b9b2a2"), smoothstep(0.55, 0.75, cell.a));
   col = mix(col, color("#a8551b").mul(fine.mul(0.08).add(1)), smoothstep(0.3, 0.6, cell.b));

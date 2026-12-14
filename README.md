@@ -152,7 +152,7 @@ In Queensland, LiDAR more than three years old is free from [ELVIS](https://elev
 | `src/sim/worker.js`, `client.js` | The model runs in a Web Worker; the page sends edits and gets depths back each frame. `client.js` also plays recordings. |
 | `src/sim/gpu.js`, `gpu-drains.js` | The same model on WebGPU compute, surface and pipes, run by the worker wherever WebGPU is there (`?cpu` to opt out). No DOM. |
 | `src/render/` | Renderer, camera, post-processing (ambient occlusion, tilt-shift), sky, sun and shadows |
-| `src/world/` | Ground, houses, trees, cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), street markings and traffic (`streets.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
+| `src/world/` | Ground (with detail up close, `grounddetail.js`), houses, trees (`trees.js`), cars and street lights; CBD buildings (`city.js`), bridges (`bridges.js`), street markings and traffic (`streets.js`), Council's extent overlay (`extent.js`) and the drawn pipes (`pipes.js`) |
 | `src/water/` | The water surface (drawn from a per-cell field texture), its Depth map view, and rain |
 | `src/ui/mode.js` | The simple view: first-visit choice, year buttons, plain-language readout, getting-around help |
 | `src/ui/panels.js` | Model controls, readouts and tools |
@@ -190,6 +190,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - The scores compare extent, and heights only along the edges of Council's maps: no surveyed flood heights or timings for the city are open data. Council's maps are reconstructions with errors of their own.
 - The sample suburb is made up. A bare-earth elevation model has no buildings at all.
 - Trees, fences, cars, driveways and street lights are scenery and don't change how water flows.
+- Up close, the paving joints and pavers, asphalt grain, grass, fallen leaves and each tree's limbs and clumps of leaves are drawn for the look. The 2022 photo and the 2019 LiDAR give a tree's place, crown size, height and colour, not its shape or species, and the paving pattern is made up.
 - Building facades are drawn by type, not from photos of each building: heritage stone and brick where Council's City Plan lists a heritage or character place (built before 1940 by Wikidata where it knows), balconies on apartment towers, shopfronts where OpenStreetMap maps shops, and a door on the side facing the nearest street. Windows, signs and doors are made up.
 - The realistic water is smoothed and decorated (ripples, foam, rain) for looks. The legend's Depth map switch shows the model's own cells.
 - Cells of 5 and 6 m smooth away kerbs and gutters. All three floods run on 2 m cells (a million, on the GPU) matched Council's maps exactly as well as on 5 m (0.79, 0.85, 0.73). They counted 15–20% more buildings wet, partly because the ring around each building is drawn differently on the finer grid, and no record says which count is right. So the site stays on 5 m. The kerbs, footpaths and lane lines you see are drawn from OpenStreetMap for looks, with road widths estimated from lane counts, and the model doesn't see them. 
