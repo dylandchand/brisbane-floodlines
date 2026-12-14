@@ -1,0 +1,284 @@
+// Traffic signals, street name signs, parking signs and bollards for the CBD's streets, for drawing only
+// (src/world/streetlife.js; the model never sees them). Called by footpath.mjs, which writes them into
+// footpath.json beside the awnings and bus stops:
+//
+//   signals   poles: [x, y, arm length, arm ux, uy, ...heads], each head five numbers [type, facing fx, fy, group,
+//             phase]: type 1 a three-aspect vehicle head on the pole, 2 one at the end of a mast arm over the lanes,
+//             3 a pedestrian lantern (with a push button on the pole). The head faces (fx, fy). Heads of one
+//             junction share a group (its signals cycle together); phase 0 or 1 is the road axis it belongs to.
+//             A vehicle head shows green while its phase runs; a pedestrian lantern shows walk while the other
+//             phase runs (traffic on the road it crosses is held). Where OSM maps the signals: highway=
+//             traffic_signals nodes with a direction, at the stop line (features.json roads' `sl`), and
+//             crossing=traffic_signals crossings (features.json crossings of kind 2). A primary pole stands at
+//             the kerb to the left of each stop line, a secondary across the junction to the right; approaches
+//             of three or more lanes get a mast arm. Posts stand 0.8 m behind the kerb (Council's BSD-4201). Poles within 2 m
+//             are one pole. Pole positions are placed,
+//             not surveyed.
+//   slines    the stop lines with their group and phase, for traffic: [road index in features.json, arc length,
+//             direction (1 with the way, −1 against), group, phase].
+//   names     street name blades at junctions of two named roads: [x, y, road A ux, uy, road B ux, uy, name A,
+//             name B, on a signal pole 0/1], at a corner behind both kerbs.
+//   psigns    Council's parking signs (Parking_Sign_locations, CC BY 4.0): [x, y, along the kerb tx, ty, ...plates],
+//             plates top first, at most three, each a design × 4 + an arrow (0 none, 1 left, 2 right, 3 both
+//             ways); pdesigns lists the designs (see `design`); signs within 0.8 m share a pole. Moved to
+//             0.5 m behind the drawn kerb where Council's point is on the road or far behind it.
+//   bollards  [x, y, ...] from OSM barrier=bollard nodes, and every 1.5 m along barrier=bollard ways.
+import fs from "fs";
+import { AREA, toLocal } from "./area.mjs";
+import { carriageway } from "./roads.mjs";
+
+const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+const DRIVE = new Set(["motorway", "trunk", "primary", "secondary", "tertiary", "unclassified", "residential", "living_street",
+  "service", "busway", "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link"]);
+const isDrive = t => DRIVE.has(t.highway) && !(t.highway === "service" && t.service && t.service !== "alley")
+  && !((t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes") && t.area !== "yes"
+  && !(t.bridge && t.bridge !== "no");
+const ABBR = { Street: "St", Road: "Rd", Terrace: "Tce", Lane: "La", Avenue: "Ave", Parade: "Pde", Place: "Pl",
+  Boulevard: "Blvd", Highway: "Hwy", Drive: "Dr", Esplanade: "Esp", Crescent: "Cres", Court: "Ct", Square: "Sq" };
+const short = n => n.replace(/\b(\w+)$/, w => ABBR[w] ?? w);
+
+// The point and unit direction at arc length s along a flat polyline.
+function at(p, s) {
+  let a = 0;
+  for (let k = 2; k < p.length; k += 2) {
+    const L = Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]);
+    if (s <= a + L || k === p.length - 2) {
+      const u = L ? Math.max(0, Math.min(1, (s - a) / L)) : 0, dx = (p[k] - p[k - 2]) / (L || 1), dy = (p[k + 1] - p[k - 1]) / (L || 1);
+      return [p[k - 2] + u * (p[k] - p[k - 2]), p[k - 1] + u * (p[k + 1] - p[k - 1]), dx, dy];
+    }
+    a += L;
+  }
+  return null;
+}
+
+export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, built, inTile }) {
+  const builtAt = (x, y) => built[Math.floor(y) * AREA.W + Math.floor(x)];
+  const ok = q => q && inTile(q[0], q[1]) && !builtAt(q[0], q[1]);
+
+  // ---- junctions (features.json roads' `j` cuts), grouped where they lie within 25 m: dual carriageways ----
+  const J = [];                                  // [x, y, half length, group]
+  for (const rd of features.roads) if (rd.j) for (let k = 0; k < rd.j.length; k += 2) {
+    const q = at(rd.p, rd.j[k]); if (q) J.push([q[0], q[1], rd.j[k + 1], -1]);
+  }
+  const parent = J.map((_, i) => i), find = i => parent[i] === i ? i : (parent[i] = find(parent[i]));
+  const JB = new Map(), jkey = (x, y) => `${Math.floor(x / 25)},${Math.floor(y / 25)}`;
+  J.forEach((j, i) => { const k = jkey(j[0], j[1]); (JB.get(k) || JB.set(k, []).get(k)).push(i); });
+  const nearJ = (x, y, rad, f) => {
+    const bi = Math.floor(x / 25), bj = Math.floor(y / 25);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const i of JB.get(`${bi + a},${bj + b}`) || [])
+      if (Math.hypot(J[i][0] - x, J[i][1] - y) < rad) f(i);
+  };
+  const used = new Set();
+  // ---- stop lines: which junction each faces, its group and phase ----
+  const SL = [];                                 // { ri, s, dir, x, y, tx, ty, jx, jy, jh, j }
+  features.roads.forEach((rd, ri) => {
+    if (!rd.sl) return;
+    for (let k = 0; k < rd.sl.length; k += 2) {
+      const s = rd.sl[k], dir = rd.sl[k + 1], q = at(rd.p, s); if (!q) continue;
+      let best = -1, bd = Infinity;
+      if (rd.j) for (let m = 0; m < rd.j.length; m += 2) {
+        const ahead = (rd.j[m] - s) * dir;
+        if (ahead > -3 && ahead < 45 && ahead < bd) { bd = ahead; best = m; }
+      }
+      let jx, jy, jh, j = -1;
+      if (best >= 0) { const p = at(rd.p, rd.j[best]); jx = p[0]; jy = p[1]; jh = rd.j[best + 1]; }
+      else { jx = q[0] + q[2] * dir * 12; jy = q[1] + q[3] * dir * 12; jh = 8; }
+      let jd = Infinity; nearJ(jx, jy, 45, i => { const d = Math.hypot(J[i][0] - jx, J[i][1] - jy); if (d < jd) { jd = d; j = i; } });
+      SL.push({ ri, s, dir, x: q[0], y: q[1], tx: q[2] * dir, ty: q[3] * dir, jx, jy, jh, j, rd });
+    }
+  });
+  // Junctions that stop lines face, joined to the others within 25 m.
+  for (const l of SL) if (l.j >= 0) used.add(l.j);
+  for (const i of used) nearJ(J[i][0], J[i][1], 25, m => { if (used.has(m)) parent[find(m)] = find(i); });
+  const gid = new Map(), groupOf = i => { const r = find(i); if (!gid.has(r)) gid.set(r, gid.size); return gid.get(r); };
+  const ref = new Map();                         // group → reference axis
+  const phaseOf = (g, tx, ty) => {
+    if (!ref.has(g)) ref.set(g, [tx, ty]);
+    const [rx, ry] = ref.get(g); return Math.abs(tx * rx + ty * ry) >= 0.6 ? 0 : 1;
+  };
+  let lone = 100000;
+  for (const l of SL) { l.g = l.j >= 0 ? groupOf(l.j) : lone++; l.ph = phaseOf(l.g, l.tx, l.ty); }
+
+  // ---- poles ----
+  const poles = [];                              // { x, y, arm, ax, ay, heads: [] }
+  const PB = new Map(), pkey = (x, y) => `${Math.floor(x / 10)},${Math.floor(y / 10)}`;
+  const poleAt = (x, y, merge = 2) => {
+    const bi = Math.floor(x / 10), bj = Math.floor(y / 10);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const p of PB.get(`${bi + a},${bj + b}`) || [])
+      if (Math.hypot(p.x - x, p.y - y) < merge) return p;
+    const p = { x, y, arm: 0, ax: 0, ay: 0, heads: [] };
+    (PB.get(pkey(x, y)) || PB.set(pkey(x, y), []).get(pkey(x, y))).push(p); poles.push(p);
+    return p;
+  };
+  const kerbPoint = (x, y, behind) => { const q = settle(x, y, behind); return ok(q) ? q : null; };
+  let nArms = 0;
+  for (const l of SL) {
+    const { rd, tx, ty } = l, hk = rd.k / 2, lx = ty, ly = -tx;             // left of travel (x east, y south)
+    const lanes = rd.o ? rd.l : l.dir > 0 ? (rd.f ?? Math.ceil(rd.l / 2)) : rd.l - (rd.f ?? Math.floor(rd.l / 2));
+    // Primary: the left kerb, a metre past the stop line.
+    const a = kerbPoint(l.x + tx + lx * (hk + 0.8), l.y + ty + ly * (hk + 0.8), 0.8);
+    if (a) {
+      const p = poleAt(a[0], a[1]);
+      p.heads.push(1, -tx, -ty, l.g, l.ph);
+      if (lanes >= 3 && !p.arm) {
+        const u = toRoad(a[0], a[1]);
+        if (u) { p.arm = r1(Math.min(7, lanes * 3.2 * 0.55)); p.ax = u[0]; p.ay = u[1]; p.heads.push(2, -tx, -ty, l.g, l.ph); nArms++; }
+      }
+    }
+    // Secondary: across the junction, at the kerb to the right.
+    const fx = l.jx + tx * (l.jh + 2.5), fy = l.jy + ty * (l.jh + 2.5);
+    const b = kerbPoint(fx - lx * (hk + 0.8), fy - ly * (hk + 0.8), 0.8);
+    if (b && Math.hypot(b[0] - l.x, b[1] - l.y) < 70) poleAt(b[0], b[1]).heads.push(1, -tx, -ty, l.g, l.ph);
+  }
+  // Pedestrian lanterns at both ends of each signal crossing, on the side away from the junction it serves.
+  let nPed = 0;
+  for (const [cx, cy, dx, dy, k, kind] of features.crossings) {
+    if (kind !== 2) continue;
+    let g = -1, gd = Infinity; nearJ(cx, cy, 40, i => { if (!used.has(i)) return; const d = Math.hypot(J[i][0] - cx, J[i][1] - cy); if (d < gd) { gd = d; g = i; } });
+    const grp = g >= 0 ? groupOf(g) : lone++, ph = phaseOf(grp, dx, dy);
+    const away = g >= 0 && ((J[g][0] - cx) * dx + (J[g][1] - cy) * dy) > 0 ? -1 : 1;
+    const nx = -dy, ny = dx;
+    for (const s of [-1, 1]) {
+      const q = kerbPoint(cx + nx * s * (k / 2 + 0.8) + dx * away * 1.8, cy + ny * s * (k / 2 + 0.8) + dy * away * 1.8, 0.8);
+      if (!q) continue;
+      poleAt(q[0], q[1], 2.5).heads.push(3, -nx * s, -ny * s, grp, ph); nPed++;
+    }
+  }
+  const signals = poles.filter(p => p.heads.length).map(p => [r1(p.x), r1(p.y), p.arm, r2(p.ax), r2(p.ay), ...p.heads.map((v, i) => i % 5 === 1 || i % 5 === 2 ? r2(v) : v)]);
+  const slines = SL.map(l => [l.ri, l.s, l.dir, l.g, l.ph]);
+
+  // ---- street name blades at junctions of two named roads ----
+  const atNode = new Map();
+  for (const w of osm.ways.values()) {
+    const t = w.tags; if (!isDrive(t) || !t.name) continue;
+    const n = w.nds.length;
+    w.nds.forEach((id, i) => {
+      for (const o of [i - 1, i + 1]) if (o >= 0 && o < n) {
+        const A = osm.nodes.get(id), B = osm.nodes.get(w.nds[o]); if (!A || !B) continue;
+        const [x0, y0] = toLocal(...A), [x1, y1] = toLocal(...B), L = Math.hypot(x1 - x0, y1 - y0); if (L < 0.5) continue;
+        (atNode.get(id) || atNode.set(id, []).get(id)).push({ name: t.name, x: x0, y: y0, ux: (x1 - x0) / L, uy: (y1 - y0) / L, hk: carriageway(t).k / 2 });
+      }
+    });
+  }
+  const names = [], seen = [];
+  const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+  for (const [id, list] of atNode) {
+    // Two names meeting at an angle (not one road changing its name as it runs on).
+    let A = null, B = null;
+    for (const a of list) { B = list.find(e => e.name !== a.name && Math.abs(e.ux * a.ux + e.uy * a.uy) < 0.85); if (B) { A = a; break; } }
+    if (!B) continue;
+    const { x, y } = A; if (!inTile(x, y)) continue;
+    const pair = [A.name, B.name].sort().join("|");
+    if (seen.some(s => s[2] === pair && Math.hypot(s[0] - x, s[1] - y) < 30)) continue;
+    const corners = [[1, 1], [1, -1], [-1, 1], [-1, -1]], h = hash(id);
+    let put = null;
+    for (let c = 0; c < 4 && !put; c++) {
+      const [sa, sb] = corners[(c + h) % 4];
+      const px = x + A.ux * sa * (B.hk + 1.2) + B.ux * sb * (A.hk + 1.2), py = y + A.uy * sa * (B.hk + 1.2) + B.uy * sb * (A.hk + 1.2);
+      const q = kerbPoint(px, py, 0.8);
+      if (q && Math.hypot(q[0] - x, q[1] - y) < Math.max(A.hk, B.hk) + 8) put = q;
+    }
+    if (!put) continue;
+    seen.push([x, y, pair]);
+    // On a signal pole if one stands within 4 m.
+    let onPole = 0;
+    for (const p of poles) if (p.heads.length && Math.hypot(p.x - put[0], p.y - put[1]) < 4) { put = [p.x, p.y]; onPole = 1; break; }
+    names.push([r1(put[0]), r1(put[1]), r2(A.ux), r2(A.uy), r2(B.ux), r2(B.uy), short(A.name), short(B.name), onPole]);
+  }
+
+  // ---- Council's parking signs ----
+  const psigns = [], pdesigns = [], designKey = new Map();
+  // Each plate's design from Council's restriction type: [colour (0 red, 1 green, 2 blue), symbol (0 none,
+  // 1 no stopping, 2 no parking, 3 wheelchair), big text, lines of small text, hours (1: "Specified Times", which
+  // the data doesn't give, so the plate shows an hours line it can't spell out)].
+  const design = (type) => {
+    const T = type.trim(), up = T.toUpperCase();
+    const times = /specified times/i.test(T) ? 1 : 0;
+    const except = (/police/i.test(T) && "POLICE VEHICLES") || (/authorised/i.test(T) && "AUTHORISED VEHICLES") || (/bcc vehicle/i.test(T) && "COUNCIL VEHICLES") || (/ambulance/i.test(T) && "AMBULANCES") || null;
+    let d;
+    if (/^no stopping vehicle no/i.test(T)) d = [0, 1, "", ["NO STOPPING", "RESERVED", "VEHICLE ONLY"], 0];
+    else if (/^no stopping/i.test(T)) d = [0, 1, "", except ? ["NO STOPPING", except, "EXCEPTED"] : ["NO STOPPING"], times];
+    else if (/^no parking/i.test(T)) d = [0, 2, "", ["NO PARKING"], times];
+    else if (/^mail zone/i.test(T)) d = [0, 0, "", ["MAIL ZONE"], 0];
+    else if (/^end c$/i.test(T)) d = [0, 0, "", ["END", "CLEARWAY"], 0];
+    else if (/tow away/i.test(T)) d = [0, 0, "", ["TOW AWAY", "AREA"], 0];
+    else if (/^clearway/i.test(T)) d = [0, 0, "", /all times/i.test(T) ? ["CLEARWAY", "ALL TIMES"] : ["CLEARWAY"], /all times/i.test(T) ? 0 : 1];
+    else if (/^bus zone/i.test(T)) d = [0, 0, "", ["BUS", "ZONE"], 0];
+    else if (/^taxi zone/i.test(T)) d = [0, 0, "", ["TAXI", "ZONE"], 0];
+    else if (/^works zone/i.test(T)) d = [0, 0, "", ["WORKS ZONE", "CONSTRUCTION", "VEHICLES"], 0];
+    else if (/^loading zone/i.test(T)) {
+      const l = ["LOADING", "ZONE"];
+      if (/passenger/i.test(T)) l.push("PASSENGERS 2 MIN");
+      if (/commercial/i.test(T)) l.push("COMMERCIAL 20 MIN");
+      d = [0, 0, "", l, 0];
+    } else if (/^accessible/i.test(T)) d = [2, 3, "", [], 0];
+    else if (/^motorcycle/i.test(T)) d = [1, 0, "P", ["MOTOR BIKES", "ONLY"], 0];
+    else if (/^(\d+P|1\/[24]P)\s+(meter|pay by app|parallel|angle)/i.test(T)) {
+      const [, big, kind] = T.match(/^(\d+P|1\/[24]P)\s+(meter|pay by app|parallel|angle)/i);
+      d = [1, 0, big.toUpperCase(), /meter/i.test(kind) ? ["METER"] : /app/i.test(kind) ? ["PAY BY APP"] : /angle/i.test(kind) ? ["ANGLE", "PARKING"] : [], 0];
+    } else if (/^P (\d+) Minute/i.test(T)) d = [1, 0, "P", [`${T.match(/^P (\d+)/i)[1]} MIN`], 0];
+    else if (/^P \(no limit\)/i.test(T)) d = [1, 0, "P", [], 0];
+    else if (/traffic area|traffic parking control/i.test(T)) {
+      const words = up.replace(/.*\((.*)\).*/, "$1").replace(/ PARKING CONTROL/, "").split(/\s+/), l = [];
+      for (const w of words) { if (l.length && (l[l.length - 1] + " " + w).length <= 12) l[l.length - 1] += " " + w; else l.push(w); }
+      d = [1, 0, "", l.slice(0, 4), 0];
+    } else d = [0, 0, "", [up.slice(0, 14)], 0];
+    const key = JSON.stringify(d);
+    if (!designKey.has(key)) { designKey.set(key, pdesigns.length); pdesigns.push(d); }
+    return designKey.get(key);
+  };
+  // Arrows as the reader sees them: 0 none, 1 left, 2 right, 3 both ways.
+  const ARROW = { Left: 1, Right: 2, "Bi-Directional": 3 };
+  if (fs.existsSync(signsPath)) {
+    const F = JSON.parse(fs.readFileSync(signsPath)).features.filter(f => f.properties.ASSETLIFECYCLE === "In Service" && !f.properties.SIGNTEMPORARY);
+    const pts = F.map(f => {
+      const [e, n] = f.geometry.coordinates, d = design(f.properties.PARKINGRESTRICTIONTYPE || "");
+      return { x: e - AREA.E0, y: AREA.N0 + AREA.H - n, d, c: pdesigns[d][0], code: d * 4 + (ARROW[(f.properties.SIGNDIRECTION || "").trim()] || 0) };
+    }).filter(p => inTile(p.x, p.y));
+    // Signs within 0.8 m are one pole; restrictive plates go on top.
+    const done = new Uint8Array(pts.length), B2 = new Map(), bk = (x, y) => `${Math.floor(x)},${Math.floor(y)}`;
+    pts.forEach((p, i) => { const k = bk(p.x, p.y); (B2.get(k) || B2.set(k, []).get(k)).push(i); });
+    let moved = 0, dropped = 0;
+    for (let i = 0; i < pts.length; i++) {
+      if (done[i]) continue;
+      const grp = [];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const m of B2.get(`${Math.floor(pts[i].x) + a},${Math.floor(pts[i].y) + b}`) || [])
+        if (!done[m] && Math.hypot(pts[m].x - pts[i].x, pts[m].y - pts[i].y) < 0.8) { done[m] = 1; grp.push(pts[m]); }
+      let x = grp.reduce((s, p) => s + p.x, 0) / grp.length, y = grp.reduce((s, p) => s + p.y, 0) / grp.length;
+      const d = kerbXY(x, y);
+      if (!(d >= 0.2 && d <= 1.5)) {
+        // Moved to 0.5 m behind the kerb; failing that (no clear kerb nearby), left where it is if it is behind one.
+        const q = settle(x, y, 0.5);
+        if (ok(q)) { [x, y] = q; moved++; } else if (!(d >= 0.2 && d <= 6)) { dropped++; (psigns.why ||= []).push(r1(d)); continue; }
+      }
+      if (builtAt(x, y)) { dropped++; continue; }
+      const u = toRoad(x, y) || toRoad(Math.round(x), Math.round(y) + 1); if (!u) { dropped++; continue; }
+      // One plate per design and arrow, restrictive (red) on top, at most three.
+      const plates = [...new Map(grp.map(p => [p.code, p])).values()].sort((a, b) => a.c - b.c || a.code - b.code).slice(0, 3).map(p => p.code);
+      psigns.push([r1(x), r1(y), r2(-u[1]), r2(u[0]), ...plates]);
+    }
+    psigns.stats = { signs: pts.length, moved, dropped };
+  }
+
+  // ---- bollards ----
+  const bollards = [];
+  const addB = (x, y) => { if (inTile(x, y) && !builtAt(x, y)) bollards.push(r1(x), r1(y)); };
+  for (const [id, t] of osm.nodeTags) if (t.barrier === "bollard") { const ll = osm.nodes.get(id); if (ll) addB(...toLocal(...ll)); }
+  let nWay = 0;
+  for (const w of osm.ways.values()) if (w.tags.barrier === "bollard") {
+    const p = w.nds.map(id => osm.nodes.get(id)).filter(Boolean).map(ll => toLocal(...ll));
+    for (let k = 1; k < p.length; k++) {
+      const L = Math.hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]);
+      for (let s = 0; s < L; s += 1.5) { addB(p[k - 1][0] + (p[k][0] - p[k - 1][0]) * s / L, p[k - 1][1] + (p[k][1] - p[k - 1][1]) * s / L); nWay++; }
+    }
+  }
+
+  const heads = signals.reduce((n, s) => n + (s.length - 5) / 5, 0);
+  console.log(`signals: ${signals.length} poles, ${heads} heads (${nArms} mast arms, ${nPed} pedestrian lanterns), ${SL.length} stop lines in ${gid.size} junction groups`);
+  console.log(`street names: ${names.length} junction signs (${names.filter(n => n[8]).length} on signal poles)`);
+  if (psigns.why && process.env.WHY) { const h = {}; for (const d of psigns.why) { const k = d !== d ? "nan" : d < -4 ? "<-4" : d < 0 ? "road" : d < 6 ? "0-6" : ">6"; h[k] = (h[k] || 0) + 1; } console.log(h); }
+  if (psigns.stats) console.log(`parking signs: ${psigns.stats.signs} signs on ${psigns.length} poles (${psigns.stats.moved} moved to the footpath, ${psigns.stats.dropped} dropped)`);
+  console.log(`bollards: ${bollards.length / 2} (${nWay} along ways)`);
+  if (pdesigns.length) console.log(`parking plates: ${pdesigns.length} designs`);
+  return { signals, slines, names, psigns, pdesigns, bollards };
+}

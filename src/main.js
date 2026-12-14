@@ -8,6 +8,7 @@ import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
+import { setTrafficClock } from "./world/traffic.js";
 import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap } from "./ui/panels.js";
 import { initInspect, inspect, updateInspect } from "./ui/inspect.js";
 import { initPlaces } from "./ui/places.js";
@@ -87,6 +88,7 @@ function frame(now) {
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).
   setClock(settings.clock && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
+  setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
   updateTimeline();
   updateMode();
   updateShare();

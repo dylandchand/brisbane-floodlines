@@ -14,6 +14,9 @@ import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath } from "./footpath.js";
+import { buildStreetLife, updateStreetLife } from "./streetlife.js";
+import { setTrafficView } from "./traffic.js";
+import { buildClosures } from "./closures.js";
 import { settings } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
@@ -88,6 +91,8 @@ export function buildWorld(probe) {
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
+  buildStreetLife(scene);
+  buildClosures(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWater(scene);
@@ -118,6 +123,8 @@ export function setVex(v, probe) {
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
+  buildStreetLife(scene);
+  buildClosures(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildPlinth(scene);
@@ -136,13 +143,15 @@ export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
 export function setCityData(d) { setCity(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
 export { updateVehicles };
-// The kerb step round the walker, or round the map's target when the camera is within 400 m of it; and the trees'
-// leaf clumps round the camera.
+// The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
+// leaf clumps round the camera; and the traffic signals' lights.
 
 export function updateKerbView(walking) {
   const near = camera.position.distanceTo(controls.target) < 400;
   updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);
   updateTrees(camera.position);
+  updateStreetLife(camera, controls.target, walking);
+  setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }
 
 export function placePin(probe) {

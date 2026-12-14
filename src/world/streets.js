@@ -3,13 +3,14 @@
 // stop short of junctions, stop lines where OSM maps signals, crossings as zebras or, at signals, two parallel
 // lines, yellow no-stopping and zone lines along the kerb, parallel parking bays, and traffic: cars and buses
 // keeping left, queued back from the stop lines, and cars parked in the bays. All decorative; the model never
-// sees them. What a flood does to the cars is in vehicles.js.
+// sees them. What a flood does to the cars is in vehicles.js; traffic.js sets the lane traffic moving.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
+import { initTraffic } from "./traffic.js";
 
 let group = null, paint = [], paintOn = true;
 // Painted markings show only with the map colours; the aerial photo has the real ones.
@@ -169,24 +170,25 @@ export function buildStreets(scene) {
   // ---------- traffic: cars and buses in the lanes ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#e9e9e4", "#c9ccce", "#a7abae", "#8d9194", "#2b2e31", "#1f2226", "#a32a2a", "#2d4f86", "#3f5f4a", "#e8e2d2"].map(c => new THREE.Color(c));
   const BUSY = { motorway: 0.5, trunk: 0.55, primary: 0.5, secondary: 0.4, tertiary: 0.3, unclassified: 0.2, residential: 0.15, living_street: 0.1, busway: 0.12, service: 0.08 };
-  const cars = [];   // [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked]
+  const cars = [];   // [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked, lane: [way, direction, lane, s] if moving]
   const grid = new Map(), key = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
   const near = (x, z, rad) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [tx, tz, tr] of grid.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || [])
       if ((tx - x) ** 2 + (tz - z) ** 2 < (tr + rad) ** 2) return true;
     return false;
   };
-  const place = (x, z, h, kind, col, parked = false) => {
+  const place = (x, z, h, kind, col, parked = false, move = null) => {
     const rad = kind === 2 ? 6 : 2.6;
     if (!onRoad(x, z) || near(x, z, rad)) return false;
     const k = key(x, z); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([x, z, rad]);
-    cars.push([x, z, h, kind, col, parked]);
+    cars.push([x, z, h, kind, col, parked, move]);
     return true;
   };
   // Parked in Council's parallel parking bays, about half of them taken, facing the way the kerb lane runs.
   for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
-  for (const rd of F.roads) {
-    const busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
+  initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf);
+  for (let ri = 0; ri < F.roads.length; ri++) {
+    const rd = F.roads[ri], busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     const len = walk(rd.p, 1e9, () => {});
     const ok = s => s > 3 && s < len - 3 && !inCut(rd, s, 2.5);
     for (let k = 0; k < rd.l; k++) {
@@ -194,7 +196,7 @@ export function buildStreets(scene) {
       const dir = back ? -1 : 1, head = (dx, dy) => Math.atan2(dx * dir, dy * dir);
       const put = (s, kind) => walk(rd.p, 1e9, (x, y, dx, dy) => {
         const wx = x - ox - dy * off, wz = y - oz + dx * off;
-        if (!crossingNear(wx, wz, 4.5)) place(wx, wz, head(dx, dy), kind, kind === 2 ? null : pickFrom(r, CARS));
+        if (!crossingNear(wx, wz, 4.5)) place(wx, wz, head(dx, dy), kind, kind === 2 ? null : pickFrom(r, CARS), false, [ri, dir, k, s]);
       }, s, 0);
       // A queue back from a stop line this lane faces, else from the end of the way it drives toward.
       const stops = []; if (rd.sl) for (let q = 0; q < rd.sl.length; q += 2) if (rd.sl[q + 1] === dir) stops.push(rd.sl[q]);
