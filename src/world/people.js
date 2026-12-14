@@ -5,7 +5,8 @@
 // runs from the kerb to the building line, and covers malls, plazas and park paths). Within 9 m of a kerb a
 // walker follows it at a preferred distance (each their own, 0.9–3.1 m back, closer where the footpath is
 // narrow), so footpaths fill in two loose streams and corners are walked round; farther from a kerb (the mall,
-// South Bank, park paths) they wander, turning off the footpath's edge.
+// South Bank, park paths) they keep a heading toward a long clear run of footpath, mostly onward, and pick
+// another when the way closes or after 15–55 s.
 // Crossing: walking past the end of a mapped crossing (features.json), about half cross. At signals they wait at
 // the kerb for the walking man (the same cycle the lanterns show, streetlife.js `walkState`), at zebras until no
 // moving car is within 20 m, then walk straight over.
@@ -315,7 +316,7 @@ function spawn(p, anywhere) {
     if ((px - fx) ** 2 + (pz - fz) ** 2 > R * R || G(px, pz) < 0.4 || wetAt(px, pz) > WET * 0.5) continue;
     if (!anywhere && seen(px, pz)) continue;
     p.x = px; p.z = pz; p.y = standAt(px, pz); p.yx = px; p.yz = pz;
-    p.v = 1.1 + Math.random() * 0.45; p.pref = 0.9 + Math.random() * 2.2; p.wob = 0;
+    p.v = 1.1 + Math.random() * 0.45; p.pref = 0.9 + Math.random() * 2.2; p.goal = null; p.goalT = 0; p.cool = 0;
     p.h = Math.random() * Math.PI * 2; p.mode = WALK; p.timer = 0; p.next = Math.random() * 0.4;
     p.phase = Math.random() * 6.3; p.amp = 1; p.flee = 0; p.sit = 0; p.lastX = -1; p.wetFor = 0; p.looked = false; p.gone = false;
     p.look = look(Math.random);
@@ -337,7 +338,24 @@ function stepTo(p, x, z, v, dt) {
   p.x += dx / L * s; p.z += dz / L * s;
   return L < 0.3;
 }
-// Along the footpath: follow the kerb at the walker's own distance, or wander, never off the footpath.
+// Open ground (the mall, plazas, park paths): how far the footpath runs clear and dry from (x, z) along a.
+function openRun(x, z, a, max = 60) {
+  const sx = Math.sin(a), sz = Math.cos(a);
+  for (let s = 2; s <= max; s += 2) if (G(x + sx * s, z + sz * s) < 0.3 || wetAt(x + sx * s, z + sz * s) > WET) return s - 2;
+  return max;
+}
+// A heading to keep for a while: a long clear run, mostly onward, now and then back the way they came.
+function pickGoal(p) {
+  let best = p.h, bw = -1;
+  for (let k = 0; k < 16; k++) {
+    const a = k * Math.PI / 8 + (Math.random() - 0.5) * 0.3, run = openRun(p.x, p.z, a);
+    const w = run * (1.4 + Math.cos(wrap(a - p.h))) * (0.5 + Math.random());
+    if (w > bw) { bw = w; best = a; }
+  }
+  p.goal = best; p.goalT = 15 + Math.random() * 40; p.cool = 1.5;
+}
+// Along the footpath: follow the kerb at the walker's own distance, or on open ground keep a heading, never off
+// the footpath.
 function walk(p, dt) {
   const x = p.x, z = p.z, hx = Math.sin(p.h), hz = Math.cos(p.h), d = K(x, z);
   let ang;
@@ -354,9 +372,10 @@ function walk(p, dt) {
       const e = Math.max(-0.7, Math.min(0.7, (want - d) * 0.6));
       ang = Math.atan2(tx + gx * e, tz + gz * e);
     } else ang = p.h;
-  } else {
-    p.wob = Math.max(-0.25, Math.min(0.25, p.wob + (Math.random() - 0.5) * dt * 1.2));
-    ang = p.h + p.wob;
+  } else {                                                            // open ground: a heading held, not a drift
+    p.cool -= dt; p.goalT -= dt;
+    if (p.goal == null || p.goalT <= 0 || (p.cool <= 0 && openRun(x, z, p.goal, 6) < 4)) pickGoal(p);
+    ang = p.goal + 0.06 * Math.sin(p.phase * 0.11 + p.pref * 3);      // a slight weave about it
   }
   // Keep off the footpath's edge: turn toward the side with more footpath until 1.3 m ahead is on it.
   const ok = a => G(x + Math.sin(a) * 1.3, z + Math.cos(a) * 1.3);
@@ -373,7 +392,7 @@ function walk(p, dt) {
   }
   turnTo(p, ang, 2.6, dt);
   const nx = x + Math.sin(p.h) * p.v * dt, nz = z + Math.cos(p.h) * p.v * dt;
-  if (G(nx, nz) < 0.05 && G(x, z) >= 0.05) p.h += Math.PI * 0.5 * (Math.random() < 0.5 ? 1 : -1);   // blocked
+  if (G(nx, nz) < 0.05 && G(x, z) >= 0.05) { p.h += Math.PI * 0.5 * (Math.random() < 0.5 ? 1 : -1); p.goal = null; }   // blocked
   else { p.x = nx; p.z = nz; }
 }
 
@@ -387,14 +406,14 @@ function check(p) {
       const a = k * Math.PI / 6, w = wetAt(p.x + Math.sin(a) * 4, p.z + Math.cos(a) * 4) - (G(p.x + Math.sin(a) * 4, p.z + Math.cos(a) * 4) > 0 ? 0.05 : 0);
       if (w < best) { best = w; p.h = a; }
     }
-    p.flee = 3;
+    p.flee = 3; p.goal = null;
     p.wetFor += 0.35; if (p.wetFor > 8) p.gone = true;
     return;
   }
   p.wetFor = 0;
   if (p.mode === WALK && wetAt(ax, az) > WET) {
     if (!p.looked && Math.random() < 0.35) { p.mode = LOOK; p.timer = 20 + Math.random() * 60; p.looked = true; }
-    else p.h += Math.PI;
+    else { p.h += Math.PI; p.goal = null; }
     return;
   }
   if (p.mode !== WALK) return;
@@ -434,7 +453,7 @@ function advance(p, dt, t) {
       p.timer += dt;
       const go = c.g >= 0 ? walkState(c.g, c.ph, t) === 0 : !carNear(c.x, c.z, 20);
       p.goT = go ? p.goT + dt : 0;
-      if (wetAt(c.x, c.z) > WET * 0.5 || p.timer > 150) { p.mode = WALK; p.h += Math.PI; }
+      if (wetAt(c.x, c.z) > WET * 0.5 || p.timer > 150) { p.mode = WALK; p.h += Math.PI; p.goal = null; }
       else if (p.goT > p.react) p.mode = CROSS;
       break;
     }
@@ -442,14 +461,14 @@ function advance(p, dt, t) {
       const [x, z] = waitPoint(p, 1 - p.cs);
       if (stepTo(p, x, z, p.v * 1.08, dt)) {
         const c = p.cx; p.mode = WALK; p.lastX = c.id;
-        p.h = Math.atan2(c.tx, c.tz) + (Math.random() < 0.5 ? Math.PI : 0);   // along the road, either way
+        p.h = Math.atan2(c.tx, c.tz) + (Math.random() < 0.5 ? Math.PI : 0); p.goal = null;   // along the road, either way
       }
       break;
     }
     case LOOK:
       moving = false;
       p.timer -= dt;
-      if (p.timer < 0) { p.mode = WALK; p.h += Math.PI; }
+      if (p.timer < 0) { p.mode = WALK; p.h += Math.PI; p.goal = null; }
       break;
   }
   p.amp += ((moving ? 1 : 0) - p.amp) * Math.min(1, dt * 5);
