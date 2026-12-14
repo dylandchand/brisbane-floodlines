@@ -9,10 +9,15 @@
 //   parked    cars stay where they were left. Water rises round them; at about 0.55 m (a ute 0.65 m) a car
 //             lifts off its wheels and floats, nose down and listing, bobbing a little, up to 0.35 m off the
 //             road; once water is over the windows it has filled and settles back on the road, under water.
+// Cars that drive carry head and tail lights: lit after dark (with a pool of light on the road ahead), tail
+// lights bright while braking.
 // Illustrative: the model knows the depth at each car, not what any car did. Decorative: the model never sees them.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { W, groundAt } from "./layout.js";
+import { vec3, uv, float } from "three/tsl";
+import { quality } from "../render/engine.js";
+import { uNight } from "../render/sky.js";
 import { moveTraffic, addMover, resetTraffic } from "./traffic.js";
 
 const DRAFT = [0.55, 0.65, Infinity];          // depth that lifts a car, a ute; buses are never parked here
@@ -35,6 +40,11 @@ export function vehicleMeshes(cars) {
     ["cabin", unit, std({ color: 0x24313b, roughness: 0.12, metalness: 0.5 })],
     ["busBody", unit, std({ color: 0xf1f0ea, roughness: 0.5, metalness: 0.2 })],
     ["busGlass", unit, std({ color: 0x1e2830, roughness: 0.1, metalness: 0.4 })],
+    // Lights on the cars that drive (traffic.js): unlit, per-instance colour, on after dark; tail lights brighter
+    // while braking. At night each throws a faint pool of light on the road ahead (not a real light).
+    ["head", unit, lampMat(), true],
+    ["tail", unit, lampMat(), true],
+    ["beam", new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), beamMat(), false, true],
   ];
   const parts = Object.fromEntries(kinds.map(([k]) => [k, []]));
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -55,14 +65,24 @@ export function vehicleMeshes(cars) {
       add("body", v(0, 0.36, 0), v(1.8, 0.62, len), col);
       add("cabin", v(0, 0.98, ute ? 0.7 : -0.15), v(1.58, 0.52, ute ? 2.0 : 2.4));
     }
+    if (lane) {                                               // lights, on the cars that drive
+      const bus = kind === 2, len = bus ? 12 : kind === 1 ? 5.2 : 4.5, hx = bus ? 0.9 : 0.62, hy = bus ? 0.55 : 0.6;
+      for (const sx of [-hx, hx]) {
+        add("head", v(sx, hy, len / 2 + 0.005), v(bus ? 0.3 : 0.32, bus ? 0.18 : 0.12, 0.04), HEAD);
+        add("tail", v(sx, bus ? 0.75 : 0.68, -len / 2 - 0.045), v(bus ? 0.26 : 0.3, 0.14, 0.04), TAIL);
+      }
+      car.tails = car.parts.filter(p => p[0] === "tail");
+      if (quality !== "low") add("beam", v(0, 0.07, len / 2 + 5.5), v(3.2, 1, 10));
+    }
     fleet.push(car);
     if (lane) addMover(car, ...lane);
   });
-  const out = kinds.map(([k, geo, mat, coloured]) => {
+  const out = kinds.filter(([k]) => parts[k].length).map(([k, geo, mat, coloured, flat]) => {
     const m = new THREE.InstancedMesh(geo, mat, Math.max(1, parts[k].length));
     m.count = parts[k].length;
     if (coloured) parts[k].forEach((c, i) => m.setColorAt(i, c));
-    m.castShadow = m.receiveShadow = true;
+    m.castShadow = m.receiveShadow = !flat && k !== "head" && k !== "tail";
+    if (flat) m.renderOrder = 2;
     return [k, m];
   });
   const byKind = Object.fromEntries(out);
@@ -71,6 +91,22 @@ export function vehicleMeshes(cars) {
   for (const [, m] of out) m.instanceMatrix.needsUpdate = true;
   meshes.push(...out.map(([, m]) => m));
   return out.map(([, m]) => m);
+}
+
+const HEAD = new THREE.Color(0.95, 0.92, 0.82), TAIL = new THREE.Color(0.55, 0.04, 0.03), BRAKE = new THREE.Color(1.7, 0.1, 0.06);
+// Lamps: per-instance colour, dim by day, lit (and blooming) after dark.
+function lampMat() {
+  const m = new THREE.MeshBasicNodeMaterial({ color: 0xffffff });
+  m.colorNode = vec3(1).mul(uNight.mul(2.4).add(0.3));
+  return m;
+}
+// A headlight pool: brightest by the car, fading ahead and to the sides; added onto the scene, after dark only.
+function beamMat() {
+  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const near = uv().y, across = uv().x.sub(0.5).mul(2).abs(), side = across.mul(across).oneMinus().max(0);
+  m.colorNode = vec3(1, 0.93, 0.78).mul(near.pow(1.6)).mul(side).mul(uNight).mul(float(0.3));
+  m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
+  return m;
 }
 
 const hash = x => { const s = Math.sin(x) * 43758.5453; return s - Math.floor(s); };
@@ -131,7 +167,13 @@ export function updateVehicles() {
     }
   } else for (const car of afloat) { pose(car, car.lift, t); for (const [m] of car.parts) touched.add(m); }
   const dt = lastFrame === lastFrame ? t - lastFrame : 0; lastFrame = t;
-  for (const car of moveTraffic(dt, t) || []) { pose(car, 0, t); for (const [m] of car.parts) touched.add(m); }
+  for (const car of moveTraffic(dt, t) || []) {
+    pose(car, 0, t); for (const [m] of car.parts) touched.add(m);
+    if (car.tails && car.braking !== car.move.brake) {
+      car.braking = car.move.brake;
+      for (const [m, k] of car.tails) { m.setColorAt(k, car.braking ? BRAKE : TAIL); m.instanceColor.needsUpdate = true; }
+    }
+  }
   for (const m of touched) m.instanceMatrix.needsUpdate = true;
 }
 

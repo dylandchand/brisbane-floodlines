@@ -14,7 +14,13 @@
 //             clock jumps (a scrub), when it is set at once.
 // A car going off the tile, or meeting water with nowhere to turn, leaves and comes back at the start of a dry way
 // out of sight (where it comes onto the tile, for a way from off it).
-// Decorative: the model never sees them, and they don't see each other across junctions.
+// Junctions (the junction cuts of features.json, joined across ways): a car turning right gives way to oncoming
+// traffic going straight or left; a car gives way to one already in the junction; where both ways in have signals
+// the lights decide, where only one has, the other gives way, and where neither has, a car gives way to one on a
+// bigger road, and on an equal road to one coming from its right. Nobody
+// goes in without room for the whole car beyond it. Cars slow for turns, and ease their heading and lane across
+// the corner instead of snapping. A car kept waiting over 6–10 s goes anyway (no deadlocks).
+// Decorative: the model never sees them.
 import { S } from "../sim/solver.js";
 import { groundAt } from "./layout.js";
 import { camera } from "../render/engine.js";
@@ -99,7 +105,28 @@ export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf) {
       w.sec.push({ a, b, ha, hb, cells: Int32Array.from(cells), closed: false, sa: null, sb: null });
     }
   }
+  // Junctions: every way's junction cuts, those within 6 m of each other one junction; signalised when a stop line
+  // stands within 30 m before it.
+  const nodes = [];
+  for (const w of ways) {
+    w.cuts = [];
+    const j = w.rd.j || [];
+    for (let k = 0; k < j.length; k += 2) {
+      pointAt(w, j[k], 0, pt);
+      let J = nodes.findIndex(n => Math.abs(n.x - pt.x) < 6 && Math.abs(n.z - pt.z) < 6);
+      if (J < 0) { J = nodes.length; nodes.push({ x: pt.x, z: pt.z, sig: false }); }
+      w.cuts.push({ s: j[k], h: j[k + 1], J, e: [pt.dx, pt.dy], eR: [-pt.dx, -pt.dy], sig: { 1: false, [-1]: false } });
+    }
+    w.cuts.sort((a, b) => a.s - b.s);
+    w.cutsR = [...w.cuts].reverse();
+    for (const d of [1, -1]) for (const [q] of w.stops[d]) for (const c of w.cuts) {
+      const en = d > 0 ? c.s - c.h : w.len - c.s - c.h;
+      if (en > q - 2 && en < q + 30) { nodes[c.J].sig = true; c.sig[d] = true; }
+    }
+  }
+  R.nodes = nodes;
 }
+const LK = (ri, dir, r) => (ri * 2 + (dir > 0 ? 1 : 0)) * 16 + r;   // a lane's key
 const onTile = c => Math.abs(c.x) < R.ox - 3 && Math.abs(c.z) < R.oz - 3;
 function norm(x, y) { const L = Math.hypot(x, y) || 1; return [x / L, y / L]; }
 
@@ -129,9 +156,9 @@ function place(car, m, flat = false) {
 export function addMover(car, ri, dir, k, s) {
   const w = R?.ways[ri]; if (!w || !w.lanes[dir]) return;
   const m = { ri, dir, r: dir > 0 ? k : w.rd.l - 1 - k, q: dir > 0 ? s : w.len - s, v: 0, next: null, seed: Math.random(),
-    rank: Math.random(), off: false, retire: false, wait: 0, stuck: false };
+    rank: Math.random(), off: false, retire: false, wait: 0, waitJ: 0, stuck: false, brake: false };
   m.v = w.v0 * 0.5; route(m);
-  car.move = m; movers.push(car);
+  car.move = m; car.snap = true; movers.push(car);
 }
 
 const depth = (x, z) => {
@@ -171,6 +198,47 @@ function closureAhead(m) {
     if (q > m.q - 0.5) return q;
   }
   return Infinity;
+}
+
+// The junction a car is in or coming to next (within 40 m), and how it goes through: heading in (e) and out (x).
+function junctionOf(car, m) {
+  const w = R.ways[m.ri], half = LEN[car.kind] / 2;
+  for (const c of m.dir > 0 ? w.cuts : w.cutsR) {
+    const en = m.dir > 0 ? c.s - c.h : w.len - c.s - c.h, ex = en + 2 * c.h;
+    if (ex <= m.q - half) continue;
+    if (en - m.q - half > 40) return null;
+    const e = m.dir > 0 ? c.e : c.eR;
+    let x = e;
+    const atEnd = m.dir > 0 ? c.s + c.h >= w.len - 0.5 : c.s - c.h <= 0.5;
+    if (atEnd && m.next) { const v = R.ways[m.next[0]]; x = m.next[1] > 0 ? v.d0 : [-v.d1[0], -v.d1[1]]; }
+    const cr = e[0] * x[1] - e[1] * x[0];        // > 0 a right turn (x east, y south)
+    return { J: c.J, m, en, ex, dist: en - m.q - half, inside: en <= m.q + half, e, x, right: cr > 0.35, left: cr < -0.35, cls: w.v0, sig: c.sig[m.dir] };
+  }
+  return null;
+}
+
+// Must car a wait for another car (in list, at the same junction)?
+function mustYield(a, list) {
+  for (const b of list) {
+    if (b === a) continue;
+    const d = a.e[0] * b.e[0] + a.e[1] * b.e[1];
+    if (d > 0.7) continue;                                                   // the same way in: they queue
+    if (!(b.inside || b.m.v > 0.5 && b.dist < Math.max(6, b.m.v * 3))) continue;   // not in it or coming
+    if (d < -0.7) { if (a.right && !b.right) return true; continue; }       // turning right across oncoming traffic
+    if (a.left && a.x[0] * b.x[0] + a.x[1] * b.x[1] < 0.7) continue;        // a left turn keeps to the kerb
+    if (b.inside) return true;
+    if (a.sig && b.sig) continue;                                            // the lights decide
+    if (a.sig !== b.sig) { if (!a.sig) return true; continue; }              // no lights on its way in: give way to the lit one
+    if (a.cls < b.cls) return true;                                          // the bigger road goes first
+    if (a.cls === b.cls && a.e[0] * b.e[1] - a.e[1] * b.e[0] < -0.3) return true;   // give way to the right
+  }
+  return false;
+}
+
+// Half the junction at the end a car is heading for (where it waits when every way on is closed), else 1 m.
+function endHalf(w, dir) {
+  const c = dir > 0 ? w.cuts[w.cuts.length - 1] : w.cuts[0];
+  return c && (dir > 0 ? c.s + c.h >= w.len - 0.5 : c.s - c.h <= 0.5) ? c.h : 1;
 }
 
 // Check every stretch of road against the water; when any closes or opens, place the barriers again and let cars
@@ -224,9 +292,9 @@ function respawn(car, lanes) {
     const r = Math.floor(Math.random() * w.lanes[d]), t = {}, q0 = w.qIn[d] + 1;
     place(t, { ri, dir: d, q: q0, r }, true);
     if (Math.hypot(t.x - cx, t.z - cz) < AWAY || entryClosed(ri, d) || wetAt(ri, d, Math.min(q0 + AHEAD, w.len))) continue;
-    if ((lanes.get(`${ri},${d},${r}`) || []).some(o => Math.abs(o.move.q - q0) < 14)) continue;
-    Object.assign(m, { ri, dir: d, r, q: q0, v: w.v0 * 0.6, wait: 0 }); route(m);
-    car.turn = null;
+    if ((lanes.get(LK(ri, d, r)) || []).some(o => Math.abs(o.move.q - q0) < 14)) continue;
+    Object.assign(m, { ri, dir: d, r, q: q0, v: w.v0 * 0.6, wait: 0, waitJ: 0 }); route(m);
+    car.turn = null; car.snap = true;
     return true;
   }
   return false;
@@ -252,6 +320,20 @@ function swing(car) {
   car.y = groundAt(x, z);
 }
 
+// Draw a car eased across corners: on to a new way, the jump between the two lanes fades over the next few metres
+// driven, and the heading turns toward the lane's over a few metres (instead of snapping at each bend).
+function ease(car, m, dt, onto) {
+  if (car.snap || car.hv === undefined) { car.snap = false; car.ox = car.oz = 0; car.hv = car.h; }
+  else if (onto) { car.ox = car.px - car.x; car.oz = car.pz - car.z; }
+  const k = 1 - Math.exp(-m.v * dt / 3.5), kh = 1 - Math.exp(-m.v * dt / 2.2);
+  car.ox *= 1 - k; car.oz *= 1 - k;
+  let d = car.h - car.hv; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+  car.hv += d * kh;
+  car.x += car.ox; car.z += car.oz; car.h = car.hv;
+  if (Math.abs(car.ox) + Math.abs(car.oz) > 0.02) car.y = groundAt(car.x, car.z);
+  car.px = car.x; car.pz = car.z;
+}
+
 // How many cars should be on the road now (0–1): by the hour of the flood's clock and the river's height.
 function targetShare() {
   let f = 0.85;
@@ -271,7 +353,7 @@ export function moveTraffic(dt, t) {
   // A jump: the first frame in view, or the flood's clock moved over 10 minutes since the last frame (a scrub).
   const jump = !wasActive || (clock == null) !== (lastClock == null) || clock != null && Math.abs(clock - lastClock) > 600e3;
   wasActive = true; lastClock = clock;
-  const lanes = new Map(), lk = m => `${m.ri},${m.dir},${m.r}`;
+  const lanes = new Map(), lk = m => LK(m.ri, m.dir, m.r);
   for (const car of movers) { if (car.move.off) continue; const k = lk(car.move); (lanes.get(k) || lanes.set(k, []).get(k)).push(car); }
   for (const list of lanes.values()) list.sort((a, b) => a.move.q - b.move.q);
   const checkWet = jump || t - lastWet > 0.5; if (checkWet) lastWet = t;
@@ -281,31 +363,42 @@ export function moveTraffic(dt, t) {
     if (updateClosures() || jump) for (const car of movers) if (!car.move.off) route(car.move);
     // Fewer or more cars: leave out of sight (or at once on a jump), and come back out of sight.
     share = targetShare();
+    let back = 0;                                         // at most 60 come back a check (each tries up to 40 spots), but all on a jump
     for (const car of movers) {
       const m = car.move, want = m.rank < share;
       if (!m.off && !want) { if (jump || far(car)) goOff(car); else m.retire = true; }
       else if (!m.off) m.retire = false;
-      else if (want) { m.off = false; if (respawn(car, lanes) && !m.off) { car.state = 0; car.dirty = true; place(car, m); } else goOff(car); }
+      else if (want && (jump || back++ < 60)) { m.off = false; if (respawn(car, lanes) && !m.off) { car.state = 0; car.dirty = true; place(car, m); } else goOff(car); }
     }
+  }
+  // Who is in or coming to each junction: only cars within sight (DRAW, and a little) give way and ease round
+  // corners; farther ones aren't drawn.
+  const jun = new Map(), NEAR = (DRAW + 60) ** 2;
+  for (const list of lanes.values()) for (const car of list) {
+    const m = car.move; m.jn = null; m.near = (car.x - cx) ** 2 + (car.z - cz) ** 2 < NEAR;
+    if (m.off || car.turn || !m.near) continue;
+    const a = junctionOf(car, m); if (!a) continue;
+    m.jn = a; (jun.get(a.J) || jun.set(a.J, []).get(a.J)).push(a);
   }
   for (const list of lanes.values()) for (let i = 0; i < list.length; i++) {
     const car = list[i], m = car.move; if (m.off) continue;
     const w = R.ways[m.ri], half = LEN[car.kind] / 2;
     if (car.turn) {                                       // swinging round: stays put until it has
       place(car, m); car.turn.t += dt; swing(car);
-      if (car.turn.t >= TURN) car.turn = null;
+      if (car.turn.t >= TURN) { car.turn = null; car.snap = true; }
       out.push(car); continue;
     }
     // The gap to the car ahead in the lane, or to the last car on the lane of the way it goes on to.
-    let gap = Infinity;
-    if (i + 1 < list.length) gap = list[i + 1].move.q - m.q - half - LEN[list[i + 1].kind] / 2;
+    let gap = Infinity, lead = null;
+    if (i + 1 < list.length) { lead = list[i + 1]; gap = lead.move.q - m.q - half - LEN[lead.kind] / 2; }
     else if (m.next) {
-      const v = R.ways[m.next[0]], nr = Math.min(m.r, v.lanes[m.next[1]] - 1), nl = lanes.get(`${m.next[0]},${m.next[1]},${nr}`);
-      if (nl?.length) gap = w.len - m.q + nl[0].move.q - half - LEN[nl[0].kind] / 2;
+      const v = R.ways[m.next[0]], nr = Math.min(m.r, v.lanes[m.next[1]] - 1), nl = lanes.get(LK(m.next[0], m.next[1], nr));
+      if (nl?.length) { lead = nl[0]; gap = w.len - m.q + lead.move.q - half - LEN[lead.kind] / 2; }
     }
+    const gapLead = gap;
     // A closed road ahead: stop short of the barrier (and its board); at the end of a way with every way on closed,
     // short of the end.
-    const bar = Math.min(closureAhead(m) - 2.6, m.stuck ? w.len - 2 : Infinity);
+    const bar = Math.min(closureAhead(m) - 2.6, m.stuck ? w.len - endHalf(w, m.dir) - 1 : Infinity);
     const toBar = bar - half - m.q;
     gap = Math.min(gap, toBar + GAP);
     // The next stop line ahead: stop 1.5 m short of it on red, or on amber when there's room to.
@@ -315,8 +408,23 @@ export function moveTraffic(dt, t) {
       if (st === 2 || (st === 1 && d > m.v * m.v / (2 * BRAKE))) gap = Math.min(gap, d + GAP);
       break;
     }
-    const want = Math.min(w.v0 * (0.85 + 0.3 * m.seed), Math.sqrt(Math.max(0, 2 * BRAKE * 0.8 * (gap - GAP))));
+    // The junction ahead: give way, keep it clear, and slow for a turn.
+    let cap = Infinity, yielding = false;
+    const a = m.jn;
+    if (a && !a.inside && a.dist < Math.max(8, m.v * m.v / (2 * BRAKE * 0.8) + 4)) {
+      let stop = m.waitJ < 6 + 4 * m.seed && mustYield(a, jun.get(a.J));
+      if (!stop && lead && lead.move.v < 3 && gapLead < a.dist + a.ex - a.en + LEN[car.kind] + 1) stop = true;
+      if (stop) { gap = Math.min(gap, a.dist - 1 + GAP); yielding = true; }
+    }
+    if (a && (a.right || a.left)) {
+      const vt = a.left ? 3.5 : 5;
+      cap = a.inside ? vt : Math.sqrt(vt * vt + 2 * BRAKE * 0.6 * Math.max(0, a.dist));
+    }
+    m.waitJ = yielding && m.v < 0.5 ? (m.waitJ || 0) + dt : 0;
+    const want = Math.min(w.v0 * (0.85 + 0.3 * m.seed), cap, Math.sqrt(Math.max(0, 2 * BRAKE * 0.8 * (gap - GAP))));
+    const v0 = m.v;
     m.v = Math.max(0, m.v + Math.max(-BRAKE * 2 * dt, Math.min(ACC * dt, want - m.v)));
+    m.brake = m.v < 0.3 || m.v < v0 - 0.8 * dt;           // brake lights: slowing, or held at a stop
     m.q += m.v * dt;
     // Waiting at a closure (first in the queue): after a while turn back if the road is two-way; else leave once
     // out of sight.
@@ -325,7 +433,10 @@ export function moveTraffic(dt, t) {
       m.wait += dt;
       if (m.wait > 3 + 6 * m.seed) {
         m.wait = 0;
-        if (w.lanes[-m.dir]) { place(car, m); turnBack(car, m); place(car, m); swing(car); out.push(car); continue; }
+        const back = w.lanes[-m.dir] && lanes.get(LK(m.ri, -m.dir, w.lanes[-m.dir] - 1));
+        const clear = !back || back.every(o => Math.abs(o.move.q - (w.len - m.q)) > 9);
+        if (w.lanes[-m.dir] && clear) { place(car, m); turnBack(car, m); place(car, m); swing(car); out.push(car); continue; }
+        if (w.lanes[-m.dir]) m.wait = 2 + 6 * m.seed;                   // the other lane is busy here: try again soon
         if (far(car)) respawn(car, lanes); else route(m);
       }
     } else m.wait = 0;
@@ -348,9 +459,11 @@ export function moveTraffic(dt, t) {
       }
     }
     if (m.off) { out.push(car); continue; }
+    const ri0 = m.ri;
     place(car, m);
     if (car.turn) swing(car);
     if (!onTile(car) && m.q > (R.ways[m.ri].qIn[m.dir] ?? 0) + 2 && respawn(car, lanes) && !m.off) place(car, m);
+    if (!car.turn) { if (m.near) ease(car, m, dt, m.ri !== ri0); else car.snap = true; }
     if (car.dirty || (car.x - cx) ** 2 + (car.z - cz) ** 2 < DRAW * DRAW) out.push(car);
   }
   // Cars just hidden or brought back, wherever they are.
