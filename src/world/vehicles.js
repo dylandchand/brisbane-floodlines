@@ -4,7 +4,8 @@
 //
 // In a flood (checked a few times a second against the water now, so a scrubbed recording is right at once):
 //   traffic   in the lanes, queued or driving, is gone once water stands on the road at it or 6 m ahead or behind:
-//             roads under water are closed, and nobody should be shown driving through a flood.
+//             roads under water are closed, and nobody should be shown driving through a flood. On the CBD the
+//             lane traffic moves (traffic.js), and turns away from flooded roads itself.
 //   parked    cars stay where they were left. Water rises round them; at about 0.55 m (a ute 0.65 m) a car
 //             lifts off its wheels and floats, nose down and listing, bobbing a little, up to 0.35 m off the
 //             road; once water is over the windows it has filled and settles back on the road, under water.
@@ -12,15 +13,17 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { W, groundAt } from "./layout.js";
+import { moveTraffic, addMover, resetTraffic } from "./traffic.js";
 
 const DRAFT = [0.55, 0.65, Infinity];          // depth that lifts a car, a ute; buses are never parked here
 const RISE = 0.35, FILL = 0.7, SETTLE = 1.1;   // above DRAFT: fully afloat by RISE, sinks back from FILL to SETTLE
 const CLOSED = 0.05;                           // m of water that closes a road to traffic
-let fleet = [], meshes = [], afloat = [], lastCheck = -Infinity, lastTime = NaN;
+let fleet = [], meshes = [], afloat = [], lastCheck = -Infinity, lastTime = NaN, lastFrame = NaN;
 
-export function resetVehicles() { fleet = []; meshes = []; afloat = []; lastTime = NaN; }
+export function resetVehicles() { fleet = []; meshes = []; afloat = []; lastTime = NaN; lastFrame = NaN; resetTraffic(); }
 
-// cars: [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked]. Returns the meshes to add to the scene.
+// cars: [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked, lane]: lane ([way, direction, lane, arc
+// length], traffic.js) sets it moving. Returns the meshes to add to the scene.
 export function vehicleMeshes(cars) {
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const wheel = new THREE.CylinderGeometry(0.5, 0.5, 1, 12).rotateZ(Math.PI / 2);   // lying across the car
@@ -37,7 +40,7 @@ export function vehicleMeshes(cars) {
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
   const first = fleet.length;
   // Each part in the car's own frame: x across, y up from the road, z along (forward).
-  cars.forEach(([x, z, h, kind, col, parked], n) => {
+  cars.forEach(([x, z, h, kind, col, parked, lane], n) => {
     const car = { x, z, h, kind, parked: !!parked, y: groundAt(x, z), parts: [], state: -1, lift: 0, seed: hash(x * 0.37 + z * 1.91) };
     const add = (k, p, s, c) => { car.parts.push([k, parts[k].length, p, s]); parts[k].push(c); };
     const wheels = (r, half, axles) => { for (const a of axles) for (const s of [-half, half]) add("wheel", v(s, r, a), v(0.24, r * 2, r * 2)); };
@@ -53,6 +56,7 @@ export function vehicleMeshes(cars) {
       add("cabin", v(0, 0.98, ute ? 0.7 : -0.15), v(1.58, 0.52, ute ? 2.0 : 2.4));
     }
     fleet.push(car);
+    if (lane) addMover(car, ...lane);
   });
   const out = kinds.map(([k, geo, mat, coloured]) => {
     const m = new THREE.InstancedMesh(geo, mat, Math.max(1, parts[k].length));
@@ -114,7 +118,7 @@ export function updateVehicles() {
       if (car.parked) {
         lift = liftAt(depthAt(car.x, car.z) * W.vex, car.kind);
         if (lift > 0) { state = 2; afloat.push(car); }
-      } else {
+      } else if (!car.move) {
         const sn = Math.sin(car.h) * 6, cs = Math.cos(car.h) * 6;
         const d = Math.max(depthAt(car.x, car.z), depthAt(car.x + sn, car.z + cs), depthAt(car.x - sn, car.z - cs));
         if (d > CLOSED) state = 1;
@@ -125,6 +129,8 @@ export function updateVehicles() {
       for (const [m] of car.parts) touched.add(m);
     }
   } else for (const car of afloat) { pose(car, car.lift, t); for (const [m] of car.parts) touched.add(m); }
+  const dt = lastFrame === lastFrame ? t - lastFrame : 0; lastFrame = t;
+  for (const car of moveTraffic(dt, t) || []) { pose(car, 0, t); for (const [m] of car.parts) touched.add(m); }
   for (const m of touched) m.instanceMatrix.needsUpdate = true;
 }
 

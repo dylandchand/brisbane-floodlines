@@ -15,6 +15,7 @@ import { buildBridges } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath } from "./footpath.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
+import { setTrafficView } from "./traffic.js";
 import { settings } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
@@ -147,6 +148,7 @@ export function updateKerbView(walking) {
   updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);
   updateTrees(camera.position);
   updateStreetLife(camera, controls.target, walking);
+  setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }
 
 export function placePin(probe) {

@@ -13,6 +13,7 @@ wherever the data is shown or shared.
 | Brisbane City Council: City Plan 2014 overlays: Heritage (State heritage area, Local heritage area), Commercial character building, Pre-1911 building | Which outlines in `buildings.json` are drawn as heritage buildings (`her`); facades only, the model doesn't read it | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Wikidata | Construction or opening years (`yr`) of buildings OpenStreetMap links to Wikidata; facades only | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Brisbane City Council: Parking, Line locations | Kerbside markings in `kerbmarks.json` (by `tools/cbd/streets.mjs`), laid along the OpenStreetMap-derived kerbs | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Brisbane City Council: Parking, Sign locations | Parking sign posts in `footpath.json` (`psigns`, by `tools/cbd/footpath.mjs`), moved onto the OpenStreetMap-derived footpaths | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 `buildings.json`, `features.json`, `places.json`, `addresses.json`, `streets.webp`, `kerbmarks.json`, `footpath.json` and `grid.bin` contain data derived from OpenStreetMap. They are made
 available under the Open Database License (ODbL) 1.0; the build script in `tools/cbd/` is the means of
