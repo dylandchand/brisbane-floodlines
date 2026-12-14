@@ -9,6 +9,7 @@ import { attribute, positionWorld, normalWorld, cameraPosition, vec2, vec3, floa
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { uNight } from "../render/sky.js";
+import { surfaceAt } from "../water/field.js";
 
 const C = s => new THREE.Color(s);
 const GLASS = ["#6f8593", "#7c8f99", "#5f7480", "#8b9aa0", "#73817f", "#9aa29c"].map(C);
@@ -90,7 +91,12 @@ function facadeMaterial() {
   const tone = hash(id).mul(0.45).add(0.75);
   const glassTint = wall.mul(0.42), paneDark = vec3(0.13, 0.15, 0.17);
   const pane = mix(paneDark, glassTint, isGlass).mul(tone);
-  m.colorNode = mix(wall, pane, win);
+  // Where floodwater stands against a wall, the wall above it is wet and darker for a band that soaks up and
+  // splashes, with a faint silt line at the top. Built at the current height exaggeration (a rebuild follows it).
+  const over = p.y.sub(surfaceAt(p).mul(W.vex));
+  const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
+  const silt = smoothstep(0.3, 0.36, over).mul(smoothstep(0.36, 0.42, over).oneMinus()).mul(side);
+  m.colorNode = mix(mix(wall, pane, win).mul(wet.mul(0.45).oneMinus()), vec3(0.32, 0.27, 0.19), silt.mul(0.35));
   // After dark: offices light whole floors (cleaners, late work), about one floor in eight, most of its windows,
   // plus a scatter of single windows; half the shopfronts. Glass towers mostly cool fluorescent, the rest warm.
   // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow.

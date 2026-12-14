@@ -10,6 +10,9 @@ import { doubtOverlay } from "./doubt.js";
 import { reachOverlay } from "./reach.js";
 
 export const uExtent = uniform(new THREE.Vector3(0, 0, 0));   // picks the event: (1,0,0) 2022, (0,1,0) 2011, (0,0,1) 1974
+// 0 while walking: map marks (Council's outline, the unsure dots, another flood's reach) are for the map view;
+// at eye level they were drawn across the street as a jagged dark line.
+export const uMarks = uniform(1);
 const BITS = [1, 2, 4], YEARS = [2022, 2011, 1974];
 let tex = null, made = null;
 
@@ -47,6 +50,7 @@ function extentTexture() {
 // Mix the overlay into a colour node at world position p. Returns { col, line } so a transparent material
 // can also raise its opacity under the line.
 export function extentOverlay(col, p) {
+  const plain = col;
   col = doubtOverlay(col, p);                  // the unsure edge of the model's own flood, under Council's outline
   const rc = reachOverlay(col, p);             // another flood's furthest reach, also under it
   col = rc.col;
@@ -65,5 +69,5 @@ export function extentOverlay(col, p) {
   let out = mix(col, ink, inside.mul(hatch.mul(0.4).add(0.07)));
   out = mix(out, color("#fbfbf2"), halo.mul(0.55));
   out = mix(out, ink, line.mul(0.95));
-  return { col: out, line: line.add(halo.mul(0.55)).add(rc.line).min(1), inside };
+  return { col: mix(plain, out, uMarks), line: line.add(halo.mul(0.55)).add(rc.line).min(1).mul(uMarks), inside: inside.mul(uMarks) };
 }

@@ -3,7 +3,7 @@
 import * as THREE from "three/webgpu";
 import { attribute, vec3, vec4, float, time, cameraPosition, normalize, cross, mod, smoothstep, length, mix, uniform, mrt } from "three/tsl";
 import { S } from "../sim/solver.js";
-import { quality } from "../render/engine.js";
+import { quality, MIRROR_SKIP } from "../render/engine.js";
 import { uRain } from "./surface.js";
 
 const BOX = 90, LEN = 1.1, WIDTH = 0.014, SPEED = 9;
@@ -44,6 +44,10 @@ export function buildRain(scene) {
   // Keep ambient occlusion off the streaks (see render/engine.js); the low tier has no AO pass to mask.
   if (quality !== "low") m.mrtNode = mrt({ aoMask: vec4(0, 0, 0, m.opacityNode) });
   mesh = new THREE.Mesh(g, m);
+  mesh.visible = false;                 // until updateRain finds rain
+  // Layer 1 (MIRROR_SKIP): the walk-mode reflection pass renders without the AO targets, and with only aoMask
+  // to write the streaks' shader had no outputs at all. Its camera leaves this layer out.
+  mesh.layers.set(MIRROR_SKIP);
   mesh.frustumCulled = false;
   mesh.renderOrder = 3;
   scene.add(mesh);

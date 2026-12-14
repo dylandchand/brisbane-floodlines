@@ -7,6 +7,7 @@
 // from water sit below the ground. The shader fades the surface out where interpolated depth reaches zero,
 // so the run-on never shows water where the model has none.
 import * as THREE from "three/webgpu";
+import { textureLoad, ivec2, vec2, clamp, floor, min, mix, float } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { flow } from "../sim/client.js";
 import { groundCell } from "../world/layout.js";
@@ -15,14 +16,30 @@ const WET = 0.005;
 export let fieldTex = null;
 let eta = new Float32Array(0);
 
-export function buildField() {
-  const n = S.NX * S.NY;
+// The texture for this grid, made once per grid size, so materials built before the water (the city and
+// ground read the water line from it) and the water itself share one.
+export function fieldTexture() {
+  if (fieldTex?.image.width === S.NX && fieldTex.image.height === S.NY) return fieldTex;
   fieldTex?.dispose();
-  fieldTex = new THREE.DataTexture(new Float32Array(n * 4), S.NX, S.NY, THREE.RGBAFormat, THREE.FloatType);
+  fieldTex = new THREE.DataTexture(new Float32Array(S.NX * S.NY * 4), S.NX, S.NY, THREE.RGBAFormat, THREE.FloatType);
   fieldTex.magFilter = fieldTex.minFilter = THREE.NearestFilter;
-  eta = new Float32Array(n);
+  return fieldTex;
+}
+
+export function buildField() {
+  fieldTexture();
+  eta = new Float32Array(S.NX * S.NY);
   updateField();
   return fieldTex;
+}
+
+// TSL: the water surface (m, before exaggeration) at world position p, bilinear over cells. Beside water it is
+// the neighbouring water's level; well away from water it lies 1.5 m under the ground.
+export function surfaceAt(p) {
+  const tex = fieldTexture(), top = vec2(S.NX - 1, S.NY - 1), load = g => textureLoad(tex, ivec2(g)).x;
+  const g = clamp(vec2(p.x.div(S.DX).add((S.NX - 1) / 2), p.z.div(S.DX).add((S.NY - 1) / 2)), vec2(0), top);
+  const g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), top);
+  return mix(mix(load(g0), load(vec2(g1.x, g0.y)), f.x), mix(load(vec2(g0.x, g1.y)), load(g1), f.x), f.y);
 }
 
 export function updateField() {

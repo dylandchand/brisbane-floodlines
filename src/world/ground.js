@@ -9,6 +9,7 @@
 // footpath edge, so asphalt, kerb and channel, and concrete footpaths are drawn crisp at any zoom from 1 m
 // texels, instead of following the model's 5 m road cells. Railway corridors are left as they were.
 import * as THREE from "three/webgpu";
+import { surfaceAt } from "../water/field.js";
 import { texture, uniform, positionWorld, vec2, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
@@ -131,6 +132,13 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
   // House pads and user-built levees (contour brown).
   col = mix(col, color("#b9b2a2"), smoothstep(0.55, 0.75, cell.a));
   col = mix(col, color("#a8551b").mul(fine.mul(0.08).add(1)), smoothstep(0.3, 0.6, cell.b));
+
+  // Ground just above the water's edge is wet: darker and glossier for a few centimetres up the bank, so the
+  // flood's edge reads as water soaking into the street rather than a sheet laid on it.
+  const over = elev.sub(surfaceAt(p));
+  const wet = smoothstep(0.0, 0.15, over).oneMinus();
+  col = col.mul(wet.mul(0.4).oneMinus());
+  rough = mix(rough, float(0.3), wet);
 
   const m = new THREE.MeshStandardNodeMaterial();
   m.colorNode = extentOverlay(col, p).col;

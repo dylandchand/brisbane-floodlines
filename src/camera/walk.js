@@ -57,6 +57,7 @@ function sense() {
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 let swoop = null;
+export const swooping = () => swoop !== null;   // flying down into walk mode or back out of it
 const V = () => new THREE.Vector3();
 
 function bezier(s, k, out) {

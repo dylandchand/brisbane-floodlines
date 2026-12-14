@@ -8,7 +8,8 @@ import { sim } from "../sim/client.js";
 import { W, cellX, cellZ, gridI, gridJ, groundAt } from "../world/layout.js";
 import * as world from "../world/index.js";
 import { walker, stick, enterWalk, exitWalk, teleport, look, updateWalk, updateSwoop } from "../camera/walk.js";
-import { uWalk } from "../water/surface.js";
+import { uWalk, setWaterWalk } from "../water/surface.js";
+import { uMarks } from "../world/extent.js";
 import { app, togglePlay, setPlaying, readouts, setHint, mapHint } from "./panels.js";
 import { stopFlights } from "./arrival.js";
 import { rampCells } from "../world/bridges.js";
@@ -269,14 +270,14 @@ function start(x, z, yaw, fly = true) {
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
   enterWalk(x, z, yaw ?? openYaw(x, z), fly);
-  uWalk.value = 1; world.setRoofFlags(false);
+  uWalk.value = 1; uMarks.value = 0; setWaterWalk(true); world.setRoofFlags(false);
   paintMini(); lastText = ""; drawTime();
   walkSound(true);                                   // the click that brought you here lets the browser play sound
 }
 
 function stop(restoreVex = true) {
   exitWalk(restoreVex);                              // a rebuild cuts straight out
-  uWalk.value = 0; world.setRoofFlags(true);
+  uWalk.value = 0; uMarks.value = 1; setWaterWalk(false); world.setRoofFlags(true);
   document.body.classList.remove("walking");
   $("walkUi").hidden = true;
   if (restoreVex) setVexSlider(wasVex);

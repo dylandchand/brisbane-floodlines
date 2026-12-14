@@ -1,8 +1,9 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera } from "./render/engine.js";
-import { walker } from "./camera/walk.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls } from "./render/engine.js";
+import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus } from "./render/sky.js";
+import { placeMirror, setSiltView } from "./water/surface.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
@@ -93,6 +94,13 @@ function frame(now) {
   // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead.
   if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
   else setShadowFocus(null);
+  if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
+  // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
+  // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the
+  // water, so the band is narrow and the view rarely rests in it.
+  // Walking, and through the swoop down and the climb back out, the camera's height stands in for the distance.
+  { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
+    setSiltView(1 - t * t * (3 - 2 * t), fdt); }
   world.updateKerbView(walker.active && !walker.flying);
   updateTour(fdt);
   updateSettings(fdt);

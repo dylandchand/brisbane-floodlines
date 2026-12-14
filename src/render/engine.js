@@ -11,6 +11,8 @@ export const params = new URLSearchParams(location.search);
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
+export const MIRROR_SKIP = 1;          // a layer the main camera sees and the water's reflection pass doesn't
+camera.layers.enable(MIRROR_SKIP);
 export let renderer, controls, pipeline, quality;
 // orbit: false while walking or flying the tour, so OrbitControls stops steering the camera.
 // tilt: false while walking (no miniature effect at eye level).
