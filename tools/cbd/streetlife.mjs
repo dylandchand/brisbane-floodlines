@@ -19,8 +19,8 @@
 //   names     street name blades at junctions of two named roads: [x, y, road A ux, uy, road B ux, uy, name A,
 //             name B, on a signal pole 0/1], at a corner behind both kerbs.
 //   psigns    Council's parking signs (Parking_Sign_locations, CC BY 4.0): [x, y, along the kerb tx, ty, ...plates],
-//             plates by colour (0 red: no stopping, no parking, clearways and zones; 1 green: time-limited
-//             parking; 2 blue: accessible), top first, at most three; signs within 0.8 m share a pole. Moved to
+//             plates top first, at most three, each a design × 4 + an arrow (0 none, 1 left, 2 right, 3 both
+//             ways); pdesigns lists the designs (see `design`); signs within 0.8 m share a pole. Moved to
 //             0.5 m behind the drawn kerb where Council's point is on the road or far behind it.
 //   bollards  [x, y, ...] from OSM barrier=bollard nodes, and every 1.5 m along barrier=bollard ways.
 import fs from "fs";
@@ -187,13 +187,53 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
   }
 
   // ---- Council's parking signs ----
-  const psigns = [];
-  const COLOUR = c => /accessible/i.test(c) ? 2 : /meter|parallel|pay by app|angle|motorcycle|^p\b|\dp\b|1\/[24]p/i.test(c) ? 1 : 0;
+  const psigns = [], pdesigns = [], designKey = new Map();
+  // Each plate's design from Council's restriction type: [colour (0 red, 1 green, 2 blue), symbol (0 none,
+  // 1 no stopping, 2 no parking, 3 wheelchair), big text, lines of small text, hours (1: "Specified Times", which
+  // the data doesn't give, so the plate shows an hours line it can't spell out)].
+  const design = (type) => {
+    const T = type.trim(), up = T.toUpperCase();
+    const times = /specified times/i.test(T) ? 1 : 0;
+    const except = (/police/i.test(T) && "POLICE VEHICLES") || (/authorised/i.test(T) && "AUTHORISED VEHICLES") || (/bcc vehicle/i.test(T) && "COUNCIL VEHICLES") || (/ambulance/i.test(T) && "AMBULANCES") || null;
+    let d;
+    if (/^no stopping vehicle no/i.test(T)) d = [0, 1, "", ["NO STOPPING", "RESERVED", "VEHICLE ONLY"], 0];
+    else if (/^no stopping/i.test(T)) d = [0, 1, "", except ? ["NO STOPPING", except, "EXCEPTED"] : ["NO STOPPING"], times];
+    else if (/^no parking/i.test(T)) d = [0, 2, "", ["NO PARKING"], times];
+    else if (/^mail zone/i.test(T)) d = [0, 0, "", ["MAIL ZONE"], 0];
+    else if (/^end c$/i.test(T)) d = [0, 0, "", ["END", "CLEARWAY"], 0];
+    else if (/tow away/i.test(T)) d = [0, 0, "", ["TOW AWAY", "AREA"], 0];
+    else if (/^clearway/i.test(T)) d = [0, 0, "", /all times/i.test(T) ? ["CLEARWAY", "ALL TIMES"] : ["CLEARWAY"], /all times/i.test(T) ? 0 : 1];
+    else if (/^bus zone/i.test(T)) d = [0, 0, "", ["BUS", "ZONE"], 0];
+    else if (/^taxi zone/i.test(T)) d = [0, 0, "", ["TAXI", "ZONE"], 0];
+    else if (/^works zone/i.test(T)) d = [0, 0, "", ["WORKS ZONE", "CONSTRUCTION", "VEHICLES"], 0];
+    else if (/^loading zone/i.test(T)) {
+      const l = ["LOADING", "ZONE"];
+      if (/passenger/i.test(T)) l.push("PASSENGERS 2 MIN");
+      if (/commercial/i.test(T)) l.push("COMMERCIAL 20 MIN");
+      d = [0, 0, "", l, 0];
+    } else if (/^accessible/i.test(T)) d = [2, 3, "", [], 0];
+    else if (/^motorcycle/i.test(T)) d = [1, 0, "P", ["MOTOR BIKES", "ONLY"], 0];
+    else if (/^(\d+P|1\/[24]P)\s+(meter|pay by app|parallel|angle)/i.test(T)) {
+      const [, big, kind] = T.match(/^(\d+P|1\/[24]P)\s+(meter|pay by app|parallel|angle)/i);
+      d = [1, 0, big.toUpperCase(), /meter/i.test(kind) ? ["METER"] : /app/i.test(kind) ? ["PAY BY APP"] : /angle/i.test(kind) ? ["ANGLE", "PARKING"] : [], 0];
+    } else if (/^P (\d+) Minute/i.test(T)) d = [1, 0, "P", [`${T.match(/^P (\d+)/i)[1]} MIN`], 0];
+    else if (/^P \(no limit\)/i.test(T)) d = [1, 0, "P", [], 0];
+    else if (/traffic area|traffic parking control/i.test(T)) {
+      const words = up.replace(/.*\((.*)\).*/, "$1").replace(/ PARKING CONTROL/, "").split(/\s+/), l = [];
+      for (const w of words) { if (l.length && (l[l.length - 1] + " " + w).length <= 12) l[l.length - 1] += " " + w; else l.push(w); }
+      d = [1, 0, "", l.slice(0, 4), 0];
+    } else d = [0, 0, "", [up.slice(0, 14)], 0];
+    const key = JSON.stringify(d);
+    if (!designKey.has(key)) { designKey.set(key, pdesigns.length); pdesigns.push(d); }
+    return designKey.get(key);
+  };
+  // Arrows as the reader sees them: 0 none, 1 left, 2 right, 3 both ways.
+  const ARROW = { Left: 1, Right: 2, "Bi-Directional": 3 };
   if (fs.existsSync(signsPath)) {
     const F = JSON.parse(fs.readFileSync(signsPath)).features.filter(f => f.properties.ASSETLIFECYCLE === "In Service" && !f.properties.SIGNTEMPORARY);
     const pts = F.map(f => {
-      const [e, n] = f.geometry.coordinates;
-      return { x: e - AREA.E0, y: AREA.N0 + AREA.H - n, c: COLOUR(`${f.properties.PARKINGRESTRICTIONTYPE} ${f.properties.SIGNCATEGORY}`), cat: f.properties.SIGNCATEGORY };
+      const [e, n] = f.geometry.coordinates, d = design(f.properties.PARKINGRESTRICTIONTYPE || "");
+      return { x: e - AREA.E0, y: AREA.N0 + AREA.H - n, d, c: pdesigns[d][0], code: d * 4 + (ARROW[(f.properties.SIGNDIRECTION || "").trim()] || 0) };
     }).filter(p => inTile(p.x, p.y));
     // Signs within 0.8 m are one pole; restrictive plates go on top.
     const done = new Uint8Array(pts.length), B2 = new Map(), bk = (x, y) => `${Math.floor(x)},${Math.floor(y)}`;
@@ -213,8 +253,8 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
       }
       if (builtAt(x, y)) { dropped++; continue; }
       const u = toRoad(x, y) || toRoad(Math.round(x), Math.round(y) + 1); if (!u) { dropped++; continue; }
-      const plates = [...new Set(grp.map(p => p.c))].sort((a, b) => a - b).slice(0, 3);
-      while (plates.length < Math.min(3, grp.length)) plates.push(plates[plates.length - 1]);
+      // One plate per design and arrow, restrictive (red) on top, at most three.
+      const plates = [...new Map(grp.map(p => [p.code, p])).values()].sort((a, b) => a.c - b.c || a.code - b.code).slice(0, 3).map(p => p.code);
       psigns.push([r1(x), r1(y), r2(-u[1]), r2(u[0]), ...plates]);
     }
     psigns.stats = { signs: pts.length, moved, dropped };
@@ -239,5 +279,6 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
   if (psigns.why && process.env.WHY) { const h = {}; for (const d of psigns.why) { const k = d !== d ? "nan" : d < -4 ? "<-4" : d < 0 ? "road" : d < 6 ? "0-6" : ">6"; h[k] = (h[k] || 0) + 1; } console.log(h); }
   if (psigns.stats) console.log(`parking signs: ${psigns.stats.signs} signs on ${psigns.length} poles (${psigns.stats.moved} moved to the footpath, ${psigns.stats.dropped} dropped)`);
   console.log(`bollards: ${bollards.length / 2} (${nWay} along ways)`);
-  return { signals, slines, names, psigns, bollards };
+  if (pdesigns.length) console.log(`parking plates: ${pdesigns.length} designs`);
+  return { signals, slines, names, psigns, pdesigns, bollards };
 }

@@ -216,7 +216,7 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Kerb markings (no-stopping lines, zones, parallel parking bays; drawing only): Brisbane City Council, Parking, Line locations, CC BY 4.0.
 - Heritage facades (drawing only): Brisbane City Council, City Plan 2014 heritage, commercial character and pre-1911 building overlays, CC BY 4.0; building years from Wikidata, CC0.
 - Footpath detail (drawing only): awnings from the State's Brisbane 2019 LiDAR (CC BY 4.0); bus stops, kerb ramps, benches, bins, bollards, traffic signals and street names from OpenStreetMap (ODbL).
-- Parking signs (drawing only): Brisbane City Council, Parking, Sign locations, CC BY 4.0.
+- Parking signs (drawing only): Brisbane City Council, Parking, Sign locations, CC BY 4.0. The plates' wording comes from each sign's restriction type and the arrow from its direction; the hours on "specified times" plates aren't in the data, so a grey line stands for them.
 - Gauge records: Feb 2022 and Jan 2011, gauge 143838A Brisbane River at Brisbane City, through the Bureau of Meteorology's Water Data Online; © Queensland Bulk Water Supply Authority (Seqwater), CC BY 3.0 AU. Jan 1974, Port Office tide gauge 046006B; Maritime Safety Queensland, CC BY 4.0. Benchmark PSM 10210 from the State's survey control register; © State of Queensland, CC BY 4.0.
 - River slope and bridge distances: Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015).
 
