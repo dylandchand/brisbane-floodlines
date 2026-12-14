@@ -602,6 +602,11 @@ export function moveTraffic(dt, t) {
 }
 
 export const trafficCount = () => movers.length;
+// Is a moving car within r metres of (x, z)? people.js looks before stepping onto a zebra.
+export function carNear(x, z, r) {
+  for (const c of movers) if (!c.move.off && c.move.v > 0.5 && (c.x - x) ** 2 + (c.z - z) ** 2 < r * r) return true;
+  return false;
+}
 // For checks from the console: cars on the road, share wanted, closed stretches.
 export const trafficState = () => ({ on: movers.filter(c => !c.move.off).length, of: movers.length, share,
   closed: R ? R.ways.reduce((a, w) => a + w.sec.filter(x => x.closed).length, 0) : 0, clock });

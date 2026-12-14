@@ -1,0 +1,558 @@
+// People on the CBD's footpaths (illustrative). Near the viewer only (walking, or the map camera within 450 m of
+// what it looks at), up to a cap, one instanced mesh of simple low-poly figures posed in the vertex shader.
+//
+// Where they walk: the footpath field of the street layout (streets.webp G: distance inside the footpath, which
+// runs from the kerb to the building line, and covers malls, plazas and park paths). Within 9 m of a kerb a
+// walker follows it at a preferred distance (each their own, 0.9–3.1 m back, closer where the footpath is
+// narrow), so footpaths fill in two loose streams and corners are walked round; farther from a kerb (the mall,
+// South Bank, park paths) they wander, turning off the footpath's edge.
+// Crossing: walking past the end of a mapped crossing (features.json), about half cross. At signals they wait at
+// the kerb for the walking man (the same cycle the lanterns show, streetlife.js `walkState`), at zebras until no
+// moving car is within 20 m, then walk straight over.
+// Standing still: some wait at bus stops (standing, or on the shelter's bench) and sit on benches (footpath.json).
+// How many: per m² of footpath round the viewer, by the hour of the flood's own clock (a made-up weekday curve
+// with a lunchtime peak, lower at weekends) and fewer as the river rises (a fifth of normal from 3.4 m at the
+// City gauge). People leave and arrive out of sight, except on a jump (first in view, a scrub, a flight).
+// Water: nobody walks into water over 10 cm (above the footpath's 15 cm kerb). Seeing it ahead, a walker turns
+// back, and about a third stop at the edge for a while to look. Nobody crosses a flooded road.
+// Decorative: the model never sees them.
+import * as THREE from "three/webgpu";
+import { attribute, vec3, sin, cos, max, abs, mix, step, clamp, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
+import { S, KIND } from "../sim/solver.js";
+import { camera, controls, quality } from "../render/engine.js";
+import { cellAt } from "./layout.js";
+import { standAt } from "./kerb.js";
+import { city } from "./city.js";
+import { walkState } from "./streetlife.js";
+import { carNear } from "./traffic.js";
+
+const WET = 0.10;                            // m of water over the footpath nobody walks into
+const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m figure
+const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
+const DRAW = 320;                            // m from the camera: people farther off aren't drawn
+const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
+const BK = 25;                               // m: spawn buckets
+const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4;
+// Share of the day's busiest footfall by hour (Brisbane time): a made-up CBD weekday, busiest at lunch.
+const HOURS = [0.06, 0.04, 0.03, 0.02, 0.02, 0.04, 0.12, 0.45, 0.85, 0.55, 0.5, 0.65, 1, 0.95, 0.6, 0.55, 0.7, 0.9, 0.6, 0.4, 0.35, 0.3, 0.2, 0.1];
+
+let mesh = null, data = null, F = null, CL = null, clFor = null, Wd = 0, Hd = 0, NBx = 0, NBz = 0, off = null, idx = null, MAXB = 1;
+let xb = null, spots = [], people = [], pool = [], MAXW = 0;
+let frame = 0, clock = null, lastClock = null, wasOn = false, focus = null, area = null, share = 0, wetClock = 0;
+const stats = { walkers: 0, want: 0, drawn: 0, ms: 0 };
+const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), sph = new THREE.Sphere();
+
+// The flood's clock (ms), or null without one.
+export const setPeopleClock = ms => { clock = ms; };
+
+// ---------- the fields (1 m texels, bilinear) ----------
+function samp(a, x, z, out = 0) {
+  const u = x + Wd / 2 - 0.5, v = z + Hd / 2 - 0.5, i = Math.floor(u), j = Math.floor(v);
+  if (i < 0 || j < 0 || i >= Wd - 1 || j >= Hd - 1) return out;
+  const fx = u - i, fy = v - j, p = j * Wd + i;
+  const a0 = a[p] + (a[p + 1] - a[p]) * fx, a1 = a[p + Wd] + (a[p + Wd + 1] - a[p + Wd]) * fx;
+  return a0 + (a1 - a0) * fy;
+}
+const K = (x, z) => samp(F.r, x, z) / 255 * 16 - 4;      // behind the kerb line (negative on the road)
+// How far inside the footpath (negative off it; streets.webp G is the signed distance to its edge, negative
+// inside). The footpath never covers the carriageway, so people cross a road only by the crossing rules below.
+// It does run on under buildings (they hide it), so it is cut back to 0.35 m clear of their walls.
+const B = (x, z) => samp(CL, x, z) / 10;                   // clear of buildings (m, to 25)
+const G = (x, z) => Math.min(4 - samp(F.g, x, z, 255) / 255 * 8, B(x, z) - 0.35);
+// Water over the drawn surface: the footpath stands 15 cm over the model's ground near a kerb.
+function wetAt(x, z) {
+  const c = cellAt(x, z);
+  return c < 0 || !S.h ? 0 : S.h[c] - (K(x, z) > 0 ? 0.15 : 0);
+}
+
+// ---------- the figure: one mesh, every part tagged (colour slot, leg side, shin, arm side) ----------
+// Slots: 0 top, 1 trousers, 2 skin, 3 hair, 4 shoes, 5 shins (trousers, or skin in shorts). Faces +z.
+function figure(low) {
+  const parts = [];
+  const add = (g, slot, leg = 0, shin = 0, arm = 0) => {
+    g = g.index ? g.toNonIndexed() : g;
+    g.deleteAttribute("uv");
+    const n = g.attributes.position.count, rig = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) rig.set([slot, leg, shin, arm], k * 4);
+    g.setAttribute("rig", new THREE.BufferAttribute(rig, 4));
+    parts.push(g);
+  };
+  const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  for (const s of [1, -1]) {
+    const x = 0.095 * s;
+    add(box(0.1, 0.07, 0.25, x, 0.035, 0.04), 4, s, 1);              // shoe
+    add(box(0.11, 0.44, 0.12, x, 0.29, 0), 5, s, 1);                  // shin
+    add(box(0.135, 0.45, 0.15, x, 0.715, 0), 1, s);                   // thigh
+    add(box(0.085, 0.3, 0.1, 0.235 * s, 1.3, 0), 0, 0, 0, s);         // upper arm (sleeve)
+    add(box(0.075, 0.34, 0.085, 0.235 * s, 0.98, 0), 2, 0, 0, s);     // forearm and hand
+  }
+  add(box(0.33, 0.17, 0.19, 0, 0.955, 0), 1);                         // hips
+  add(new THREE.CylinderGeometry(0.2, 0.165, 0.48, low ? 6 : 8).scale(1, 1, 0.6).translate(0, 1.27, 0), 0);   // torso
+  add(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 6, 1, true).translate(0, 1.54, 0), 2);                       // neck
+  add(new THREE.IcosahedronGeometry(0.105, low ? 0 : 1).scale(1, 1.18, 1.05).translate(0, 1.67, 0.005), 2);     // head
+  add(new THREE.IcosahedronGeometry(0.112, low ? 0 : 1).scale(1.02, 0.9, 1.05).translate(0, 1.71, -0.02), 3);   // hair
+  const g = new THREE.BufferGeometry(), keys = ["position", "normal", "rig"];
+  for (const k of keys) {
+    const size = parts[0].attributes[k].itemSize, all = new Float32Array(parts.reduce((a, p) => a + p.attributes[k].count * size, 0));
+    let o = 0; for (const p of parts) { all.set(p.attributes[k].array, o); o += p.attributes[k].array.length; }
+    g.setAttribute(k, new THREE.BufferAttribute(all, size));
+  }
+  return g;
+}
+
+// Per instance, 16 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
+// trouser colour and shorts, skin colour and hair tone.
+function material(buf) {
+  const pose = instancedDynamicBufferAttribute(buf, "vec4", 16, 0), top = instancedDynamicBufferAttribute(buf, "vec4", 16, 4);
+  const bot = instancedDynamicBufferAttribute(buf, "vec4", 16, 8), skin = instancedDynamicBufferAttribute(buf, "vec4", 16, 12);
+  const rig = attribute("rig", "vec4"), raw = attribute("position", "vec3");
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
+  // The pose: legs swing from the hip (knees bending as each leg comes forward), arms swing against them; sitting
+  // folds the thighs forward and the shins down, and drops the body onto the seat. Worked on the figure's own
+  // shape, then added to the instanced position turned and scaled as the instance is.
+  mat.positionNode = Fn(() => {
+    const ph = pose.x, amp = pose.y, sit = pose.z, hd = pose.w, leg = rig.y, shin = rig.z, arm = rig.w;
+    const sw = sin(ph).mul(amp).mul(0.42);
+    const hipA = leg.mul(sw).add(abs(leg).mul(sit).mul(-1.5));
+    const kneeA = shin.mul(max(leg.mul(cos(ph)).negate(), 0).mul(amp).mul(0.85).add(sit.mul(1.5)));
+    const armA = arm.mul(sw).mul(-0.75).add(abs(arm).mul(sit).mul(-0.5));
+    const rot = (q, y0, a) => { const dy = q.y.sub(y0), c = cos(a), s = sin(a); return vec3(q.x, dy.mul(c).sub(q.z.mul(s)).add(y0), dy.mul(s).add(q.z.mul(c))); };
+    let q = rot(raw, KNEE, kneeA);
+    q = rot(q, HIP, hipA);
+    q = rot(q, SHOULDER, armA);
+    q = vec3(q.x, q.y.sub(sit.mul(HIP - SEAT)), q.z);
+    const d = q.sub(raw).mul(top.w), c = cos(hd), s = sin(hd);
+    return positionLocal.add(vec3(d.x.mul(c).add(d.z.mul(s)), d.y, d.z.mul(c).sub(d.x.mul(s))));
+  })();
+  const slot = rig.x;
+  const hair = mix(mix(vec3(0.012, 0.009, 0.007), vec3(0.09, 0.05, 0.022), clamp(skin.w.mul(2), 0, 1)), vec3(0.42, 0.3, 0.14), clamp(skin.w.mul(2).sub(1), 0, 1));
+  let col = top.xyz;
+  col = mix(col, bot.xyz, step(0.5, slot));
+  col = mix(col, skin.xyz, step(1.5, slot));
+  col = mix(col, mix(hair, vec3(0.45, 0.44, 0.42), step(0.97, skin.w)), step(2.5, slot));   // the last few grey
+  col = mix(col, vec3(0.025, 0.022, 0.02), step(3.5, slot));
+  col = mix(col, mix(bot.xyz, skin.xyz, bot.w), step(4.5, slot));
+  mat.colorNode = col;
+  return mat;
+}
+
+// ---------- looks ----------
+const lin = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
+const TOPS = ["#f2f2ee", "#fbfbf8", "#1c1d22", "#2b3a55", "#8fa7c4", "#c9d6e3", "#5d6b75", "#b23a3a", "#3f6e4e", "#d9c27a", "#e8a0a8", "#7a4f8a", "#d96f32", "#2f8a9c", "#9b9b95", "#c5b59a", "#20242b", "#e6e1d3"].map(lin);
+const SHIRT = ["#f2f2ee", "#dfe8f2", "#c4d4e8", "#fbfbf8"].map(lin);
+const BOTS = ["#1b1c20", "#2a3242", "#34496a", "#4f5f7d", "#6b6b66", "#a8957a", "#2e2a26", "#d8d2c4", "#3d3f44"].map(lin);
+const SKIN = ["#f1c7a5", "#e8b896", "#d6a07a", "#c68a62", "#a26a45", "#7a4a2e", "#5a3520", "#f5d5bd"].map(lin);
+const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
+// 12 floats: top rgb, height scale, trousers rgb, shorts, skin rgb, hair tone.
+function look(r) {
+  const kid = r() < 0.06, office = !kid && r() < 0.28;
+  const s = kid ? 0.6 + r() * 0.17 : 0.88 + r() * 0.2;
+  const top = office ? (r() < 0.25 ? lin("#22262e") : pick(r, SHIRT)) : pick(r, TOPS);
+  const bot = office ? pick(r, [BOTS[0], BOTS[1], BOTS[8], BOTS[4]]) : pick(r, BOTS);
+  const shorts = !office && r() < (kid ? 0.7 : 0.33) ? 1 : 0;
+  return Float32Array.of(...top, s, ...bot, shorts, ...pick(r, SKIN), kid ? r() * 0.9 : r());
+}
+
+// ---------- building ----------
+export function buildPeople(scene) {
+  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }
+  people = []; pool = []; spots = []; wasOn = false; focus = null; area = null; F = null;
+  const d = city.data;
+  if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
+  F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
+  if (clFor !== d.buildings) { CL = clearance(d.buildings); clFor = d.buildings; }
+  const low = quality === "low";
+  MAXW = low ? 180 : 700;
+  // Where people can be put: footpath texels every 2 m, at least half a metre in, off the rails and the river.
+  NBx = Math.ceil(Wd / BK); NBz = Math.ceil(Hd / BK);
+  const cnt = new Int32Array(NBx * NBz + 1), okAt = new Uint8Array(Math.ceil(Wd / 2) * Math.ceil(Hd / 2)), g0 = (4 - 0.5) / 8 * 255;
+  let n = 0;
+  for (let j = 0, m = 0; j < Hd; j += 2) for (let i = 0; i < Wd; i += 2, m++) {
+    const p = j * Wd + i;
+    if (F.g[p] > g0 || CL[p] < 9 || F.b[p] <= 20) continue;
+    const c = cellAt(i + 0.5 - Wd / 2, j + 0.5 - Hd / 2);
+    if (c < 0 || S.kind[c] === KIND.CHANNEL) continue;
+    okAt[m] = 1; cnt[Math.floor(j / BK) * NBx + Math.floor(i / BK)]++; n++;
+  }
+  off = new Int32Array(NBx * NBz + 1); idx = new Int32Array(n);
+  for (let b = 0; b < NBx * NBz; b++) off[b + 1] = off[b] + cnt[b];
+  MAXB = Math.max(1, ...cnt);
+  const fill = off.slice();
+  for (let j = 0, m = 0; j < Hd; j += 2) for (let i = 0; i < Wd; i += 2, m++) if (okAt[m]) idx[fill[Math.floor(j / BK) * NBx + Math.floor(i / BK)]++] = j * Wd + i;
+
+  // Crossings: a waiting spot 0.7 m behind each kerb, the walking man's cycle where a pedestrian lantern stands
+  // within 6 m of either end.
+  const lanterns = [];
+  for (const s of d.footpath?.signals || []) for (let k = 5; k < s.length; k += 5) if (s[k] === 3) lanterns.push([s[0] - Wd / 2, s[1] - Hd / 2, s[k + 3], s[k + 4]]);
+  xb = new Map();
+  (d.features?.crossings || []).forEach(([lx, ly, dx, dy, k, kind], id) => {
+    const L = Math.hypot(dx, dy) || 1, tx = dx / L, tz = dy / L, c = { id, x: lx - Wd / 2, z: ly - Hd / 2, tx, tz, nx: -tz, nz: tx, r: [0, 0], g: -1, ph: 0 };
+    for (const s of [0, 1]) {
+      const sg = s ? 1 : -1;
+      let r = k / 2 + 0.7;
+      while (r < k / 2 + 3 && G(c.x + c.nx * sg * r, c.z + c.nz * sg * r) < 0.2) r += 0.25;    // onto the footpath
+      c.r[s] = r;
+    }
+    if (kind === 2) {
+      let best = 36;
+      for (const [x, z, g, ph] of lanterns) for (const s of [0, 1]) {
+        const sg = s ? 1 : -1, e = (x - c.x - c.nx * sg * c.r[s]) ** 2 + (z - c.z - c.nz * sg * c.r[s]) ** 2;
+        if (e < best) { best = e; c.g = g; c.ph = ph; }
+      }
+    }
+    for (const s of [0, 1]) {
+      const sg = s ? 1 : -1, ex = c.x + c.nx * sg * c.r[s], ez = c.z + c.nz * sg * c.r[s];
+      if (G(ex, ez) < 0.2) continue;                                  // this end isn't on a footpath: not from here
+      const key = Math.floor(ex / 20) * 4096 + Math.floor(ez / 20);
+      (xb.get(key) || xb.set(key, []).get(key)).push([c, s, ex, ez]);
+    }
+  });
+
+  // Standing and sitting spots: bus stops (the shelter's bench, and a few standing by the pole) and benches.
+  const r = mulberry(7);
+  const spot = (x, z, h, sit, w) => spots.push({ x, z, h, sit, w, roll: r(), look: look(r), y: standAt(x, z), dry: true, phase: 0, amp: 0 });
+  for (const [lx, ly, ux, uy, shelter] of d.footpath?.stops || []) {
+    const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(ux, uy), cs = Math.cos(h), sn = Math.sin(h);
+    const at = (a, c) => [x + a * cs + c * sn, z - a * sn + c * cs];
+    if (shelter) for (const [a, w] of [[-0.2, 0.55], [0.55, 0.3], [1.15, 0.25]]) spot(...at(a, -0.66), h, 1, w);
+    for (const [a, c, w] of [[2.6, 0.3, 0.45], [-2.7, 0.6, 0.35], [3.4, 0.8, 0.25], [-1.2, 1.0, 0.25]]) spot(...at(a, c), h + (r() - 0.5) * 1.4, 0, w);
+  }
+  for (const [lx, ly, ux, uy, kind] of d.footpath?.furniture || []) {
+    if (kind !== 1) continue;
+    const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(-uy, ux), cs = Math.cos(h), sn = Math.sin(h);
+    for (const [a, w] of [[-0.45, 0.3], [0.45, 0.16]]) spot(x + a * cs + 0.1 * sn, z - a * sn + 0.1 * cs, h + Math.PI, 1, w);
+  }
+
+  const cap = MAXW + 400;
+  data = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16);
+  data.setUsage(THREE.DynamicDrawUsage);
+  mesh = new THREE.InstancedMesh(figure(low), material(data), cap);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.count = 0; mesh.frustumCulled = false;
+  mesh.castShadow = !low; mesh.receiveShadow = true;
+  mesh.visible = false;
+  scene.add(mesh);
+}
+// Distance clear of the buildings (decimetres, to 25 m) on the 1 m texels: outlines filled, then a two-pass
+// chamfer (10 straight, 14 diagonal). About a tenth of a second; once per city.
+function clearance(bs) {
+  const D = new Uint8Array(Wd * Hd).fill(250), xs = [];
+  for (const b of bs || []) {
+    if (b.open) continue;
+    let y0 = Infinity, y1 = -Infinity;
+    for (const r of b.rings) for (let k = 1; k < r.length; k += 2) { y0 = Math.min(y0, r[k]); y1 = Math.max(y1, r[k]); }
+    for (let j = Math.max(0, Math.floor(y0)); j <= Math.min(Hd - 1, Math.ceil(y1)); j++) {
+      const y = j + 0.5; xs.length = 0;
+      for (const r of b.rings) for (let k = 0, n = r.length / 2; k < n; k++) {
+        const ax = r[2 * k], ay = r[2 * k + 1], c = (k + 1) % n, bx = r[2 * c], by = r[2 * c + 1];
+        if ((ay > y) !== (by > y)) xs.push(ax + (bx - ax) * (y - ay) / (by - ay));
+      }
+      xs.sort((a, c) => a - c);
+      for (let k = 0; k + 1 < xs.length; k += 2)
+        for (let i = Math.max(0, Math.ceil(xs[k] - 0.5)); i <= Math.min(Wd - 1, Math.floor(xs[k + 1] - 0.5)); i++) D[j * Wd + i] = 0;
+    }
+  }
+  for (let j = 0; j < Hd; j++) for (let i = 0; i < Wd; i++) {
+    const p = j * Wd + i; let m = D[p];
+    if (!m) continue;
+    if (i > 0) m = Math.min(m, D[p - 1] + 10);
+    if (j > 0) { m = Math.min(m, D[p - Wd] + 10); if (i > 0) m = Math.min(m, D[p - Wd - 1] + 14); if (i < Wd - 1) m = Math.min(m, D[p - Wd + 1] + 14); }
+    D[p] = m;
+  }
+  for (let j = Hd - 1; j >= 0; j--) for (let i = Wd - 1; i >= 0; i--) {
+    const p = j * Wd + i; let m = D[p];
+    if (!m) continue;
+    if (i < Wd - 1) m = Math.min(m, D[p + 1] + 10);
+    if (j < Hd - 1) { m = Math.min(m, D[p + Wd] + 10); if (i < Wd - 1) m = Math.min(m, D[p + Wd + 1] + 14); if (i > 0) m = Math.min(m, D[p + Wd - 1] + 14); }
+    D[p] = m;
+  }
+  return D;
+}
+function mulberry(a) {
+  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+// ---------- how many ----------
+function targetShare() {
+  let f = 0.7;
+  if (clock != null) {
+    const d = new Date(clock + 10 * 3600e3), hr = d.getUTCHours() + d.getUTCMinutes() / 60, i = Math.floor(hr) % 24, u = hr - Math.floor(hr);
+    f = HOURS[i] * (1 - u) + HOURS[(i + 1) % 24] * u;
+    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) f *= 0.6;
+  }
+  const x = Math.max(0, Math.min(1, ((S.stage ?? 0) - 1.8) / 1.6));
+  return Math.max(0.02, Math.min(1, f * (1 - 0.8 * x * x * (3 - 2 * x))));
+}
+// Footpath area (m²) round the focus, from the spawn buckets.
+function footArea(fx, fz, R) {
+  let a = 0;
+  const i0 = Math.max(0, Math.floor((fx - R + Wd / 2) / BK)), i1 = Math.min(NBx - 1, Math.floor((fx + R + Wd / 2) / BK));
+  const j0 = Math.max(0, Math.floor((fz - R + Hd / 2) / BK)), j1 = Math.min(NBz - 1, Math.floor((fz + R + Hd / 2) / BK));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const cx = (i + 0.5) * BK - Wd / 2, cz = (j + 0.5) * BK - Hd / 2;
+    if ((cx - fx) ** 2 + (cz - fz) ** 2 < R * R) a += (off[j * NBx + i + 1] - off[j * NBx + i]) * 4;
+  }
+  return a;
+}
+// In view: within 160 m of the camera and in its frustum.
+function seen(x, z) {
+  if ((x - camera.position.x) ** 2 + (z - camera.position.z) ** 2 > 160 * 160) return false;
+  sph.center.set(x, standAt(x, z) + 0.9, z); sph.radius = 1.2;
+  return frustum.intersectsSphere(sph);
+}
+
+// A walker put on the footpath round the focus (out of sight unless `anywhere`).
+function spawn(p, anywhere) {
+  const { x: fx, z: fz, r: R } = focus;
+  for (let tries = 0; tries < 40; tries++) {
+    const a = Math.random() * Math.PI * 2, rr = R * Math.sqrt(Math.random()), x = fx + Math.cos(a) * rr, z = fz + Math.sin(a) * rr;
+    const bi = Math.floor((x + Wd / 2) / BK), bj = Math.floor((z + Hd / 2) / BK);
+    if (bi < 0 || bj < 0 || bi >= NBx || bj >= NBz) continue;
+    const b = bj * NBx + bi, n = off[b + 1] - off[b];
+    if (!n || Math.random() * MAXB > n) continue;                     // as many as the footpath there holds
+    const t = idx[off[b] + Math.floor(Math.random() * n)];
+    const px = t % Wd + 0.5 - Wd / 2 + (Math.random() - 0.5) * 1.6, pz = Math.floor(t / Wd) + 0.5 - Hd / 2 + (Math.random() - 0.5) * 1.6;
+    if ((px - fx) ** 2 + (pz - fz) ** 2 > R * R || G(px, pz) < 0.4 || wetAt(px, pz) > WET * 0.5) continue;
+    if (!anywhere && seen(px, pz)) continue;
+    p.x = px; p.z = pz; p.y = standAt(px, pz); p.yx = px; p.yz = pz;
+    p.v = 1.1 + Math.random() * 0.45; p.pref = 0.9 + Math.random() * 2.2; p.wob = 0;
+    p.h = Math.random() * Math.PI * 2; p.mode = WALK; p.timer = 0; p.next = Math.random() * 0.4;
+    p.phase = Math.random() * 6.3; p.amp = 1; p.flee = 0; p.sit = 0; p.lastX = -1; p.wetFor = 0; p.looked = false; p.gone = false;
+    p.look = look(Math.random);
+    const d = K(px, pz);                                              // along the kerb, either way
+    if (d < 9) { const gx = K(px + 0.6, pz) - K(px - 0.6, pz), gz = K(px, pz + 0.6) - K(px, pz - 0.6); p.h = Math.atan2(-gz, gx) + (Math.random() < 0.5 ? Math.PI : 0); }
+    return true;
+  }
+  return false;
+}
+
+// ---------- moving ----------
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+function turnTo(p, ang, rate, dt) { const d = wrap(ang - p.h); p.h += Math.max(-rate * dt, Math.min(rate * dt, d)); }
+function stepTo(p, x, z, v, dt) {
+  const dx = x - p.x, dz = z - p.z, L = Math.hypot(dx, dz);
+  if (L < 0.05) return true;
+  turnTo(p, Math.atan2(dx, dz), 4, dt);
+  const s = Math.min(L, v * dt * Math.max(0.3, Math.cos(wrap(Math.atan2(dx, dz) - p.h))));
+  p.x += dx / L * s; p.z += dz / L * s;
+  return L < 0.3;
+}
+// Along the footpath: follow the kerb at the walker's own distance, or wander, never off the footpath.
+function walk(p, dt) {
+  const x = p.x, z = p.z, hx = Math.sin(p.h), hz = Math.cos(p.h), d = K(x, z);
+  let ang;
+  if (p.flee > 0) { p.flee -= dt; ang = p.h; }                          // out of the water first
+  else if (d > -1 && d < 9) {
+    let gx = K(x + 0.6, z) - K(x - 0.6, z), gz = K(x, z + 0.6) - K(x, z - 0.6);
+    const gl = Math.hypot(gx, gz);
+    if (gl > 1e-3) {
+      gx /= gl; gz /= gl;
+      let tx = -gz, tz = gx;
+      if (tx * hx + tz * hz < 0) { tx = -tx; tz = -tz; }
+      let want = Math.min(p.pref, d + B(x, z) - 0.8);              // a narrow footpath: between kerb and wall
+      want = Math.max(0.6, want);
+      const e = Math.max(-0.7, Math.min(0.7, (want - d) * 0.6));
+      ang = Math.atan2(tx + gx * e, tz + gz * e);
+    } else ang = p.h;
+  } else {
+    p.wob = Math.max(-0.25, Math.min(0.25, p.wob + (Math.random() - 0.5) * dt * 1.2));
+    ang = p.h + p.wob;
+  }
+  // Keep off the footpath's edge: turn toward the side with more footpath until 1.3 m ahead is on it.
+  const ok = a => G(x + Math.sin(a) * 1.3, z + Math.cos(a) * 1.3);
+  if (G(x, z) < 0.1) {                                                // off it (a crossing's end, a narrow spot): back on
+    const gx = G(x + 0.6, z) - G(x - 0.6, z), gz = G(x, z + 0.6) - G(x, z - 0.6);
+    if (gx || gz) ang = Math.atan2(gx, gz);
+  } else if (ok(ang) < 0.3) {
+    let best = null;
+    for (const da of [0.35, 0.7, 1.1, 1.6, 2.2, 2.8]) {
+      const a = ok(ang + da), b = ok(ang - da);
+      if (Math.max(a, b) >= 0.3) { best = ang + (a >= b ? da : -da); break; }
+    }
+    ang = best ?? ang + Math.PI;
+  }
+  turnTo(p, ang, 2.6, dt);
+  const nx = x + Math.sin(p.h) * p.v * dt, nz = z + Math.cos(p.h) * p.v * dt;
+  if (G(nx, nz) < 0.05 && G(x, z) >= 0.05) p.h += Math.PI * 0.5 * (Math.random() < 0.5 ? 1 : -1);   // blocked
+  else { p.x = nx; p.z = nz; }
+}
+
+// A few times a second: water, and crossings passed.
+function check(p) {
+  const ax = p.x + Math.sin(p.h) * 2.5, az = p.z + Math.cos(p.h) * 2.5;
+  if (wetAt(p.x, p.z) > WET) {                                        // the water came to them: walk away
+    p.mode = WALK;
+    let best = Infinity;                                              // toward the shallowest water 4 m off
+    for (let k = 0; k < 12; k++) {
+      const a = k * Math.PI / 6, w = wetAt(p.x + Math.sin(a) * 4, p.z + Math.cos(a) * 4) - (G(p.x + Math.sin(a) * 4, p.z + Math.cos(a) * 4) > 0 ? 0.05 : 0);
+      if (w < best) { best = w; p.h = a; }
+    }
+    p.flee = 3;
+    p.wetFor += 0.35; if (p.wetFor > 8) p.gone = true;
+    return;
+  }
+  p.wetFor = 0;
+  if (p.mode === WALK && wetAt(ax, az) > WET) {
+    if (!p.looked && Math.random() < 0.35) { p.mode = LOOK; p.timer = 20 + Math.random() * 60; p.looked = true; }
+    else p.h += Math.PI;
+    return;
+  }
+  if (p.mode !== WALK) return;
+  const key = Math.floor(p.x / 20), kz = Math.floor(p.z / 20);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const e of xb.get((key + a) * 4096 + kz + b) || []) {
+    const [c, s, ex, ez] = e;
+    if (c.id === p.lastX || (ex - p.x) ** 2 + (ez - p.z) ** 2 > 6.25) continue;
+    p.lastX = c.id;
+    if (Math.random() > 0.5 || wetAt(c.x, c.z) > WET * 0.5) return;  // walks on, or the road is flooded
+    const far = 1 - s;
+    if (G(c.x + c.nx * sideOf(far) * c.r[far], c.z + c.nz * sideOf(far) * c.r[far]) < 0.2) return;   // no footpath over there
+    p.mode = APPROACH; p.cx = c; p.cs = s; p.jit = (Math.random() - 0.5) * 2.2; p.back = Math.random() * 0.7; p.goT = 0; p.react = 0.2 + Math.random() * 1.3; p.timer = 0;
+    return;
+  }
+}
+const sideOf = s => (s ? 1 : -1);
+function waitPoint(p, s) {
+  const c = p.cx, sg = sideOf(s), r = c.r[s] + p.back;
+  return [c.x + c.nx * sg * r + c.tx * p.jit, c.z + c.nz * sg * r + c.tz * p.jit];
+}
+
+function advance(p, dt, t) {
+  p.next -= dt;
+  if (p.next <= 0) { p.next = 0.3 + Math.random() * 0.1; check(p); }
+  let moving = true;
+  switch (p.mode) {
+    case WALK: walk(p, dt); break;
+    case APPROACH: {
+      const [x, z] = waitPoint(p, p.cs);
+      if (stepTo(p, x, z, p.v, dt)) p.mode = WAIT;
+      break;
+    }
+    case WAIT: {
+      moving = false;
+      const c = p.cx, sg = sideOf(p.cs);
+      turnTo(p, Math.atan2(-c.nx * sg, -c.nz * sg), 3, dt);
+      p.timer += dt;
+      const go = c.g >= 0 ? walkState(c.g, c.ph, t) === 0 : !carNear(c.x, c.z, 20);
+      p.goT = go ? p.goT + dt : 0;
+      if (wetAt(c.x, c.z) > WET * 0.5 || p.timer > 150) { p.mode = WALK; p.h += Math.PI; }
+      else if (p.goT > p.react) p.mode = CROSS;
+      break;
+    }
+    case CROSS: {
+      const [x, z] = waitPoint(p, 1 - p.cs);
+      if (stepTo(p, x, z, p.v * 1.08, dt)) {
+        const c = p.cx; p.mode = WALK; p.lastX = c.id;
+        p.h = Math.atan2(c.tx, c.tz) + (Math.random() < 0.5 ? Math.PI : 0);   // along the road, either way
+      }
+      break;
+    }
+    case LOOK:
+      moving = false;
+      p.timer -= dt;
+      if (p.timer < 0) { p.mode = WALK; p.h += Math.PI; }
+      break;
+  }
+  p.amp += ((moving ? 1 : 0) - p.amp) * Math.min(1, dt * 5);
+  if (moving) p.phase += dt * Math.PI * 2 * p.v / (1.5 * p.look[3]);
+}
+
+// ---------- each frame ----------
+export function updatePeople(dt, walking) {
+  if (!mesh) return;
+  const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = walking || camD < SHOW;
+  mesh.visible = on;
+  if (!on) { wasOn = false; stats.drawn = 0; return; }
+  dt = Math.min(dt, 0.1);
+  const fx = walking ? camera.position.x : controls.target.x, fz = walking ? camera.position.z : controls.target.z;
+  const R = walking ? 170 : Math.min(240, 130 + camD * 0.3);
+  const jump = !wasOn || !focus || Math.hypot(fx - focus.x, fz - focus.z) > 60 || (clock == null) !== (lastClock == null) || clock != null && Math.abs(clock - lastClock) > 600e3;
+  wasOn = true; lastClock = clock;
+  focus = { x: fx, z: fz, r: R };
+  if (!area || jump || Math.hypot(fx - area.x, fz - area.z) > 10 || Math.abs(R - area.r) > 10) area = { x: fx, z: fz, r: R, a: footArea(fx, fz, R) };
+  camera.updateMatrixWorld();
+  pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
+  share = targetShare();
+  const want = Math.min(MAXW, Math.round(area.a * FOOT * share));
+  stats.want = want;
+  if (jump) {
+    pool.push(...people); people = [];
+    for (let k = 0; k < want; k++) { const p = pool.pop() || {}; if (spawn(p, true)) people.push(p); else pool.push(p); }
+  } else {
+    // Out of range, gone, or one too many: leave (and come back, if wanted, somewhere out of sight).
+    let extra = people.length - want, added = 0;
+    for (let k = people.length - 1; k >= 0; k--) {
+      const p = people[k], far = (p.x - fx) ** 2 + (p.z - fz) ** 2 > (R + 15) ** 2;
+      if (!far && !(p.gone || extra > 0)) continue;
+      if (!far && seen(p.x, p.z)) continue;
+      if (extra > 0) { people.splice(k, 1); pool.push(p); extra--; continue; }
+      if (!spawn(p, false)) { people.splice(k, 1); pool.push(p); }
+      if (++added > 6) break;
+    }
+    for (let k = 0; k < 4 && people.length < want; k++) { const p = pool.pop() || {}; if (spawn(p, false)) people.push(p); else { pool.push(p); break; } }
+  }
+  // Walkers over 120 m from the eye move every third frame, three frames at a time.
+  const t = performance.now() / 1000, ex = camera.position.x, ez = camera.position.z;
+  frame++;
+  for (let k = 0; k < people.length; k++) {
+    const p = people[k];
+    p.acc = (p.acc || 0) + dt;
+    if ((k + frame) % 3 && (p.x - ex) ** 2 + (p.z - ez) ** 2 > 120 * 120 && p.acc < 0.3) continue;
+    advance(p, Math.min(p.acc, 0.3), t); p.acc = 0;
+  }
+  // The spots: present by the hour, dry, near the focus.
+  const checkWet = jump || t - wetClock > 0.5;
+  if (checkWet) wetClock = t;
+  // ---------- draw ----------
+  const M = mesh.instanceMatrix.array, D = data.array, cap = mesh.instanceMatrix.count, cx = camera.position.x, cz = camera.position.z;
+  let n = 0;
+  const put = (p, sit) => {
+    if (n >= cap || (p.x - cx) ** 2 + (p.z - cz) ** 2 > DRAW * DRAW) return;
+    sph.center.set(p.x, p.y + 0.9, p.z); sph.radius = 1.2;
+    if (!frustum.intersectsSphere(sph)) return;
+    const s = p.look[3], c = Math.cos(p.h), sn = Math.sin(p.h), o = n * 16;
+    M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
+    M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;
+    M[o + 8] = sn * s; M[o + 9] = 0; M[o + 10] = c * s; M[o + 11] = 0;
+    M[o + 12] = p.x; M[o + 13] = p.y; M[o + 14] = p.z; M[o + 15] = 1;
+    D[o] = p.phase; D[o + 1] = p.amp; D[o + 2] = sit; D[o + 3] = p.h;
+    D.set(p.look, o + 4);
+    n++;
+  };
+  for (const p of people) {
+    if ((p.x - p.yx) ** 2 + (p.z - p.yz) ** 2 > 0.16) { p.y = standAt(p.x, p.z); p.yx = p.x; p.yz = p.z; }
+    put(p, 0);
+  }
+  for (const s of spots) {
+    if ((s.x - fx) ** 2 + (s.z - fz) ** 2 > R * R || s.roll > share * s.w) continue;
+    if (checkWet) s.dry = wetAt(s.x, s.z) <= WET;
+    if (s.dry) put(s, s.sit);
+  }
+  mesh.count = n;
+  if (n) { mesh.instanceMatrix.needsUpdate = true; data.needsUpdate = true; }
+  stats.walkers = people.length; stats.drawn = n;
+  stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05;
+}
+
+// For checks from the console: walkers, how many wanted, drawn, and the update's cost (ms a frame, smoothed).
+export const peopleState = () => ({ ...stats, share, crossEnds: xb ? [...xb.values()].reduce((a, l) => a + l.length, 0) : 0, modes: people.reduce((a, p) => (a[p.mode]++, a), [0, 0, 0, 0, 0]) });
+export const peopleList = () => people;
+export const crossingEnds = () => xb;
+// For checks from the console: move everyone `seconds` on in steps of 1/30 s (the signals' clock runs on with
+// them), and report how many stood where they shouldn't: off the footpath while walking (G under 0), in water.
+export function simulatePeople(seconds, t0 = performance.now() / 1000) {
+  const out = { off: 0, wet: 0, samples: 0, crossed: 0, modes: [0, 0, 0, 0, 0] };
+  for (let k = 0; k < seconds * 30; k++) {
+    const t = t0 + k / 30;
+    for (const p of people) {
+      const m = p.mode; advance(p, 1 / 30, t);
+      if (m === CROSS && p.mode === WALK) out.crossed++;
+    }
+    if (k % 15) continue;
+    for (const p of people) {
+      out.samples++; out.modes[p.mode]++;
+      if (p.mode === WALK && G(p.x, p.z) < 0) out.off++;
+      if (wetAt(p.x, p.z) > WET) out.wet++;
+    }
+  }
+  return out;
+}

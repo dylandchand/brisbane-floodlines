@@ -536,10 +536,10 @@ async function kerbField(buf) {
   const bmp = await createImageBitmap(new Blob([buf], { type: "image/webp" }), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
   const cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext("2d", { willReadFrequently: true });
   cx.drawImage(bmp, 0, 0);
-  const px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height, r = new Uint8Array(n), b = new Uint8Array(n);
-  for (let k = 0; k < n; k++) { r[k] = px[4 * k]; b[k] = px[4 * k + 2]; }
+  const px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height, r = new Uint8Array(n), g = new Uint8Array(n), b = new Uint8Array(n);
+  for (let k = 0; k < n; k++) { r[k] = px[4 * k]; g[k] = px[4 * k + 1]; b[k] = px[4 * k + 2]; }
   bmp.close();
-  return { r, b };
+  return { r, g, b };   // g, the footpath edge, for people.js
 }
 
 async function fetchCbd() {
