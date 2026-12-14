@@ -17,6 +17,7 @@ import { buildField, updateField, fieldTex } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
 import { params, quality, camera, MIRROR_SKIP } from "../render/engine.js";
+import { wakeNode } from "./wake.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
 // brown water read as dirt. At street level (walking, or the camera within about 130 m) it is the silty brown real
@@ -69,7 +70,8 @@ function lift(m, F) {
 }
 
 // refl: walk mode's mirror of the street (a reflector node), or null for the map view and phones.
-function realistic(tex, refl = null) {
+// wake: draw the rings and churn round a wading walker (wake.js); walk mode's material only.
+function realistic(tex, refl = null, wake = false) {
   const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: 1.333 });
   const nBase = lift(m, F);
   const p = positionWorld.xz, f = F.bilinear(toGrid(p));
@@ -91,7 +93,8 @@ function realistic(tex, refl = null) {
   const ring = smoothstep(0, 0.07, abs(dist.sub(ph.mul(0.45)))).oneMinus().mul(ph.oneMinus()).mul(on);
   const rings = dv.div(max(dist, 0.001)).mul(ring).mul(0.18);
 
-  const pert = ripple.add(rings);
+  const wk = wake ? wakeNode(p) : null;
+  const pert = wk ? ripple.add(rings).add(wk.pert) : ripple.add(rings);
   const camDist = positionWorld.sub(cameraPosition).length(), near = smoothstep(25, 70, camDist).oneMinus();
   m.normalNode = transformNormalToView(normalize(nBase.add(vec3(pert.x, 0, pert.y))));
 
@@ -117,7 +120,9 @@ function realistic(tex, refl = null) {
   // pixel, for detail only seen close up.
   const lite = quality === "low";
   const streaks = lite ? float(0) : smoothstep(0.25, 0.6, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.4).mul(near);
-  const foam = clamp(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), 0, 1);
+  let foam = clamp(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), 0, 1);
+  // Round a wading walker: churn at the legs.
+  if (wk) foam = max(foam, wk.churn);
   // Floating leaves, sticks and litter, carried by the flow: a scatter of specks in each flow layer, scattered
   // afresh each cycle while that layer is faded out. Close up only (they would shimmer farther off).
   const specks = (ph, n, seed) => {
@@ -131,12 +136,17 @@ function realistic(tex, refl = null) {
   const s0 = specks(ph0, cyc, 0), s1 = specks(ph1, cyc.add(0.5), 50);
   const speck = lite ? float(0) : s0.x.mul(w0).add(s1.x.mul(w0.oneMinus())).mul(near).mul(smoothstep(0.04, 0.12, h));
   const speckCol = mix(mix(color("#3d3220"), color("#56622c"), step(0.5, s0.y)), color("#d8d2c0"), step(0.82, mix(s1.y, s0.y, w0)));
-  const surfCol = lite ? mix(col, color("#ece6d4"), foam) : mix(mix(col, color("#ece6d4"), foam), speckCol, speck);
+  let surfCol = lite ? mix(col, color("#ece6d4"), foam) : mix(mix(col, color("#ece6d4"), foam), speckCol, speck);
+  // The rings round a wading walker: crests a little lighter, troughs darker, so they read looking down too
+  // (where the water mirrors little and bent normals alone barely show).
+  if (wk) surfCol = surfCol.mul(wk.shade.mul(0.22).add(1));
   // Fresnel: water mirrors the street at a glancing look and lets you see into it looking down.
   const toEye = cameraPosition.sub(positionWorld).normalize();
   const fres = pow(abs(toEye.y).oneMinus().max(0), 5).mul(0.98).add(0.02);
   const mirrorK = refl ? fres.mul(foam.max(speck).oneMinus()) : float(0);
-  const ov = extentOverlay(refl ? surfCol.mul(fres.mul(0.75).oneMinus()) : surfCol, positionWorld);
+  // Walking at night the moonlit silt read as a lit tan sheet, brighter than the road beside it, and drowned out
+  // the lit windows and lamps in the mirror: after dark street water is darker and mirrors more (below).
+  const ov = extentOverlay(refl ? surfCol.mul(fres.mul(0.75).oneMinus()).mul(uNight.mul(-0.35).add(1)) : surfCol, positionWorld);
   m.colorNode = ov.col;
   m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far), float(0.55), foam), ov.line);
   // At dusk the blue sky it mirrors turned street water grey-blue; mirror less of it after dark.
@@ -150,11 +160,11 @@ function realistic(tex, refl = null) {
   m.envMapIntensity = refl ? 0.2 : 1.1;   // water mirrors the sky far more than lawn does (walking, the mirror holds the sky)
   // After dark floodwater lost its colour against the streets: it carries a little of its own silty colour, as
   // if lit by the city, and the wrack line a little more. Linear light.
-  let glow = mix(col, color("#ece6d4"), foam).mul(mix(float(0.11), float(0.1), foam)).mul(uNight).mul(fade);
+  let glow = mix(col, color("#ece6d4"), foam).mul(mix(float(refl ? 0.03 : 0.11), float(0.1), foam)).mul(uNight).mul(fade);
   if (refl) {
     // The mirror, rippled: the street seen in the water, linear light from the reflection pass.
     refl.uvNode = refl.uvNode.add(pert.mul(0.35));
-    glow = glow.add(refl.rgb.mul(mirrorK).mul(0.55).mul(fade));
+    glow = glow.add(refl.rgb.mul(mirrorK).mul(uNight.mul(0.4).add(0.55)).mul(fade));
   }
   m.emissiveNode = glow;
   return m;
@@ -195,7 +205,7 @@ export function buildWater(scene) {
     mirror.reflector.getVirtualCamera(camera).layers.disable(MIRROR_SKIP);
     scene.add(mirror.target);
   }
-  mats = { real: realistic(tex), depth: depthMap(tex), walk: realistic(tex, mirror) };
+  mats = { real: realistic(tex), depth: depthMap(tex), walk: realistic(tex, mirror, true) };
   mesh = new THREE.Mesh(g, pickMat());
   mesh.frustumCulled = false;           // heights come from the shader, so the CPU bounds are meaningless
   mesh.receiveShadow = true;
@@ -206,7 +216,8 @@ export function buildWater(scene) {
 
 export function updateWater() { uVex.value = W.vex; updateField(); }
 
-const pickMat = () => mats[walking && mirrorOn && mode === "real" ? "walk" : mode];
+// Walking, the walk material (the mirror where there is one, and the wake); phones have no mirror and use it always.
+const pickMat = () => mats[walking && (mirrorOn || !mirror) && mode === "real" ? "walk" : mode];
 export function setWaterMode(m) { mode = m; if (mesh) mesh.material = pickMat(); }
 export function setWaterWalk(on) { walking = on; if (mesh) mesh.material = pickMat(); }
 
