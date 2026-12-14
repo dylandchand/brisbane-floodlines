@@ -6,9 +6,10 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { attribute, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, mod, clamp, fwidth } from "three/tsl";
+import { attribute, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
+import { standAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
 import { surfaceAt } from "../water/field.js";
 
@@ -118,7 +119,7 @@ const SIGNS = ["#1c1f22", "#1c1f22", "#26282c", "#2a2420", "#e8e3d6", "#e8e3d6",
 const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262e", "#3a8fd0"].map(C);
 function facadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
-  const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4");
+  const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4"), street = attribute("street", "float");
   const base = fa.x, top = fa.y, style = fa.z, storey = fb.x, doorU = fb.y, doorW = fb.z, flags = fb.w;
   const p = positionWorld, n = normalWorld, v3 = c => vec3(c.r, c.g, c.b);
   // A band from lo to hi of a repeating coordinate x = fract(X), its edges softened by at least e and by one
@@ -140,12 +141,22 @@ function facadeMaterial() {
   const dist = cameraPosition.sub(p).length();
   const fade = smoothstep(450, 1500, dist).oneMinus(), near = smoothstep(50, 120, dist).oneMinus();
   const close = smoothstep(35, 80, dist).oneMinus(), closest = smoothstep(8, 20, dist).oneMinus();
-  // Storeys: the ground storey g0, then even ones. ym: metres above this storey's floor; sH: its height.
+  // Storeys. `base` is the building's street level (at its door), and the first floor is level across the building
+  // at L = base + g0; above it even storeys. The ground storey runs on each wall from the pavement beside it
+  // (`street`, which slopes with the street along the wall) up to L, so doors and shopfronts stand on the footpath
+  // instead of sinking into it on a slope. Its windows and doors are laid out over h0 (at most g0 + 1.2 m). Where the
+  // street falls away below the door, the wall between the shopfront and L carries lower-ground storeys counted down
+  // from L (whole ones only), as on a real building on a slope; where the street rises until under 2.4 m is left,
+  // the ground storey is plain wall, and no storey's windows start below the pavement. ym: metres above this
+  // storey's floor; sH: its height.
   const g0 = storey.mul(mix(float(1.3), float(1.12), isBrick.add(isHer).add(isFlats)));
-  const yb = p.y.sub(base), up1 = step(g0, yb);
-  const f = mix(yb.div(g0), yb.sub(g0).div(storey).add(1), up1), fy = fract(f), row = floor(f), dF = fwidth(f);
-  const sH = mix(g0, storey, up1), ym = fy.mul(sH), dY = max(dF.mul(sH), 0.02);
-  const ground = step(0, f).mul(up1.oneMinus()), upper = up1;
+  const yb = p.y.sub(base), L = base.add(g0), up1 = step(L, p.y), ys = p.y.sub(street);
+  const h0 = clamp(L.sub(street), 2.4, g0.add(1.2)), groundOK = step(2.4, L.sub(street)), inShop = step(ys, h0).mul(up1.oneMinus());
+  const fU = p.y.sub(L).div(storey).add(1), floorY = L.add(floor(fU).sub(1).mul(storey));
+  const f = mix(fU, ys.div(h0), inShop), fy = fract(f), row = floor(f), dF = fwidth(f);
+  const sH = mix(storey, h0, inShop), ym = fy.mul(sH), dY = max(dF.mul(sH), 0.02);
+  const ground = step(0, ys).mul(inShop).mul(groundOK);
+  const upper = inShop.oneMinus().mul(step(street.sub(0.5), floorY)).mul(max(up1, step(street.add(h0).sub(0.01), floorY)));
   const parapet = mix(float(1.1), float(1.6), isHer), below = step(p.y, top.sub(parapet));
   // The building's seed from its base and roof heights, rounded to whole decimetres so every pixel agrees.
   const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
@@ -173,7 +184,7 @@ function facadeMaterial() {
   const bars = max(smoothstep(0.035, float(0.035).add(dH), ax).oneMinus(), smoothstep(0.035, float(0.035).add(dY), abs(ym.sub(midRail))).oneMinus()).mul(hwin).mul(near);
   // String courses over each floor line (heavier over the ground storey), a cornice under the parapet with a shadow
   // line beneath it, lighter pilasters between the bays, and a rusticated ground storey where there are no shops.
-  const course = smoothstep(mix(float(0.22), float(0.45), step(row, 1.5)), mix(float(0.22), float(0.45), step(row, 1.5)).add(dY), ym).oneMinus().mul(upper);
+  const heavy = step(row, 1.5).mul(up1), course = smoothstep(mix(float(0.22), float(0.45), heavy), mix(float(0.22), float(0.45), heavy).add(dY), ym).oneMinus().mul(upper);
   const yt = top.sub(parapet).sub(p.y);                                 // metres under the parapet
   const cornice = smoothstep(0.6, float(0.6).add(dY), yt).oneMinus().mul(step(0, yt));
   const shadowLine = span(float(0.6), float(0.78), yt, dY);
@@ -214,13 +225,13 @@ function facadeMaterial() {
   const upperWin = glass.mul(isGlass).add(punched.mul(isPunch.add(isBrick))).add(hwin.mul(isHer)).add(flats.mul(isFlats)).add(park.mul(isPark));
   // The front door: on the wall facing the street (tools/cbd/build.mjs), 2.7 m high (old buildings 3.3 m), in a frame,
   // with a transom; no window within half a metre of it.
-  const du = abs(u.sub(doorU)), dw = doorW.mul(0.5), dU = max(fwidth(u), 0.02), dh = mix(float(2.7), float(3.3), isHer);
-  const doorAt = g => smoothstep(dw.add(g), dw.add(g).add(dU), du).oneMinus().mul(smoothstep(dh.add(g), dh.add(g).add(dY), yb).oneMinus()).mul(step(0, yb)).mul(step(0.1, doorW));
+  const du = abs(u.sub(doorU)), dw = doorW.mul(0.5), dU = max(fwidth(u), 0.02), dh = min(mix(float(2.7), float(3.3), isHer), h0.sub(0.4));
+  const doorAt = g => smoothstep(dw.add(g), dw.add(g).add(dU), du).oneMinus().mul(smoothstep(dh.add(g), dh.add(g).add(dY), ys).oneMinus()).mul(step(0, ys)).mul(step(0.1, doorW)).mul(groundOK);
   const door = doorAt(float(0)), clear = doorAt(float(0.5));
-  const doorFrame = max(doorAt(float(0.15)).sub(door), door.mul(span(dh.sub(0.75), dh.sub(0.65), yb, dY)));
+  const doorFrame = max(doorAt(float(0.15)).sub(door), door.mul(span(dh.sub(0.75), dh.sub(0.65), ys, dY)));
   const raw = upperWin.mul(upper).add(groundWin.mul(ground)).mul(clear.oneMinus());
   const avg = mix(mix(mix(float(0.42), float(0.68), isGlass), float(0.3), isHer), float(0.62), isFlats);
-  const win = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(0, f));
+  const win = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(street, p.y));
   // Each pane a slightly different tone (blinds, lights, reflections).
   const colId = mix(gcol.mul(isGlass).add(pcol.mul(isPunch.add(isBrick))).add(hcol.mul(isHer)).add(rcol.mul(isFlats)).add(floor(kU).mul(isPark)), scol, ground.mul(shop));
   const id = row.mul(37).add(colId.mul(11));
@@ -336,7 +347,7 @@ export function buildCity(scene) {
   if (S.scene !== "cbd" || !data) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, parts = [];
   roofs = new Map(); shown = new Map();
-  const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [];
+  const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map();
   let offset = 0;
   data.buildings.forEach((b, k) => {
     if (b.hidden) return;
@@ -357,9 +368,19 @@ export function buildCity(scene) {
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
     const ground = b.base * W.vex, top = ground + b.h;
-    g.setAttribute("facade", facadeAttr(n, ground, top, st.style));
+    // The street level the storeys count from: at the door, else the middle of the levels round the walls; a tier
+    // or raised part takes its outline's, so its floors line up with the podium's.
+    const beside = grounded ? streetLevels(g) : null;
+    let ref = refs.get(b.of ?? k);
+    if (ref === undefined) {
+      const d = data.buildings[b.of ?? k].door;
+      ref = d ? besideAt(d[0] - ox, d[1] - oz, d[2], d[3]) : beside?.ends.length ? median(beside.ends) : ground;
+      refs.set(b.of ?? k, ref);
+    }
+    g.setAttribute("facade", facadeAttr(n, ref, top, st.style));
     g.setAttribute("facade2", facade2Attr(g, st, grounded ? doors : null));
-    if (st.style === FACADE.flats) balconies(b, k, st, ground, top, r, feet, slabs);
+    g.setAttribute("street", beside ? beside.attr : flatAttr(n, ref));
+    if (st.style === FACADE.flats) balconies(b, k, st, ref, top, r, feet, slabs);
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
     offset += n;
@@ -371,6 +392,7 @@ export function buildCity(scene) {
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
       pg.setAttribute("facade", facadeAttr(pn, ground, plant.top, FACADE.plain));
+      pg.setAttribute("street", flatAttr(pn, ground));
       pg.setAttribute("facade2", facade2Attr(pg, { storey: STOREY[FACADE.plain], flags: 0 }, null));
       pg.clearGroups(); delete pg.attributes.uv;
       parts.push(pg); offset += pn;
@@ -449,6 +471,48 @@ export function pushOut(p, r) {
   }
 }
 
+// The pavement beside a wall as drawn (the ground, plus the raised footpath near the viewer, kerb.js), the higher
+// of two points 0.4 and 1.5 m out from it.
+const besideAt = (x, z, nx, nz) => Math.max(standAt(x + nx * 0.4, z + nz * 0.4), standAt(x + nx * 1.5, z + nz * 1.5));
+const median = v => v.slice().sort((a, b) => a - b)[v.length >> 1];
+const flatAttr = (n, y) => new THREE.BufferAttribute(new Float32Array(n).fill(y), 1);
+// `street` per vertex of a grounded piece: on each wall the level beside its two ends, joined by a straight line
+// lifted over any rise between them (sampled every 2 m) and 3 cm more, so the ground storey (facadeMaterial)
+// starts on the pavement all along the wall. The walls themselves still reach below the ground.
+function streetLevels(g) {
+  const n = g.attributes.position.count, a = new Float32Array(n), ends = [];
+  const P = g.attributes.position.array, N = g.attributes.normal.array, side = g.groups.find(x => x.materialIndex === 1);
+  let lo = Infinity;
+  for (let v = 0; v < n; v++) lo = Math.min(lo, P[v * 3 + 1]);
+  a.fill(lo);                                       // caps: below any pavement, so never ground storey
+  const memo = new Map();
+  for (let v = side ? side.start : 0; side && v + 2 < side.start + side.count; v += 3) {
+    const nx = N[v * 3], nz = N[v * 3 + 2];
+    if (Math.abs(N[v * 3 + 1]) > 0.5) continue;
+    const pts = [];
+    for (let i = v; i < v + 3; i++) {
+      const x = P[i * 3], z = P[i * 3 + 2];
+      if (!pts.some(q => Math.abs(q[0] - x) < 1e-3 && Math.abs(q[1] - z) < 1e-3)) pts.push([x, z]);
+    }
+    if (pts.length < 2) continue;
+    pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const [[x0, z0], [x1, z1]] = pts, key = `${x0.toFixed(2)},${z0.toFixed(2)},${x1.toFixed(2)},${z1.toFixed(2)}`;
+    let w = memo.get(key);
+    if (!w) {
+      const s0 = besideAt(x0, z0, nx, nz), s1 = besideAt(x1, z1, nx, nz), k = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2));
+      let lift = 0;
+      for (let i = 1; i < k; i++) { const t = i / k; lift = Math.max(lift, besideAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, nx, nz) - (s0 + (s1 - s0) * t)); }
+      w = [s0 + lift + 0.03, s1 + lift + 0.03];
+      memo.set(key, w);
+      ends.push(w[0], w[1]);
+    }
+    for (let i = v; i < v + 3; i++) {
+      const x = P[i * 3], z = P[i * 3 + 2];
+      a[i] = (x - x0) ** 2 + (z - z0) ** 2 <= (x - x1) ** 2 + (z - z1) ** 2 ? w[0] : w[1];
+    }
+  }
+  return { attr: new THREE.BufferAttribute(a, 1), ends };
+}
 function facadeAttr(n, ground, top, style) {
   const a = new Float32Array(n * 3);
   for (let v = 0; v < n; v++) { a[v * 3] = ground; a[v * 3 + 1] = top; a[v * 3 + 2] = style; }
