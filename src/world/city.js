@@ -14,6 +14,7 @@ import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
 import { surfaceAt } from "../water/field.js";
+import { LANDMARKS } from "./landmarks.js";
 
 const C = s => new THREE.Color(s);
 const GLASS = ["#6f8593", "#7c8f99", "#5f7480", "#8b9aa0", "#73817f", "#9aa29c"].map(C);
@@ -120,7 +121,7 @@ const TRIM = C("#ece3cd"), FRAME = C("#3b4045"), TIMBER = C("#5a3a26");
 // Shop fascias, mostly dark or neutral (a street of saturated panels read as toy blocks), and lettering accents.
 const SIGNS = ["#1c1f22", "#1c1f22", "#26282c", "#2a2420", "#e8e3d6", "#e8e3d6", "#24324a", "#5e1e22", "#22392b"].map(C);
 const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262e", "#3a8fd0"].map(C);
-function facadeMaterial() {
+export function facadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4"), street = attribute("street", "float");
   const base = fa.x, top = fa.y, style = fa.z, storey = fb.x, doorU = fb.y, doorW = fb.z, flags = fb.w;
@@ -465,7 +466,7 @@ export function buildCity(scene) {
   const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map();
   let offset = 0;
   data.buildings.forEach((b, k) => {
-    if (b.hidden) return;
+    if (b.hidden || LANDMARKS.has(k)) return;   // landmarks.js draws those by hand
     const r = rng(7001 + k * 131), st = styleFor(b, r), wall = st.wall, roof = roofColour(k, b);
     const bottom = b.open ? Math.max(b.mh || 0, b.h - 0.6) : b.mh || 0, grounded = bottom === 0;
     const depth = b.h - bottom + (grounded ? SINK : 0);
@@ -776,6 +777,8 @@ function balconyMeshes(slabs) {
 // standing on it (withParts) lights its own roof and theirs; one split into tiers from the LiDAR
 // (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'.
 let drawnFor = new Map();
+// A landmark (landmarks.js, its own mesh) registers its roof run here; `attr` is that mesh's colour attribute.
+export function addRoof(k, r) { roofs.set(k, r); drawnFor.set(k, [k]); shown.delete(k); }
 function linkParts() {
   drawnFor = new Map();
   const parts = [], tiers = new Map();
@@ -821,8 +824,9 @@ export function paintCity(on) {
     if ((shown.get(hs.b) || false) === wet) continue;
     shown.set(hs.b, wet);
     for (const d of drawnFor.get(hs.b) || []) {
-      const r = roofs.get(d), c = wet ? WET : r.col;
-      for (let v = r.start; v < r.start + r.count; v++) { a[v * 3] = c.r; a[v * 3 + 1] = c.g; a[v * 3 + 2] = c.b; }
+      const r = roofs.get(d), c = wet ? WET : r.col, ra = r.attr ? r.attr.array : a;
+      for (let v = r.start; v < r.start + r.count; v++) { ra[v * 3] = c.r; ra[v * 3 + 1] = c.g; ra[v * 3 + 2] = c.b; }
+      if (r.attr) r.attr.needsUpdate = true;
     }
     changed = true;
   }
