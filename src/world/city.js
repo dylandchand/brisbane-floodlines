@@ -212,14 +212,16 @@ function facadeMaterial() {
   const inkCol = mix(mix(v3(INK), v3(INK_DARK), pale), pick(ACCENTS, fract(sh2.mul(7))), step(0.72, sh2));
   const lU = u.div(0.34), half = sh2.mul(0.18).add(0.14);
   // Each letter a random glyph on a 3 × 3 grid with its left stroke always on, so it reads as words rather than
-  // bars; past a few pixels a glyph cell would alias, so the letters become solid blocks, then fade into the fascia.
-  const lx = fract(lU).sub(0.12).div(0.74), ly = fy.sub(0.825).div(0.08), lid = floor(lU);
+  // bars. The glyph cells have hard edges, so once a letter is under about 40 px they give way to solid blocks, and
+  // under about 10 px the blocks give way to an even line of the ink's average tone (at 20 px the cells and at
+  // 6 px the blocks crawled as noise along every shopfront in a street).
+  const lx = fract(lU).sub(0.12).div(0.74), ly = fy.sub(0.825).div(0.08), lid = floor(lU), fwL = fwidth(lU);
   const gx = floor(clamp(lx, 0, 0.999).mul(3)), gy = floor(clamp(ly, 0, 0.999).mul(3));
   const cell = max(step(gx, 0.5), step(0.42, hash(lid.mul(9.1).add(gx.mul(1.7)).add(gy.mul(5.3)).add(tcol))));
-  const glyph = mix(float(1), cell, smoothstep(0.05, 0.1, fwidth(lU)).oneMinus());
-  const letters = band(0.12, 0.86, fract(lU), fwidth(lU)).mul(step(0.14, hash(lid.add(tcol.mul(5.3))))).mul(glyph)
-    .mul(span(half.negate().add(0.5), half.add(0.5), tu, dT)).mul(band(0.825, 0.905, fy, dF))
-    .mul(smoothstep(0.12, 0.25, fwidth(lU)).oneMinus()).mul(sign);
+  const glyph = mix(float(1), cell, smoothstep(0.025, 0.05, fwL).oneMinus());
+  const crisp = band(0.12, 0.86, fract(lU), fwL).mul(step(0.14, hash(lid.add(tcol.mul(5.3))))).mul(glyph);
+  const letters = mix(float(0.4), crisp, smoothstep(0.07, 0.14, fwL).oneMinus())
+    .mul(span(half.negate().add(0.5), half.add(0.5), tu, dT)).mul(band(0.825, 0.905, fy, dF)).mul(sign);
   const bU = u.div(2.4), lobby = band(0.03, 0.9, fy, dF).mul(band(0.03, 0.97, fract(bU), fwidth(bU)));
   const groundWin = mix(lobby.mul(isGlass.add(isPunch).add(isFlats)).add(punched.mul(isBrick)).add(hwin.mul(isHer)).add(park.mul(isPark)), shopWin, shop);
   const upperWin = glass.mul(isGlass).add(punched.mul(isPunch.add(isBrick))).add(hwin.mul(isHer)).add(flats.mul(isFlats)).add(park.mul(isPark));
