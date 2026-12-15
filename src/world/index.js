@@ -87,7 +87,7 @@ export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));
   resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
-  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, surface: cbd ? import.meta.env.BASE_URL + "data/cbd/surface.webp" : null,
+  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/landcover.webp" : null,
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
   buildHouses(scene);
   buildCity(scene);
