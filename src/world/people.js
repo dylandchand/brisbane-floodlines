@@ -26,7 +26,7 @@
 // rains (S.rain), drawn as parts of the one figure mesh that show only for those who carry them.
 // Decorative: the model never sees them.
 import * as THREE from "three/webgpu";
-import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
+import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, fract, varying, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { camera, controls, quality } from "../render/engine.js";
 import { cellAt } from "./layout.js";
@@ -37,17 +37,18 @@ import { carNear } from "./traffic.js";
 import { deckOver } from "./bridges.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
-const STRIDE = 20;                           // floats per instance in the pose buffer
+const STRIDE = 24;                           // floats per instance in the pose buffer
 const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m figure
 const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
+const FINE = 25, FINE_CAP = 160;              // m from the camera: drawn with the finer figure (desktop), at most this many
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
 const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, MODES = 9;
 // Share of the day's busiest footfall by hour (Brisbane time): a made-up CBD weekday, busiest at lunch.
 const HOURS = [0.06, 0.04, 0.03, 0.02, 0.02, 0.04, 0.12, 0.45, 0.85, 0.55, 0.5, 0.65, 1, 0.95, 0.6, 0.55, 0.7, 0.9, 0.6, 0.4, 0.35, 0.3, 0.2, 0.1];
 
-let mesh = null, data = null, F = null, CL = null, clFor = null, Wd = 0, Hd = 0, NBx = 0, NBz = 0, off = null, idx = null, MAXB = 1;
+let mesh = null, data = null, fineMesh = null, fineData = null, F = null, CL = null, clFor = null, Wd = 0, Hd = 0, NBx = 0, NBz = 0, off = null, idx = null, MAXB = 1;
 let xb = null, spots = [], people = [], pool = [], MAXW = 0, doors = [], DB = null, doorsNear = [];
 let frame = 0, clock = null, lastClock = null, wasOn = false, focus = null, area = null, share = 0, wetClock = 0;
 const stats = { walkers: 0, want: 0, drawn: 0, ms: 0 };
@@ -85,56 +86,111 @@ function wetAt(x, z) {
   return c < 0 || !S.h ? 0 : S.h[c] - (K(x, z) > 0 ? 0.15 : 0);
 }
 
-// ---------- the figure: one mesh, every part tagged (colour slot, leg side, shin, arm side) ----------
-// Slots: 0 top, 1 trousers, 2 skin, 3 hair, 4 shoes, 5 shins (trousers, or skin in shorts). Faces +z.
-function figure(low) {
-  const parts = [];
-  const add = (g, slot, leg = 0, shin = 0, arm = 0) => {
+// ---------- the figure: one mesh, every part tagged (colour slot, leg side, shin, arm side; and forearm) ----------
+// Rounded parts: lathed torso, hips and limbs (thigh and calf swell, wrist and ankle narrow), shoulder caps, hands,
+// a head narrowing to the jaw. Faces +z. Three builds: `level` 2 for figures near the camera (finer, with a nose,
+// ears, shaded eyes and brows, thumbs and soles), 1 for the rest, 0 on phones (coarse, the fewest triangles).
+// Slots (colour, and what shows): 0 top, 1 trousers, 2 skin, 3 hair cap, 4 shoes, 5 lower leg (trousers, or skin in
+// shorts), 6 bag, 7 backpack, 8 umbrella, 9 its shaft, 10 pram body, 11 pram frame, 12 lower arm (the top's colour
+// in long sleeves, else skin), 13 eye shade, 14 collar, 15 long hair, 16 tied hair, 17 hat, 18 hem or belt, 19 sole,
+// 20 brows.
+const ELBOW = 1.13, ARM_X = 0.218;
+function figure(level) {
+  const parts = [], low = level === 0, fine = level === 2;
+  const seg = [4, 8, 12][level], segT = [6, 10, 16][level];
+  const add = (g, slot, leg = 0, shin = 0, arm = 0, fore = 0) => {
     g = g.index ? g.toNonIndexed() : g;
-    g.deleteAttribute("uv");
-    const n = g.attributes.position.count, rig = new Float32Array(n * 4);
+    if (g.attributes.uv) g.deleteAttribute("uv");
+    const n = g.attributes.position.count, rig = new Float32Array(n * 4), f = new Float32Array(n).fill(fore);
     for (let k = 0; k < n; k++) rig.set([slot, leg, shin, arm], k * 4);
     g.setAttribute("rig", new THREE.BufferAttribute(rig, 4));
+    g.setAttribute("fore", new THREE.BufferAttribute(f, 1));
     parts.push(g);
   };
   const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  // A solid of revolution from [radius, y] pairs, squashed front to back by sz. On phones every other point between
+  // the end caps and their rims is dropped, and spheres are coarse: the low tier keeps about the old box figure's cost.
+  const thin = pts => low && pts.length > 5 ? pts.filter((p, i) => i < 2 || i > pts.length - 3 || i === pts.length >> 1) : pts;
+  const lathe = (pts, sz = 1, s = seg) => new THREE.LatheGeometry(thin(pts).map(([r, y]) => new THREE.Vector2(r, y)), s).scale(1, 1, sz);
+  const ell = (rx, ry, rz, x, y, z, w = low ? 5 : seg + 2, h = low ? 3 : Math.max(4, seg)) => new THREE.SphereGeometry(1, w, h).scale(rx, ry, rz).translate(x, y, z);
   for (const s of [1, -1]) {
-    const x = 0.095 * s;
-    add(box(0.1, 0.07, 0.25, x, 0.035, 0.04), 4, s, 1);              // shoe
-    add(box(0.11, 0.44, 0.12, x, 0.29, 0), 5, s, 1);                  // shin
-    add(box(0.135, 0.45, 0.15, x, 0.715, 0), 1, s);                   // thigh
-    add(box(0.085, 0.3, 0.1, 0.235 * s, 1.3, 0), 0, 0, 0, s);         // upper arm (sleeve)
-    add(box(0.075, 0.34, 0.085, 0.235 * s, 0.98, 0), 2, 0, 0, s);     // forearm and hand
+    const x = 0.092 * s;
+    // A shoe: a long rounded toe-box, flat underneath, and on the near figure a sole band round its foot.
+    const shoe = ell(0.052, 0.05, 0.125, x, 0.045, 0.045), sp = shoe.attributes.position;
+    for (let k = 0; k < sp.count; k++) sp.setY(k, Math.max(0.006, sp.getY(k)));
+    shoe.computeVertexNormals();
+    add(shoe, 4, s, 1);
+    if (fine) add(ell(0.055, 0.012, 0.13, x, 0.013, 0.045), 19, s, 1);
+    add(lathe([[0.001, 0.07], [0.04, 0.075], [0.046, 0.16], [0.056, 0.3], [0.053, 0.42], [0.05, 0.495], [0.001, 0.5]], 1.05).translate(x, 0, -0.004), 5, s, 1);   // calf
+    if (!low) add(ell(0.052, 0.05, 0.055, x, 0.49, 0.004), 5, s);     // knee
+    add(lathe([[0.001, 0.48], [0.054, 0.49], [0.064, 0.62], [0.001, 0.63]], 1.05).translate(x, 0, 0), 5, s);   // above the knee (skin in shorts)
+    add(lathe([[0.001, 0.6], [0.071, 0.605], [0.076, 0.75], [0.082, 0.88], [0.07, 0.95], [0.001, 0.96]], 1.05).translate(x, 0, 0), 1, s);   // thigh, its hem standing proud
   }
-  add(box(0.33, 0.17, 0.19, 0, 0.955, 0), 1);                         // hips
-  add(new THREE.CylinderGeometry(0.2, 0.165, 0.48, low ? 6 : 8).scale(1, 1, 0.6).translate(0, 1.27, 0), 0);   // torso
-  add(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 6, 1, true).translate(0, 1.54, 0), 2);                       // neck
-  add(new THREE.IcosahedronGeometry(0.105, low ? 0 : 1).scale(1, 1.18, 1.05).translate(0, 1.67, 0.005), 2);     // head
-  add(new THREE.IcosahedronGeometry(0.112, low ? 0 : 1).scale(1.02, 0.9, 1.05).translate(0, 1.71, -0.02), 3);   // hair
+  add(lathe([[0.001, 0.825], [0.07, 0.84], [0.148, 0.9], [0.166, 0.98], [0.158, 1.05], [0.001, 1.06]], 0.64, segT), 1);   // hips and seat
+  add(lathe([[0.152, 1.0], [0.158, 1.08], [0.168, 1.18], [0.186, 1.3], [0.194, 1.375], [0.182, 1.43], [0.14, 1.478], [0.085, 1.51], [0.001, 1.53]], 0.6, segT), 0);   // torso
+  if (!low) add(lathe([[0.157, 0.99], [0.164, 1.0], [0.164, 1.04], [0.157, 1.05]], 0.62, segT), 18);   // hem or belt
+  if (!low) add(lathe([[0.054, 1.5], [0.068, 1.515], [0.064, 1.545], [0.05, 1.552]], 0.9, segT), 14);   // collar
+  add(new THREE.CylinderGeometry(0.046, 0.052, 0.09, seg, 1, true).translate(0, 1.55, 0), 2);   // neck
+  // Head: an egg narrowing to the jaw, a touch forward of the neck.
+  const head = new THREE.SphereGeometry(1, fine ? 16 : low ? 6 : 10, fine ? 12 : low ? 4 : 8), hp = head.attributes.position;
+  for (let k = 0; k < hp.count; k++) {
+    const y = hp.getY(k), jaw = 1 - 0.2 * Math.max(0, -y) ** 1.5, back = hp.getZ(k) < 0 ? 1.04 : 1;
+    hp.setXYZ(k, hp.getX(k) * 0.078 * jaw, y * 0.113 + 1.655, hp.getZ(k) * 0.098 * back + 0.008);
+  }
+  head.computeVertexNormals();
+  add(head, 2);
+  if (!low) for (const s of [1, -1]) add(ell(0.011, 0.028, 0.019, 0.077 * s, 1.652, -0.004, 6, 4), 2);   // ears
+  if (fine) {
+    add(ell(0.011, 0.024, 0.017, 0, 1.643, 0.1, 6, 4), 2);                                         // nose
+    for (const s of [1, -1]) {
+      add(ell(0.017, 0.009, 0.006, 0.03 * s, 1.672, 0.094, 8, 4), 13);                           // eye shade
+      add(ell(0.02, 0.0045, 0.006, 0.031 * s, 1.69, 0.093, 6, 3), 20);                           // brow
+    }
+  }
+  // Hair: a cap over the crown, its front edge at the hairline and its back at the nape; long hair to the shoulders
+  // behind the face; a ponytail; or a sun hat. Each shows only on those who have it (see the material).
+  add(new THREE.SphereGeometry(1, fine ? 16 : low ? 6 : 10, fine ? 8 : low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI * 0.5).rotateX(-0.4).scale(0.085, 0.121, 0.106).translate(0, 1.66, 0.006), 3);
+  add(lathe([[0.001, 1.778], [0.05, 1.774], [0.088, 1.745], [0.1, 1.7], [0.1, 1.64], [0.095, 1.56], [0.088, 1.47], [0.055, 1.44], [0.001, 1.44]], 1.02, low ? 5 : seg + 2).translate(0, 0, -0.03), 15);
+  add(ell(0.032, 0.075, 0.034, 0, 1.6, -0.118, low ? 4 : 6, low ? 3 : 5), 16);
+  if (!low) add(ell(0.024, 0.022, 0.024, 0, 1.672, -0.105, 6, 4), 16);
+  add(new THREE.CylinderGeometry(0.088, 0.097, 0.075, low ? 6 : seg + 2).scale(1, 1, 1.13).translate(0, 1.76, 0.005), 17);   // hat crown
+  add(new THREE.CylinderGeometry(0.16, 0.165, 0.012, low ? 6 : seg + 4).scale(1, 1, 1.08).translate(0, 1.722, 0.008), 17);   // and brim
+  // Arms, from the shoulder (pivot 1.44) to the hand: a shoulder cap and the upper sleeve in the top's colour, the
+  // rest of the upper arm, elbow and forearm by the sleeves, the hand. Forearm and hand bend at the elbow.
+  for (const s of [1, -1]) {
+    const x = ARM_X * s;
+    if (!low) add(ell(0.05, 0.046, 0.057, 0.196 * s, 1.403, 0), 0, 0, 0, s);
+    add(lathe([[0.001, 1.28], [0.05, 1.285], [0.05, 1.37], [0.044, 1.425], [0.001, 1.44]]).translate(x, 0, 0), 0, 0, 0, s);   // sleeve
+    add(lathe([[0.001, ELBOW - 0.01], [0.041, ELBOW], [0.045, 1.22], [0.046, 1.3], [0.001, 1.31]]).translate(x, 0, 0), 12, 0, 0, s);
+    if (!low) add(ell(0.041, 0.04, 0.043, x, ELBOW, 0, seg, 4), 12, 0, 0, s);
+    add(lathe([[0.001, 0.86], [0.029, 0.865], [0.037, 1.0], [0.04, ELBOW], [0.001, ELBOW + 0.01]]).translate(x, 0, 0), 12, 0, 0, s, 1);   // forearm
+    add(ell(0.023, 0.056, 0.041, x - 0.003 * s, 0.808, 0.008, low ? 4 : seg, low ? 3 : 5), 2, 0, 0, s, 1);              // hand
+    if (fine) add(ell(0.011, 0.028, 0.013, x - 0.012 * s, 0.825, 0.042, 6, 4), 2, 0, 0, s, 1);       // thumb
+  }
   // Things carried, each its own slot, hidden unless this person has one (see the material): 6 a bag in the left
   // hand (swinging with the arm), 7 a backpack, 8 an umbrella's canopy and 9 its shaft, from the right hand held up in
   // front (the arm turned 0.75 rad forward: the hand at about (0.23, 0.98, 0.42)), 10 a pram's body and 11 its frame
   // and wheels, pushed with both arms forward (0.55 rad: the hands at about y 0.91, z 0.33).
   const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
-  const rod = (a, b, t, seg = 0) => {
+  const rod = (a, b, t, sg = 0) => {
     const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length();
-    const g = seg ? new THREE.CylinderGeometry(t, t, L, seg) : new THREE.BoxGeometry(t, L, t);
+    const g = sg ? new THREE.CylinderGeometry(t, t, L, sg) : new THREE.BoxGeometry(t, L, t);
     return g.applyQuaternion(q.setFromUnitVectors(up, d.normalize())).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
   };
-  add(box(0.08, 0.26, 0.3, -0.275, 0.6, 0.02), 6, 0, 0, -1);            // bag
-  add(box(0.02, 0.13, 0.16, -0.262, 0.78, 0.02), 6, 0, 0, -1);          // its handles
-  add(box(0.28, 0.38, 0.14, 0, 1.24, -0.17), 7);                         // backpack
-  add(new THREE.ConeGeometry(0.52, 0.22, low ? 6 : 8).translate(0.08, 2.06, 0.15), 8);   // umbrella
-  add(rod([0.23, 0.96, 0.42], [0.08, 2.17, 0.15], 0.018), 9);
-  add(box(0.42, 0.3, 0.64, 0, 0.6, 0.97), 10);                           // pram: bassinet and hood
+  add(box(0.08, 0.26, 0.3, -0.26, 0.6, 0.02), 6, 0, 0, -1, 1);            // bag
+  add(box(0.02, 0.13, 0.16, -0.245, 0.78, 0.02), 6, 0, 0, -1, 1);          // its handles
+  add(box(0.28, 0.38, 0.14, 0, 1.24, -0.17), 7);                            // backpack
+  add(new THREE.ConeGeometry(0.52, 0.22, low ? 6 : 10).translate(0.08, 2.06, 0.15), 8);   // umbrella
+  add(rod([0.215, 0.96, 0.42], [0.08, 2.17, 0.15], 0.018), 9);
+  add(box(0.42, 0.3, 0.64, 0, 0.6, 0.97), 10);                              // pram: bassinet and hood
   add(box(0.44, 0.24, 0.28, 0, 0.84, 0.78), 10);
-  add(box(0.52, 0.035, 0.035, 0, 0.89, 0.36), 11);                       // handle, side rails, wheels
+  add(box(0.52, 0.035, 0.035, 0, 0.89, 0.36), 11);                          // handle, side rails, wheels
   for (const s of [1, -1]) {
     add(rod([0.21 * s, 0.89, 0.36], [0.21 * s, 0.2, 0.8], 0.025), 11);
     add(rod([0.21 * s, 0.2, 0.62], [0.21 * s, 0.2, 1.2], 0.025), 11);
     for (const z of [0.66, 1.18]) add(new THREE.CylinderGeometry(0.11, 0.11, 0.04, low ? 6 : 10).rotateZ(Math.PI / 2).translate(0.23 * s, 0.11, z), 11);
   }
-  const g = new THREE.BufferGeometry(), keys = ["position", "normal", "rig"];
+  const g = new THREE.BufferGeometry(), keys = ["position", "normal", "rig", "fore"];
   for (const k of keys) {
     const size = parts[0].attributes[k].itemSize, all = new Float32Array(parts.reduce((a, p) => a + p.attributes[k].count * size, 0));
     let o = 0; for (const p of parts) { all.set(p.attributes[k].array, o); o += p.attributes[k].array.length; }
@@ -143,59 +199,70 @@ function figure(low) {
   return g;
 }
 
-// Per instance, 20 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
+// Per instance, 24 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
 // trouser colour and shorts, skin colour and hair tone, carried (bag: 0 none, 1 bag, 2 shopping bag, 3 backpack;
-// umbrella up 0/1; pram 0/1; a tone for their colours).
+// umbrella up 0/1; pram 0/1; a tone for their colours), hair and dress (hair style: 0 short, 1 long, 2 tied, 3 bald;
+// a hat 1, plus 2 for office dress; short sleeves 0/1; a tone for hat and shoes).
 function material(buf) {
   const pose = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 0), top = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 4);
   const bot = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 8), skin = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 12);
-  const ex = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 16);
-  const rig = attribute("rig", "vec4"), raw = attribute("position", "vec3");
+  const ex = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 16), dress = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 20);
+  const rig = attribute("rig", "vec4"), fore = attribute("fore", "float"), raw = attribute("position", "vec3");
   const inR = (a, b, x) => step(a, x).mul(step(x, b));
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
-  // The pose: legs swing from the hip (knees bending as each leg comes forward), arms swing against them; sitting
-  // folds the thighs forward and the shins down, and drops the body onto the seat. Worked on the figure's own
-  // shape, then added to the instanced position turned and scaled as the instance is.
+  const style = dress.x, hat = dress.y.mod(2), office = step(1.5, dress.y), sleeve = dress.z, tone2 = dress.w;
+  // The pose: legs swing from the hip (knees bending as each leg comes forward), arms swing against them with the
+  // elbows bending more as the arm comes forward; the body drops a little as the legs spread, so the planted foot
+  // stays down; sitting folds the thighs forward and the shins down, the forearms onto the lap, and drops the body
+  // onto the seat. Worked on the figure's own shape, then added to the instanced position turned and scaled as the
+  // instance is.
   mat.positionNode = Fn(() => {
     const ph = pose.x, amp = pose.y, sit = pose.z, hd = pose.w, leg = rig.y, shin = rig.z, arm = rig.w;
     const sw = sin(ph).mul(amp).mul(0.42);
     const hipA = leg.mul(sw).add(abs(leg).mul(sit).mul(-1.5));
     const kneeA = shin.mul(max(leg.mul(cos(ph)).negate(), 0).mul(amp).mul(0.85).add(sit.mul(1.5)));
-    // An umbrella holds the right arm up in front; a pram both arms forward, barely moving.
-    const swing = arm.mul(sw).mul(-0.75).add(abs(arm).mul(sit).mul(-0.5));
-    const armA = mix(mix(swing, float(-0.75), ex.y.mul(step(0.5, arm))), sin(ph.mul(2)).mul(0.03).add(-0.55), ex.z.mul(abs(arm)));
+    // An umbrella holds the right arm up in front; a pram both arms forward, barely moving; a bag pulls its arm straight.
+    const swing = arm.mul(sw).mul(-0.75).add(abs(arm).mul(sit).mul(-0.3));
+    const umbArm = ex.y.mul(step(0.5, arm)), pramArm = ex.z.mul(abs(arm)), bagArm = inR(0.5, 2.5, ex.x).mul(step(arm, -0.5));
+    const armA = mix(mix(swing, float(-0.75), umbArm), sin(ph.mul(2)).mul(0.03).add(-0.55), pramArm);
+    const bend = mix(max(swing.negate(), 0).mul(0.6).add(0.16).negate(), float(-1.05), sit)
+      .mul(float(1).sub(umbArm).mul(float(1).sub(pramArm)).mul(float(1).sub(bagArm)));
     const rot = (q, y0, a) => { const dy = q.y.sub(y0), c = cos(a), s = sin(a); return vec3(q.x, dy.mul(c).sub(q.z.mul(s)).add(y0), dy.mul(s).add(q.z.mul(c))); };
     let q = rot(raw, KNEE, kneeA);
     q = rot(q, HIP, hipA);
+    q = rot(q, ELBOW, bend.mul(fore));
     q = rot(q, SHOULDER, armA);
-    q = vec3(q.x, q.y.sub(sit.mul(HIP - SEAT)), q.z);
-    // What isn't carried folds to a point (no area: nothing is drawn).
+    q = vec3(q.x, q.y.sub(sit.mul(HIP - SEAT)).sub(float(1).sub(cos(sw)).mul(HIP * 0.85).mul(float(1).sub(sit))), q.z);
+    // What isn't carried or worn folds to a point (no area: nothing is drawn).
     const slot = rig.x, bag = ex.x;
-    const vis = inR(-1, 5.5, slot).add(inR(5.5, 6.5, slot).mul(inR(0.5, 2.5, bag))).add(inR(6.5, 7.5, slot).mul(step(2.5, bag)))
-      .add(inR(7.5, 9.5, slot).mul(ex.y)).add(inR(9.5, 11.5, slot).mul(ex.z));
+    const vis = inR(-1, 2.5, slot).add(inR(2.5, 3.5, slot).mul(step(style, 2.5))).add(inR(3.5, 5.5, slot))
+      .add(inR(5.5, 6.5, slot).mul(inR(0.5, 2.5, bag))).add(inR(6.5, 7.5, slot).mul(step(2.5, bag)))
+      .add(inR(7.5, 9.5, slot).mul(ex.y)).add(inR(9.5, 11.5, slot).mul(ex.z)).add(inR(11.5, 14.5, slot))
+      .add(inR(14.5, 15.5, slot).mul(inR(0.5, 1.5, style))).add(inR(15.5, 16.5, slot).mul(inR(1.5, 2.5, style)))
+      .add(inR(16.5, 17.5, slot).mul(hat)).add(inR(17.5, 21, slot));
     q = mix(vec3(0, 1, 0), q, vis);
     const d = q.sub(raw).mul(top.w), c = cos(hd), s = sin(hd);
     return positionLocal.add(vec3(d.x.mul(c).add(d.z.mul(s)), d.y, d.z.mul(c).sub(d.x.mul(s))));
   })();
-  const slot = rig.x;
-  const hair = mix(mix(vec3(0.012, 0.009, 0.007), vec3(0.09, 0.05, 0.022), clamp(skin.w.mul(2), 0, 1)), vec3(0.42, 0.3, 0.14), clamp(skin.w.mul(2).sub(1), 0, 1));
-  let col = top.xyz;
-  col = mix(col, bot.xyz, step(0.5, slot));
-  col = mix(col, skin.xyz, step(1.5, slot));
-  col = mix(col, mix(hair, vec3(0.45, 0.44, 0.42), step(0.97, skin.w)), step(2.5, slot));   // the last few grey
-  col = mix(col, vec3(0.025, 0.022, 0.02), step(3.5, slot));
-  col = mix(col, mix(bot.xyz, skin.xyz, bot.w), step(4.5, slot));
-  // Carried things: bags black to tan (shopping bags paper white to kraft), backpacks dark or the trousers' colour,
-  // umbrellas mostly black, else a darker shade of the top, prams charcoal to grey.
-  const tone = ex.w, bag = ex.x;
+  // Colours by part, worked out per vertex (every part is one colour) and passed on.
+  const slot = rig.x, tone = ex.w, bag = ex.x;
+  const hair = mix(mix(mix(vec3(0.012, 0.009, 0.007), vec3(0.09, 0.05, 0.022), clamp(skin.w.mul(2), 0, 1)), vec3(0.42, 0.3, 0.14), clamp(skin.w.mul(2).sub(1), 0, 1)),
+    vec3(0.45, 0.44, 0.42), step(0.97, skin.w));                               // the last few grey
+  const dark = step(top.x.add(top.y).add(top.z), 0.15);                         // a dark top: a jacket over a white shirt
+  const sneaker = step(fract(tone2.mul(7.31)), 0.3);
+  const shoe = mix(mix(vec3(0.02, 0.018, 0.016), vec3(0.12, 0.06, 0.03), step(0.65, fract(tone2.mul(3.7)))), vec3(0.7, 0.7, 0.68), sneaker.mul(float(1).sub(office)));
   const bagCol = mix(mix(vec3(0.015, 0.012, 0.01), vec3(0.3, 0.16, 0.07), tone), mix(vec3(0.72, 0.7, 0.64), vec3(0.42, 0.27, 0.13), tone), step(1.5, bag));
-  col = mix(col, bagCol, step(5.5, slot));
-  col = mix(col, mix(vec3(0.02, 0.024, 0.03), bot.xyz.mul(0.8), tone), step(6.5, slot));
-  col = mix(col, mix(vec3(0.012, 0.012, 0.014), top.xyz.mul(0.6), step(0.6, tone)), step(7.5, slot));
-  col = mix(col, vec3(0.03, 0.03, 0.03), step(8.5, slot));
-  col = mix(col, mix(vec3(0.03, 0.035, 0.045), vec3(0.16, 0.17, 0.19), tone), step(9.5, slot));
-  col = mix(col, vec3(0.02, 0.02, 0.022), step(10.5, slot));
-  mat.colorNode = col;
+  const sel = (k, v) => step(k - 0.5, slot).mul(step(slot, k + 0.5)).mul(v);
+  const col = sel(0, top.xyz).add(sel(1, bot.xyz)).add(sel(2, skin.xyz.mul(0.86))).add(sel(3, hair)).add(sel(4, shoe))
+    .add(sel(5, mix(bot.xyz, skin.xyz.mul(0.86), bot.w))).add(sel(6, bagCol))
+    .add(sel(7, mix(vec3(0.02, 0.024, 0.03), bot.xyz.mul(0.8), tone))).add(sel(8, mix(vec3(0.012, 0.012, 0.014), top.xyz.mul(0.6), step(0.6, tone))))
+    .add(sel(9, vec3(0.03, 0.03, 0.03))).add(sel(10, mix(vec3(0.03, 0.035, 0.045), vec3(0.16, 0.17, 0.19), tone))).add(sel(11, vec3(0.02, 0.02, 0.022)))
+    .add(sel(12, mix(top.xyz, skin.xyz.mul(0.86), sleeve))).add(sel(13, skin.xyz.mul(0.42)))
+    .add(sel(14, mix(top.xyz.mul(0.78), vec3(0.82, 0.83, 0.84), office.mul(dark))))
+    .add(sel(15, hair)).add(sel(16, hair)).add(sel(17, mix(vec3(0.62, 0.52, 0.34), mix(vec3(0.03, 0.04, 0.07), vec3(0.85, 0.84, 0.8), step(0.8, tone2)), step(0.45, tone2))))
+    .add(sel(18, mix(top.xyz.mul(0.8), vec3(0.03, 0.022, 0.016), office))).add(sel(19, mix(vec3(0.03, 0.028, 0.026), vec3(0.85, 0.85, 0.83), sneaker)))
+    .add(sel(20, hair.mul(0.8)));
+  mat.colorNode = varying(col);
   return mat;
 }
 
@@ -206,25 +273,30 @@ const SHIRT = ["#f2f2ee", "#dfe8f2", "#c4d4e8", "#fbfbf8"].map(lin);
 const BOTS = ["#1b1c20", "#2a3242", "#34496a", "#4f5f7d", "#6b6b66", "#a8957a", "#2e2a26", "#d8d2c4", "#3d3f44"].map(lin);
 const SKIN = ["#f1c7a5", "#e8b896", "#d6a07a", "#c68a62", "#a26a45", "#7a4a2e", "#5a3520", "#f5d5bd"].map(lin);
 const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
-// 16 floats: top rgb, height scale, trousers rgb, shorts, skin rgb, hair tone, then what they carry: bag (0 none,
+// 20 floats: top rgb, height scale, trousers rgb, shorts, skin rgb, hair tone, then what they carry: bag (0 none,
 // 1 a bag, 2 a shopping bag, 3 a backpack), an umbrella for the rain (1, or 0: they get wet), a pram (walkers only;
-// `pram` gives the share), a tone for those things' colours.
+// `pram` gives the share), a tone for those things' colours; then hair style (0 short, 1 long, 2 tied, 3 bald), hat
+// (1) plus 2 in office dress, short sleeves (1; most, in a Brisbane summer), a tone for hat and shoes.
 function look(r, pram = 0) {
   const kid = r() < 0.06, office = !kid && r() < 0.28;
   const s = kid ? 0.6 + r() * 0.17 : 0.88 + r() * 0.2;
-  const top = office ? (r() < 0.25 ? lin("#22262e") : pick(r, SHIRT)) : pick(r, TOPS);
+  const jacket = office && r() < 0.25;
+  const top = office ? (jacket ? lin("#22262e") : pick(r, SHIRT)) : pick(r, TOPS);
   const bot = office ? pick(r, [BOTS[0], BOTS[1], BOTS[8], BOTS[4]]) : pick(r, BOTS);
   const shorts = !office && r() < (kid ? 0.7 : 0.33) ? 1 : 0;
   const hair = kid ? r() * 0.9 : r(), b = r();
   const bag = kid ? (b < 0.3 ? 3 : 0) : office ? (b < 0.3 ? 1 : b < 0.5 ? 3 : 0) : b < 0.16 ? 1 : b < 0.28 ? 2 : b < 0.38 ? 3 : 0;
-  const umb = !kid && r() < 0.8 ? 1 : 0, pr = !kid && !office && r() < pram ? 1 : 0;
-  return Float32Array.of(...top, s, ...bot, shorts, ...pick(r, SKIN), hair, bag, umb, pr, r());
+  const umb = !kid && r() < 0.8 ? 1 : 0, pr = !kid && !office && r() < pram ? 1 : 0, tone = r();
+  const h = r(), style = h < 0.42 ? 0 : h < 0.68 ? 1 : h < 0.86 ? 2 : kid ? 0 : 3;
+  const hat = !office && r() < 0.1 ? 1 : 0, sleeves = jacket ? 0 : r() < (office ? 0.3 : 0.85) ? 1 : 0;
+  return Float32Array.of(...top, s, ...bot, shorts, ...pick(r, SKIN), hair, bag, umb, pr, tone, style, hat + (office ? 2 : 0), sleeves, r());
 }
 const KID = 0.78;                            // height scale under which a figure is a child
 
 // ---------- building ----------
 export function buildPeople(scene) {
-  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }
+  for (const m of [mesh, fineMesh]) if (m) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  mesh = fineMesh = null;
   people = []; pool = []; spots = []; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
   const d = city.data;
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
@@ -309,16 +381,21 @@ export function buildPeople(scene) {
     for (let u = Math.ceil((lo - 0.84) / 8) * 8 + 0.84; u <= hi; u += 8) addDoor(f.ax + (u - ua) * tx, f.az + (u - ua) * tz, f.nx, f.nz, 1);
   }
 
-  const cap = MAXW + 400;
-  data = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE);
-  data.setUsage(THREE.DynamicDrawUsage);
-  mesh = new THREE.InstancedMesh(figure(low), material(data), cap);
-  mesh.name = "people";
-  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  mesh.count = 0; mesh.frustumCulled = false;
-  mesh.castShadow = !low; mesh.receiveShadow = true;
-  mesh.visible = false;
-  scene.add(mesh);
+  // Two meshes on desktop: the finer figure within FINE m of the camera, the plainer one beyond; phones one coarse one.
+  const make = (level, cap) => {
+    const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE);
+    buf.setUsage(THREE.DynamicDrawUsage);
+    const m = new THREE.InstancedMesh(figure(level), material(buf), cap);
+    m.name = level === 2 ? "people-near" : "people";
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.count = 0; m.frustumCulled = false;
+    m.castShadow = !low; m.receiveShadow = true;
+    m.visible = false;
+    scene.add(m);
+    return [m, buf];
+  };
+  [mesh, data] = make(low ? 0 : 1, MAXW + 400);
+  if (!low) [fineMesh, fineData] = make(2, FINE_CAP);
 }
 // Distance clear of the buildings (decimetres, to 25 m) on the 1 m texels: outlines filled, then a two-pass
 // chamfer (10 straight, 14 diagonal). About a tenth of a second; once per city.
@@ -693,7 +770,7 @@ function advance(p, dt, t) {
 export function updatePeople(dt, walking) {
   if (!mesh) return;
   const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = walking || camD < SHOW;
-  mesh.visible = on;
+  mesh.visible = on; if (fineMesh) fineMesh.visible = on;
   if (!on) { wasOn = false; stats.drawn = 0; return; }
   dt = Math.min(dt, 0.1);
   const fx = walking ? camera.position.x : controls.target.x, fz = walking ? camera.position.z : controls.target.z;
@@ -751,13 +828,15 @@ export function updatePeople(dt, walking) {
   const checkWet = jump || t - wetClock > 0.5;
   if (checkWet) wetClock = t;
   // ---------- draw ----------
-  const M = mesh.instanceMatrix.array, D = data.array, cap = mesh.instanceMatrix.count, cx = camera.position.x, cz = camera.position.z;
-  let n = 0;
+  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, far = { m: mesh, d: data, n: 0 }, near = fineMesh ? { m: fineMesh, d: fineData, n: 0 } : far;
   const put = (p, sit) => {
-    if (n >= cap || (p.x - cx) ** 2 + (p.z - cz) ** 2 > DRAW * DRAW) return;
+    const d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2;
+    if (d2 > DRAW * DRAW) return;
     sph.center.set(p.x, p.y + 0.9, p.z); sph.radius = 1.6;
     if (!frustum.intersectsSphere(sph)) return;
-    const s = p.look[3], c = Math.cos(p.h), sn = Math.sin(p.h), o = n * 16, e = n * STRIDE;
+    let L = d2 + (p.y + 1 - cy) ** 2 < FINE * FINE && near.n < near.m.instanceMatrix.count ? near : far;
+    if (L.n >= L.m.instanceMatrix.count) return;
+    const M = L.m.instanceMatrix.array, D = L.d.array, s = p.look[3], c = Math.cos(p.h), sn = Math.sin(p.h), o = L.n * 16, e = L.n * STRIDE;
     M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
     M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;
     M[o + 8] = sn * s; M[o + 9] = 0; M[o + 10] = c * s; M[o + 11] = 0;
@@ -765,7 +844,8 @@ export function updatePeople(dt, walking) {
     D[e] = p.phase; D[e + 1] = p.amp; D[e + 2] = sit; D[e + 3] = p.h;
     for (let i = 0; i < 12; i++) D[e + 4 + i] = p.look[i];
     D[e + 16] = p.look[12]; D[e + 17] = raining && !sit && p.look[13] && !p.look[14] ? 1 : 0; D[e + 18] = sit ? 0 : p.look[14]; D[e + 19] = p.look[15];
-    n++;
+    for (let i = 16; i < 20; i++) D[e + 4 + i] = p.look[i];
+    L.n++;
   };
   for (const p of people) {
     if (p.inside) continue;
@@ -777,9 +857,11 @@ export function updatePeople(dt, walking) {
     if (checkWet) s.dry = wetAt(s.x, s.z) <= DRY;
     if (s.dry) put(s, s.sit);
   }
-  mesh.count = n;
-  if (n) { mesh.instanceMatrix.needsUpdate = true; data.needsUpdate = true; }
-  stats.walkers = people.length; stats.drawn = n;
+  for (const L of fineMesh ? [far, near] : [far]) {
+    L.m.count = L.n;
+    if (L.n) { L.m.instanceMatrix.needsUpdate = true; L.d.needsUpdate = true; }
+  }
+  stats.walkers = people.length; stats.drawn = far.n + (fineMesh ? near.n : 0); stats.near = fineMesh ? near.n : 0;
   stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05;
 }
 

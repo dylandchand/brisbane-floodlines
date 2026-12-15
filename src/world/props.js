@@ -3,7 +3,7 @@
 // bushland on the hills, mangroves on the river banks. Each tree is drawn by trees.js (trunk, limbs, leaf clumps), instanced.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
-import { standAt } from "./kerb.js";
+import { standAt, kerbAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
@@ -19,6 +19,22 @@ let group, trees = null;
 export const updateTrees = p => trees?.update(p);
 // How many surveyed crowns took each form, for console checks.
 export const treeForms = { counts: null };
+// For console checks: crowns lifted over streets, the clump and card counts near the camera (trees.js).
+export const treeState = () => trees?.state?.();
+
+// How far a crown centred at (cx, cz), radius R, must clear the ground: 4.65 m over the trunk's foot where any of it
+// hangs over a carriageway (4.5 m for trucks, plus the kerb), 3 m over a footpath (within 6 m behind a kerb), else
+// nothing (parks keep their low crowns). Off the CBD's street layout, nothing.
+function crownClear(cx, cz, R) {
+  let foot = false;
+  for (let k = 0; k <= 8; k++) {
+    const a = k * Math.PI / 4, rr = k === 8 ? 0 : R * 0.85, d = kerbAt(cx + Math.cos(a) * rr, cz + Math.sin(a) * rr);
+    if (d == null) return 0;
+    if (d < -0.2) return 4.65;
+    if (d < 6) foot = true;
+  }
+  return foot ? 3 : 0;
+}
 
 // type: height range, canopy radius, vertical squash, canopy colours, blob count
 const TREES = {
@@ -145,7 +161,7 @@ export function buildProps(scene, density = 1) {
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
-    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), flat: T.sy < 0.5 });
+    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), flat: T.sy < 0.5, minBase: crownClear(px, pz, R) });
   }
   // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
   // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
@@ -179,7 +195,7 @@ export function buildProps(scene, density = 1) {
       cx = tx + dx / off * reach; cz = tz + dz / off * reach;
     }
     if (R > 3.5) r();
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form });
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase: crownClear(cx, cz, R) });
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));
