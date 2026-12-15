@@ -175,7 +175,10 @@ export function buildStreetLife(scene) {
   const disc = new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).rotateX(Math.PI / 2);   // lying along local z
 
   // Parts: [position, heading, scale] (heading h turns local +z toward (sin h, cos h)), plus extra per-instance data.
-  const P = { pole: [], arm: [], housing: [], board: [], rim: [], cleat: [], visor: [], lamp: [], ped: [], button: [], blade: [], plate: [], rplate: [], bollard: [], cap: [] };
+  const P = { pole: [], arm: [], housing: [], board: [], rim: [], cleat: [], visor: [], lamp: [], ped: [], button: [], blade: [], plate: [], rplate: [], bollard: [], cap: [], clamp: [] };
+  // Posts that carry other signs' plates (footpath.json mounts): per host kind (0 signals, 1 names, 2 parking), the
+  // pole's instance, where it stands and its radius.
+  const hostPole = [new Map(), new Map(), new Map()];
   const put = (list, x, z, h, a, c, y, sx, sy, sz, extra) => {
     const cs = Math.cos(h), sn = Math.sin(h), px = x + a * cs + c * sn, pz = z - a * sn + c * cs;
     list.push([new THREE.Vector3(px, y, pz), h, new THREE.Vector3(sx, sy, sz), extra]);
@@ -185,7 +188,7 @@ export function buildStreetLife(scene) {
   // through the road on it).
   const covered = (x, z, y0, h) => deckOver(x, z) < y0 + h + 0.3;
   // ---------- signals ----------
-  for (const s of F.signals) {
+  for (const [si, s] of F.signals.entries()) {
     const x = s[0] - ox, z = s[1] - oz, y0 = standAt(x, z), arm = s[2];
     if (covered(x, z, y0, arm ? 6.6 : 4.1)) continue;
     const hs = []; for (let k = 5; k < s.length; k += 5) hs.push(s.slice(k, k + 5));
@@ -223,6 +226,7 @@ export function buildStreetLife(scene) {
       if (!arm && type === 3 && lift + 2.85 > top) top = lift + 2.85;
     }
     P.pole[pi][2].y = top;
+    hostPole[0].set(si, { pi, x, z, y0, r: arm ? 0.12 : 0.057 });
   }
   // A three-aspect lantern at the top of its post (BCC BSD-4122: about 0.87 m tall, 200 mm lenses; 300 mm on mast
   // arms, s = 1.4): housing, a black target board with a white border, three lenses with visors.
@@ -242,11 +246,11 @@ export function buildStreetLife(scene) {
 
   // ---------- street name blades ----------
   const bladeData = [], bladeNames = new Map();
-  for (const [lx, ly, ax, ay, bx, by, na, nb, onPole] of F.names) {
+  for (const [ni, [lx, ly, ax, ay, bx, by, na, nb, onPole]] of F.names.entries()) {
     const x = lx - ox, z = ly - oz, y0 = standAt(x, z);
     const base = onPole ? 4.55 : 2.75;
     if (covered(x, z, y0, base + 0.3)) continue;
-    if (!onPole) put(P.pole, x, z, 0, 0, 0, y0, 0.03, base + 0.3, 0.03);
+    if (!onPole) { hostPole[1].set(ni, { pi: P.pole.length, x, z, y0, r: 0.03 }); put(P.pole, x, z, 0, 0, 0, y0, 0.03, base + 0.3, 0.03); }
     else put(P.pole, x, z, 0, 0, 0, y0 + 4.0, 0.03, base + 0.3 - 4.0, 0.03);
     [[ax, ay, na, 0], [bx, by, nb, 0.25]].forEach(([ux, uy, name, dy]) => {
       // Out from the post along the street (each blade turned toward the corner's own side), 100 mm letters.
@@ -260,15 +264,23 @@ export function buildStreetLife(scene) {
 
   // ---------- Council's parking signs ----------
   const plateCode = [];
-  for (const s of F.psigns) {
+  // A parking plate: 35° to the kerb line, facing traffic approaching on this side (Council's spec: 20–45°). Keeping
+  // left, that traffic comes from the +(tx, ty) side; the road lies toward (ty, −tx).
+  const plateHeading = (tx, ty) => { const c = Math.cos(0.61), sn = Math.sin(0.61); return Math.atan2(c * ty + sn * tx, -c * tx + sn * ty); };
+  // Clamps round the post at a plate's top and bottom, so a post seen from behind a plate still reads as carrying one.
+  const clamps = (x, z, y0, b, t, r) => { if (!low) for (const y of [b + 0.06, t - 0.1]) put(P.clamp, x, z, 0, 0, 0, y0 + y, r + 0.012, 0.04, r + 0.012); };
+  for (const [pi_, s] of F.psigns.entries()) {
     // Plates stand 35° to the kerb line, facing traffic approaching on this side (Council's spec: 20–45°). Keeping
     // left, that traffic comes from the +(tx, ty) side; (ux, uz) points to the road.
     const x = s[0] - ox, z = s[1] - oz, y0 = standAt(x, z), plates = s.slice(4);
     const ux = s[3], uz = -s[2], c = Math.cos(0.61), sn = Math.sin(0.61), h = Math.atan2(c * ux + sn * s[2], c * uz + sn * s[3]);
     if (covered(x, z, y0, 2.58 + (plates.length - 1) * 0.47)) continue;
+    hostPole[2].set(pi_, { pi: P.pole.length, x, z, y0, r: 0.03 });
     put(P.pole, x, z, 0, 0, 0, y0, 0.03, 2.58 + (plates.length - 1) * 0.47, 0.03);
     plates.forEach((k, n) => {
-      put(P.plate, x, z, h, 0, 0.035, y0 + 2.56 + (plates.length - 1 - n) * 0.47, 0.225, 0.45, 0.015);
+      const top = 2.56 + (plates.length - 1 - n) * 0.47;
+      put(P.plate, x, z, h, 0, 0.035, y0 + top, 0.225, 0.45, 0.015);
+      clamps(x, z, y0, top - 0.45, top, 0.03);
       plateCode.push(k >> 2, k & 3);
     });
   }
@@ -284,7 +296,35 @@ export function buildStreetLife(scene) {
     if (!posts.has(pk)) { posts.set(pk, P.pole.length); put(P.pole, x, z, 0, 0, 0, y0, 0.03, bot + hgt, 0.03); }
     else { const pl = P.pole[posts.get(pk)]; pl[2].y = Math.max(pl[2].y, bot + hgt); }
     put(P.rplate, x, z, Math.atan2(fx, fy), 0, 0.035, y0 + bot + hgt, w, hgt, 0.012);
+    clamps(x, z, y0, bot, bot + hgt, 0.03);
     roadCode.push(roadKey(kind, v));
+  }
+
+  // ---------- plates on shared posts (footpath.json mounts) ----------
+  // On the host post where it is drawn, raised if need be; else (a host left out under a deck) on a post of their own
+  // where they stood.
+  const own = new Map();
+  for (const [kind, hi, bot, lx, ly, type, a, b, c, d] of F.mounts || []) {
+    let host = hostPole[kind].get(hi);
+    if (!host) {
+      const k = `${lx},${ly}`, x = lx - ox, z = ly - oz;
+      if (!own.has(k)) { const y0 = standAt(x, z); if (covered(x, z, y0, 3)) { own.set(k, null); continue; } own.set(k, { pi: P.pole.length, x, z, y0, r: 0.03 }); put(P.pole, x, z, 0, 0, 0, y0, 0.03, 2.5, 0.03); }
+      host = own.get(k); if (!host) continue;
+    }
+    const { x, z, y0, r } = host, pole = P.pole[host.pi];
+    if (type === 0) {
+      const h = plateHeading(a, b);
+      put(P.plate, x, z, h, 0, r + 0.008, y0 + bot + 0.45, 0.225, 0.45, 0.015);
+      plateCode.push(c >> 2, c & 3);
+      pole[2].y = Math.max(pole[2].y, pole[0].y - y0 + bot + 0.47);
+      clamps(x, z, y0, bot, bot + 0.45, r);
+    } else {
+      const [w, hgt] = ROAD[c], h = Math.atan2(a, b);
+      put(P.rplate, x, z, h, 0, r + 0.007, y0 + bot + hgt, w, hgt, 0.012);
+      roadCode.push(roadKey(c, d));
+      pole[2].y = Math.max(pole[2].y, pole[0].y - y0 + bot + hgt + 0.02);
+      clamps(x, z, y0, bot, bot + hgt, r);
+    }
   }
 
   // ---------- bollards ----------
@@ -363,6 +403,8 @@ export function buildStreetLife(scene) {
   make(P.rplate, box.clone().translate(0, -0.5, 0), roadMat);
   make(P.bollard, cyl, std({ color: 0x2b2f31, roughness: 0.5, metalness: 0.5 }));
   make(P.cap, cyl, std({ color: 0xb9bdbf, roughness: 0.3, metalness: 0.8 }), false);
+  // clamps: six open sides, 12 triangles (there are about 6,000)
+  make(P.clamp, new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), std({ color: 0x5d6266, roughness: 0.5, metalness: 0.6 }), false);
   lamps = make(P.lamp, disc, lampMat, false);
   if (lamps) { for (let i = 0; i < P.lamp.length; i++) lamps.setColorAt(i, DARK[0]); }
   scene.add(group);
