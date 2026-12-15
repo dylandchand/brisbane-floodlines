@@ -147,7 +147,7 @@ function realistic(tex, refl = null, wake = false) {
   const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: 1.333 });
   const nBase = lift(m, F);
   const p = positionWorld.xz, f = F.bilinear(toGrid(p));
-  const h = f.y, velM = vec2(f.z, f.w), speed = length(velM);
+  const h = f.y.max(0), velM = vec2(f.z, f.w), speed = length(velM);   // (the field's depth is signed: below 0 on dry cells, field.js)
   // Phones (low tier) skip the finer detail below: more noise and hash layers on every water pixel, for detail only
   // seen close up.
   const lite = quality === "low";

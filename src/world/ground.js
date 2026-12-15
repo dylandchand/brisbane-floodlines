@@ -48,7 +48,7 @@ function urbanData() {
   return d;
 }
 
-const SHOP_GAIN = 0.4, LAMP_GAIN = 0.8;    // how strongly the ground takes the night light map's two parts
+const SHOP_GAIN = 0.5, LAMP_GAIN = 1.0;    // how strongly the ground takes the night light map's two parts
 function material(zlo, zhi, photo = null, cover = null, streets = null) {
   uVex = uniform(W.vex);
   uHill = uniform(S.proc ? 6.5 : zlo + 0.62 * (zhi - zlo));
@@ -213,7 +213,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // hollows of the paving and asphalt, near mirrors. Grass takes less of it. Once dry, where the water stood
   // deep a film of pale silt is left, more the deeper it was. Drawn for the look (the model knows where the
   // water stood, not how paving dries or how much mud a flood leaves); not under the aerial photo.
-  const wa = wetAt(p), hard = float(1).sub(wGrass).mul(photo ? uPhoto.oneMinus() : float(1)).toVar();   // paving, asphalt, soil: what turns glossy
+  const wa = wetAt(p, vec2(fine, fine.mul(-0.7)).mul(0.9)), hard = float(1).sub(wGrass).mul(photo ? uPhoto.oneMinus() : float(1)).toVar();   // paving, asphalt, soil: what turns glossy
   const wetK = wa.wet.mul(smoothstep(0.0, 0.15, over)).toVar();        // under the water itself it doesn't matter
   const pud = smoothstep(0.62, 0.78, mx_noise_float(p.xz.mul(0.09)).mul(0.6).add(mx_noise_float(p.xz.mul(0.37)).mul(0.4)).mul(0.5).add(0.5))
     .mul(smoothstep(0.45, 0.85, wa.wet)).mul(hard).mul(uUrban).toVar();
@@ -244,9 +244,14 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     If(uNight.greaterThan(0.01), () => { r.assign(nightReflect(mix(float(0.14), float(0.04), pud)).mul(glossy)); });
     return r;
   })();
-  m.emissiveNode = max(col, vec3(0.08)).mul(vec3(1, 0.86, 0.68)).mul(nl.shop.mul(SHOP_GAIN))
-    .add(max(col, vec3(0.2)).mul(vec3(1, 0.76, 0.5)).mul(nl.lamp.mul(LAMP_GAIN)))
-    .add(max(col, vec3(0.2)).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
+  // The light is taken by the ground's colour softly compressed (c / (1 + 1.6 c)), with a floor so dark asphalt still
+  // shows its pool, and the light itself compressed where pools overlap: taken straight, pale paving under a lamp
+  // took almost half its colour again as glow and read as snow, and a floor of 0.2 turned asphalt tan.
+  const take = (lo) => max(col.div(col.mul(1.6).add(1)), vec3(lo));
+  const soft = (x) => x.div(x.mul(0.7).add(1));
+  m.emissiveNode = take(0.06).mul(vec3(1, 0.86, 0.68)).mul(soft(nl.shop).mul(SHOP_GAIN))
+    .add(take(0.11).mul(vec3(1, 0.76, 0.5)).mul(soft(nl.lamp).mul(LAMP_GAIN)))
+    .add(take(0.11).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
     .add(refl).mul(uNight);
   m.roughnessNode = rough;
   // Walking, wet ground mirrors the street from the reflection probe (probe.js), as glass does; dry ground keeps

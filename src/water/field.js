@@ -1,11 +1,16 @@
 // The water field the GPU draws from: one RGBA float texel per model cell.
 //   R  water surface height as drawn (ground + depth, metres, before exaggeration)
-//   G  depth h from the model (metres)
+//   G  depth h from the model (metres) on wet cells; on dry cells minus how far the ground stands above the water
+//      surface drawn there (R), at most DRY_UNDER and at least 2 cm: a signed depth (R − G is the cell's ground within those limits)
 //   B  velocity east (m/s)      A  velocity south (m/s)
 // Dry cells next to water take the highest neighbouring wet surface, so the drawn surface runs on into the
 // bank and meets the ground mesh at the true shoreline instead of ending in a ragged step. Dry cells away
 // from water sit below the ground. The shader fades the surface out where interpolated depth reaches zero,
-// so the run-on never shows water where the model has none.
+// so the run-on never shows water where the model has none. Interpolated, the signed depth crosses zero part
+// way between a wet cell and a dry one, in proportion to how deep the one is and how high the other stands, so
+// that fade follows a curve through the cells; with 0 on every dry cell it crossed at the dry cell's centre, and
+// the water's edge (and the light on it) followed the 5 m cells in steps. (A dry cell lower than the water
+// beside it, a pocket the water hasn't reached, holds 2 cm under zero, so it stays dry.)
 import * as THREE from "three/webgpu";
 import { textureLoad, texture, ivec2, vec2, clamp, floor, min, mix, float, uniform } from "three/tsl";
 import { S } from "../sim/solver.js";
@@ -13,7 +18,7 @@ import { flow, sim } from "../sim/client.js";
 import { groundCell } from "../world/layout.js";
 import { drawn, drawnRain, rainWetAt } from "../world/weather.js";
 
-const WET = 0.005;
+const WET = 0.005, DRY_UNDER = 1.5;
 export let fieldTex = null;
 let eta = new Float32Array(0);
 
@@ -65,9 +70,19 @@ function wetTexture() {
   wetTex.needsUpdate = true;
   return wetTex;
 }
-// TSL: { wet, silt } at world position p (0 … 1 each); wet includes the rain's.
-export function wetAt(p) {
-  const t = texture(wetTexture(), vec2(p.x.div(S.DX).add((S.NX - 1) / 2 + 0.5).div(S.NX), p.z.div(S.DX).add((S.NY - 1) / 2 + 0.5).div(S.NY)));
+// TSL: { wet, silt } at world position p (0 … 1 each); wet includes the rain's. Read as a cubic B-spline over the
+// cells (four bilinear reads of the one texture, so no texture is added): read bilinearly, the edge of ground the
+// flood had wet (and the puddles and gloss on it) followed the 5 m cells in steps. warp (metres, optional) moves the
+// read point, to rag the edge.
+export function wetAt(p, warp = null) {
+  const tex = wetTexture(), N = vec2(S.NX, S.NY), q = warp ? p.xz.add(warp) : p.xz;
+  const c = vec2(q.x.div(S.DX).add((S.NX - 1) / 2), q.y.div(S.DX).add((S.NY - 1) / 2)), i = floor(c), f = c.sub(i);
+  const f2 = f.mul(f), f3 = f2.mul(f), g = f.oneMinus(), w0 = g.mul(g).mul(g).div(6), w3 = f3.div(6);
+  const w1 = f3.mul(3).sub(f2.mul(6)).add(4).div(6), w2 = float(1).sub(w0).sub(w1).sub(w3);
+  const s0 = w0.add(w1), s1 = w2.add(w3);
+  const o0 = i.sub(0.5).add(w1.div(s0)).div(N), o1 = i.add(1.5).add(w3.div(s1)).div(N);
+  const T = (x, y) => texture(tex, vec2(x, y));
+  const t = T(o0.x, o0.y).mul(s0.x).add(T(o1.x, o0.y).mul(s1.x)).mul(s0.y).add(T(o0.x, o1.y).mul(s0.x).add(T(o1.x, o1.y).mul(s1.x)).mul(s1.y));
   return { wet: t.r.max(uRainWet), silt: t.g };
 }
 function updateWet() {
@@ -112,9 +127,11 @@ export function updateField() {
           const v = eta[jj * NX + ii]; if (v > best) best = v;
         }
       }
-      e = best > -Infinity ? best : groundCell(c) - 1.5;
-    }
-    d[o] = e; d[o + 1] = h[c];
+      const gr = groundCell(c);
+      if (best > -Infinity) { e = best; d[o + 1] = -Math.min(DRY_UNDER, Math.max(0.02, gr - best)); }
+      else { e = gr - 1.5; d[o + 1] = -1.5; }
+    } else d[o + 1] = h[c];
+    d[o] = e;
     d[o + 2] = vel ? vel[c * 2] : 0; d[o + 3] = vel ? vel[c * 2 + 1] : 0;
   }
   fieldTex.needsUpdate = true;
