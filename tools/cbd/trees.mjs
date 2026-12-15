@@ -16,6 +16,14 @@
 //    or the river, within 10 m; the entry gains the trunk's x and y as its eighth and ninth (the seventh is null
 //    when unmeasured). props.js leans the trunk toward the crown. Council publishes no street-tree locations
 //    (data.brisbane.qld.gov.au has a species list by precinct only), so these are placed, not surveyed.
+// 4. A form for each measured crown, as a tenth entry (the eighth and ninth then hold the trunk, the crown's own
+//    null where it didn't move): 1 palm, 2 conifer, 3 fig, 4 eucalypt, 5 umbrella; round crowns have none. No
+//    source names the species, so the form is read from the crown's measured shape and what stands round it:
+//    a palm is a narrow crown high on a stem with little tall vegetation in a ring 1–6 m outside its crown (a
+//    small "crown" inside a forest is a peak of the canopy, which the photo survey squeezed between neighbours);
+//    a conifer a tall narrow column standing over its neighbours (hoop, bunya and kauri pines); a fig a big broad
+//    crown on a big tree; a eucalypt a tall open crown in grey-green; an umbrella a wide crown on a short tree.
+//    props.js draws each form (trees.js).
 // The trees are scenery; nothing in the model reads them.
 import fs from "fs";
 import sharp from "sharp";
@@ -55,6 +63,32 @@ console.log(`measured ${got} of ${survey.trees.length} crowns; height median ${q
 console.log(`  ${nSteep} on steep ground took the median; ${hs.filter(h => h > 28).length} over 28 m`);
 console.log(`  against the rule of thumb: median ×${q(ratio, 0.5).toFixed(2)}, middle half ×${q(ratio, 0.25).toFixed(2)}–${q(ratio, 0.75).toFixed(2)}`);
 
+// ---- 4. Forms (decided here, written after the trunks move) ----
+const FORM = { palm: 1, conifer: 2, fig: 3, eucalypt: 4, umbrella: 5 };
+// Share of the ring 1–6 m outside the crown holding vegetation over `frac` of its height.
+const ringTall = (x, y, R, h, frac) => {
+  let all = 0, tall = 0; const r0 = R + 1, r1 = R + 6;
+  for (let j = Math.floor(y - r1); j <= Math.ceil(y + r1); j++) for (let i = Math.floor(x - r1); i <= Math.ceil(x + r1); i++) {
+    if (i < 0 || j < 0 || i >= W1 || j >= H1) continue;
+    const d2 = (i + 0.5 - x) ** 2 + (j + 0.5 - y) ** 2; if (d2 < r0 * r0 || d2 > r1 * r1) continue;
+    all++; const v = chm[j * W1 + i]; if (v === v && v > frac * h) tall++;
+  }
+  return all ? tall / all : 1;
+};
+const forms = new Map(), fcount = {};
+for (const t of survey.trees) {
+  const [x, y, R, cr, cg, cb, h] = t; if (h == null) continue;
+  const k = h / R, mx = Math.max(cr, cg, cb), sat = mx ? (mx - Math.min(cr, cg, cb)) / mx : 0;
+  let f = null;
+  if (R <= 3.5 && h >= 9 && h >= 3.5 * R + 2 && ringTall(x, y, R, h, 0.5) < 0.12) f = "palm";
+  else if (h >= 18 && k >= 3.5 && ringTall(x, y, R, h, 0.7) < 0.3) f = "conifer";
+  else if (R >= 7.5 && k <= 2.3 && h >= 12) f = "fig";
+  else if (h >= 12 && k >= 3 && sat < 0.35) f = "eucalypt";
+  else if (k <= 1.6 && R >= 4) f = "umbrella";
+  if (f) { forms.set(t, FORM[f]); fcount[f] = (fcount[f] || 0) + 1; }
+}
+console.log(`forms: ${Object.entries(fcount).map(([f, n]) => `${n} ${f}`).join(", ")}; the rest round`);
+
 // ---- 3. Trunks out of the road ----
 const st = await sharp(new URL("streets.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });
 if (st.info.width !== W1 || st.info.height !== H1) throw new Error(`streets.webp is ${st.info.width} × ${st.info.height}, not ${W1} × ${H1}`);
@@ -81,6 +115,7 @@ for (const t of survey.trees) {
   t.push(Math.round(tx * 10) / 10, Math.round(ty * 10) / 10);
   moved[why]++; dist.push(m); if (m > t[2]) far.push([x, y, t[2], m]);
 }
+for (const [t, f] of forms) { while (t.length < 7) t.push(null); if (t.length < 9) t.push(null, null); t.push(f); }
 dist.sort((a, b) => a - b);
 console.log(`trunks moved: ${moved.road} from the road, ${moved.kerb} off the kerb, ${moved.building} out of buildings; ${left} left (nowhere within ${REACH} m)`);
 if (dist.length) console.log(`  moved by median ${q(dist, 0.5).toFixed(1)} m (p90 ${q(dist, 0.9).toFixed(1)}, max ${dist[dist.length - 1].toFixed(1)}); ${far.length} farther than their crown radius`);

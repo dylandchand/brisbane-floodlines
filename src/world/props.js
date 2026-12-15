@@ -17,6 +17,8 @@ const C = s => new THREE.Color(s);
 let group, trees = null;
 // Each frame, with the camera's position: near trees get their leaf clumps (trees.js).
 export const updateTrees = p => trees?.update(p);
+// How many surveyed crowns took each form, for console checks.
+export const treeForms = { counts: null };
 
 // type: height range, canopy radius, vertical squash, canopy colours, blob count
 const TREES = {
@@ -109,10 +111,11 @@ export function buildProps(scene, density = 1) {
     // low tier, small crowns are thinned. OSM trees are kept only where no crown was found within 5 m (shade).
     const near = new Set();
     // A crown over a street has its trunk moved to the footpath (tools/cbd/trees.mjs: eighth and ninth entries).
-    if (survey) for (const [x, y, rad, cr, cg, cb, th, tx = x, ty = y] of survey) {
+    if (survey) for (let [x, y, rad, cr, cg, cb, th, tx, ty, fm = 0] of survey) {
+      tx ??= x; ty ??= y;
       near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
       if (density < 1 && rad < 3 && r() > density) continue;
-      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th, tx - width / 2, ty - height / 2]);
+      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th, tx - width / 2, ty - height / 2, fm]);
     }
     const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
     // Not on the river: OSM maps trees on the Queen's Wharf riverwalk, which the ground doesn't carry (the LiDAR saw
@@ -148,10 +151,24 @@ export function buildProps(scene, density = 1) {
   // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
   // palette so the city's trees read as one family. trees.js builds each from a trunk, limbs and leaf clumps.
   const LEAF = C("#5f7f45"), BARK = C("#6f604f"), r2 = rng(5150);
+  // The survey names no species (nor does Council publish street trees); tools/cbd/trees.mjs reads each crown's
+  // form from its measured shape and what stands round it (a tenth entry: 1 palm, 2 conifer, 3 fig, 4 eucalypt,
+  // 5 umbrella, else round). Each form pulls the photo's colour a little toward its own foliage and has its own bark.
+  const FORM = {
+    palm: { leaf: C("#7d9a4a"), bark: C("#8f897e"), mix: 0.35 },
+    conifer: { leaf: C("#3f5a3c"), bark: C("#5d5246"), mix: 0.35 },
+    fig: { leaf: C("#3e6030"), bark: C("#8a847a"), mix: 0.25 },
+    eucalypt: { leaf: C("#76875e"), bark: C("#a89f8e"), mix: 0.35 },
+    umbrella: { leaf: C("#5f7f45"), bark: BARK, mix: 0 },
+    round: { leaf: LEAF, bark: BARK, mix: 0 },
+  };
+  const FORMS = ["round", "palm", "conifer", "fig", "eucalypt", "umbrella"];
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
-  for (let [cx, cz, R, cr, cg, cb, th, tx, tz] of surveyed) {
-    const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2, sy = 0.72;
-    const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
+  const forms = {}; treeForms.counts = forms;
+  for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) {
+    const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2;
+    const form = FORMS[fm] || "round", F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
+    const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
     // A trunk moved off the road leans toward its crown, up to 12°; the crown stays where the photo saw it
     // unless that is beyond the trunk's top and 60% of its radius, when it comes back toward the trunk.
     const dx = cx - tx, dz = cz - tz, off = Math.hypot(dx, dz), Ht = H * 0.62;
@@ -162,7 +179,8 @@ export function buildProps(scene, density = 1) {
       cx = tx + dx / off * reach; cz = tz + dz / off * reach;
     }
     if (R > 3.5) r();
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: BARK.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08) });
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form });
+    forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));
 
