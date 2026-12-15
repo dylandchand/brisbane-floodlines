@@ -8,7 +8,8 @@ import * as THREE from "three/webgpu";
 import {
   textureLoad, ivec2, vec2, vec3, float, uniform, positionLocal, positionWorld, varying, transformNormalToView,
   normalize, mix, smoothstep, clamp, floor, fract, min, max, abs, length, time, mx_noise_vec3, mx_noise_float,
-  hash, select, color, step, cameraPosition, dot, pow, reflector,
+  hash, select, color, step, cameraPosition, dot, pow, reflector, exp, fwidth,
+  viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
@@ -91,6 +92,22 @@ function realistic(tex, refl = null, wake = false) {
   const layer = (ph, seed, freq) => mx_noise_vec3(vec3(p.sub(vel.mul(ph.mul(period))).mul(freq), time.mul(0.12).add(seed))).xy;
   const flowed = (seed, freq) => mix(layer(ph1, seed + 7, freq), layer(ph0, seed, freq), w0);
   const ripple = flowed(0, 0.45).add(flowed(3, 1.6).mul(0.6)).mul(clamp(speed.mul(0.09), 0, 0.2).add(0.045));
+  // Phones (low tier) skip the finer detail below: more noise and hash layers on every water pixel, for detail only
+  // seen close up.
+  const lite = quality === "low";
+  const camDist = positionWorld.sub(cameraPosition).length(), near = smoothstep(25, 70, camDist).oneMinus();
+
+  // Walking, the water at your feet: a fine chop (wavelengths of about 30 and 12 cm) carried with the modelled
+  // flow like the ripples above and stirring faster, stronger where the water runs, so the nearest metres move and
+  // catch the light. Each band fades out before it is a few pixels across (fwidth), which at a grazing look is
+  // within a few metres. Walk mode on desktop only.
+  let chop = vec2(0);
+  if (wake && !lite) {
+    const fw = fwidth(p.x).add(fwidth(p.y));
+    const layerC = (ph, seed, freq) => mx_noise_vec3(vec3(p.sub(vel.mul(ph.mul(period))).mul(freq), time.mul(0.9).add(seed))).xy;
+    const flowedC = (seed, freq) => mix(layerC(ph1, seed + 7, freq), layerC(ph0, seed, freq), w0).mul(smoothstep(0.12 / freq, 0.4 / freq, fw).oneMinus());
+    chop = flowedC(11, 3.4).add(flowedC(17, 8.5).mul(0.7)).mul(clamp(speed.mul(0.12), 0, 0.14).add(0.07)).mul(smoothstep(6, 20, camDist).oneMinus());
+  }
 
   // Rain: a ring expanding in some 1.6 m cells each cycle; more cells light up as rain gets heavier.
   const q = p.div(1.6), id = floor(q), fq = fract(q);
@@ -102,9 +119,9 @@ function realistic(tex, refl = null, wake = false) {
   const rings = dv.div(max(dist, 0.001)).mul(ring).mul(0.18);
 
   const wk = wake ? wakeNode(p) : null;
-  const pert = wk ? ripple.add(rings).add(wk.pert) : ripple.add(rings);
-  const camDist = positionWorld.sub(cameraPosition).length(), near = smoothstep(25, 70, camDist).oneMinus();
-  m.normalNode = transformNormalToView(normalize(nBase.add(vec3(pert.x, 0, pert.y))));
+  const pert = (wk ? ripple.add(rings).add(wk.pert) : ripple.add(rings)).add(chop);
+  const nWorld = normalize(nBase.add(vec3(pert.x, 0, pert.y)));
+  m.normalNode = transformNormalToView(nWorld);
 
   // Seen from the map (far), floodwater in a street read as grey paving: the sky's reflection and a thin film's
   // transparency took its colour. From afar it is drawn as the map shows water: a richer ochre, less mirror,
@@ -116,9 +133,16 @@ function realistic(tex, refl = null, wake = false) {
   // Near water, the map's pale blue read as painted plastic: blue close by is a darker, greyer blue that the
   // sky's reflection lightens toward the distance.
   const blue = mix(ramp(PAL), mix(color("#35606f"), color("#1a3a4a"), smoothstep(0, 1.5, h)), far.oneMinus().mul(0.85));
-  const col = mix(blue, ramp(MUD), uSilt);
   // Foam: fast water and the thin edge, broken up by flowing noise.
   const foamN = mix(mx_noise_float(vec3(p.sub(vel.mul(ph1.mul(period))).mul(0.8), 5)), mx_noise_float(vec3(p.sub(vel.mul(ph0.mul(period))).mul(0.8), 9)), w0).mul(0.5).add(0.5);
+  // Walking, the map's silt colours (lit by the sun like paint) read as a sheet of sand at your feet, and every
+  // dark thing mirrored in the water (a crown, an awning, a pole) showed as a hard-edged tan patch beside the
+  // mirrored sky. Turbid water seen into gives back little light: close up it is a dark khaki brown, a little
+  // lighter where shallow, with faint swirls of silt carried in the flow (the foam noise, so no extra cost).
+  const mud = wake
+    ? mix(mix(color("#796b4d"), color("#56503d"), smoothstep(0, 0.5, h)), color("#454134"), smoothstep(0.5, 1.6, h)).mul(foamN.mul(0.18).add(0.91))
+    : ramp(MUD);
+  const col = mix(blue, mud, uSilt);
   const fade = smoothstep(0.003, 0.03, h);
   const shore = smoothstep(0.006, 0.07, h).oneMinus().mul(fade).mul(far.mul(0.55).add(0.1));
   // Scum lines drawn out along the flow, carried with it, so water that moves shows which way.
@@ -129,11 +153,21 @@ function realistic(tex, refl = null, wake = false) {
     const patch = smoothstep(0.0, 0.45, mx_noise_float(vec3(q.mul(0.18), seed + 3)));
     return mx_noise_float(vec3(dot(q, dir).mul(0.3), dot(q, across).mul(1.1), seed)).mul(patch);
   };
-  // Phones (low tier) skip the scum lines and floating specks: five more noise and hash layers on every water
-  // pixel, for detail only seen close up.
-  const lite = quality === "low";
   const streaks = lite ? float(0) : smoothstep(0.2, 0.7, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.3).mul(near);
   let foam = clamp(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), 0, 1);
+  // Walking on desktop, the water's thickness along the view ray comes from the depth buffer (the ground, a kerb,
+  // a wall or a post behind it); elsewhere from the depth and the angle of view over level ground.
+  const toEye = cameraPosition.sub(positionWorld).normalize();
+  let path = h.div(abs(toEye.y).max(0.04));
+  if (refl) {
+    const behind = perspectiveDepthToViewZ(viewportDepthTexture().x, cameraNear, cameraFar);
+    path = positionView.z.sub(behind).max(0).mul(positionView.length().div(positionView.z.negate().max(0.01)));
+    // A scum line where the water meets walls, posts and kerbs: the ray reaches something standing in water a
+    // few centimetres under the surface, though the water there is deep. Broken by the flowing foam noise.
+    const contact = smoothstep(0.02, 0.14, path).oneMinus().mul(smoothstep(0.1, 0.22, h)).mul(smoothstep(20, 40, camDist).oneMinus())
+      .mul(smoothstep(0.25, 0.6, foamN).mul(0.6).add(0.4)).mul(0.85);
+    foam = max(foam, contact);
+  }
   // Round a wading walker: churn at the legs.
   if (wk) foam = max(foam, wk.churn);
   // Floating leaves, sticks and litter, carried by the flow: a scatter of specks in each flow layer, scattered
@@ -153,9 +187,12 @@ function realistic(tex, refl = null, wake = false) {
   // The rings round a wading walker: crests a little lighter, troughs darker, so they read looking down too
   // (where the water mirrors little and bent normals alone barely show).
   if (wk) surfCol = surfCol.mul(wk.shade.mul(0.22).add(1));
-  // Fresnel: water mirrors the street at a glancing look and lets you see into it looking down.
-  const toEye = cameraPosition.sub(positionWorld).normalize();
-  const fres = pow(abs(toEye.y).oneMinus().max(0), 5).mul(0.98).add(0.02);
+  // Fresnel: water mirrors the street at a glancing look and lets you see into it looking down. Walking, from the
+  // rippled normal, so the chop at your feet catches the sky in glints and the mirror comes in unevenly rather
+  // than along a line; a little more than Schlick's 2% straight down (3%), as a rippled surface shows a little more sky that way.
+  const fres = wake
+    ? pow(abs(dot(toEye, nWorld)).oneMinus().max(0), 5).mul(0.97).add(0.03)
+    : pow(abs(toEye.y).oneMinus().max(0), 5).mul(0.98).add(0.02);
   // The mirror is one level plane, at the water round where the walker looks; where the surface stands off it (a
   // pool at another level, a street falling toward the river) the street seen in it slides off what it mirrors,
   // by twice the difference. There the mirror gives way, from 6 to 22 cm off, to the reflection probe's view of
@@ -171,10 +208,14 @@ function realistic(tex, refl = null, wake = false) {
   m.specularIntensityNode = refl ? mix(float(0.35), float(0.6), onPlane.oneMinus()) : mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
   const solid = max(far, uNight.mul(0.8));   // at night a see-through film shows nothing, so draw it as from afar
   const thick = mix(smoothstep(0, 0.4, h).mul(far.oneMinus()).add(smoothstep(0, 0.35, h).mul(far)).min(1), smoothstep(0, 0.35, h), uSilt);
-  // Walking, floodwater is murky: you see the road through a few centimetres, nothing through 30 cm (at 95%
-  // opacity bright road paint still showed through thigh-deep water).
-  const body = refl ? mix(mix(float(0.3), float(0.75), solid), float(1), smoothstep(0.02, 0.3, h)) : mix(mix(float(0.25), float(0.75), solid), float(0.95), thick);
-  m.opacityNode = max(max(max(body, foam.max(speck)), ov.line), mirrorK.mul(0.95)).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
+  // Walking, floodwater is murky: what lies under it is seen by light that went down to it and came back up along
+  // the view ray, lost as exp(−7 m⁻¹ × that length), the way down taken as the view path × cos (as over level
+  // ground). Looking down, the kerb, road paint and paving show faintly through 10–20 cm and are gone by 40 cm
+  // (bright paint behind 1% showed against the dark water); a few metres off, where the ray runs a long way under
+  // the surface, even shallow water is opaque. After dark see-through water shows little, so it is drawn more solid.
+  const body = wake ? exp(path.mul(abs(toEye.y).add(1)).mul(-7)).mul(uNight.mul(-0.5).add(1)).oneMinus() : mix(mix(float(0.25), float(0.75), solid), float(0.95), thick);
+  const alpha = max(max(max(body, foam.max(speck)), ov.line), mirrorK.mul(0.95)).mul(fade);   // near, a film of water reads as a wet sheen; silty water is opaque by 35 cm
+  m.opacityNode = alpha;
   m.envMapIntensity = refl ? 0.2 : 1.1;   // water mirrors the sky far more than lawn does (walking, the mirror holds the sky)
   // After dark floodwater lost its colour against the streets: it carries a little of its own silty colour, as
   // if lit by the city, and the wrack line a little more. Linear light.
@@ -185,7 +226,9 @@ function realistic(tex, refl = null, wake = false) {
   if (refl) {
     // The mirror, rippled: the street seen in the water, linear light from the reflection pass.
     refl.uvNode = refl.uvNode.add(pert.mul(0.35));
-    glow = glow.add(refl.rgb.mul(mirrorK).mul(uNight.mul(0.4).add(0.55)).mul(fade));
+    // Blending scales everything by the opacity, but a reflection doesn't fade where the water is clear: divide it
+    // back out, so shallow water at your feet mirrors the sky as strongly as deep water does.
+    glow = glow.add(refl.rgb.mul(mirrorK).mul(uNight.mul(0.4).add(0.55)).mul(fade).div(alpha.max(0.08)));
   }
   m.emissiveNode = glow;
   if (refl) reflectGlass(m, onPlane.oneMinus());
