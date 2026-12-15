@@ -35,6 +35,7 @@ import { city } from "./city.js";
 import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
 import { deckOver } from "./bridges.js";
+import { plazaSolids } from "./footpath.js";
 import { drawnRain } from "./weather.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
@@ -302,7 +303,8 @@ export function buildPeople(scene) {
   const d = city.data;
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
-  if (clFor !== d.buildings) { CL = clearance(d.buildings); clFor = d.buildings; lowDecks = new Map(); }
+  // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds).
+  if (clFor !== d.buildings) { CL = clearance([...(d.buildings || []), ...plazaSolids(d.footpath).map(r => ({ rings: [r] }))]); clFor = d.buildings; lowDecks = new Map(); }
   const low = quality === "low";
   MAXW = low ? 180 : 700;
   // Where people can be put: footpath texels every 2 m, at least half a metre in, off the rails and the river.
@@ -398,7 +400,7 @@ export function buildPeople(scene) {
   [mesh, data] = make(low ? 0 : 1, MAXW + 400);
   if (!low) [fineMesh, fineData] = make(2, FINE_CAP);
 }
-// Distance clear of the buildings (decimetres, to 25 m) on the 1 m texels: outlines filled, then a two-pass
+// Distance clear of the buildings and plaza furniture (decimetres, to 25 m) on the 1 m texels: outlines filled, then a two-pass
 // chamfer (10 straight, 14 diagonal). About a tenth of a second; once per city.
 function clearance(bs) {
   const D = new Uint8Array(Wd * Hd).fill(250), xs = [];

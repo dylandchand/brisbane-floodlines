@@ -15,7 +15,7 @@ import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
-import { buildFootpath } from "./footpath.js";
+import { buildFootpath, plazaLamps } from "./footpath.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
@@ -120,7 +120,7 @@ export function buildWorld(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).

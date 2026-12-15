@@ -141,7 +141,8 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
     for (const s of [-1, 1]) {
       const q = kerbPoint(cx + nx * s * (k / 2 + 0.8) + dx * away * 1.8, cy + ny * s * (k / 2 + 0.8) + dy * away * 1.8, 0.8);
       if (!q) continue;
-      poleAt(q[0], q[1], 2.5).heads.push(3, -nx * s, -ny * s, grp, ph); nPed++;
+      // On the nearest signal post within 3.5 m (a lantern on its own post beside one read as clutter), else its own.
+      poleAt(q[0], q[1], 3.5).heads.push(3, -nx * s, -ny * s, grp, ph); nPed++;
     }
   }
   const signals = poles.filter(p => p.heads.length).map(p => [r1(p.x), r1(p.y), p.arm, r2(p.ax), r2(p.ay), ...p.heads.map((v, i) => i % 5 === 1 || i % 5 === 2 ? r2(v) : v)]);
@@ -324,6 +325,8 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
     return out;
   };
   const rsigns = [], spot = (x, y, fx, fy, kind, value) => rsigns.push([r1(x), r1(y), r2(fx), r2(fy), kind, value]);
+  // A one-way plate's flow: its arrow points to the reader's right (value 1) or left; the reader's right is (fy, −fx).
+  const flowOf = s => s[5] ? [s[3], -s[2]] : [-s[3], s[2]];
   const nearSign = (x, y, kind, value, fx, fy, rad) => rsigns.some(s => s[4] === kind && s[5] === value && s[2] * fx + s[3] * fy > 0.7 && Math.hypot(s[0] - x, s[1] - y) < rad);
   const kerbSide = (x, y, tx, ty, hk, side) => kerbPoint(x + ty * side * (hk + 0.8), y - tx * side * (hk + 0.8), 0.8);   // side 1: left of (tx, ty)
   let nSpeed = 0, nOne = 0, nNo = 0;
@@ -356,7 +359,9 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
       if (!p) continue;
       // Whichever corner has a footpath, left of the flow first.
       const k = kerbSide(p[0], p[1], fl[0], fl[1], hk, 1) || kerbSide(p[0], p[1], fl[0], fl[1], hk, -1); if (!k) continue;
+      // None within 8 m, nor one within 15 m pointing the same way along the same road.
       if (rsigns.some(s => s[4] === 2 && Math.hypot(s[0] - k[0], s[1] - k[1]) < 8)) continue;
+      if (rsigns.some(s => s[4] === 2 && Math.hypot(s[0] - k[0], s[1] - k[1]) < 15 && flowOf(s)[0] * fl[0] + flowOf(s)[1] * fl[1] > 0.7)) continue;
       // Two plates back to back, facing either way across the one-way road. Seen from in front of a plate facing
       // (nx, ny), the reader looks along (−nx, −ny), whose right is (ny, −nx).
       for (const sg of [1, -1]) {
@@ -376,6 +381,7 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
         const q = along(w, n - 1, -1, Math.min(len * 0.5, half + 3));
         if (q) for (const side of [1, -1]) {
           const k = kerbSide(q[0], q[1], fl[0], fl[1], hk, side); if (!k) continue;
+          if (nearSign(k[0], k[1], 3, 0, fl[0], fl[1], 15)) continue;   // one facing the junction is enough
           spot(k[0], k[1], fl[0], fl[1], 3, 0); nNo++;
         }
       }
@@ -409,6 +415,113 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
     if (used) nTurnWays++;
   }
 
+  // ---- fewer posts: plates share posts, and say a thing once ----
+  // A corner had gathered a speed sign, a one-way post, two no-entry plates, parking plates and bare-looking signal
+  // posts within a few metres, each on its own post. So:
+  //   1. A parking plate is dropped where a kept plate of the same design and arrow faces the same way within 15 m
+  //      (a pole left with none goes).
+  //   2. A parking pole within 3.5 m of a signal post or a street-name post moves its plates onto that post, and then a
+  //      road sign post (a speed limit, a one-way pair, a no entry) within 3.5 m of a signal, name or parking post
+  //      does the same, each plate still turned to its own traffic. Plates go from 2.1 m up wherever the post has
+  //      room: nothing already on it faces within 70° at that height (a signal head, a lantern, a blade, plates).
+  //      A signal post's top is its lantern, so plates fit under it; a pedestrian post or a parking post may be
+  //      raised to 3.8 m. What can't fit keeps its own post.
+  // mounts: [host kind (0 signals, 1 names, 2 psigns), host index, bottom height, own x, own y (its old post, used if
+  // the host isn't drawn), plate type (0 parking, 1 road), then parking: along the kerb tx, ty, plate code, 0; road:
+  // facing fx, fy, kind, value].
+  const PLATE = 0.47, ROADH = { 1: 0.6, 2: 0.25, 3: 0.65 }, MAXTOP = 3.8, NEAR = 3.5, WIDE = 1.22;
+  const headingOfPlate = (tx, ty) => { const c = Math.cos(0.61), sn = Math.sin(0.61); return Math.atan2(c * ty + sn * tx, c * -tx + sn * ty); };
+  const dAng = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const postCount = () => signals.length + names.filter(n => !n[8]).length + psigns.length + new Set(rsigns.map(r => r[0] + "," + r[1])).size;
+  const before = { posts: postCount(), signals: signals.length, names: names.filter(n => !n[8]).length, psigns: psigns.length, rposts: new Set(rsigns.map(r => r[0] + "," + r[1])).size };
+  // 1. Parking plates said twice.
+  {
+    const kept = [];                                     // [x, y, tx, ty, code]
+    let dropped = 0;
+    for (let i = 0; i < psigns.length; i++) {
+      const p = psigns[i], plates = p.slice(4).filter(code => {
+        const dup = kept.some(k => k[4] === code && k[2] * p[2] + k[3] * p[3] > 0.7 && Math.hypot(k[0] - p[0], k[1] - p[1]) < 15);
+        if (dup) dropped++; else kept.push([p[0], p[1], p[2], p[3], code]);
+        return !dup;
+      });
+      psigns[i] = plates.length ? [...p.slice(0, 4), ...plates] : null;
+    }
+    for (let i = psigns.length; i--;) if (!psigns[i]) psigns.splice(i, 1);
+    if (psigns.stats) psigns.stats.repeated = dropped;
+  }
+  // Hosts: what is already on each post, as [heading, bottom, top] (heading null: all round).
+  const hosts = [];
+  signals.forEach((sg, i) => {
+    const occ = [], used = [], veh = sg.slice(5).some((v, k) => k % 5 === 0 && v !== 3);
+    for (let k = 5; k < sg.length; k += 5) {
+      const [type, fx, fy] = sg.slice(k, k + 3), h = Math.atan2(fx, fy);
+      if (type === 2) continue;
+      let lift = 0; for (const [uh, ut] of used) if (dAng(uh, h) < 0.6 && (ut === 3) === (type === 3)) lift += type === 3 ? 0.6 : -0.95;
+      used.push([h, type]);
+      occ.push(type === 1 ? [h, 3.08 + lift, 4.2 + lift] : [h, 2.15 + lift, 2.8 + lift]);
+    }
+    hosts.push({ kind: 0, i, x: sg[0], y: sg[1], occ, top: veh ? 4.1 : MAXTOP });
+  });
+  names.forEach((n, i) => {
+    if (n[8]) return;
+    hosts.push({ kind: 1, i, x: n[0], y: n[1], occ: [[null, 2.7, 3.3]], top: 3.3 });
+  });
+  const HB = new Map(), hk = (x, y) => `${Math.floor(x / 8)},${Math.floor(y / 8)}`;
+  const addHost = h => (HB.get(hk(h.x, h.y)) || HB.set(hk(h.x, h.y), []).get(hk(h.x, h.y))).push(h);
+  hosts.forEach(addHost);
+  const nearHosts = (x, y, kinds) => {
+    const out = [], bi = Math.floor(x / 8), bj = Math.floor(y / 8);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const h of HB.get(`${bi + a},${bj + b}`) || [])
+      if (kinds.includes(h.kind) && !h.gone && Math.hypot(h.x - x, h.y - y) < NEAR) out.push(h);
+    return out.sort((p, q) => Math.hypot(p.x - x, p.y - y) - Math.hypot(q.x - x, q.y - y));
+  };
+  // The lowest bottom from 2.1 m at which a block `hgt` tall with these headings fits on the host, or -1.
+  const fit = (h, headings, hgt) => {
+    for (let y = 2.1; y + hgt <= h.top + 1e-6; y += 0.05) {
+      if (!h.occ.some(([oh, b, t]) => y < t && y + hgt > b && (oh === null || headings.some(q => dAng(q, oh) < WIDE)))) return y;
+    }
+    return -1;
+  };
+  const mounts = [];
+  // 2a. Parking poles onto signal and name posts.
+  const keepP = [], movedP = [];
+  for (const p of psigns) {
+    const plates = p.slice(4), hd = headingOfPlate(p[2], p[3]), hgt = plates.length * PLATE - 0.02;
+    let done = false;
+    for (const h of nearHosts(p[0], p[1], [0, 1])) {
+      const y = fit(h, [hd], hgt); if (y < 0) continue;
+      h.occ.push([hd, y, y + hgt]);
+      plates.forEach((code, n) => movedP.push([h, y + (plates.length - 1 - n) * PLATE, p[0], p[1], 0, p[2], p[3], code, 0]));
+      done = true; break;
+    }
+    if (!done) keepP.push(p);
+  }
+  psigns.length = 0; psigns.push(...keepP);
+  psigns.forEach((p, i) => {
+    const hd = headingOfPlate(p[2], p[3]), n = p.length - 4;
+    const h = { kind: 2, i, x: p[0], y: p[1], occ: [[hd, 2.1, 2.1 + n * PLATE]], top: MAXTOP };
+    hosts.push(h); addHost(h);
+  });
+  // 2b. Road sign posts onto signal, name and parking posts.
+  const rposts = new Map();
+  for (const r of rsigns) { const k = r[0] + "," + r[1]; (rposts.get(k) || rposts.set(k, []).get(k)).push(r); }
+  const keepR = [], movedR = [];
+  for (const list of rposts.values()) {
+    const [x, y] = list[0], hgt = Math.max(...list.map(r => ROADH[r[4]])), hds = list.map(r => Math.atan2(r[2], r[3]));
+    let done = false;
+    for (const h of nearHosts(x, y, [0, 1, 2])) {
+      const b = fit(h, hds, hgt); if (b < 0) continue;
+      hds.forEach(q => h.occ.push([q, b, b + hgt]));
+      for (const r of list) movedR.push([h, b + (hgt - ROADH[r[4]]), x, y, 1, r[2], r[3], r[4], r[5]]);
+      done = true; break;
+    }
+    if (!done) keepR.push(...list);
+  }
+  rsigns.length = 0; rsigns.push(...keepR);
+  for (const [h, ...m] of [...movedP, ...movedR]) mounts.push([h.kind, h.i, r2(m[0]), ...m.slice(1)]);
+  const after = { posts: postCount(), signals: signals.length, names: names.filter(n => !n[8]).length, psigns: psigns.length, rposts: new Set(rsigns.map(r => r[0] + "," + r[1])).size };
+  console.log(`posts: ${before.posts} → ${after.posts} (signals ${before.signals}, names ${before.names}, parking ${before.psigns} → ${after.psigns}, road signs ${before.rposts} → ${after.rposts}); ${psigns.stats?.repeated ?? 0} parking plates said twice dropped; ${movedP.length} parking and ${movedR.length} road plates on shared posts`);
+
   const heads = signals.reduce((n, s) => n + (s.length - 5) / 5, 0);
   console.log(`road signs: ${nSpeed} speed limits, ${nOne} one-way posts (two plates each), ${nNo} no entry`);
   console.log(`turn lanes: ${turns.length} approaches on ${nTurnWays} ways (${nSkip} left out: unmatched or lanes don't agree)`);
@@ -418,5 +531,5 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
   if (psigns.stats) console.log(`parking signs: ${psigns.stats.signs} signs on ${psigns.length} poles (${psigns.stats.moved} moved to the footpath, ${psigns.stats.dropped} dropped)`);
   console.log(`bollards: ${bollards.length / 2} (${nWay} along ways)`);
   if (pdesigns.length) console.log(`parking plates: ${pdesigns.length} designs`);
-  return { signals, slines, names, psigns, pdesigns, bollards, rsigns, turns };
+  return { signals, slines, names, psigns, pdesigns, bollards, rsigns, mounts, turns };
 }
