@@ -22,6 +22,7 @@ import { wakeNode } from "./wake.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
 import { nightLightAt, signalGlowAt } from "../world/nightlight.js";
+import { riverAt, uRiverV, NO_RIVER, buildRiver, showDebris } from "./river.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
 // brown water read as dirt. At street level (walking, or the camera within about 130 m) it is the silty brown real
@@ -78,13 +79,81 @@ function lift(m, F) {
   return varying(normalize(vec3(eL.sub(eR).mul(uVex), float(S.DX), eU.sub(eD).mul(uVex))));
 }
 
+// The Brisbane River in flood, drawn (river.js gives where along and across the channel, the share of the
+// current's speed there, pier wakes and eddies; uRiverV the speed itself, from the stage and the slope). In
+// channel coordinates (s along, n across), carried downstream with the local speed and cross-faded every few
+// seconds like the flow map above:
+//   slicks  long smooth bands, 100 m or more by 25 m, glassier and a shade apart, as a fast river shows from above
+//   lines   foam and scum drawn out along the current, about a metre wide, in broken lengths
+//   boils   water welling up, discs 4–12 m across spreading over 16 s with a ruffled rim, behind piers and in
+//           eddies most, a few anywhere the river runs fast (desktop only)
+//   chop    ripples carried with the current, stronger as it runs faster, none on a slick (desktop only)
+//   wakes   foam trailing from each pier in the river
+// Each term is zero off the river (rv.on) and fades before it is too fine for the pixels it lands on.
+function riverLook(p, lite) {
+  const zero = { vel: vec2(0), pert: vec2(0), foam: float(0), tint: float(0), slick: float(0.5), rough: float(0), on: float(0) };
+  if (NO_RIVER || S.scene !== "cbd") return zero;
+  const rv = riverAt(p), on = rv.on, v = uRiverV.mul(rv.k), across = vec2(rv.dir.y.negate(), rv.dir.x);
+  const run = smoothstep(0.3, 1.8, v);
+  const fwN = fwidth(rv.n).add(fwidth(rv.s)).mul(0.5).max(0.001);      // metres a pixel
+  // Two layers carried downstream and cross-faded, each a new random field every cycle (so the river doesn't run
+  // on a treadmill); `sharp` keeps each layer alone for half its life, so lines don't show double.
+  const flowing = (T, sharp, fn) => {
+    const c = time.div(T), a0 = fract(c), a1 = fract(c.add(0.5)), tri = abs(a0.mul(2).sub(1)).oneMinus();
+    const w = sharp ? smoothstep(0.2, 0.8, tri) : tri;
+    return mix(fn(rv.s.sub(v.mul(a1.mul(T))), floor(c.add(0.5)).mul(17.3).add(7.1)), fn(rv.s.sub(v.mul(a0.mul(T))), floor(c).mul(17.3)), w);
+  };
+  const slick = smoothstep(0.02, 0.35, flowing(40, false, (sq, sd) => mx_noise_float(vec2(sq.mul(0.008).add(sd), rv.n.mul(0.04)))));
+  // A line where a noise across the river crosses zero, meandering slowly along it (a noise of both would fold
+  // back on itself into chevrons); kept to at least a pixel wide and dimmed as it widens; broken into lengths.
+  const line = (sq, sd) => {
+    const m = mx_noise_float(vec2(sq.mul(0.005).add(sd), rv.n.mul(0.012))).mul(1.4);
+    const a = mx_noise_float(vec2(rv.n.mul(0.24).add(m), sd.mul(0.37))), w = max(0.1, fwidth(a).mul(1.2));
+    const l = smoothstep(0, w, abs(a)).oneMinus().mul(min(1, float(0.15).div(w)));
+    return lite ? l.mul(smoothstep(0.1, 0.45, m)) : l.mul(smoothstep(0.1, 0.55, mx_noise_float(vec2(sq.mul(0.012).add(sd).add(3.3), rv.n.mul(0.07)))));
+  };
+  let foam = flowing(12, true, line).mul(run).mul(0.32).mul(smoothstep(1.5, 5, fwidth(rv.n)).oneMinus());
+  // pier wakes: broken foam trailing the pier
+  const wakeN = flowing(6, false, (sq, sd) => mx_noise_float(vec2(sq.mul(0.06).add(sd), rv.n.mul(0.5))));
+  foam = max(foam, smoothstep(-0.1, 0.45, wakeN).mul(rv.wake).mul(smoothstep(0.2, 1.2, v)).mul(0.6));
+  let pert = vec2(0), boil = float(0);
+  if (!lite) {
+    const density = clamp(smoothstep(1.2, 3.2, v).mul(0.18).add(rv.wake.mul(0.9)).add(rv.lee.mul(0.35)), 0, 0.85);
+    const TB = 16, cB = time.div(TB), b0 = fract(cB), b1 = fract(cB.add(0.5)), wB = abs(b0.mul(2).sub(1)).oneMinus(), C = 28;
+    const boilAt = (ph, cyc, seed) => {
+      const q = vec2(rv.s.sub(v.mul(ph.mul(TB))), rv.n).div(C), id = floor(q), fq = fract(q);
+      const kk = id.x.mul(57.1).add(id.y.mul(113.7)).add(floor(cyc).mul(31.3)).add(seed);
+      const dv = fq.sub(vec2(hash(kk.add(1.7)), hash(kk.add(9.2))).mul(0.5).add(0.25)).mul(C), d = length(dv);
+      const r = ph.mul(5).add(2).mul(hash(kk.add(4.4)).mul(0.6).add(0.7));
+      const live = step(hash(kk), density).mul(ph.mul(Math.PI).sin());
+      const disc = smoothstep(0, r, d).oneMinus().mul(live), e = d.sub(r).div(1.1), rim = exp(e.mul(e).negate()).mul(live);
+      const out = dv.div(max(d, 0.01));
+      return { disc, rim, out: rv.dir.mul(out.x).add(across.mul(out.y)).mul(disc.mul(d.div(r)).mul(0.12).add(rim.mul(0.06))) };
+    };
+    const B0 = boilAt(b0, cB, 0), B1 = boilAt(b1, cB.add(0.5), 50);
+    boil = mix(B1.disc, B0.disc, wB);
+    const chop = flowing(7, false, (sq, sd) => mx_noise_vec3(vec3(sq.mul(0.22).add(sd), rv.n.mul(0.3), time.mul(0.25))).xy);
+    const amp = run.mul(0.05).add(0.025).mul(slick.mul(0.7).oneMinus()).mul(boil.oneMinus()).mul(smoothstep(1, 3, fwN).oneMinus());
+    pert = rv.dir.mul(chop.x).add(across.mul(chop.y)).mul(amp).add(mix(B1.out, B0.out, wB));
+  }
+  const tint = clamp(smoothstep(0.3, 0.95, rv.k).oneMinus().mul(0.6).add(rv.lee.mul(0.35)).add(boil.mul(0.15)).add(rv.wake.mul(0.25)), 0, 0.75).mul(on);
+  return { vel: rv.dir.mul(v).mul(on), pert: pert.mul(on), foam: foam.mul(on), tint, slick, on,
+    rough: slick.mul(-0.1).add(0.05).sub(boil.mul(0.06)).mul(run).mul(on) };
+}
+
 // refl: walk mode's mirror of the street (a reflector node), or null for the map view and phones.
 // wake: draw the rings and churn round a wading walker (wake.js); walk mode's material only.
 function realistic(tex, refl = null, wake = false) {
   const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: 1.333 });
   const nBase = lift(m, F);
   const p = positionWorld.xz, f = F.bilinear(toGrid(p));
-  const h = f.y, vel = vec2(f.z, f.w), speed = length(vel);
+  const h = f.y, velM = vec2(f.z, f.w), speed = length(velM);
+  // Phones (low tier) skip the finer detail below: more noise and hash layers on every water pixel, for detail only
+  // seen close up.
+  const lite = quality === "low";
+  // On the river the drawn current (river.js) carries the ripples, specks and scum lines as the model's own flow
+  // does on land; foam and how rough the water is still follow the model's flow (the river's are in riverLook).
+  const rv = riverLook(p, lite), vel = velM.add(rv.vel), speedD = length(vel);
 
   // Flow map: two noise layers dragged along the velocity, cross-faded so neither stretches for long.
   const cyc = time.mul(0.35), period = 1 / 0.35;
@@ -92,9 +161,6 @@ function realistic(tex, refl = null, wake = false) {
   const layer = (ph, seed, freq) => mx_noise_vec3(vec3(p.sub(vel.mul(ph.mul(period))).mul(freq), time.mul(0.12).add(seed))).xy;
   const flowed = (seed, freq) => mix(layer(ph1, seed + 7, freq), layer(ph0, seed, freq), w0);
   const ripple = flowed(0, 0.45).add(flowed(3, 1.6).mul(0.6)).mul(clamp(speed.mul(0.09), 0, 0.2).add(0.045));
-  // Phones (low tier) skip the finer detail below: more noise and hash layers on every water pixel, for detail only
-  // seen close up.
-  const lite = quality === "low";
   const camDist = positionWorld.sub(cameraPosition).length(), near = smoothstep(25, 70, camDist).oneMinus();
 
   // Walking, the water at your feet: a fine chop (wavelengths of about 30 and 12 cm) carried with the modelled
@@ -119,7 +185,7 @@ function realistic(tex, refl = null, wake = false) {
   const rings = dv.div(max(dist, 0.001)).mul(ring).mul(0.18);
 
   const wk = wake ? wakeNode(p) : null;
-  const pert = (wk ? ripple.add(rings).add(wk.pert) : ripple.add(rings)).add(chop);
+  const pert = (wk ? ripple.add(rings).add(wk.pert) : ripple.add(rings)).add(chop).add(rv.pert);
   const nWorld = normalize(nBase.add(vec3(pert.x, 0, pert.y)));
   m.normalNode = transformNormalToView(nWorld);
 
@@ -142,19 +208,21 @@ function realistic(tex, refl = null, wake = false) {
   const mud = wake
     ? mix(mix(color("#796b4d"), color("#56503d"), smoothstep(0, 0.5, h)), color("#454134"), smoothstep(0.5, 1.6, h)).mul(foamN.mul(0.18).add(0.91))
     : ramp(MUD);
-  const col = mix(blue, mud, uSilt);
+  // The river's own water: paler and siltier toward the banks, in eddies, boils and pier wakes; slicks a shade apart.
+  const col = mix(mix(blue, mud, uSilt), mix(color("#6d9aa3"), wake ? color("#6e6248") : color("#a08a5e"), uSilt), rv.tint)
+    .mul(rv.slick.sub(0.5).mul(rv.on).mul(0.1).add(1));
   const fade = smoothstep(0.003, 0.03, h);
   const shore = smoothstep(0.006, 0.07, h).oneMinus().mul(fade).mul(far.mul(0.55).add(0.1));
   // Scum lines drawn out along the flow, carried with it, so water that moves shows which way.
-  const dir = vel.div(max(speed, 0.01)), across = vec2(dir.y.negate(), dir.x);
+  const dir = vel.div(max(speedD, 0.01)), across = vec2(dir.y.negate(), dir.x);
   // Each line is cut into patches a few metres long by a coarser noise: unbroken, they read as ruled paint.
   const streak = (ph, seed) => {
     const q = p.sub(vel.mul(ph.mul(period)));
     const patch = smoothstep(0.0, 0.45, mx_noise_float(vec3(q.mul(0.18), seed + 3)));
     return mx_noise_float(vec3(dot(q, dir).mul(0.3), dot(q, across).mul(1.1), seed)).mul(patch);
   };
-  const streaks = lite ? float(0) : smoothstep(0.2, 0.7, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.3).mul(near);
-  let foam = clamp(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), 0, 1);
+  const streaks = lite ? float(0) : smoothstep(0.2, 0.7, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speedD)).mul(0.3).mul(near);
+  let foam = clamp(max(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), rv.foam), 0, 1);
   // Walking on desktop, the water's thickness along the view ray comes from the depth buffer (the ground, a kerb,
   // a wall or a post behind it); elsewhere from the depth and the angle of view over level ground.
   const toEye = cameraPosition.sub(positionWorld).normalize();
@@ -181,7 +249,8 @@ function realistic(tex, refl = null, wake = false) {
     return vec2(smoothstep(0.035, 0.07, r).oneMinus().mul(step(hash(k), 0.09)), hash(k.add(5.5)));
   };
   const s0 = specks(ph0, cyc, 0), s1 = specks(ph1, cyc.add(0.5), 50);
-  const speck = lite ? float(0) : s0.x.mul(w0).add(s1.x.mul(w0.oneMinus())).mul(near).mul(smoothstep(0.04, 0.12, h));
+  // (On the river, with its own floating debris, only within about 15 m: farther off they lined up in rows.)
+  const speck = lite ? float(0) : s0.x.mul(w0).add(s1.x.mul(w0.oneMinus())).mul(near).mul(smoothstep(0.04, 0.12, h)).mul(rv.on.mul(smoothstep(8, 20, camDist)).oneMinus());
   const speckCol = mix(mix(color("#3d3220"), color("#56622c"), step(0.5, s0.y)), color("#d8d2c0"), step(0.82, mix(s1.y, s0.y, w0)));
   let surfCol = lite ? mix(col, color("#ece6d4"), foam) : mix(mix(col, color("#ece6d4"), foam), speckCol, speck);
   // The rings round a wading walker: crests a little lighter, troughs darker, so they read looking down too
@@ -203,7 +272,7 @@ function realistic(tex, refl = null, wake = false) {
   // the lit windows and lamps in the mirror: after dark street water is darker and mirrors more (below).
   const ov = extentOverlay(refl ? surfCol.mul(fres.mul(0.75).oneMinus()).mul(uNight.mul(-0.35).add(1)) : surfCol, positionWorld);
   m.colorNode = ov.col;
-  m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far), float(0.55), foam), ov.line);
+  m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far).add(rv.rough), float(0.55), foam), ov.line);
   // At dusk the blue sky it mirrors turned street water grey-blue; mirror less of it after dark.
   m.specularIntensityNode = refl ? mix(float(0.35), float(0.6), onPlane.oneMinus()) : mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
   const solid = max(far, uNight.mul(0.8));   // at night a see-through film shows nothing, so draw it as from afar
@@ -255,6 +324,7 @@ function depthMap(tex) {
 export function buildWater(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); }
   const tex = buildField();
+  buildRiver();                          // before the materials, which read its textures
   const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1, pos = new Float32Array(vx * vz * 3), idx = [];
   for (let b = 0; b < vz; b++) for (let a = 0; a < vx; a++) { const o = (b * vx + a) * 3; pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB); }
   for (let b = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++) { const p0 = b * vx + a, p2 = p0 + vx; idx.push(p0, p2, p0 + 1, p0 + 1, p2, p2 + 1); }
@@ -283,7 +353,7 @@ export function updateWater() { uVex.value = W.vex; updateField(); }
 
 // Walking, the walk material (the mirror where there is one, and the wake); phones have no mirror and use it always.
 const pickMat = () => mats[walking && (mirrorOn || !mirror) && mode === "real" ? "walk" : mode];
-export function setWaterMode(m) { mode = m; if (mesh) mesh.material = pickMat(); }
+export function setWaterMode(m) { mode = m; if (mesh) mesh.material = pickMat(); showDebris(m === "real"); }
 export function setWaterWalk(on) { walking = on; if (mesh) mesh.material = pickMat(); }
 // The glass's reflection probe draws the water without the mirror (its pass is set up for the main camera).
 onProbeDraw(on => { if (mesh && walking) mesh.material = on ? mats.real : pickMat(); });
