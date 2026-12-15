@@ -17,6 +17,7 @@ import { buildGauge, writeSlope } from "./gauge.mjs";
 import { buildDrains, NODE } from "./drains.mjs";
 import { carriageway, underBridge } from "./roads.mjs";
 import { fillLevel } from "../../src/world/junctions.js";
+import { shopPois, assignShopNames, SHOPLIKE } from "./shopnames.mjs";
 
 // CBD_OUT (with CBD_DX in area.mjs) writes a trial tile elsewhere, e.g. data-raw/cbd/2m/ for 2 m cells.
 const RAW = new URL("../../data-raw/cbd/", import.meta.url);
@@ -472,9 +473,9 @@ facades();
 // to Wikipedia or Wikidata counts, and a tower on a small heritage lot is marked too (city.js keeps tall ones modern).
 // `yr`: the year it was built, from OSM's start_date or Wikidata (data-raw/cbd/wikidata.json, fetch.mjs), where known;
 // city.js draws a listed building built from 1940 on (QPAC, the Art Gallery) as modern. `shop`: shops, cafes, restaurants,
-// bars and banks mapped as points inside it (OSM). `door`: [x, y, nx, ny], the middle of the wall that faces the
-// nearest street (a road, pedestrian street or mapped footpath) with no building in between, and its outward normal;
-// left out when no street lies within about 45 m of a free wall.
+// bars and banks mapped as points inside it (OSM; their names are listed as `sn`, tools/cbd/shopnames.mjs). `door`:
+// [x, y, nx, ny], the middle of the wall that faces the nearest street (a road, pedestrian street or mapped footpath)
+// with no building in between, and its outward normal; left out when no street lies within about 45 m of a free wall.
 function facades() {
   const all = [...outlines, ...parts];
   const her = new Uint8Array(W1 * H1), wpath = new URL("wikidata.json", RAW);
@@ -503,7 +504,6 @@ function facades() {
   log(`heritage: ${nHer[1]} outlines on State heritage places, ${nHer[2]} local (or tagged in OSM), ${nHer[3]} commercial character or pre-1911`);
 
   // Shops and the like mapped as points inside an outline.
-  const SHOPLIKE = ["restaurant", "cafe", "fast_food", "bar", "pub", "bank", "pharmacy", "ice_cream", "food_court", "nightclub", "cinema"];
   const pois = [];
   for (const [id, t] of osm.nodeTags) if (t.shop || SHOPLIKE.includes(t.amenity)) { const p = osm.nodes.get(id); if (p) pois.push(toLocal(...p)); }
   let nShop = 0;
@@ -721,6 +721,8 @@ const keep = [...outlines, ...parts].map(b => {
   for (const k of ["wc", "gs", "win", "st", "bal"]) if (b[k] != null) o[k] = b[k];                       // facade facts (facadeFacts())
   return o;
 });
+// Shop names (`sn`), for the signs over the shopfronts: OSM's named shops on the building drawn where they stand.
+log(`shop names: ${assignShopNames(shopPois(osm), keep)} named shops and the like inside a drawn building`);
 fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));
 // The OSM element of each, in the same order, for tools that measure buildings (walls.mjs); not shipped.
 if (!process.env.CBD_OUT) fs.writeFileSync(new URL("building-ids.json", RAW), JSON.stringify([...outlines, ...parts].map(b => b.osm)));
