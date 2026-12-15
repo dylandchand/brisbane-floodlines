@@ -9,14 +9,15 @@
 // footpath edge, so asphalt, kerb and channel, and concrete footpaths are drawn crisp at any zoom from 1 m
 // texels, instead of following the model's 5 m road cells. Railway corridors are left as they were.
 import * as THREE from "three/webgpu";
-import { surfaceAt } from "../water/field.js";
-import { texture, uniform, positionWorld, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float } from "three/tsl";
+import { surfaceAt, wetAt } from "../water/field.js";
+import { reflectGlass } from "../render/probe.js";
+import { texture, uniform, positionWorld, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float, If, Fn } from "three/tsl";
 import { quality } from "../render/engine.js";
 import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
-import { nightLightAt } from "./nightlight.js";
+import { nightLightAt, nightReflect, signalGlowAt } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
@@ -182,6 +183,25 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
   col = col.mul(wet.mul(0.4).oneMinus());
   rough = mix(rough, float(0.3), wet);
 
+  // Ground the flood has been over (field.js wetAt: wet while water stands, drying over a few hours after it
+  // leaves) and ground in the rain: darker, as soaked paving is, and glossy, so it mirrors the sky and, walking,
+  // the street (the reflection probe, below), with lamps and lit windows in it after dark. Puddles stand in
+  // hollows of the paving and asphalt, near mirrors. Grass takes less of it. Once dry, where the water stood
+  // deep a film of pale silt is left, more the deeper it was. Drawn for the look (the model knows where the
+  // water stood, not how paving dries or how much mud a flood leaves); not under the aerial photo.
+  const wa = wetAt(p), hard = float(1).sub(wGrass).mul(photo ? uPhoto.oneMinus() : float(1)).toVar();   // paving, asphalt, soil: what turns glossy
+  const wetK = wa.wet.mul(smoothstep(0.0, 0.15, over)).toVar();        // under the water itself it doesn't matter
+  const pud = smoothstep(0.62, 0.78, mx_noise_float(p.xz.mul(0.09)).mul(0.6).add(mx_noise_float(p.xz.mul(0.37)).mul(0.4)).mul(0.5).add(0.5))
+    .mul(smoothstep(0.45, 0.85, wa.wet)).mul(hard).mul(uUrban).toVar();
+  const siltK = smoothstep(0.0, 0.6, wa.silt).mul(wa.wet.mul(1.4).oneMinus().max(0)).mul(smoothstep(0.0, 0.15, over)).mul(photo ? uPhoto.oneMinus() : float(1));
+  col = mix(col, mix(col.mul(0.55), color("#a08c6c"), 0.6), siltK.mul(0.5));
+  col = col.mul(wetK.mul(hard.mul(0.5).add(wGrass.mul(0.15))).add(pud.mul(0.1)).oneMinus());
+  rough = mix(rough, mix(rough, float(0.5), hard), wetK);
+  rough = mix(rough, float(0.05), pud);
+  // Puddles mirror the street (the reflection probe, walking); wet paving keeps the sky's dim fill: at even a
+  // fifth of the probe's street radiance, wet paving washed out to a pale blue instead of reading darker.
+  const shine = pud.mul(0.8);
+
   col = col.toVar();                          // used by colour and the night light: computed once
   const m = new THREE.MeshStandardNodeMaterial();
   m.colorNode = extentOverlay(col, p).col;
@@ -189,9 +209,25 @@ function material(zlo, zhi, photo = null, surface = null, streets = null) {
   // Dark asphalt takes the light as if a little paler (its sheen under a lamp reads as the pool), so pools show on
   // the road as well as the footpath.
   const nl = nightLightAt(p.xz);
+  // Traffic signals tint the road in front of them in their lit colour (nightlight.js, round the viewer). Wet paving
+  // also mirrors lamp heads, lit windows and signals, drawn out toward the eye as streaks (`nightReflect`); puddles
+  // most, wet asphalt and slabs less (a rough mirror), not on phones.
+  const glossy = wetK.mul(hard).add(pud).min(1);
+  // Behind a branch on the night uniform (uniform control flow, so texture sampling is allowed in it): by day the
+  // ground skips it, which kept the map view's frame time at its old cost.
+  const refl = quality === "low" ? vec3(0) : Fn(() => {
+    const r = vec3(0).toVar();
+    If(uNight.greaterThan(0.01), () => { r.assign(nightReflect(mix(float(0.14), float(0.04), pud)).mul(glossy)); });
+    return r;
+  })();
   m.emissiveNode = max(col, vec3(0.08)).mul(vec3(1, 0.86, 0.68)).mul(nl.shop.mul(SHOP_GAIN))
-    .add(max(col, vec3(0.2)).mul(vec3(1, 0.76, 0.5)).mul(nl.lamp.mul(LAMP_GAIN))).mul(uNight);
+    .add(max(col, vec3(0.2)).mul(vec3(1, 0.76, 0.5)).mul(nl.lamp.mul(LAMP_GAIN)))
+    .add(max(col, vec3(0.2)).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
+    .add(refl).mul(uNight);
   m.roughnessNode = rough;
+  // Walking, wet ground mirrors the street from the reflection probe (probe.js), as glass does; dry ground keeps
+  // the sky's environment.
+  reflectGlass(m, shine);
   m.userData.photo = photo; m.userData.surface = surface; m.userData.streets = streets;
   m.metalnessNode = float(0);
   return m;

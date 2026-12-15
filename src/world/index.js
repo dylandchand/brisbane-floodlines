@@ -8,7 +8,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from ".
 import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps, updateTrees, lamps } from "./props.js";
-import { buildNightLight } from "./nightlight.js";
+import { buildNightLight, updateSignalGlow } from "./nightlight.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
@@ -120,7 +120,7 @@ export function buildWorld(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows and awnings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0] });
+  buildNightLight({ lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0] });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -166,6 +166,8 @@ export function updateKerbView(walking) {
   updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);
   updateTrees(camera.position);
   updateStreetLife(camera, controls.target, walking);
+  if (walking) updateSignalGlow(camera.position.x, camera.position.z);   // signals' coloured light round the viewer
+  else if (near) updateSignalGlow(controls.target.x, controls.target.z); else updateSignalGlow(null);
   setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }
 
