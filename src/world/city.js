@@ -266,11 +266,18 @@ export function facadeMaterial({ names = null } = {}) {
   // The name is centred on the part of the fascia on this wall and shrunk to fit it, read left to right from the
   // street (u runs to a viewer's left), from a canvas atlas (nameAtlas) with its own mipmaps, so it settles to an
   // even tone with distance instead of crawling. Elsewhere the stand-in lettering stays.
-  let letters = standIn;
-  if (names?.tex) {
+  // Each `shopn` entry packs the shop's kind too (placeShops: index + 1 + 1024 × kind), for the room behind its glass.
+  let letters = standIn, kind = float(0);
+  let nm = null;
+  if (names) {
     const sw = streetA.yzw, sn = attribute("shopn", "vec4"), rel = tcol.sub(floor(sw.z.add(0.5)));
     const at = k => step(abs(rel.sub(k)), 0.5);
-    const nm = floor(sn.x.mul(at(0)).add(sn.y.mul(at(1))).add(sn.z.mul(at(2))).add(sn.w.mul(at(3))).add(0.5));
+    const packed = floor(sn.x.mul(at(0)).add(sn.y.mul(at(1))).add(sn.z.mul(at(2))).add(sn.w.mul(at(3))).add(0.5));
+    kind = floor(packed.div(1024).add(0.001));
+    nm = packed.sub(kind.mul(1024));
+  }
+  if (names?.tex) {
+    const sw = streetA.yzw;
     const a = max(tcol.mul(8).add(0.12), sw.x.add(0.25)), b = min(tcol.mul(8).add(7.88), sw.y.sub(0.25));
     const sc = clamp(min(b.sub(a).div(7.8), sH.mul(0.155).div(0.8)), 0.05, 1), mid = a.add(b).mul(0.5);
     const nx = float(0.5).sub(u.sub(mid).div(sc.mul(7.8))), ny = float(0.5).add(ym.sub(sH.mul(0.865)).div(sc.mul(0.8)));
@@ -319,11 +326,18 @@ export function facadeMaterial({ names = null } = {}) {
   // flats and shopfronts); the glass, darker where the head and jambs shade it.
   col = col.mul(dep.w.mul(0.42).oneMinus());
   col = mix(col, mix(wall, v3(FRAME).mul(1.6), max(max(isGlass, isFlats), ground.mul(shop))).mul(dep.y), reveal);
-  col = mix(col, pane.mul(dep.z), win);
+  // Shop and lobby glass close up is glass you see into: what shows through it is the room behind (its light, in
+  // the emissive), so the pane itself goes nearly black and mirrors little (glassShare, metalness below), fading
+  // back to the painted pane by 35 m, where the far average tone takes over as before. Front doors other than old
+  // timber ones are glass too, into the same room. Not on the low tier, which draws no rooms.
+  const seeIn = quality === "low" ? float(0) : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).toVar();
+  const glassDoor = (quality === "low" ? float(0) : door.mul(isHer.oneMinus()).mul(ground).mul(fade).mul(side)).toVar(), winR = max(win, glassDoor).toVar();
+  const paneSeen = pane.mul(mix(float(1), float(0.22), seeIn));
+  col = mix(col, paneSeen.mul(dep.z), win);
   col = mix(col, trim, bars.mul(her));
   col = mix(col, signCol, sign.mul(fade).mul(side));
   col = mix(col, inkCol, letters.mul(fade).mul(side));
-  col = mix(col, mix(paneDark.mul(0.8), v3(TIMBER), isHer), door.mul(fade).mul(side));
+  col = mix(col, mix(paneSeen.mul(0.8), v3(TIMBER), isHer), door.mul(fade).mul(side));
   col = mix(col, mix(v3(FRAME), trim, isHer), doorFrame.mul(fade).mul(side));
   col = col.toVar();                              // used by the colour and the night light on walls: computed once
   // Where floodwater stands against a wall, the wall above it is wet and darker for a band that soaks up and
@@ -357,26 +371,29 @@ export function facadeMaterial({ names = null } = {}) {
   // By day the shops are open (nine in ten, by shop): the room behind the shopfront glass shows, lit by its own
   // lights under the street's reflection, so a shopping street doesn't read as shut; office and apartment lobbies
   // too, dimmer. Far off, an even warm tone.
+  // A shop closed for the night, or a lobby with its main lights off, keeps a dim light on (security lights, the
+  // fridges), so its glass isn't a black slab.
+  const closedShop = ground.mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(litOn.oneMinus()).toVar();
   const openDay = ground.mul(max(shop.mul(step(0.1, hash(tcol.mul(5.1).add(bid).add(8.8)))), shop.oneMinus().mul(isGlass.add(isPunch).add(isFlats)).mul(0.55))).mul(uNight.oneMinus()).toVar();
   const room = quality === "low" ? vec3(1)
-    : roomsBehind({ p, n, u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(win).mul(max(litOn.mul(uNight), step(0.001, openDay))).toVar() });
+    : roomsBehind({ p, n, kind, u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, openDay))).toVar() });
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
   // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
   // instead it widens to at least a pixel and a half far off, dimmed to keep its brightness, so it can't break up.
   const cw = max(float(0.35), dY.mul(1.5)), crownLine = span(top.sub(0.2).sub(cw), top.sub(0.2), p.y, dY.mul(0.5)).mul(crown).mul(side).mul(float(0.35).div(cw));
   const ch = hash(bid.add(9.7)), crownCol = mix(mix(vec3(0.9, 0.95, 1), vec3(0.45, 0.7, 1), step(0.6, ch)), vec3(1, 0.72, 0.4), step(0.8, ch));
-  m.emissiveNode = light.mul(win).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground))), fade))   // linear light: 0.1 already reads clearly
-    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(mix(float(0.18), float(0.1), isHer))).mul(fade).mul(side))
+  m.emissiveNode = light.mul(winR).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground)).add(closedShop.mul(0.07))), fade))   // linear light: 0.1 already reads clearly
+    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(isHer).mul(0.1)).mul(fade).mul(side))
     .add(wallLit)
     .add(crownCol.mul(crownLine).mul(1.6))
     .mul(uNight)
-    .add(vec3(1, 0.93, 0.82).mul(room).mul(win).mul(openDay).mul(DAY_SHOP));
-  m.roughnessNode = mix(mix(float(0.82), float(0.18), win), float(0.5), sign);
-  m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
+    .add(vec3(1, 0.93, 0.82).mul(room).mul(winR).mul(openDay).mul(mix(float(DAY_SHOP()), float(DAY_SHOP() * 1.4), seeIn)));
+  m.roughnessNode = mix(mix(float(0.82), float(0.18), winR), float(0.5), sign);
+  m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), seeIn), winR);
   // How much of this pixel is glass that mirrors the street, 0–1: panes on curtain walls (and on any wall whose
   // measured glass share is high) fully, other panes half, walls and signs not. The street's reflection (the lighting
   // work, render/probe.js reflectGlass) reads it; anything that changes which walls are glass should set it here.
-  const glassShare = win.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).toVar();
+  const glassShare = winR.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).mul(mix(float(1), float(0.3), seeIn)).toVar();
   m.userData.glassShare = glassShare;
   return reflectGlass(m, glassShare);
 }
@@ -391,8 +408,9 @@ const uSun = uniform(new THREE.Vector3(0, 1, 0)).onRenderUpdate(() => {
 });
 
 // Window depth, by parallax: the glass stands back from the wall's face by d (curtain walls 7 cm, flats 12, punched
-// windows 18, brick 22, old buildings 25, car-park decks 30; shopfronts 12, lobbies 10), so a view ray entering an
-// opening meets the glass d further in, displaced along the wall by d × its slant. Where that point falls outside the
+// windows 18, brick 22, old buildings 25, car-park decks 30; shopfronts and lobbies 6, nearly flush in their
+// aluminium frames, so at a slant the jambs don't hide the shop), so a view ray entering an opening meets the glass
+// d further in, displaced along the wall by d × its slant. Where that point falls outside the
 // opening, the ray has met one of the opening's sides first: a jamb (on the far side), the head (looking up) or the
 // sill (looking down). Every window pattern in facadeMaterial is a band across the wall times a band up it, so the
 // test is the two bands shifted (U along the wall, Y up it, each a mix over the window kinds by where the pixel is).
@@ -421,7 +439,7 @@ function windowDepth(o) {
         return band(k.winTop.sub(k.winH), k.winTop, f, k.dF, k.e).mul(wb).add(span(k.sill, k.head, k.ym.add(s), k.dY).mul(wh))
           .add(band(mix(float(0.07), float(-1), k.doorCol), 0.72, f, k.dF).mul(ws)).add(band(0.03, 0.9, f, k.dF).mul(wl)); };
       const d = wb.mul(k.isGlass.mul(0.07).add(k.isPunch.mul(0.18)).add(k.isBrick.mul(0.22)).add(k.isFlats.mul(0.12)).add(k.isPark.mul(0.3)))
-        .add(wh.mul(0.25)).add(ws.mul(0.12)).add(wl.mul(0.1));
+        .add(wh.mul(0.25)).add(ws.mul(0.06)).add(wl.mul(0.06));
       // The view ray in the wall's frame: along it (u), up, and into the wall.
       const vu = V.x.mul(nz.negate()).add(V.z.mul(nx)), vy = V.y, vz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.18);
       const su = clamp(vu.div(vz).mul(d), -1, 1), sy = clamp(vy.div(vz).mul(d), -1, 1);
@@ -518,12 +536,13 @@ function signName(o) {
 // The room behind a lit window, by interior mapping: no geometry, the view ray is traced through a box behind the
 // glass and the face it meets is shaded. Rooms are cells along the wall (offices 4.8–6.4 m, flats 6 m, a shop 8 m,
 // a lobby 9.6 m), a storey high and 5–12 m deep, each its own by a hash: lit ceilings (office panels on a 2.4 m grid,
-// a pendant in homes, strip lights in shops), paler walls near the ceiling, a darker floor deeper in, and in front of
-// the back wall what stands in a room: desks with a monitor's glow, a shop counter and shelves of goods, a sofa back;
-// now and then a person; blinds part-drawn in offices and curtains in homes, on the glass. A brightness multiplier on
-// the window's own light (about 1 on average, so it fades into the even glow without a step). For the look only.
-const DAY_SHOP = 0.16;                             // how bright an open shop's interior shows by day (linear emissive)
-const DESK = C("#3a3631"), GOODS = ["#c94b3c", "#e0b445", "#4a7fb8", "#5aa368", "#e8e4dc", "#8a5aa3"].map(C);
+// a pendant in homes), paler walls near the ceiling, a darker floor deeper in, and in front of the back wall what
+// stands in a room: desks with a monitor's glow, a sofa back, a lobby's reception desk; now and then a person; blinds
+// part-drawn in offices and curtains in homes, on the glass. Shops are furnished by their kind (shopRoom). A
+// brightness multiplier on the window's own light (about 1 on average, so it fades into the even glow without a
+// step). For the look only.
+const DAY_SHOP = () => quality === "low" ? 0.16 : 0.2;   // how bright an open shop's interior shows by day (linear emissive; the low tier's flat glow as before)
+const DESK = C("#3a3631");
 function roomsBehind(o) {
   const { p, n, ym, sH, row, bid, ground, shop, isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb, band, span, hash, show } = o;
   return Fn(() => {
@@ -533,85 +552,314 @@ function roomsBehind(o) {
     const V = p.sub(cameraPosition).normalize().toVar(), pix = max(length(fwidth(V)), 1e-4).toVar(), d0 = p.sub(cameraPosition).length().toVar();
     const u = o.u.toVar(), y0in = ym.toVar(), sHv = sH.toVar(), rowV = row.toVar(), bidV = bid.toVar(), gr = ground.toVar(), sp = shop.toVar();
     const her = isHer.toVar(), fl = isFlats.toVar(), gl = isGlass.toVar(), pu = isPunch.toVar(), br = isBrick.toVar(), pk = isPark.toVar(), hbv = hb.toVar();
-    const nx = n.x.toVar(), nz = n.z.toVar();
+    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar();
     const out = vec3(1).toVar(), showV = show.toVar();
     If(showV.greaterThan(0.002), () => {
-      const dx = V.x.mul(nz.negate()).add(V.z.mul(nx)), dy = V.y, dz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.02);
-      const kShop = gr.mul(sp), kHome = max(fl, her).mul(gr.oneMinus()), kOffice = kShop.add(kHome).oneMinus();
+      const dx = V.x.mul(nz.negate()).add(V.z.mul(nx)).toVar(), dy = V.y.toVar(), dz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.02).toVar();
+      const kShop = gr.mul(sp).toVar(), kHome = max(fl, her).mul(gr.oneMinus()).toVar(), kOffice = kHome.oneMinus().toVar(), lobby = gr.mul(sp.oneMinus()).toVar();
       const upW = gl.mul(4.8).add(pu.mul(6.4)).add(br.mul(5.2)).add(her.mul(hbv.mul(2))).add(fl.mul(6)).add(pk.mul(8));
-      const W = max(mix(upW, mix(float(9.6), float(8), sp), gr), 3);      // plain walls (no style) get 3 m: no NaN
-      const cell = floor(u.div(W)), x0 = u.sub(cell.mul(W));
-      const rid = cell.mul(17.3).add(rowV.mul(31.7)).add(bidV);
-      const h1 = hash(rid), h2 = hash(rid.add(41.3)), h3 = hash(rid.mul(1.37).add(7.9)), h4 = hash(rid.mul(2.11).add(3.3));
-      const H = sHv.mul(0.96), y0 = min(y0in, H.sub(0.02));
-      const D = mix(mix(float(8).add(h2.mul(4)), float(5).add(h2.mul(2)), kHome), float(9), gr);
+      const W = max(mix(upW, mix(float(9.6), float(8), sp), gr), 3).toVar();      // plain walls (no style) get 3 m: no NaN
+      const cell = floor(u.div(W)).toVar(), x0 = u.sub(cell.mul(W)).toVar();
+      const rid = cell.mul(17.3).add(rowV.mul(31.7)).add(bidV).toVar();
+      const h1 = hash(rid).toVar(), h2 = hash(rid.add(41.3)).toVar(), h3 = hash(rid.mul(1.37).add(7.9)).toVar(), h4 = hash(rid.mul(2.11).add(3.3)).toVar();
+      const H = sHv.mul(0.96).toVar(), y0 = min(y0in, H.sub(0.02)).toVar();
+      const D = mix(mix(float(8).add(h2.mul(4)), float(5).add(h2.mul(2)), kHome), mix(float(9), float(8).add(h2.mul(4)), sp), gr).toVar();
       // The ray from the glass (x0, y0, 0) into the box [0, W] × [0, H] × [0, D].
-      const sx = step(0, dx), sy = step(0, dy);
+      const sx = step(0, dx), sy = step(0, dy).toVar();
       const tx = min(sx.mul(W).sub(x0).div(dx.add(sx.mul(2e-4).sub(1e-4))), 60);
       const ty = min(sy.mul(H).sub(y0).div(dy.add(sy.mul(2e-4).sub(1e-4))), 60);
       const tz = min(D.div(dz), 60);
-      const tw = min(tx, tz), t = min(tw, ty);
-      const hx = x0.add(dx.mul(t)), hy = y0.add(dy.mul(t)), hz = dz.mul(t);
+      const tw = min(tx, tz), t = min(tw, ty).toVar();
+      const hx = x0.add(dx.mul(t)).toVar(), hy = y0.add(dy.mul(t)).toVar(), hz = dz.mul(t).toVar();
       // A pixel's width (m) at the hit point, at a slant: the width every edge inside the room is softened by.
-      const aa = max(pix.mul(d0.add(t)).mul(1.5), 0.004);
+      const aa = max(pix.mul(d0.add(t)).mul(1.5), 0.004).toVar();
       const soft = (d, a) => smoothstep(a.negate(), a, d);
-      const onY = soft(tw.sub(ty), aa.mul(4)), onZ = soft(tx.sub(tz), aa.mul(4));   // a ceiling or floor nearer; the back wall nearer than a side
-      const deep = hz.div(D), vf = mix(float(0.5), float(1), clamp(hy.div(H), 0, 1)).mul(mix(float(1), float(0.7), deep));
-      // Ceiling and floor.
-      const cX = hx.div(2.4), cZ = hz.div(2.4), a24 = aa.div(2.4);
-      const panel = band(0.3, 0.7, fract(cX.add(h1)), a24).mul(band(0.38, 0.62, fract(cZ), a24));
-      const pend = smoothstep(0, 1.1, vec2(hx.sub(W.mul(0.5)), hz.sub(D.mul(0.4))).length()).oneMinus();
-      const sZ = hz.div(1.8), strip = band(0.44, 0.56, fract(sZ), aa.div(1.8)).mul(span(float(0.6), W.sub(0.6), hx, aa));
-      const fit = panel.mul(kOffice).mul(step(0.12, h4)).add(pend.mul(kHome)).add(strip.mul(kShop));
-      const ceil = fit.mul(mix(float(3), float(1.8), kShop)).add(0.7);
-      const floorTint = mix(mix(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.45, 0.3), kHome), vec3(0.8, 0.78, 0.74), kShop);
-      const flo = floorTint.mul(mix(float(1), float(0.55), deep)).mul(0.8);
-      const surf = mix(vec3(ceil), flo, sy.oneMinus());
-      // Walls, a warm or cool white by room; on the back wall a door or the lift core in offices, a picture in
-      // homes; shelves of goods in shops.
-      const wallT = mix(vec3(0.95, 0.9, 0.8), mix(vec3(0.85, 0.88, 0.9), vec3(0.8, 0.86, 0.78), step(0.7, h3)), step(0.45, h3));
-      const dl = W.mul(h1.mul(0.5).add(0.2));
-      const doorM = span(dl, dl.add(1), hx, aa).mul(smoothstep(2.1, aa.add(2.1), hy).oneMinus()).mul(kOffice);
-      const pic = span(W.mul(0.38), W.mul(0.62), hx, aa).mul(span(float(1.3), float(1.9), hy, aa)).mul(kHome).mul(step(0.4, h4));
-      const along = mix(hz, hx, onZ), shelfY = hy.div(0.45), lot = floor(along.div(0.32)).add(floor(shelfY).mul(7.1)).add(rid);
-      const goodsC = GOODS.slice(1).reduce((c, g, i) => mix(c, v3(g), step((i + 1) / GOODS.length, hash(lot))), v3(GOODS[0]));
-      const shelf = step(hy, 2.2).mul(kShop).mul(step(0.25, hash(lot.add(5.1))));
-      const shelfLine = band(0, 0.1, fract(shelfY), aa.div(0.45)).mul(step(hy, 2.25)).mul(kShop);
-      const wallC = wallT.mul(mix(float(0.55), float(0.7), onZ)).mul(vf).toVar();
-      wallC.assign(mix(wallC, wallC.mul(0.45), max(doorM, pic.mul(0.6)).mul(onZ)));
-      wallC.assign(mix(wallC, goodsC.mul(vf).mul(0.9), shelf.mul(0.85)));
-      wallC.assign(mix(wallC, vec3(0.15), shelfLine));
-      const col = mix(wallC, surf, onY).toVar();
-      // What stands in the room, as a plane across it: desks (with a monitor's glow), a shop's counter, a sofa back.
-      const zd = mix(mix(float(1.3).add(h1.mul(1.4)), float(2.6), kShop), float(1.6).add(h2.mul(1.2)), kHome);
-      const td = zd.div(dz), yd = y0.add(dy.mul(td)), xd = x0.add(dx.mul(td)), aD = max(pix.mul(d0.add(td)).mul(1.5), 0.004);
-      const fH = mix(mix(float(0.75), float(1.05), kShop), float(0.85), kHome);
-      const inRoom = step(td, t).mul(span(W.mul(0.1), W.mul(0.9), xd, aD));
-      const furn = inRoom.mul(smoothstep(fH, fH.add(aD), yd).oneMinus()).mul(step(0, yd)).mul(step(0.2, h2));
-      col.assign(mix(col, v3(DESK).mul(mix(float(0.35), float(0.6), smoothstep(fH.sub(0.06), fH, yd))), furn));
-      const mU = xd.div(1.6), mon = band(0.3, 0.7, fract(mU.add(h3)), aD.div(1.6)).mul(span(fH.add(0.08), fH.add(0.42), yd, aD))
-        .mul(inRoom).mul(kOffice).mul(step(0.35, h3));
-      col.assign(mix(col, vec3(0.55, 0.75, 1.3), mon));
-      // Someone in about one lit room in eight: a figure on a plane between the furniture and the back wall.
-      const zp = zd.add(0.7).add(h4.mul(max(D.sub(zd).sub(1.2), 0))), tp = zp.div(dz), yp = y0.add(dy.mul(tp)), xp = x0.add(dx.mul(tp));
-      const xc = W.mul(h2.mul(0.5).add(0.25)), aP = max(pix.mul(d0.add(tp)).mul(1.5), 0.004);
-      const torso = span(xc.sub(0.21), xc.add(0.21), xp, aP).mul(span(float(0), float(1.4), yp, aP));
-      const headM = smoothstep(0.11, aP.add(0.11), vec2(xp.sub(xc), yp.sub(1.58)).length()).oneMinus();
-      const person = max(torso, headM).mul(step(tp, t)).mul(step(0.87, h4)).mul(kShop.oneMinus());
-      col.assign(mix(col, vec3(0.05, 0.045, 0.04), person.mul(max(step(tp, td), furn.oneMinus()))));
-      // On the glass: office blinds part-way down; curtains drawn to the sides in homes (now and then right across).
-      const a0 = max(pix.mul(d0).mul(1.5), 0.004);
-      const bl = H.mul(h1.mul(0.4).add(0.55));
-      const blind = step(0.5, h2).mul(smoothstep(bl, bl.add(a0), y0)).mul(kOffice);
-      const cw = W.mul(h3.mul(0.22).add(0.08));
-      const curtain = max(max(smoothstep(cw, cw.add(a0), x0).oneMinus(), smoothstep(W.sub(cw).sub(a0), W.sub(cw), x0)), step(0.82, h1)).mul(kHome);
-      col.assign(mix(col, vec3(0.78, 0.74, 0.68), blind));
-      col.assign(mix(col, mix(vec3(0.95, 0.8, 0.6), vec3(0.7, 0.75, 0.85), step(0.6, h4)).mul(0.75), curtain));
+      const onY = soft(tw.sub(ty), aa.mul(4)).toVar(), onZ = soft(tx.sub(tz), aa.mul(4)).toVar();   // a ceiling or floor nearer; the back wall nearer than a side
+      const deep = hz.div(D).toVar(), vf = mix(float(0.5), float(1), clamp(hy.div(H), 0, 1)).mul(mix(float(1), float(0.7), deep)).toVar();
+      const col = vec3(0).toVar();
+      If(kShop.greaterThan(0.5), () => {
+        col.assign(shopRoom({ x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, kind: kindIn, band, span, hash }));
+      }).Else(() => {
+        // Ceiling and floor.
+        const cX = hx.div(2.4), cZ = hz.div(2.4), a24 = aa.div(2.4);
+        const panel = band(0.3, 0.7, fract(cX.add(h1)), a24).mul(band(0.38, 0.62, fract(cZ), a24));
+        const pend = smoothstep(0, 1.1, vec2(hx.sub(W.mul(0.5)), hz.sub(D.mul(0.4))).length()).oneMinus();
+        const fit = panel.mul(kOffice).mul(step(0.12, h4)).add(pend.mul(kHome));
+        const ceil = fit.mul(3).add(0.7);
+        const floorTint = mix(mix(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.45, 0.3), kHome), vec3(0.72, 0.7, 0.66), lobby);
+        const flo = floorTint.mul(mix(float(1), float(0.55), deep)).mul(0.8);
+        const surf = mix(vec3(ceil), flo, sy.oneMinus());
+        // Walls, a warm or cool white by room; on the back wall a door or the lift core in offices, a picture in homes.
+        const wallT = mix(vec3(0.95, 0.9, 0.8), mix(vec3(0.85, 0.88, 0.9), vec3(0.8, 0.86, 0.78), step(0.7, h3)), step(0.45, h3));
+        const dl = W.mul(h1.mul(0.5).add(0.2));
+        const doorM = span(dl, dl.add(1), hx, aa).mul(smoothstep(2.1, aa.add(2.1), hy).oneMinus()).mul(kOffice);
+        const pic = span(W.mul(0.38), W.mul(0.62), hx, aa).mul(span(float(1.3), float(1.9), hy, aa)).mul(kHome).mul(step(0.4, h4));
+        const wallC = wallT.mul(mix(float(0.55), float(0.7), onZ)).mul(vf).toVar();
+        wallC.assign(mix(wallC, wallC.mul(0.45), max(doorM, pic.mul(0.6)).mul(onZ)));
+        col.assign(mix(wallC, surf, onY));
+        // What stands in the room, as a plane across it: desks (with a monitor's glow), a sofa back; in a lobby a
+        // reception desk of pale stone in the middle third.
+        const zd = mix(mix(float(1.3).add(h1.mul(1.4)), float(3).add(h1.mul(2)), lobby), float(1.6).add(h2.mul(1.2)), kHome);
+        const td = zd.div(dz), yd = y0.add(dy.mul(td)), xd = x0.add(dx.mul(td)), aD = max(pix.mul(d0.add(td)).mul(1.5), 0.004);
+        const fH = mix(mix(float(0.75), float(1.1), lobby), float(0.85), kHome);
+        const inRoom = step(td, t).mul(span(mix(W.mul(0.1), W.mul(0.36), lobby), mix(W.mul(0.9), W.mul(0.64), lobby), xd, aD));
+        const furn = inRoom.mul(smoothstep(fH, fH.add(aD), yd).oneMinus()).mul(step(0, yd)).mul(step(0.2, h2));
+        const furnC = mix(v3(DESK).mul(mix(float(0.35), float(0.6), smoothstep(fH.sub(0.06), fH, yd))), vec3(0.62, 0.6, 0.56).mul(mix(float(0.8), float(1), smoothstep(fH.sub(0.06), fH, yd))), lobby);
+        col.assign(mix(col, furnC, furn));
+        const mU = xd.div(1.6), mon = band(0.3, 0.7, fract(mU.add(h3)), aD.div(1.6)).mul(span(fH.add(0.08), fH.add(0.42), yd, aD))
+          .mul(inRoom).mul(kOffice).mul(lobby.oneMinus()).mul(step(0.35, h3));
+        col.assign(mix(col, vec3(0.55, 0.75, 1.3), mon));
+        // Someone in about one lit room in eight: a figure on a plane between the furniture and the back wall.
+        const zp = zd.add(0.7).add(h4.mul(max(D.sub(zd).sub(1.2), 0))), tp = zp.div(dz), yp = y0.add(dy.mul(tp)), xp = x0.add(dx.mul(tp));
+        const xc = W.mul(h2.mul(0.5).add(0.25)), aP = max(pix.mul(d0.add(tp)).mul(1.5), 0.004);
+        const torso = span(xc.sub(0.21), xc.add(0.21), xp, aP).mul(span(float(0), float(1.4), yp, aP));
+        const headM = smoothstep(0.11, aP.add(0.11), vec2(xp.sub(xc), yp.sub(1.58)).length()).oneMinus();
+        const person = max(torso, headM).mul(step(tp, t)).mul(step(0.87, h4));
+        col.assign(mix(col, vec3(0.05, 0.045, 0.04), person.mul(max(step(tp, td), furn.oneMinus()))));
+        // On the glass: office blinds part-way down (not in lobbies); curtains drawn to the sides in homes (now and then right across).
+        const a0 = max(pix.mul(d0).mul(1.5), 0.004);
+        const bl = H.mul(h1.mul(0.4).add(0.55));
+        const blind = step(0.5, h2).mul(smoothstep(bl, bl.add(a0), y0)).mul(kOffice).mul(lobby.oneMinus());
+        const cw = W.mul(h3.mul(0.22).add(0.08));
+        const curtain = max(max(smoothstep(cw, cw.add(a0), x0).oneMinus(), smoothstep(W.sub(cw).sub(a0), W.sub(cw), x0)), step(0.82, h1)).mul(kHome);
+        col.assign(mix(col, vec3(0.78, 0.74, 0.68), blind));
+        col.assign(mix(col, mix(vec3(0.95, 0.8, 0.6), vec3(0.7, 0.75, 0.85), step(0.6, h4)).mul(0.75), curtain));
+      });
       out.assign(mix(vec3(1), col.mul(1.15), showV));
     });
     return out;
   })();
 }
+
+// A shop's room, furnished by its kind: OSM's shop or amenity tag where a named shop hangs its sign on this fascia
+// (tools/cbd/shopnames.mjs KIND, carried in `shopn`), else one by chance, weighted roughly as the mapped shops are.
+//   1 clothes: garments hanging on rails along the walls and on free-standing racks in rows, a mannequin or two at
+//     the window, track spots overhead;
+//   2 shelves (convenience stores, chemists, bottle shops, newsagents): shelving round the walls and gondolas
+//     running back from the window, their ends and sides stocked, product facings in runs of one colour;
+//   3 café: a counter at the back with a lit cabinet and a coffee machine, a menu board over it, small tables with
+//     chairs in rows, some taken, pendants;
+//   4 dining (restaurants, bars, pubs): tables in rows, some with white cloths, some taken, warm dim light, dark
+//     timber, now and then a bar at the back with bottles on its shelves;
+//   5 desks (banks, agents, services): a counter in the brand's colour at the back, desks with chairs, a banner at
+//     the window, ceiling panels;
+//   6 display (everything else): display tables with goods on them, sparse wall shelves, a counter with the till.
+// Goods and clothes in muted colours (a run of one product or garment shares a colour), and every pattern settles to
+// its average once a pixel inside the room grows past a few centimetres, so nothing crawls. Each thing is a plane
+// (across the room, or running back from the glass for the gondolas) traced along the view ray; the nearest hit wins.
+const MUTED = ["#7a3d35", "#a8853f", "#3e5a78", "#58704f", "#d8d2c4", "#5b4a66", "#2e3236", "#8a8c8e", "#a47a5a", "#e6e3dc", "#6d7f86", "#9c6b4e"].map(C);
+const BRAND = ["#1f3d73", "#8c1d1d", "#0d5f66", "#c9971a", "#1b6a3e", "#3a3f45"].map(C);
+const SKIN = ["#e0b89a", "#c69274", "#8d5f45", "#5c3b2a"].map(C);
+function shopRoom(o) {
+  const { x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, band, span, hash } = o;
+  const v3 = c => vec3(c.r, c.g, c.b), f = v => typeof v === "number" ? float(v) : v;
+  const sp = (lo, hi, x, w) => span(f(lo), f(hi), x, w);
+  const pickC = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
+  const muted = h => mix(pickC(MUTED, h), vec3(0.45), 0.18);
+  const smooth = a => smoothstep(0.012, 0.04, a);                    // 0 sharp … 1 a pixel too wide for the detail
+  // The kind: as mapped, else by chance (clothes 18%, shelves 16%, café 22%, dining 14%, desks 12%, display 18%).
+  const hk = hash(rid.mul(0.731).add(55.1));
+  const byChance = float(1).add(step(0.18, hk)).add(step(0.34, hk)).add(step(0.56, hk)).add(step(0.70, hk)).add(step(0.82, hk));
+  const kind = mix(byChance, o.kind, step(0.5, o.kind)).toVar();
+  const is = k => step(abs(kind.sub(k)), 0.5);
+  const kC = is(1).toVar(), kS = is(2).toVar(), kF = is(3).toVar(), kR = is(4).toVar(), kD = is(5).toVar(), kG = is(6).toVar();
+  const eat = kF.add(kR).toVar();
+  // The shell. Floors: pale timber (clothes), pale vinyl (shelves, display), terrazzo or timber (café), dark timber
+  // (dining), grey carpet (desks).
+  const floorC = vec3(0.62, 0.5, 0.38).mul(kC).add(vec3(0.76, 0.75, 0.71).mul(kS.add(kG))).add(mix(vec3(0.7, 0.66, 0.6), vec3(0.5, 0.38, 0.27), step(0.5, h3)).mul(kF))
+    .add(vec3(0.34, 0.24, 0.16).mul(kR)).add(vec3(0.42, 0.44, 0.47).mul(kD));
+  const flo = floorC.mul(mix(float(1), float(0.6), deep)).mul(0.85);
+  // Ceilings: track spots (clothes), long strips (shelves, display), pendants over the tables (café, dining), panels (desks).
+  const spots = smoothstep(0.09, aa.add(0.09), vec2(fract(hx.div(1.3)).sub(0.5).mul(1.3), fract(hz.div(1.6)).sub(0.5).mul(1.6)).length()).oneMinus();
+  const strip = band(0.45, 0.55, fract(hz.div(1.8)), aa.div(1.8)).mul(sp(0.5, W.sub(0.5), hx, aa));
+  const pend = smoothstep(0.16, aa.add(0.16), vec2(fract(hx.div(1.8)).sub(0.5).mul(1.8), fract(hz.div(2)).sub(0.5).mul(2)).length()).oneMinus();
+  const panel = band(0.3, 0.7, fract(hx.div(2.4)), aa.div(2.4)).mul(band(0.38, 0.62, fract(hz.div(2.4)), aa.div(2.4)));
+  const fit = spots.mul(kC).add(strip.mul(kS.add(kG))).add(pend.mul(eat)).add(panel.mul(kD));
+  const ceilBase = mix(float(0.78), mix(float(0.55), float(0.28), kR), eat);
+  const ceil = vec3(ceilBase).add(vec3(1, 0.95, 0.85).mul(fit).mul(mix(float(1.8), float(2.6), eat)));
+  // Walls: white, a café's feature colour over a timber dado, dining's warm plaster over dark panelling, the brand's band in a bank.
+  const feature = mix(mix(vec3(0.62, 0.68, 0.58), vec3(0.72, 0.52, 0.42), step(0.4, h4)), vec3(0.86, 0.82, 0.74), step(0.75, h4));
+  const wallT = mix(mix(vec3(0.9, 0.89, 0.86), feature, kF), vec3(0.62, 0.48, 0.36), kR);
+  const dado = sp(-1, mix(float(1.0), float(1.2), kR), hy, aa).mul(eat);
+  const wallC = mix(wallT, mix(vec3(0.42, 0.3, 0.2), vec3(0.24, 0.16, 0.1), kR), dado).mul(mix(float(0.62), float(0.75), onZ)).mul(vf).toVar();
+  const brand = pickC(BRAND, h1).toVar();
+  wallC.assign(mix(wallC, brand.mul(vf), sp(2.2, 2.75, hy, aa).mul(kD).mul(onZ)));
+  // Wall stock: hanging clothes, shelving to 2.1 m, a dark menu board in cafés, bottles behind a bar, sparse display shelves.
+  const along = mix(hz, hx, onZ).toVar();
+  If(kC.greaterThan(0.5), () => {
+    wallC.assign(mix(wallC, garments(along, hy, 1.8, rid, aa).mul(vf), garmentsMask(along, hy, 1.8, aa)));
+    wallC.assign(mix(wallC, garments(along.add(17.3), hy, 0.95, rid, aa).mul(vf), garmentsMask(along, hy, 0.95, aa).mul(step(0.4, h2))));
+  }).ElseIf(kS.greaterThan(0.5), () => {
+    wallC.assign(mix(wallC, goods(along, hy, rid.add(3.3), aa).mul(vf), sp(0, 2.1, hy, aa)));
+  }).ElseIf(kF.greaterThan(0.5), () => {
+    const board = sp(W.mul(0.2), W.mul(0.8), hx, aa).mul(sp(2.15, 2.85, hy, aa)).mul(onZ);
+    const lines = band(0.2, 0.5, fract(hy.div(0.12)), aa.div(0.12)).mul(band(0.05, 0.85, fract(hx.div(1.3)), aa.div(1.3))).mul(smooth(aa).oneMinus()).mul(0.5);
+    wallC.assign(mix(wallC, mix(vec3(0.1, 0.11, 0.1), vec3(0.8), lines), board));
+    const cups = band(0.15, 0.85, fract(along.div(0.12)), aa.div(0.12)).mul(sp(1.45, 1.58, hy, aa)).mul(sp(W.mul(0.25), W.mul(0.75), hx, aa)).mul(onZ);
+    wallC.assign(mix(wallC, vec3(0.88, 0.86, 0.82).mul(vf), mix(cups, cups.mul(0.6), smooth(aa))));
+  }).ElseIf(kR.greaterThan(0.5), () => {
+    const bar = step(0.6, h3).mul(onZ);
+    wallC.assign(mix(wallC, bottles(along, hy, rid, aa).mul(vf), sp(1.2, 2.3, hy, aa).mul(bar)));
+  }).ElseIf(kG.greaterThan(0.5), () => {
+    const bay = fract(along.div(1.2)), shelfY = hy.sub(0.9).div(0.42);
+    const it = band(0.2, 0.42, bay, aa.div(1.2)).add(band(0.58, 0.74, bay, aa.div(1.2))).mul(sp(0.03, 0.22, fract(shelfY).mul(0.42), aa)).mul(sp(0, 3, shelfY, aa));
+    const shelfL = band(0, 0.07, fract(shelfY), aa.div(0.42)).mul(sp(0, 3.05, shelfY, aa));
+    wallC.assign(mix(wallC, muted(hash(floor(along.div(1.2)).add(floor(shelfY).mul(3.1)).add(rid))).mul(vf), mix(it, it.mul(0.35), smooth(aa))));
+    wallC.assign(mix(wallC, vec3(0.3).mul(vf), shelfL));
+  });
+  const col = mix(wallC, mix(ceil, flo, sy.oneMinus()), onY).toVar(), tHit = t.toVar();
+  // A plane across the room at depth z: where the ray meets it, and a pixel's width there.
+  const plane = z => { const tz = f(z).div(dz); return { t: tz, x: x0.add(dx.mul(tz)), y: y0.add(dy.mul(tz)), a: max(pix.mul(d0.add(tz)).mul(1.5), 0.004), z: f(z) }; };
+  // Paint c where m, if nearer than what's there; deeper things a little dimmer.
+  const put = (m, c, tc, z) => {
+    const k = m.mul(step(tc, tHit)).mul(step(0, tc));
+    col.assign(mix(col, c.mul(mix(float(1), float(0.7), clamp(f(z).div(D), 0, 1))), k));
+    tHit.assign(mix(tHit, tc, step(0.5, k)));
+  };
+  const inside = P => sp(0.15, W.sub(0.15), P.x, P.a);
+  If(kC.greaterThan(0.5), () => {
+    // Racks in rows: 1.5 m long, on a 2.2 m spacing, garments hanging from a rail at 1.45 m.
+    for (const [z0, s] of [[2.1, 1.1], [4.0, 2.7], [5.9, 4.3]]) {
+      const P = plane(f(z0).add(h1.mul(0.5)));
+      const c2 = floor(P.x.add(h2.mul(2)).div(2.2)), lx = P.x.add(h2.mul(2)).sub(c2.add(0.5).mul(2.2));
+      const there = step(0.25, hash(c2.mul(3.7).add(rid).add(s))).mul(inside(P)).mul(step(f(z0).add(1), D));
+      const rail = sp(-0.78, 0.78, lx, P.a).mul(sp(1.42, 1.46, P.y, P.a)).add(sp(-0.8, -0.76, lx, P.a).add(sp(0.76, 0.8, lx, P.a)).mul(sp(0, 1.46, P.y, P.a)));
+      const g = garmentsMask(P.x, P.y, 1.42, P.a).mul(sp(-0.74, 0.74, lx, P.a));
+      const c = mix(vec3(0.5), garments(P.x.add(f(s).mul(9.1)), P.y, 1.42, rid.add(s), P.a), step(0.5, g));
+      put(max(min(rail, 1), g).mul(there), c, P.t, P.z);
+    }
+    // A mannequin or two at the window.
+    const P = plane(0.9);
+    for (const [xs, s] of [[0.28, 0.5], [0.7, 0.8]]) {
+      const xc = W.mul(xs), lx = P.x.sub(xc), on = step(s, h3);
+      const legs = sp(-0.15, -0.03, lx, P.a).add(sp(0.03, 0.15, lx, P.a)).mul(sp(0, 0.95, P.y, P.a));
+      const body = sp(-0.19, 0.19, lx, P.a).mul(sp(0.92, 1.48, P.y, P.a));
+      const head = smoothstep(0.1, P.a.add(0.1), vec2(lx, P.y.sub(1.62)).length()).oneMinus();
+      const c = mix(mix(vec3(0.82, 0.8, 0.77), muted(hash(rid.add(xs))), body), vec3(0.22, 0.27, 0.36), legs);
+      put(min(legs.add(body).add(head), 1).mul(on), c, P.t, P.z);
+    }
+  }).ElseIf(kS.greaterThan(0.5), () => {
+    // Gondolas running back from the window, 0.9 m thick and 1.55 m high, their sides and ends stocked; a checkout at the front.
+    const z1 = float(1.7), z2 = D.sub(1.3), sgn = step(0, dx).mul(2).sub(1);
+    for (const xs of [0.25, 0.5, 0.75]) {
+      const xp = W.mul(xs), xf = xp.sub(sgn.mul(0.45)), ts = xf.sub(x0).div(dx.add(sgn.mul(1e-4)));
+      const zs = dz.mul(ts), ys = y0.add(dy.mul(ts)), as = max(pix.mul(d0.add(ts)).mul(1.5), 0.004);
+      put(step(0.05, ts).mul(sp(z1, z2, zs, as)).mul(sp(0, 1.55, ys, as)), goods(zs.add(xs * 31), ys, rid.add(xs * 7), as), ts, zs);
+      const P = plane(z1);
+      put(sp(xp.sub(0.45), xp.add(0.45), P.x, P.a).mul(sp(0, 1.55, P.y, P.a)), goods(P.x.add(xs * 13), P.y, rid.add(xs * 5), P.a), P.t, P.z);
+    }
+    const P = plane(0.8);
+    const counter = sp(W.sub(1.9), W.sub(0.3), P.x, P.a).mul(sp(0, 1.0, P.y, P.a)).mul(step(0.35, h4));
+    put(counter, mix(vec3(0.3, 0.31, 0.33), vec3(0.8), sp(0.94, 1.0, P.y, P.a)), P.t, P.z);
+  }).ElseIf(eat.greaterThan(0.5), () => {
+    // Tables in rows with chairs, some taken; a café's counter at the back (a lit cabinet of food, a coffee machine),
+    // a bar now and then in dining.
+    const Pc = plane(D.sub(mix(float(2.2), float(1.8), kR)));
+    const cx0 = W.mul(0.12), cx1 = W.sub(0.4), bar = max(kF, step(0.6, h3));
+    const counter = sp(cx0, cx1, Pc.x, Pc.a).mul(sp(0, mix(float(1.05), float(1.12), kR), Pc.y, Pc.a)).mul(bar);
+    const front = mix(mix(mix(vec3(0.45, 0.32, 0.22), vec3(0.82, 0.8, 0.76), step(0.35, h2)), vec3(0.2, 0.3, 0.26), step(0.75, h2)), vec3(0.22, 0.14, 0.09), kR);
+    const cab = sp(cx0.add(0.3), cx0.add(1.9), Pc.x, Pc.a).mul(sp(0.55, 1.32, Pc.y, Pc.a)).mul(kF);
+    const food = band(0.15, 0.85, fract(Pc.x.div(0.16)), Pc.a.div(0.16)).mul(sp(0.62, 0.7, Pc.y, Pc.a).add(sp(0.92, 1.0, Pc.y, Pc.a))).mul(cab);
+    const machine = sp(cx1.sub(1.4), cx1.sub(0.8), Pc.x, Pc.a).mul(sp(1.05, 1.5, Pc.y, Pc.a)).mul(kF);
+    const cC = mix(mix(mix(front, vec3(0.85, 0.83, 0.8), sp(0.99, 1.2, Pc.y, Pc.a)), vec3(1.15, 1.05, 0.9), cab), vec3(0.72, 0.5, 0.3), mix(food, food.mul(0.5), smooth(Pc.a)));
+    put(max(counter, machine), mix(cC, vec3(0.62, 0.63, 0.64), machine), Pc.t, Pc.z);
+    for (const [z0, s] of [[1.3, 2.1], [3.3, 3.7], [5.3, 5.9]]) {
+      const P = plane(f(z0).add(h1.mul(0.4)));
+      const spc = mix(float(1.8), float(2.1), kR), off = h2.mul(spc).add(f(s));
+      const c2 = floor(P.x.sub(off).div(spc)), lx = P.x.sub(off).sub(c2.add(0.5).mul(spc)), th = hash(c2.mul(3.7).add(rid).add(s));
+      const there = step(0.2, th).mul(inside(P)).mul(step(f(z0).add(1.2), D.sub(mix(float(2.2), float(1.8), kR).mul(bar))));
+      const half = mix(float(0.33), float(0.42), kR), cloth = kR.mul(step(0.4, hash(th.add(1.3))));
+      const top = sp(half.negate(), half, lx, P.a).mul(sp(mix(float(0.71), float(0.45), cloth), 0.755, P.y, P.a));
+      const leg = sp(-0.03, 0.03, lx, P.a).mul(sp(0, 0.71, P.y, P.a)).add(sp(-0.2, 0.2, lx, P.a).mul(sp(0, 0.025, P.y, P.a)));
+      const cs = half.add(0.25);
+      const chair = s2 => { const lc = lx.sub(cs.mul(s2));
+        return sp(-0.2, 0.2, lc, P.a).mul(sp(0.43, 0.47, P.y, P.a)).add(sp(-0.19, -0.16, lc, P.a).add(sp(0.16, 0.19, lc, P.a)).mul(sp(0, 0.45, P.y, P.a)))
+          .add(sp(s2 * 0.16 - 0.02, s2 * 0.16 + 0.02, lc, P.a).mul(sp(0.45, 0.9, P.y, P.a))); };
+      const chairs = min(chair(-1).add(chair(1)), 1);
+      const who = step(0.5, hash(th.add(7.7))), side = step(0.5, hash(th.add(2.2))).mul(2).sub(1), lp = lx.sub(cs.mul(side).mul(0.92));
+      const torso = sp(-0.16, 0.16, lp, P.a).mul(sp(0.47, 1.22, P.y, P.a)), head = smoothstep(0.1, P.a.add(0.1), vec2(lp, P.y.sub(1.34)).length()).oneMinus();
+      const person = min(torso.add(head), 1).mul(who);
+      const tableC = mix(mix(vec3(0.62, 0.5, 0.36), vec3(0.85, 0.84, 0.8), step(0.6, hash(th.add(4.4)))), vec3(0.9, 0.89, 0.86), cloth);
+      const chairC = mix(vec3(0.16, 0.15, 0.14), vec3(0.4, 0.28, 0.18), step(0.5, h4));
+      const c = mix(mix(mix(chairC, mix(muted(hash(th.add(9.1))), pickC(SKIN, hash(th.add(3.9))), head), person), tableC, top), vec3(0.2), leg.mul(top.oneMinus()));
+      put(min(chairs.add(person).add(top).add(leg), 1).mul(there), c, P.t, P.z);
+    }
+  }).ElseIf(kD.greaterThan(0.5), () => {
+    // A counter in the brand's colour at the back, desks with chairs, a banner at the window.
+    const Pc = plane(D.sub(2.6));
+    const counter = sp(0.8, W.sub(0.8), Pc.x, Pc.a).mul(sp(0, 1.08, Pc.y, Pc.a));
+    put(counter, mix(vec3(0.86, 0.85, 0.82), brand, sp(0.8, 0.95, Pc.y, Pc.a)), Pc.t, Pc.z);
+    const P = plane(f(2.3).add(h1.mul(0.6)));
+    const c2 = floor(P.x.div(3.2)), lx = P.x.sub(c2.add(0.5).mul(3.2)), there = step(0.2, hash(c2.add(rid))).mul(inside(P));
+    const desk = sp(-0.75, 0.75, lx, P.a).mul(sp(0.72, 0.76, P.y, P.a)).add(sp(-0.72, 0.72, lx, P.a).mul(sp(0.25, 0.72, P.y, P.a)));
+    const mon = sp(0.02, 0.48, lx, P.a).mul(sp(0.86, 1.2, P.y, P.a));
+    put(min(desk.add(mon), 1).mul(there), mix(mix(vec3(0.58), vec3(0.8, 0.76, 0.7), sp(0.71, 0.77, P.y, P.a)), vec3(0.12), mon), P.t, P.z);
+    const Pq = plane(P.z.sub(0.6));
+    const q2 = floor(Pq.x.div(3.2)), lq = Pq.x.sub(q2.add(0.5).mul(3.2)), chairs = sp(-0.45, -0.05, lq, Pq.a).mul(sp(0.45, 1.0, Pq.y, Pq.a)).add(sp(-0.27, -0.23, lq, Pq.a).mul(sp(0, 0.45, Pq.y, Pq.a)));
+    put(min(chairs, 1).mul(step(0.2, hash(q2.add(rid)))).mul(inside(Pq)), vec3(0.18, 0.19, 0.21), Pq.t, Pq.z);
+    const Pb = plane(0.8), bx = W.mul(mix(float(0.12), float(0.82), step(0.5, h3)));
+    const banner = sp(bx.sub(0.3), bx.add(0.3), Pb.x, Pb.a).mul(sp(0, 2.0, Pb.y, Pb.a));
+    put(banner, mix(brand, vec3(0.92), sp(1.3, 1.55, Pb.y, Pb.a)), Pb.t, Pb.z);
+  }).Else(() => {
+    // Display tables with goods on them, and a counter with the till.
+    for (const [z0, s] of [[2.0, 1.3], [4.4, 2.9]]) {
+      const P = plane(f(z0).add(h1.mul(0.4)));
+      const c2 = floor(P.x.add(f(s)).div(2.8)), lx = P.x.add(f(s)).sub(c2.add(0.5).mul(2.8)), th = hash(c2.mul(2.3).add(rid).add(s));
+      const there = step(0.15, th).mul(inside(P)).mul(step(f(z0).add(1.2), D));
+      const tableM = sp(-0.7, 0.7, lx, P.a).mul(sp(0.82, 0.86, P.y, P.a)).add(sp(-0.6, 0.6, lx, P.a).mul(sp(0, 0.82, P.y, P.a)));
+      const ic = floor(lx.div(0.28)), ih = hash(ic.add(th.mul(17))), iw = ih.mul(0.05).add(0.05);
+      const item = sp(iw.negate(), iw, fract(lx.div(0.28)).sub(0.5).mul(0.28), P.a).mul(sp(0.86, ih.mul(0.2).add(0.92), P.y, P.a)).mul(sp(-0.6, 0.6, lx, P.a)).mul(step(0.25, ih));
+      const tc = mix(vec3(0.84, 0.82, 0.78), vec3(0.55, 0.42, 0.3), step(0.5, th));
+      put(min(tableM.add(mix(item, item.mul(0.4), smooth(P.a))), 1).mul(there), mix(tc.mul(mix(float(0.75), float(1), sp(0.8, 0.9, P.y, P.a))), muted(ih), item), P.t, P.z);
+    }
+    const P = plane(D.sub(1.8));
+    put(sp(W.mul(0.55), W.sub(0.4), P.x, P.a).mul(sp(0, 1.0, P.y, P.a)), mix(vec3(0.24, 0.24, 0.26), vec3(0.85), sp(0.95, 1.0, P.y, P.a)), P.t, P.z);
+  });
+  // A shopper standing in about one shop in three (not in dining rooms: those people sit).
+  const zp = f(2.4).add(h2.mul(max(D.sub(4.2), 0))), P = plane(zp), xc = W.mul(h3.mul(0.6).add(0.2)), lp = P.x.sub(xc);
+  const legs = sp(-0.15, -0.03, lp, P.a).add(sp(0.03, 0.15, lp, P.a)).mul(sp(0, 0.88, P.y, P.a));
+  const torso = sp(-0.2, 0.2, lp, P.a).mul(sp(0.86, 1.48, P.y, P.a)), head = smoothstep(0.11, P.a.add(0.11), vec2(lp, P.y.sub(1.6)).length()).oneMinus();
+  const pc = mix(mix(vec3(0.2, 0.22, 0.28), muted(hash(rid.add(66.6))), torso), pickC(SKIN, hash(rid.add(12.1))), head);
+  put(min(legs.add(torso).add(head), 1).mul(step(0.66, h4)).mul(kR.oneMinus()), pc, P.t, P.z);
+  // How bright by kind: dining dim and warm, cafés a little dim, stores bright.
+  return col.mul(kR.mul(0.7).add(kF.mul(0.92)).add(kC.add(kD).mul(1.02)).add(kS.add(kG).mul(1.08)));
+}
+// Hanging garments seen edge-on along a rail at height `top`: 5.5 cm each, in runs of one colour (one line in its
+// sizes), lengths by run; settling to the run's colour once a pixel spans a few centimetres.
+function garmentsMask(along, y, top, a) {
+  const run = floor(along.div(0.5)), len = hash11(run.mul(1.7).add(top * 3)).mul(0.35).add(0.55);
+  return smoothstep(float(top).sub(len).sub(a), float(top).sub(len), y).mul(smoothstep(float(top), float(top).add(a), y).oneMinus());
+}
+function garments(along, y, top, seed, a) {
+  const run = floor(along.div(0.5)), g = fract(along.div(0.055));
+  const c = mix(pickMuted(hash11(run.mul(2.3).add(seed))), vec3(0.45), 0.15);
+  const edge = smoothstep(0.0, 0.18, g).mul(smoothstep(0.82, 1, g).oneMinus()), fold = mix(mix(float(0.55), float(1), edge), float(0.85), smoothstep(0.012, 0.04, a));
+  return c.mul(fold).mul(hash11(floor(along.div(0.055)).add(seed)).mul(0.16).add(0.88));
+}
+// Shelving to 2.1 m: shelves every 0.4 m with a dark price rail, product facings in runs of one colour (a run 0.45 m,
+// each item 8–18 cm wide and a share of the shelf high, some with a pale label), dark gaps behind; even from afar.
+function goods(along, y, seed, a) {
+  const yy = y.sub(0.12).div(0.4), si = floor(yy), sy = fract(yy), run = floor(along.div(0.45)), gs = hash11(run.mul(1.3).add(si.mul(7.7)).add(seed));
+  const cw = fract(gs.mul(13.1)).mul(0.1).add(0.08), ix = fract(along.div(cw)), ih = gs.mul(0.35).add(0.5);
+  const item = smoothstep(0.06, float(0.06).add(a.div(cw)), ix).mul(smoothstep(0.94, float(0.94).add(a.div(cw)), ix).oneMinus())
+    .mul(smoothstep(0.08, 0.1, sy)).mul(smoothstep(ih, ih.add(a.div(0.4)), sy).oneMinus());
+  const c = mix(pickMuted(gs), vec3(0.45), 0.12);
+  const label = smoothstep(0.35, 0.37, sy.div(ih)).mul(smoothstep(0.62, 0.64, sy.div(ih)).oneMinus()).mul(step(0.5, fract(gs.mul(7.3))));
+  const detail = mix(mix(vec3(0.16, 0.16, 0.17), mix(c, vec3(0.88, 0.86, 0.8), label.mul(0.7)), item), vec3(0.33, 0.34, 0.36), smoothstep(0.06, 0.08, sy).oneMinus());
+  const far = mix(vec3(0.16), c, ih.mul(0.8)).mul(0.9);
+  return mix(detail, far, smoothstep(0.012, 0.04, a));
+}
+// Bottles on the shelves behind a bar: 1.2–2.3 m, three shelves, narrow amber, green and clear shapes.
+function bottles(along, y, seed, a) {
+  const yy = y.sub(1.2).div(0.37), sy = fract(yy), bx = fract(along.div(0.09)), bi = floor(along.div(0.09)), h = hash11(bi.add(floor(yy).mul(5.1)).add(seed));
+  const neck = mix(float(0.18), float(0.08), smoothstep(0.55, 0.62, sy));
+  const body = smoothstep(neck, neck.add(0.04), abs(bx.sub(0.5))).oneMinus().mul(smoothstep(0.05, 0.07, sy)).mul(smoothstep(0.8, 0.82, sy).oneMinus()).mul(step(0.2, h));
+  const c = mix(mix(vec3(0.55, 0.32, 0.12), vec3(0.18, 0.35, 0.2), step(0.45, h)), vec3(0.7, 0.72, 0.7), step(0.8, h));
+  const detail = mix(vec3(0.12, 0.09, 0.07), c, body);
+  return mix(mix(detail, vec3(0.3, 0.22, 0.14), smoothstep(0.012, 0.04, a)), vec3(0.3, 0.22, 0.16), smoothstep(0.05, 0.06, sy).oneMinus());
+}
+const hash11 = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
+const pickMuted = h => MUTED.slice(1).reduce((c, s, i) => mix(c, vec3(s.r, s.g, s.b), step((i + 1) / MUTED.length, h)), vec3(MUTED[0].r, MUTED[0].g, MUTED[0].b));
 
 // Facade relief by type, drawn by facadeparts.js: a likeness of no building in particular, but the kinds of facade a
 // city of this age has, so its towers aren't all smooth boxes. Each outline's choice is seeded by its own index (its
@@ -1018,7 +1266,7 @@ function placeShops(ox, oz, feet) {
       const ua = -nz * X0 + nx * Z0, ub = -nz * X1 + nx * Z1;
       walls.push({ ...w, len, nx, nz, c: nx * X0 + nz * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), cells: new Map() });
     }
-    for (const [x, y, name] of b.sn) {
+    for (const [x, y, name, kind = 0] of b.sn) {
       let best = null, bd = 12;
       for (const w of walls) {
         const dx = w.bx - w.ax, dy = w.by - w.ay, t = Math.max(0, Math.min(1, ((x - w.ax) * dx + (y - w.ay) * dy) / (dx * dx + dy * dy)));
@@ -1037,7 +1285,7 @@ function placeShops(ox, oz, feet) {
       }
       if (t === null) { dropped++; continue; }
       if (!index.has(name)) { index.set(name, names.length); names.push(name); }
-      best.cells.set(t, index.get(name) + 1); placed++;
+      best.cells.set(t, index.get(name) + 1 + 1024 * kind); placed++;
       // Where the sign hangs (world x, z of its middle on the wall, the wall's outward normal), for console checks.
       const um = Math.max(t * 8, best.u0) / 2 + Math.min(t * 8 + 8, best.u1) / 2;
       at.push([-best.nz * um + best.nx * best.c, best.nx * um + best.nz * best.c, best.nx, best.nz, name]);
@@ -1048,7 +1296,7 @@ function placeShops(ox, oz, feet) {
   return { names, runs, placed, dropped, at };
 }
 // `street` becomes (street level, wall's first u, last u, first sign column) and `shopn` = names (atlas index + 1)
-// for that column and the next three, on every side triangle of g lying on one of the building's runs (same facing,
+// (+ 1024 × the shop's kind, shopnames.mjs KIND) for that column and the next three, on every side triangle of g lying on one of the building's runs (same facing,
 // same plane); zeros elsewhere.
 function shopAttrs(g, runs) {
   const n = g.attributes.position.count, w = new Float32Array(n * 4), nm = new Float32Array(n * 4), st = g.attributes.street.array;
