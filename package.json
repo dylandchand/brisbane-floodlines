@@ -22,6 +22,7 @@
     "cbd:survey": "node --max-old-space-size=8192 tools/cbd/survey.mjs",
     "cbd:roofs": "node tools/cbd/roofs.mjs",
     "cbd:roofshapes": "node tools/cbd/roofshapes.mjs",
+    "cbd:roofplant": "node tools/cbd/roofplant.mjs",
     "cbd:walls": "node --max-old-space-size=8192 tools/cbd/walls.mjs",
     "cbd:trees": "node tools/cbd/trees.mjs",
     "cbd:decks": "node tools/cbd/decks.mjs",

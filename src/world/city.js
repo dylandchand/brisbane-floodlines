@@ -6,7 +6,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import { Fn, If, length, attribute, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth } from "three/tsl";
+import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
@@ -16,6 +16,7 @@ import { reflectGlass } from "../render/probe.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
 import { surfaceAt } from "../water/field.js";
 import { LANDMARKS } from "./landmarks.js";
+import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
 
 const C = s => new THREE.Color(s);
 const GLASS = ["#6f8593", "#7c8f99", "#5f7480", "#8b9aa0", "#73817f", "#9aa29c"].map(C);
@@ -33,7 +34,7 @@ const SINK = 4;                                  // walls continue this far belo
 // apartments (floor-to-ceiling glass behind balconies), and open car-park decks.
 const FACADE = { plain: -1, glass: 0, punched: 1, brick: 2, heritage: 3, flats: 4, carpark: 5 };
 const STOREY = { [-1]: 3.5, 0: 3.8, 1: 3.6, 2: 3.3, 3: 4.4, 4: 3.1, 5: 3.0 };   // default storey heights, m
-const FLAG = { shop: 1, arched: 2, ashlar: 4, coursing: 8 };
+const FLAG = { shop: 1, arched: 2, ashlar: 4, coursing: 8, crown: 16 };   // crown: a lit line round the parapet at night
 // The ground storey stands taller than the rest: offices and shops by 30%, old buildings and flats by 12%.
 const groundStorey = (style, storey) => storey * (style >= FACADE.brick && style <= FACADE.flats ? 1.12 : 1.3);
 const parapetOf = style => style === FACADE.heritage ? 1.6 : 1.1;
@@ -172,7 +173,7 @@ export function facadeMaterial() {
   const isGlass = is(0), isPunch = is(1), isBrick = is(2), isHer = is(3), isFlats = is(4), isPark = is(5);
   // Flags rounded first: interpolation leaves 10 as 9.99999, whose remainder by 2 is 1.99999, and speckled the shopfronts.
   const fl = floor(flags.add(0.5));
-  const shop = step(0.5, mod(fl, 2)), arched = step(1.5, mod(fl, 4)), ashlar = step(3.5, mod(fl, 8)), coursing = step(7.5, fl);
+  const shop = step(0.5, mod(fl, 2)), arched = step(1.5, mod(fl, 4)), ashlar = step(3.5, mod(fl, 8)), coursing = step(7.5, mod(fl, 16)), crown = step(15.5, fl);
   const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
   const u = dot(p.xz, vec2(n.z.negate(), n.x));                       // distance along the wall
   const dist = cameraPosition.sub(p).length();
@@ -319,9 +320,15 @@ export function facadeMaterial() {
   const roomOn = quality === "low" ? float(0) : smoothstep(0.08, 0.2, dY).oneMinus().mul(near);
   const room = quality === "low" ? vec3(1)
     : roomsBehind({ p, n, u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(win).mul(litOn).mul(uNight).toVar() });
+  // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
+  // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
+  // instead it widens to at least a pixel and a half far off, dimmed to keep its brightness, so it can't break up.
+  const cw = max(float(0.35), dY.mul(1.5)), crownLine = span(top.sub(0.2).sub(cw), top.sub(0.2), p.y, dY.mul(0.5)).mul(crown).mul(side).mul(float(0.35).div(cw));
+  const ch = hash(bid.add(9.7)), crownCol = mix(mix(vec3(0.9, 0.95, 1), vec3(0.45, 0.7, 1), step(0.6, ch)), vec3(1, 0.72, 0.4), step(0.8, ch));
   m.emissiveNode = light.mul(win).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground))), fade))   // linear light: 0.1 already reads clearly
     .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(mix(float(0.18), float(0.1), isHer))).mul(fade).mul(side))
     .add(wallLit)
+    .add(crownCol.mul(crownLine).mul(1.6))
     .mul(uNight);
   m.roughnessNode = mix(mix(float(0.82), float(0.18), win), float(0.5), sign);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.55), isGlass), win);
@@ -430,6 +437,107 @@ function roomsBehind(o) {
   })();
 }
 
+// Facade relief by type, drawn by facadeparts.js: a likeness of no building in particular, but the kinds of facade a
+// city of this age has, so its towers aren't all smooth boxes. Each outline's choice is seeded by its own index (its
+// tiers share it) and drawn from its own generator, so the other choices (styleFor, balconies, the roof kit) don't move.
+//   Curtain-wall towers (20 m and up) with no measured window rhythm: two in five get vertical fins at the mullions
+//   (every bay or every second, 0.14–0.26 m wide and 0.35–0.75 m deep, pale aluminium, dark or bronze); about three
+//   in ten get spandrel bands standing 0.1–0.22 m proud at each floor (the painted glass shortened to 60% of the
+//   storey to match); the rest stay flush. One whose measured rhythm is ribbons (wide, short windows) gets bands.
+//   Offices with punched windows (12 m and up, no measured rhythm): nearly half become ribbon windows, 1.5 m panes
+//   94% of the bay wide between spandrels in the wall colour standing 8–18 cm proud.
+//   Towers of 45 m and up (glass, punched or flats): half get a louvred plant screen round the top of the roof, set in
+//   1.2–2.7 m from the edge and 3.2–5.8 m tall (only on the piece nothing stands over). Of 60 m and up, about a third
+//   get a lit crown at night (FLAG.crown; and their screen washed with light).
+// May change st's window rhythm (ribbons, banded glass) and flags (crown). → { fin, band, screen, lit }
+const FIN = ["#d4d6d3", "#c5c9c8", "#3d4347", "#4a4f53", "#7d6c58"].map(C);
+const BAND = ["#e2e0da", "#d6d4cc", "#c9c6bd", "#3f454a", "#5b6166"].map(C);
+const SCREENS = ["#9ea3a6", "#8a8f92", "#b4b6b3", "#5d6367"].map(C);
+const pickAt = (list, x) => list[Math.min(list.length - 1, Math.floor(x * list.length))];
+function articulate(b, k, st) {
+  const o = b.of != null ? data.buildings[b.of] : b, r = rng(9001 + (b.of ?? k) * 131);
+  const kind = r(), look = r(), size = r(), every = r(), scr = r(), lit = r(), sc = r(), a = {};
+  if (b.open || b.hidden) return a;
+  const office = !o.use || o.use === "off" || o.use === "edu" || o.use === "civ";
+  if (st.style === FACADE.glass && b.h >= 20) {
+    const ribbons = o.win && o.win[1] >= 0.85 && o.win[2] <= 0.65;
+    if (ribbons || (!o.win && kind >= 0.4 && kind < 0.7)) {
+      a.band = { d: 0.1 + size * 0.12, col: pickAt(BAND, look) };
+      if (!o.win) { st.wh = 0.6; if (o.gs == null) st.gs = st.ww * st.wh; }
+    } else if (!o.win && kind < 0.4) a.fin = { every: every < 0.55 ? 1 : 2, w: 0.14 + size * 0.12, d: 0.35 + size * 0.4, col: pickAt(FIN, look) };
+  } else if (st.style === FACADE.punched && office && !o.win && b.h >= 12 && kind < 0.45) {
+    st.bay = 1.5; st.ww = 0.94; st.wh = o.gs != null ? Math.min(0.7, Math.max(0.3, o.gs / 0.94)) : 0.46; st.gs = st.ww * st.wh;
+    a.band = { d: 0.08 + size * 0.1, col: st.wall.clone().offsetHSL(0, 0, 0.04) };
+  }
+  if (b.h >= 45 && scr < 0.5 && (st.style === FACADE.glass || st.style === FACADE.punched || st.style === FACADE.flats))
+    a.screen = { inset: 1.2 + sc * 1.5, h: 3.2 + sc * 2.6, col: pickAt(SCREENS, look) };
+  if (b.h >= 60 && lit < 0.35) { st.flags |= FLAG.crown; a.lit = 1; }
+  return a;
+}
+// The relief's boxes for one piece (world metres), laid out as the facade shader lays out its storeys and bays, so
+// bands cover the painted spandrels and fins stand on the mullions: storeys from the first floor at ref + g0, bays at
+// whole multiples of the bay along the wall (u = dot(xz, (−nz, nx)), as the shader measures it). Not on the ground
+// storey, and only above whatever stands within 2 m of the wall (a party wall, a podium), as balconies.
+const MAX_RELIEF = 60000;
+function relief(b, k, st, a, ref, ground, top, shaped, feet, out) {
+  if (!a.fin && !a.band && !a.screen) return;
+  const ox = data.meta.width / 2, oz = data.meta.height / 2, S_ = st.storey, L0 = ref + groundStorey(st.style, S_), lid = top - parapetOf(st.style);
+  const head = HEAD[st.style], foot = ground + (b.mh || 0) + 0.3;
+  for (const ring of (a.fin || a.band) ? b.rings.slice(0, b.n || 1) : []) {
+    const m = ring.length / 2;
+    for (let e = 0; e < m; e++) {
+      const ax = ring[2 * e], ay = ring[2 * e + 1], bx = ring[2 * ((e + 1) % m)], by = ring[2 * ((e + 1) % m) + 1], len = Math.hypot(bx - ax, by - ay);
+      if (len < 3 || out.fins.length + out.bands.length > MAX_RELIEF) continue;
+      const ux = (bx - ax) / len, uy = (by - ay) / len, mx = (ax + bx) / 2, my = (ay + by) / 2;
+      let nx = uy, ny = -ux;
+      if (inFlat(mx + nx * 0.3, my + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
+      let block = -Infinity;
+      for (const t of [0.15, 0.5, 0.85]) block = Math.max(block, feet.topAt(ax + (bx - ax) * t + nx * 2, ay + (by - ay) * t + ny * 2, k));
+      const y0 = Math.max(L0, foot, block + 0.3);
+      if (y0 > lid - 1) continue;
+      const X0 = ax - ox, Z0 = ay - oz, X1 = bx - ox, Z1 = by - oz;
+      if (a.band) {
+        const { d, col: c } = a.band;
+        for (let j = 0; ; j++) {
+          let yb = L0 + (j - 1) * S_ + head * S_, yt = L0 + j * S_ + (head - st.wh) * S_;
+          if (yb >= lid) break;
+          yb = Math.max(yb, y0);
+          if (yt >= lid - 0.05) yt = top;                   // the last runs on up the parapet
+          if (yt - yb < 0.15) continue;
+          out.bands.push([mx - ox, my - oz, ux, uy, nx, ny, len + 2 * d, yb, yt, d, c.r, c.g, c.b]);
+        }
+      }
+      if (a.fin) {
+        const { every, w, d, col: c } = a.fin, step = st.bay * every;
+        const uA = -ny * X0 + nx * Z0, uB = -ny * X1 + nx * Z1, lo = Math.min(uA, uB) + 0.4, hi = Math.max(uA, uB) - 0.4;
+        for (let i = Math.ceil(lo / step); i * step <= hi; i++) {
+          const f = (i * step - uA) / (uB - uA);
+          out.fins.push([X0 + (X1 - X0) * f, Z0 + (Z1 - Z0) * f, ux, uy, nx, ny, y0, top + 0.3, w, d, c.r, c.g, c.b]);
+        }
+      }
+    }
+  }
+  if (a.screen && !shaped) {
+    const ring = b.rings[0];
+    let cx = 0, cy = 0, A = 0;
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) { const cr = ring[j] * ring[i + 1] - ring[i] * ring[j + 1]; A += cr; cx += (ring[j] + ring[i]) * cr; cy += (ring[j + 1] + ring[i + 1]) * cr; }
+    if (Math.abs(A) / 2 < 150) return;
+    cx /= 3 * A; cy /= 3 * A;
+    if (feet.topAt(cx, cy, k) > top - 0.5) return;              // something stands over it: not the top
+    const inner = insetRing(ring, a.screen.inset, inFlat);
+    if (!inner) return;
+    const n = inner.length / 2, { h, col: c } = a.screen;
+    for (let i = 0; i < n; i++) {
+      const x0 = inner[2 * i], y0 = inner[2 * i + 1], x1 = inner[2 * ((i + 1) % n)], y1 = inner[2 * ((i + 1) % n) + 1], len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 0.3) continue;
+      const ux = (x1 - x0) / len, uy = (y1 - y0) / len, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      let nx = uy, ny = -ux;
+      if (inFlat(mx + nx * 0.3, my + ny * 0.3, inner)) { nx = -nx; ny = -ny; }
+      out.screens.push([mx - ox, my - oz, ux, uy, nx, ny, len + 0.16, top, top + h, c.r, c.g, c.b, a.lit ? 1 : 0]);
+    }
+  }
+}
+
 // Roof clutter on flat roofs: on towers (24 m and up) a plant room near the middle and a lift overrun; on
 // most roofs over 8 m a scatter of air-conditioning units; now and then a water tank on mid-rise roofs. Every
 // piece must fit inside the footprint. Returns [{ g, top, tone, col }] (col: own colour, else the roof's).
@@ -500,6 +608,32 @@ function shapedRoof(sh, ground, ox, oz, roof, wall) {
   return out;
 }
 
+// What stands on a flat roof as the LiDAR saw it (tools/cbd/roofplant.mjs): boxes squared to the building, from the
+// drawn roof up to their measured tops. A block of 150 m² or more and 3 m or more tall is a setback storey or a plant
+// room clad like the building, so it takes the building's facade; the rest are plant, a tone darker than the roof (the
+// small ones the pale grey of air-conditioning units). On a tower with a plant screen (articulate), blocks 2.5 m or
+// more tall are wrapped in louvres instead of standing bare. Returns roofKit's list.
+function measuredPlant(b, [lid, boxes], ox, oz, top, wall, st, art, rel) {
+  const out = [], base = b.base * W.vex;
+  for (const [x, y, hu, hv, ang, h] of boxes) {
+    const t = base + lid + h, hh = t - top;
+    if (hh < 0.4) continue;
+    const g = new THREE.BoxGeometry(hu * 2, hh, hv * 2).toNonIndexed();
+    g.rotateY(-ang);
+    g.translate(x - ox, top + hh / 2, y - oz);
+    const area = 4 * hu * hv, styled = area >= 150 && hh >= 3 && st.style !== FACADE.plain;
+    out.push({ g, top: t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1, col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled });
+    if (art.screen && hh >= 2.5 && !styled) {
+      const c = art.screen.col, cs = Math.cos(ang), sn = Math.sin(ang);
+      for (const [su, sv, L] of [[1, 0, hv], [-1, 0, hv], [0, 1, hu], [0, -1, hu]]) {
+        const nx = su * cs - sv * sn, ny = su * sn + sv * cs, d = su ? hu : hv;       // out of this face (local x, y)
+        rel.screens.push([x - ox + nx * d, y - oz + ny * d, -ny, nx, nx, ny, 2 * L + 0.32, top, t + 0.3, c.r, c.g, c.b, art.lit ? 1 : 0]);
+      }
+    }
+  }
+  return out;
+}
+
 function roofKit(b, ox, oz, top, r) {
   if (b.open || b.h < 8) return [];
   const ring = b.rings[0];
@@ -566,19 +700,24 @@ let balconyGroup = null;
 export function buildCity(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (balconyGroup) { scene.remove(balconyGroup); balconyGroup.children.forEach(c => c.geometry.dispose()); balconyGroup = null; }
+  buildFacadeParts(scene, { fins: [], bands: [], screens: [] });
   if (S.scene !== "cbd" || !data) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, parts = [];
   roofs = new Map(); shown = new Map(); frontage = [];
-  const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map();
+  const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map(), rel = { fins: [], bands: [], screens: [] };
   let offset = 0;
   data.buildings.forEach((b, k) => {
     if (b.hidden || LANDMARKS.has(k)) return;   // landmarks.js draws those by hand
-    const r = rng(7001 + k * 131), st = styleFor(b, r), wall = st.wall, roof = roofColour(k, b);
+    const r = rng(7001 + k * 131), st = styleFor(b, r), art = articulate(b, k, st), wall = st.wall, roof = roofColour(k, b);
     // A roof shaped from the LiDAR (roofshapes.bin): the walls stop at its eave and the mesh stands on them. A part
     // or tier standing on such a roof may start lower (at that roof's eave), so it doesn't float over a pitch.
     const shape = data.roofShapes?.roofs.get(k), mh = data.roofShapes?.floors.get(k) ?? b.mh;
     const bottom = b.open ? Math.max(mh || 0, b.h - 0.6) : mh || 0, grounded = bottom === 0;
-    const wallTop = shape ? shape.eave : b.h;
+    // A flat roof measured from the LiDAR (roofplant.json): what stands on it, and the roof's own level, to which the
+    // walls drop when that plant is what lifted the building's height (its 90th percentile) above the roof.
+    const lp = !shape && data.roofPlant?.[k];
+    let wallTop = shape ? shape.eave : b.h;
+    if (lp && lp[1].length && lp[0] + Math.max(...lp[1].map(x => x[5])) >= b.h - 0.6) wallTop = Math.min(b.h, lp[0] + 0.9);
     const depth = wallTop - bottom + (grounded ? SINK : 0);
     if (depth <= 0.2) return;
     let g;
@@ -609,6 +748,7 @@ export function buildCity(scene) {
     g.setAttribute("facade3", facade3Attr(n, st));
     g.setAttribute("street", beside ? beside.attr : flatAttr(n, ref));
     if ((st.style === FACADE.flats && st.bal !== 0) || st.bal > 0) balconies(b, k, st, ref, top, r, feet, slabs);
+    relief(b, k, st, art, ref, ground, top, !!shape || !!lp, feet, rel);
     if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz);
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap && !shape) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
@@ -626,14 +766,16 @@ export function buildCity(scene) {
       offset += rg.attributes.position.count;
       parts.push(rg);
     }
-    for (const plant of shape ? [] : roofKit(b, ox, oz, top, r)) {
+    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top, wall, st, art, rel) : roofKit(b, ox, oz, top, r)) {
       const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = (plant.col || roof).clone().multiplyScalar(plant.tone);
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
-      pg.setAttribute("facade", facadeAttr(pn, ground, plant.top, FACADE.plain));
-      pg.setAttribute("street", flatAttr(pn, ground));
-      pg.setAttribute("facade2", facade2Attr(pg, { storey: STOREY[FACADE.plain], flags: 0 }, null));
-      pg.setAttribute("facade3", facade3Attr(pn, rhythm(FACADE.plain, {})));
+      // A block big enough to be a setback storey takes the building's own facade; plant is plain.
+      const ps = plant.styled ? st : { ...rhythm(FACADE.plain, {}), style: FACADE.plain, storey: STOREY[FACADE.plain], flags: 0 };
+      pg.setAttribute("facade", facadeAttr(pn, plant.styled ? ref : ground, plant.top, ps.style));
+      pg.setAttribute("street", flatAttr(pn, plant.styled ? ref : ground));
+      pg.setAttribute("facade2", facade2Attr(pg, { storey: ps.storey, flags: ps.flags & ~FLAG.shop }, null));
+      pg.setAttribute("facade3", facade3Attr(pn, ps));
       pg.clearGroups(); delete pg.attributes.uv;
       parts.push(pg); offset += pn;
     }
@@ -648,6 +790,7 @@ export function buildCity(scene) {
   linkParts();
   balconyGroup = balconyMeshes(slabs);
   if (balconyGroup) scene.add(balconyGroup);
+  buildFacadeParts(scene, rel);
 }
 
 // The walls of a ground storey whose windows light up at night, for the light they throw on the pavement
@@ -848,15 +991,20 @@ function footIndex() {
   } };
 }
 
-// Balconies on flats: a slab off the wall at every storey's floor line with a glass balustrade and a rail, along every
-// free wall of 4 m or more (on half the blocks, two walls in three), from the first floor (or the tier's own floor) to
-// under the parapet, and only above whatever stands within 2 m of the wall (a party wall, a podium). Slabs:
-// [x, z, ux, uz, nx, nz, length, depth, y] in world metres (u along the wall, n out of it).
-const MAX_SLABS = 40000;
+// Balconies on flats: a slab off the wall at every storey's floor line with a balustrade and a rail, along every free
+// wall of 4 m or more (apartment blocks, OSM or Council `res`: every wall; hotels and the rest drawn as flats: half the
+// blocks every wall, the others two walls in three), from the first floor (or the tier's own floor) to under the
+// parapet, and only above whatever stands within 2 m of the wall (a party wall, a podium). Most blocks (two in three)
+// have one balcony per flat, 3–5.5 m wide with 1–2.5 m of wall between, stacked up the wall; the rest run them along
+// the whole wall. A third have a solid balustrade (a painted upstand) instead of glass. Slabs:
+// [x, z, ux, uz, nx, nz, length, depth, y, solid] in world metres (u along the wall, n out of it).
+const MAX_SLABS = 70000;
 function balconies(b, k, st, ground, top, r, feet, slabs) {
   if (b.h < 10) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, g0 = groundStorey(st.style, st.storey), lid = top - parapetOf(st.style);
-  const rd = 1.3 + r() * 0.5, all = r() < 0.5, depth = st.bal > 0 ? st.bal : rd;   // a measured depth, else a guess
+  const res = (b.of != null ? data.buildings[b.of] : b).use === "res";
+  const rd = 1.3 + r() * 0.5, all = r() < 0.5 || res, depth = st.bal > 0 ? st.bal : rd;   // a measured depth, else a guess
+  const R = rng(9101 + (b.of ?? k) * 131), unitW = R() < 0.34 ? 0 : 3 + R() * 2.5, gap = 1 + R() * 1.5, solid = R() < 0.33 ? 1 : 0;
   for (const ring of b.rings.slice(0, b.n || 1)) {
     const m = ring.length / 2;
     for (let e = 0; e < m; e++) {
@@ -871,34 +1019,66 @@ function balconies(b, k, st, ground, top, r, feet, slabs) {
       for (const t of [0.15, 0.5, 0.85]) block = Math.max(block, feet.topAt(ax + (bx - ax) * t + nx * 2, ay + (by - ay) * t + ny * 2, k));
       for (let y = ground + g0; y + 1.1 <= lid && slabs.length < MAX_SLABS; y += st.storey) {
         if (y < ground + (b.mh || 0) + 0.3 || y < block + 0.3) continue;
-        slabs.push([mx - ox, my - oz, ux, uy, nx, ny, L - 1.2, depth, y]);
+        const free = L - 1.2, n = unitW ? Math.floor((free + gap) / (unitW + gap)) : 0;
+        if (n < 2) { slabs.push([mx - ox, my - oz, ux, uy, nx, ny, free, depth, y, solid]); continue; }
+        const w = Math.min(unitW, (free - (n - 1) * gap) / n), span = n * w + (n - 1) * gap;
+        for (let i = 0; i < n; i++) {
+          const t = -span / 2 + i * (w + gap) + w / 2;
+          slabs.push([mx - ox + ux * t, my - oz + uy * t, ux, uy, nx, ny, w, depth, y, solid]);
+        }
       }
     }
   }
 }
-// Balconies as instanced boxes (slabs and rails; glass), dissolving between 650 and 950 m from the eye (thin slabs
-// would shimmer there, and the painted facade has faded to its average by then). The eye is the last perspective
-// camera to draw them (not the sun's shadow camera).
+// Balconies as instanced boxes (slabs and rails; glass), sinking into the wall between 650 and 950 m from the eye
+// (thin slabs would shimmer there, and the painted facade has faded to its average by then; sinking, not dithering,
+// so the depth test still rejects what's hidden early). The eye is the last perspective camera to draw them (not the
+// sun's shadow camera).
 const uEye = uniform(new THREE.Vector3());
 function balconyMeshes(slabs) {
   if (!slabs.length) return null;
-  const box = new THREE.BoxGeometry(1, 1, 1), near = smoothstep(650, 950, positionWorld.distance(uEye)).oneMinus();
-  const solid = new THREE.MeshStandardNodeMaterial({ color: 0xd9d6ce, roughness: 0.75, alphaHash: true });
-  solid.opacityNode = near;
+  const near = smoothstep(650, 950, positionWorld.distance(uEye)).oneMinus(), far = smoothstep(650, 950, positionLocal.distance(uEye));
+  const solid = new THREE.MeshStandardNodeMaterial({ color: 0xd9d6ce, roughness: 0.75 });
+  solid.positionNode = sinkFar(far);
   const glass = reflectGlass(new THREE.MeshStandardNodeMaterial({ color: 0x9fb6bb, roughness: 0.08, metalness: 0.1, transparent: true, depthWrite: false }), 1);
   glass.opacityNode = near.mul(0.32);
-  const S = new THREE.InstancedMesh(box, solid, slabs.length * 2), G = new THREE.InstancedMesh(box, glass, slabs.length);
+  glass.positionNode = sinkFar(far);
+  // In blocks 200 m square (facadeparts.js `blocks`), so passes that can't see a block skip it.
+  const grp = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
-  slabs.forEach(([x, z, ux, uz, nx, nz, len, depth, y], i) => {
-    q.setFromAxisAngle(up, Math.atan2(-uz, ux));
-    S.setMatrixAt(2 * i, M.compose(pos.set(x + nx * depth / 2, y - 0.11, z + nz * depth / 2), q, sc.set(len, 0.22, depth)));
-    S.setMatrixAt(2 * i + 1, M.compose(pos.set(x + nx * (depth - 0.03), y + 1.06, z + nz * (depth - 0.03)), q, sc.set(len, 0.06, 0.07)));
-    G.setMatrixAt(i, M.compose(pos.set(x + nx * (depth - 0.03), y + 0.53, z + nz * (depth - 0.03)), q, sc.set(len, 1.0, 0.03)));
-  });
-  S.castShadow = S.receiveShadow = true;
-  G.receiveShadow = true;
-  S.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
-  const grp = new THREE.Group(); grp.add(S, G);
+  for (const list of blocks(slabs, s => [s[0], s[1]])) {
+    const glazed = list.filter(s => !s[9]).length;
+    const S = new THREE.InstancedMesh(box.clone(), solid, list.length * 2), G = glazed ? new THREE.InstancedMesh(box.clone(), glass, glazed) : null;
+    const sinkS = [], sinkG = [];
+    let g = 0;
+    list.forEach(([x, z, ux, uz, nx, nz, len, depth, y, wall], i) => {
+      q.setFromAxisAngle(up, Math.atan2(-uz, ux));
+      S.setMatrixAt(2 * i, M.compose(pos.set(x + nx * depth / 2, y - 0.11, z + nz * depth / 2), q, sc.set(len, 0.22, depth)));
+      sinkS.push([nx, nz, depth / 2, depth]);
+      // A glass balustrade under a slim rail, or a solid upstand to rail height.
+      if (wall) {
+        S.setMatrixAt(2 * i + 1, M.compose(pos.set(x + nx * (depth - 0.06), y + 0.53, z + nz * (depth - 0.06)), q, sc.set(len, 1.06, 0.12)));
+        sinkS.push([nx, nz, depth - 0.06, 0.12]);
+      } else {
+        S.setMatrixAt(2 * i + 1, M.compose(pos.set(x + nx * (depth - 0.03), y + 1.06, z + nz * (depth - 0.03)), q, sc.set(len, 0.06, 0.07)));
+        sinkS.push([nx, nz, depth - 0.03, 0.07]);
+        G.setMatrixAt(g++, M.compose(pos.set(x + nx * (depth - 0.03), y + 0.53, z + nz * (depth - 0.03)), q, sc.set(len, 1.0, 0.03)));
+        sinkG.push([nx, nz, depth - 0.03, 0.03]);
+      }
+    });
+    sinkAttr(S.geometry, sinkS);
+    S.computeBoundingSphere();
+    S.castShadow = S.receiveShadow = true;
+    S.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
+    grp.add(S);
+    if (G) {
+      sinkAttr(G.geometry, sinkG);
+      G.computeBoundingSphere();
+      G.receiveShadow = true;
+      G.onBeforeRender = S.onBeforeRender;
+      grp.add(G);
+    }
+  }
   return grp;
 }
 
