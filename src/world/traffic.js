@@ -24,6 +24,8 @@
 // but never through another: every car near the eye also looks along its own heading for any car in its path,
 // whatever lane or way that car is on, and brakes for it (`sense`); of two that each block the other, one goes
 // first. Two cars never come back onto the road at one spot.
+// Road bridges (bridges.js `bridgeRoads`) are ways too, after the streets: cars drive on over the decks at the drawn
+// deck's height instead of stopping where a ramp leaves the street. A deck is never closed by water under it.
 // Cars slow for turns and follow one curve through each corner (`corner`), from their lane to the new one; at a
 // closure they turn back in one sweep where the road is wide enough, else in a three-point turn (`turnBack`).
 // Decorative: the model never sees them.
@@ -53,10 +55,11 @@ export const resetTraffic = () => { R = null; movers = []; wasActive = false; la
 export const setTrafficClock = ms => { clock = ms; };
 
 // The network: per way its arc lengths, lanes each way, stop lines each way, and where each way can go on.
-// roads from features.json; slines from footpath.json; widthOf, fwdOf as streets.js lays the lanes.
-export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf) {
+// roads from features.json; slines from footpath.json; widthOf, fwdOf as streets.js lays the lanes; decks: road
+// bridges as roads ({ c, l, o, k, t, p, y: the deck's top per point }), numbered after the roads.
+export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf, decks = []) {
   const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
-  const ways = roads.map(rd => {
+  const ways = [...roads, ...decks].map(rd => {
     const p = rd.p, cum = [0];
     for (let k = 2; k < p.length; k += 2) cum.push(cum[cum.length - 1] + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1]));
     const f = fwdOf(rd), n = p.length;
@@ -96,7 +99,7 @@ export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf) {
   const { NX, NY, DX } = S, pt = {};
   for (const w of ways) {
     w.sec = [];
-    if (!w.lanes[1] && !w.lanes[-1]) continue;
+    if ((!w.lanes[1] && !w.lanes[-1]) || w.rd.y) continue;
     const cuts = []; for (let k = 0; k < (w.rd.j || []).length; k += 2) cuts.push([w.rd.j[k], w.rd.j[k + 1]]);
     if (!cuts.length || cuts[0][0] > 1) cuts.unshift([0, 0]);
     if (cuts[cuts.length - 1][0] < w.len - 1) cuts.push([w.len, 0]);
@@ -149,6 +152,8 @@ function pointAt(w, s, off, o) {
   o.x = p[2 * lo] + u * (p[2 * hi] - p[2 * lo]) - dy * off - R.ox;
   o.z = p[2 * lo + 1] + u * (p[2 * hi + 1] - p[2 * lo + 1]) + dx * off - R.oz;
   o.dx = dx; o.dy = dy;
+  // On a deck: its top there (null where the deck wasn't drawn: the ground then).
+  const y = w.rd.y; o.top = y ? (y[lo] != null && y[hi] != null ? y[lo] + u * (y[hi] - y[lo]) : y[lo] ?? y[hi]) : null;
   return o;
 }
 
@@ -157,7 +162,7 @@ function place(car, m, flat = false) {
   const w = R.ways[m.ri], k = m.dir > 0 ? m.r : w.rd.l - 1 - m.r;
   pointAt(w, m.dir > 0 ? m.q : w.len - m.q, -w.wc / 2 + (k + 0.5) * w.lw, car);
   car.h = Math.atan2(car.dx * m.dir, car.dy * m.dir);
-  if (!flat) car.y = groundAt(car.x, car.z);
+  if (!flat) car.y = car.top ?? groundAt(car.x, car.z);
 }
 
 // A car placed by streets.js on way ri, direction dir, lane index k (the way's own numbering), arc length s.
@@ -173,7 +178,7 @@ const depth = (x, z) => {
   const { NX, NY, DX, h } = S, i = Math.round(x / DX + (NX - 1) / 2), j = Math.round(z / DX + (NY - 1) / 2);
   return i < 0 || j < 0 || i >= NX || j >= NY ? 0 : h[j * NX + i];
 };
-const wetAt = (ri, dir, q) => { const t = {}; place(t, { ri, dir, q, r: 0 }, true); return depth(t.x, t.z) > WET; };
+const wetAt = (ri, dir, q) => { if (R.ways[ri].rd.y) return false; const t = {}; place(t, { ri, dir, q, r: 0 }, true); return depth(t.x, t.z) > WET; };
 
 // Is the first stretch of way ri, entered in direction d, closed?
 const entryClosed = (ri, d) => { const sec = R.ways[ri].sec; return !!sec.length && sec[d > 0 ? 0 : sec.length - 1].closed; };
@@ -340,7 +345,7 @@ function turnBack(car, m) {
   if (th > 0.01) { leg(0, th, false); leg(th, 2 * th, true); leg(2 * th, Math.PI, false); } else leg(0, Math.PI, false);
   // Into the new lane where the turn ends: P[1] metres ahead of the start, which is behind in the new direction.
   m.q = Math.max(0, Math.min(w.len, m.q + (Y - P[1])));
-  car.turn = { t: 0, x0, z0, f, rg: [rg[0] * side, rg[1] * side], R: Rr, legs, T: legs.reduce((a, l) => a + l.dur + 0.4, -0.4) };
+  car.turn = { deck: !!w.rd.y, t: 0, x0, z0, f, rg: [rg[0] * side, rg[1] * side], R: Rr, legs, T: legs.reduce((a, l) => a + l.dur + 0.4, -0.4) };
   turning.set(from[0], [from[1], now + car.turn.T + 1]);
   m.cv = null; route(m);
 }
@@ -355,7 +360,7 @@ function swing(car) {
   const hx = Math.sin(a) * U.rg[0] + Math.cos(a) * U.f[0], hz = Math.sin(a) * U.rg[1] + Math.cos(a) * U.f[1];
   car.h = Math.atan2(hx, hz);
   car.reversing = g.rev && u < 1;
-  car.y = groundAt(car.x, car.z);
+  if (!U.deck) car.y = groundAt(car.x, car.z);
 }
 // When a turn ends, the lane takes over: any gap between where the turn left the car and its lane fades out.
 function endTurn(car, m) {
@@ -390,11 +395,12 @@ function corner(car, m) {
       const e = cornerLen(w, m.dir, v, d, a.h, b.h);
       place(a, { ri: m.ri, dir: m.dir, q: w.len - e, r: m.r }, true);
       place(b, { ri: rj, dir: d, q: e, r: r2 }, true);
+      const ya = a.top, yb = b.top;
       const ta = [Math.sin(a.h), Math.cos(a.h)], tb = [Math.sin(b.h), Math.cos(b.h)];
       // Handles as for a circular arc through the turn's angle (a third of the chord when it only runs on).
       let al = Math.abs(b.h - a.h); al = Math.min(al, 2 * Math.PI - al);
       const ch = Math.hypot(b.x - a.x, b.z - a.z), k = al > 0.2 ? 4 / 3 * Math.tan(al / 4) * ch / (2 * Math.sin(al / 2)) : ch / 3;
-      cv = m.cv = { ri: m.ri, dir: m.dir, r: m.r, rj, d, e, P: [a.x, a.z, a.x + ta[0] * k, a.z + ta[1] * k, b.x - tb[0] * k, b.z - tb[1] * k, b.x, b.z] };
+      cv = m.cv = { ri: m.ri, dir: m.dir, r: m.r, rj, d, e, ya, yb, P: [a.x, a.z, a.x + ta[0] * k, a.z + ta[1] * k, b.x - tb[0] * k, b.z - tb[1] * k, b.x, b.z] };
     }
     if (m.q < w.len - cv.e) return;
     s = m.q - (w.len - cv.e);
@@ -405,7 +411,9 @@ function corner(car, m) {
   car.x = a * P[0] + b * P[2] + c * P[4] + d * P[6]; car.z = a * P[1] + b * P[3] + c * P[5] + d * P[7];
   const tx = da * P[0] + db * P[2] + dc * P[4] + dd * P[6], tz = da * P[1] + db * P[3] + dc * P[5] + dd * P[7];
   if (tx * tx + tz * tz > 1e-6) car.h = Math.atan2(tx, tz);
-  car.y = groundAt(car.x, car.z);
+  // Onto or off a deck: its top at that end, the ground at the other.
+  if (cv.ya == null && cv.yb == null) car.y = groundAt(car.x, car.z);
+  else { const ya = cv.ya ?? groundAt(car.x, car.z), yb = cv.yb ?? groundAt(car.x, car.z); car.y = ya + (yb - ya) * u * u * (3 - 2 * u); }
   car.cvOn = true;
 }
 
@@ -420,7 +428,7 @@ function ease(car, m, dt, onto) {
   if (car.cvOn) car.hv = car.h;
   else { let d = car.h - car.hv; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; car.hv += d * kh; }
   car.x += car.ox; car.z += car.oz; car.h = car.hv;
-  if (Math.abs(car.ox) + Math.abs(car.oz) > 0.02) car.y = groundAt(car.x, car.z);
+  if (Math.abs(car.ox) + Math.abs(car.oz) > 0.02 && !R.ways[m.ri].rd.y) car.y = groundAt(car.x, car.z);
   car.px = car.x; car.pz = car.z;
 }
 
@@ -430,6 +438,7 @@ function ease(car, m, dt, onto) {
 let grid = new Map();
 const cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096);
 function inPath(a, b, sg, D) {
+  if (Math.abs(a.y - b.y) > 3) return Infinity;           // on a deck over the other, or under it
   const fx = Math.sin(a.h) * sg, fz = Math.cos(a.h) * sg, bh = (LEN[b.kind] / 2) * 0.9, bs = Math.sin(b.h) * bh, bc = Math.cos(b.h) * bh;
   let best = Infinity;
   for (let k = -1; k <= 1; k++) {
@@ -580,7 +589,7 @@ export function moveTraffic(dt, t) {
       }
     }
     // Water on the road ahead with no barrier first (it rose round the car): turn back where it can, else leave.
-    if (!m.off && checkWet && S.h) {
+    if (!m.off && checkWet && S.h && !R.ways[m.ri].rd.y) {
       const W2 = R.ways[m.ri], qa = Math.min(W2.len, m.q + AHEAD);
       if (depth(car.x, car.z) > WET) respawn(car, lanes);
       else if (closureAhead(m) - 2.6 > qa && wetAt(m.ri, m.dir, qa)) {

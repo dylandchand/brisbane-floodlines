@@ -11,6 +11,7 @@ import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { initTraffic } from "./traffic.js";
+import { bridgeRoads } from "./bridges.js";
 
 let group = null, paint = [], paintOn = true;
 // Painted markings show only with the map colours; the aerial photo has the real ones.
@@ -186,7 +187,9 @@ export function buildStreets(scene) {
   };
   // Parked in Council's parallel parking bays, about half of them taken, facing the way the kerb lane runs.
   for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
-  initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf);
+  // Road bridges carry the traffic on over their decks (bridges.js measures the deck's top along each).
+  const decks = []; F.bridges.forEach((b, i) => { const d = bridgeRoads[i]; if (d) decks.push({ ...b, p: d.p, y: d.y }); });
+  initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf, decks);
   for (let ri = 0; ri < F.roads.length; ri++) {
     const rd = F.roads[ri], busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     const len = walk(rd.p, 1e9, () => {});

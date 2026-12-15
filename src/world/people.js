@@ -26,6 +26,7 @@ import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
+import { deckOver } from "./bridges.js";
 
 const WET = 0.10;                            // m of water over the footpath nobody walks into
 const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m figure
@@ -59,7 +60,16 @@ const K = (x, z) => samp(F.r, x, z) / 255 * 16 - 4;      // behind the kerb line
 // inside). The footpath never covers the carriageway, so people cross a road only by the crossing rules below.
 // It does run on under buildings (they hide it), so it is cut back to 0.35 m clear of their walls.
 const B = (x, z) => samp(CL, x, z) / 10;                   // clear of buildings (m, to 25)
-const G = (x, z) => Math.min(4 - samp(F.g, x, z, 255) / 255 * 8, B(x, z) - 0.35);
+// Nor under a road deck too low to stand under (a ramp's foot on its fill, where the street layout's footpath runs
+// on beside where the carriageway it doesn't know about lies): cached per 2 m square.
+let lowDecks = new Map();
+function lowDeck(x, z) {
+  const key = Math.floor(x / 2) * 65536 + Math.floor(z / 2);
+  let v = lowDecks.get(key);
+  if (v === undefined) { v = deckOver(x, z) - standAt(x, z) < 2.4; lowDecks.set(key, v); }
+  return v;
+}
+const G = (x, z) => lowDeck(x, z) ? -1 : Math.min(4 - samp(F.g, x, z, 255) / 255 * 8, B(x, z) - 0.35);
 // Water over the drawn surface: the footpath stands 15 cm over the model's ground near a kerb.
 function wetAt(x, z) {
   const c = cellAt(x, z);
@@ -161,7 +171,7 @@ export function buildPeople(scene) {
   const d = city.data;
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
-  if (clFor !== d.buildings) { CL = clearance(d.buildings); clFor = d.buildings; }
+  if (clFor !== d.buildings) { CL = clearance(d.buildings); clFor = d.buildings; lowDecks = new Map(); }
   const low = quality === "low";
   MAXW = low ? 180 : 700;
   // Where people can be put: footpath texels every 2 m, at least half a metre in, off the rails and the river.

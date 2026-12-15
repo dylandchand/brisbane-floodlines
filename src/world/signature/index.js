@@ -14,5 +14,6 @@ import * as captainCook from "./captaincook.js";
 import * as victoria from "./victoria.js";
 import * as goodwill from "./goodwill.js";
 import * as kurilpa from "./kurilpa.js";
+import * as riverside from "./riverside.js";
 
-export const SIGNATURES = [nevilleBonner, story, kangarooPoint, captainCook, victoria, goodwill, kurilpa];
+export const SIGNATURES = [nevilleBonner, story, kangarooPoint, captainCook, victoria, goodwill, kurilpa, riverside];

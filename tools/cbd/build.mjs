@@ -312,9 +312,14 @@ for (const w of osm.ways.values()) {
   const isBridge = isBridgeWay(t), isTunnel = (t.tunnel && t.tunnel !== "no") || ((+t.layer < 0 || t.covered === "yes") && !atGrade.has(w.id));
   if (isBridge) {
     const c = wayCoords(osm, w);
+    // A road bridge that cars drive (traffic.js runs them on over the deck) carries its lanes as a road does.
+    const drive = !rail && DRIVE.has(hw) && !(hw === "service" && t.service && t.service !== "alley");
+    const lanes = Math.max(1, Math.round(+t.lanes || (hw === "service" ? 1 : 2)));
     if (c) bridges.push({ kind: rail ? "rail" : ["footway", "cycleway", "path", "pedestrian"].includes(hw) ? "foot" : "road",
       w: bridgeWidth(t), layer: +t.layer || 1, name: t.name || t["bridge:name"] || "", pts: local(c).map(r1),
-      ...(t.footway === "sidewalk" ? { sw: 1 } : {}) });
+      ...(t.footway === "sidewalk" ? { sw: 1 } : {}),
+      ...(drive ? { c: hw.replace("_link", ""), l: lanes, o: t.oneway === "yes" || t.junction === "roundabout" || hw === "motorway" ? 1 : 0,
+        ...carriageway(t), ...(t.oneway !== "yes" && +t["lanes:forward"] > 0 && +t["lanes:forward"] < lanes ? { f: +t["lanes:forward"] } : {}) } : {}) });
     continue;
   }
   if (hw && !isTunnel && t.area !== "yes") {
