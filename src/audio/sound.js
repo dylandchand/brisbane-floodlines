@@ -1,6 +1,6 @@
 // Procedural sound, off until the visitor turns it on (browsers only start audio after a click). No recordings:
 // every layer is filtered noise generated here.
-//   rain    a broad hiss and a brighter patter band, as loud as the model's rain rate
+//   rain    a broad hiss and a brighter patter band, as loud as the rain drawn (the model's, or the weather record's)
 //   water   a low rush and a gurgle whose pitch wanders, driven by the modelled flow near the listener: walking,
 //           at your feet (depth and speed) or in the street within 25 m, louder the nearer; otherwise around the
 //           view's centre (how much is wet and how fast it moves), quieter as the camera pulls away
@@ -13,6 +13,7 @@ import { flow } from "../sim/client.js";
 import { camera, controls } from "../render/engine.js";
 import { gridI, gridJ } from "../world/layout.js";
 import { walker } from "../camera/walk.js";
+import { drawnRain } from "../world/weather.js";
 
 let ctx = null, master, rainG, patterG, rushG, gurgleG, gurgleBP, cityG, white;
 let on = false, volume = 0.7, clock = 0, wander = 900;
@@ -120,7 +121,7 @@ export function updateSound(dt) {
   clock += dt;
   if (clock < 0.1) return;
   clock = 0;
-  const rain = Math.min(1, (S.rain * 3.6e6) / 60) ** 0.7, water = waterLevel();
+  const rain = Math.min(1, drawnRain() / 60) ** 0.7, water = waterLevel();
   ease(rainG.gain, 0.32 * rain);
   ease(patterG.gain, 0.12 * rain);
   ease(rushG.gain, 0.55 * water);

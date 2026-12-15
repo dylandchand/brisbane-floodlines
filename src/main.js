@@ -2,7 +2,8 @@
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
-import { initSky, setClock, setShadowFocus, mapShadowHalf } from "./render/sky.js";
+import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
+import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
 import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
@@ -92,6 +93,11 @@ function frame(now) {
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).
   setClock(settings.clock && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
+  // The weather of that hour from the record (cloud, rain, haze; drawn only), clear while the first flood loads, as
+  // the sun is; otherwise the live model's own rain (the sample suburb), as before.
+  { const on = settings.weather && S.scene === "cbd" && app.replay && app.replayYear && !loading();
+    updateWeather(on ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, on ? app.replay.clock0 : null);
+    setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze); }
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
   setPeopleClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);
   updateTimeline();

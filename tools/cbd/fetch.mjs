@@ -16,6 +16,11 @@
 //   gauge    river level records at the City for the three floods: Feb 2022 and Jan 2011 from Seqwater's
 //            gauge 143838A "Brisbane R at Brisbane City" (Bureau of Meteorology Water Data Online, m AHD); Jan 1974
 //            from the Port Office tide gauge 046006B (Maritime Safety Queensland, hourly, m above LAT)
+//   weather  the weather over each flood, drawn only (weather.mjs): Brisbane Airport's observations (METARs every
+//            half hour, and 3-hourly synops for 1974) from NOAA NCEI's Integrated Surface Database (global hourly),
+//            and daily rainfall to 9 am at Brisbane (040913) and Brisbane Regional Office (040214) from NCEI's
+//            GHCN-Daily, both from the Bureau of Meteorology's own records. The Bureau's Climate Data Online
+//            refuses automated requests, so it isn't used here.
 // Name parts to fetch only those (node tools/cbd/fetch.mjs drains); with none, everything is fetched.
 import fs from "fs";
 import { AREA, bboxLonLat } from "./area.mjs";
@@ -249,4 +254,18 @@ if (part("gauge") || part("reach")) {
   const K = KIWIS.replace("http://", "https://");
   for (const [year, { from, to, up, down }] of Object.entries(REACH)) for (const g of [up, down])
     await get(`${K}&ts_id=${g.ts}&from=${from}T00:00:00%2B10:00&to=${to}T00:00:00%2B10:00`, `gauge/reach/${g.station}-${year}.json`);
+}
+
+// The weather over each flood (weather.mjs turns it into public/data/cbd/weather.json). The same windows as the
+// gauge records, a day wider. Station 94578099999 is Brisbane Airport (YBBN); ASN00040913 Brisbane (city, from
+// 1999), ASN00040214 Brisbane Regional Office (city, to 1986), ASN00040842 Brisbane Aero.
+const NCEI = "https://www.ncei.noaa.gov/access/services/data/v1";
+const WEATHER = { 1974: ["1974-01-23", "1974-02-01"], 2011: ["2011-01-07", "2011-01-21"], 2022: ["2022-02-23", "2022-03-07"] };
+if (part("weather")) {
+  fs.mkdirSync(new URL("weather/", OUT), { recursive: true });
+  const ISD = "REM,GA1,GA2,GA3,GA4,GF1,AA1,AA2,MW1,MW2,MW3,AW1,VIS";
+  for (const [year, [from, to]] of Object.entries(WEATHER)) {
+    await get(`${NCEI}?dataset=global-hourly&stations=94578099999&startDate=${from}T00:00:00&endDate=${to}T23:59:59&dataTypes=${ISD}&format=csv`, `weather/isd-ybbn-${year}.csv`);
+    await get(`${NCEI}?dataset=daily-summaries&stations=ASN00040913,ASN00040214,ASN00040842&startDate=${from}&endDate=${to}&dataTypes=PRCP&format=csv`, `weather/ghcn-${year}.csv`);
+  }
 }

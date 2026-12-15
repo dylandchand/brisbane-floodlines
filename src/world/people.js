@@ -23,7 +23,7 @@
 // for a while. Groups: about a quarter walk in twos or threes side by side at one pace (single file where the
 // footpath is narrow), and go in, cross and turn back together. Pace: each their own, slower in groups and pushing
 // a pram, drifting over a walk. Carried: bags, shopping bags, backpacks, a few prams, and umbrellas up while it
-// rains (S.rain), drawn as parts of the one figure mesh that show only for those who carry them.
+// rains (the model's rain or the weather record's, world/weather.js), drawn as parts of the one figure mesh that show only for those who carry them.
 // Decorative: the model never sees them.
 import * as THREE from "three/webgpu";
 import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, fract, varying, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
@@ -35,6 +35,7 @@ import { city } from "./city.js";
 import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
 import { deckOver } from "./bridges.js";
+import { drawnRain } from "./weather.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
 const STRIDE = 24;                           // floats per instance in the pose buffer
@@ -784,7 +785,7 @@ export function updatePeople(dt, walking) {
   }
   camera.updateMatrixWorld();
   pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
-  const raining = (S.rain || 0) > 0;
+  const raining = drawnRain() > 0.2;
   share = targetShare() * (raining ? 0.7 : 1);
   const want = Math.min(MAXW, Math.round(area.a * FOOT * share));
   stats.want = want;

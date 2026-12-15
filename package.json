@@ -33,7 +33,8 @@
     "cbd:milestones": "node tools/cbd/milestones.mjs",
     "cbd:levels": "node tools/cbd/levels.mjs",
     "cbd:ensemble": "node tools/cbd/ensemble.mjs",
-    "cbd:spread": "node tools/cbd/spread.mjs"
+    "cbd:spread": "node tools/cbd/spread.mjs",
+    "cbd:weather": "node tools/cbd/weather.mjs"
   },
   "dependencies": {
     "three": "0.187.0"
