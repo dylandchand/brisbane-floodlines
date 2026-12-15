@@ -173,6 +173,21 @@ function lodMesh(geometry, material, cap) {
   return m;
 }
 
+// Tall narrow crowns. The photo survey reads a crown's radius from the canopy it sees from above, which squeezes a
+// tree standing among others to a sliver and a slender tree to its tip: a 1.9 m "crown" on an 18 m tree. Drawn as a
+// round crown (or a few clumps) at the top, that read as a small ball on a long bare pole. A broadleaf tree 8 m or
+// taller and over 3.2 times its crown radius gets a long crown down the trunk instead, in layers ("column" for a
+// dense narrow broadleaf, an open, ragged version for eucalypts); conifers already carry tiers down the trunk.
+export const isNarrow = (form, H, R) => form === "column" || ((form === "eucalypt" || form === "round") && H >= 8 && H / R >= 3.2);
+// The radius a crown is drawn at: the photo's, widened on tall narrow crowns toward a slender tree's usual spread
+// (a slender eucalypt or brush box spreads about 0.35–0.4 of its height: a radius of 0.19 or 0.17 of it; a pine 0.13),
+// at most twice the photo's. props.js tests the street clearance with it.
+export function drawnRadius(form, H, R) {
+  if (form === "conifer") return Math.min(1.5 * R, Math.max(R, 0.13 * H));
+  if (isNarrow(form, H, R)) return Math.min(2 * R, Math.max(R, (form === "eucalypt" ? 0.19 : 0.17) * H));
+  return R;
+}
+
 // low: the phone tier (blobs only). instanced(geometry, material, items) and std(options) come from props.js.
 export function treeMaker(low) {
   const rs = rng(90210), V = 3;                     // its own random stream, so props.js's draws don't shift
@@ -188,7 +203,7 @@ export function treeMaker(low) {
   function add({ x, y, z, lean, H, R, sy, cx, cz, tint, bark, flat = false, form = flat ? "umbrella" : "round", minBase = 0 }) {
     const q = typeof lean === "number" ? new THREE.Quaternion().setFromAxisAngle(UP, lean) : lean.clone();
     foot.set(x, y - 0.15, z);
-    const t = { x: cx, y: y + H * 0.6, z: cz, b0: blobs.length, c0: clumps.map(l => l.length), l0: limbs.length, f0: fronds.length };
+    const t = { x: cx, y: y + H * 0.6, z: cz, b0: blobs.length, c0: clumps.map(l => l.length), l0: limbs.length, f0: fronds.length, need: minBase && form !== "palm" ? y + minBase : null };
     trees.push(t);
     const put = (px, py, pz, rc, vs, dl, hue = 0) => {
       clumps[Math.floor(rs() * V)].push([new THREE.Vector3(px, py, pz), rs() * 6.3, new THREE.Vector3(rc, rc * vs, rc),
@@ -242,24 +257,71 @@ export function treeMaker(low) {
 
     if (form === "conifer") {
       // Hoop, bunya and kauri pines: a straight trunk nearly to the top and tiers of foliage up it, widest low down.
-      const rT = Math.min(0.6, 0.08 + H * 0.012), Ht = H * 0.94;
+      // Over a street the lowest tier starts high enough to clear it (minBase), as other crowns are lifted.
+      const Rc = drawnRadius(form, H, R), rT = Math.min(0.6, 0.08 + H * 0.012), Ht = H * 0.94, rcMax = Math.max(0.7, Rc * 0.6);
+      const u0 = Math.min(0.8, Math.max(0.3, (minBase + rcMax * 0.7) / Ht));
+      const ti = trunks.length;
       trunks.push([foot.clone(), q, new THREE.Vector3(rT, Ht, rT), bark]);
       top.set(0, Ht, 0).applyQuaternion(q).add(foot);
-      const mid = foot.clone().lerp(top, 0.62);
+      const mid = foot.clone().lerp(top, (u0 + 1) / 2 + 0.02);
       t.x = mid.x; t.y = mid.y; t.z = mid.z;
-      blobs.push([mid, rs() * 6.3, new THREE.Vector3(R * 0.75, H * 0.36, R * 0.75), tint]);
+      blobs.push([mid, rs() * 6.3, new THREE.Vector3(Rc * 0.75, Ht * (1 - u0) * 0.52, Rc * 0.75), tint]);
       if (!low) {
-        const nt = Math.max(4, Math.min(9, Math.round(H / 4))), a0 = rs() * 6.3;
+        const nt = Math.max(4, Math.min(10, Math.round(H * (1 - u0) / 2.3))), a0 = rs() * 6.3;
         for (let i = 0; i < nt; i++) {
-          const u = 0.3 + 0.7 * i / (nt - 1), at = foot.clone().lerp(top, u), rr = R * (1.05 - 0.8 * (i / (nt - 1)));
+          const u = u0 + (1 - u0) * i / (nt - 1), at = foot.clone().lerp(top, u), rr = Rc * (1.05 - 0.8 * (i / (nt - 1)));
           const m = i === nt - 1 ? 1 : 4, rc = Math.max(0.7, rr * 0.5);
           for (let j = 0; j < m; j++) {
             const ang = a0 + i * 1.1 + j * Math.PI * 2 / m + (rs() - 0.5) * 0.8, rho = m === 1 ? 0 : rr * (0.45 + rs() * 0.25);
-            put(at.x + Math.cos(ang) * rho, at.y + (rs() - 0.5) * H * 0.06, at.z + Math.sin(ang) * rho, rc * (0.8 + rs() * 0.4), 0.6, i > nt / 2 ? 0.02 : -0.03);
+            put(at.x + Math.cos(ang) * rho, at.y + (rs() - 0.5) * H * 0.04, at.z + Math.sin(ang) * rho, rc * (0.8 + rs() * 0.4), 0.6, i > nt / 2 ? 0.02 : -0.03);
             if (m > 1 && j === 0) limb(at, at.x + Math.cos(ang) * rho, at.y + 0.3, at.z + Math.sin(ang) * rho, rT * 0.4, 1);
           }
         }
       }
+      lift(ti);
+      return done();
+    }
+
+    if (isNarrow(form, H, R)) {
+      // A tall narrow broadleaf: a crown down the upper half or more of the trunk, in layers of clumps round it,
+      // widest a little below its middle and narrowing to the top ("column": dense, a brush box or lilly pilly) or
+      // open and ragged with gaps and more limbs showing (eucalypts). From afar one tall blob, not a ball on a pole.
+      const euc = form === "eucalypt", Rc = drawnRadius(form, H, R), y1 = y + H;
+      let y0 = Math.max(y + H * (euc ? 0.42 : 0.34), y + minBase);
+      if (y1 - y0 < 2.5) y0 = y1 - 2.5;                                  // lift() below makes room over a street
+      const depth = y1 - y0, rT = Math.min(0.5, 0.05 + H * (euc ? 0.0105 : 0.009));
+      const Ht = y0 - y + depth * (euc ? 0.6 : 0.5), ti = trunks.length;
+      trunks.push([foot.clone(), q, new THREE.Vector3(rT, Ht, rT), bark]);
+      top.set(0, Ht, 0).applyQuaternion(q).add(foot);
+      // The crown's axis: from the trunk at the crown's foot up to the photo's crown centre at the top.
+      const base = new THREE.Vector3(0, y0 - foot.y, 0).applyQuaternion(q).add(foot), apex = new THREE.Vector3(cx, y1, cz);
+      const axis = u => base.clone().lerp(apex, u);
+      const mid = axis(0.46);
+      t.x = mid.x; t.y = mid.y; t.z = mid.z;
+      blobs.push([mid, rs() * 6.3, new THREE.Vector3(Rc * (euc ? 0.85 : 0.95), depth * 0.5, Rc * (euc ? 0.85 : 0.95)), tint]);
+      if (low) { lift(ti); return done(); }
+      // Layers of upright clumps (taller than wide) that overlap the layer above and below, so the crown reads as one
+      // leafy mass with a lumpy edge rather than a stack of discs; eucalypts' clumps stand farther out, with gaps.
+      const prof = u => euc ? 0.72 + 0.28 * Math.sin(Math.PI * Math.min(1, 0.2 + 0.8 * u)) : 0.7 + 0.3 * Math.sin(Math.PI * Math.min(1, 0.3 + 0.78 * u));
+      const nt = Math.max(3, Math.min(8, Math.round(depth / (Rc * (euc ? 1 : 0.85))))), a0 = rs() * 6.3, vs = euc ? 1 : 1.2;
+      for (let i = 0; i < nt; i++) {
+        const u = (i + 0.5) / nt, at = axis(u), p = prof(u), last = i === nt - 1;
+        const m = last ? 2 : euc ? 2 + (rs() < 0.5 ? 1 : 0) : 3;
+        for (let j = 0; j < m; j++) {
+          const ang = a0 + i * 2.1 + j * Math.PI * 2 / m + (rs() - 0.5) * (euc ? 1.2 : 0.7);
+          const rho = Rc * p * (last ? 0.2 : euc ? 0.38 + rs() * 0.24 : 0.26 + rs() * 0.14);
+          const rc = Math.max(0.6, Rc * p * (euc ? 0.56 + rs() * 0.14 : 0.66 + rs() * 0.1) * (last ? 0.85 : 1));
+          // Alternate clumps sit half a layer up or down, so the layers don't pinch in between (a stack of balls).
+          let py = at.y + ((j % 2) - 0.5) * depth / nt * 0.5 + (rs() - 0.5) * depth / nt * (euc ? 0.4 : 0.2);
+          py = Math.min(Math.max(py, y0 + rc * vs * 1.1), y1 - rc * vs * 0.7);
+          const px = at.x + Math.cos(ang) * rho, pz = at.z + Math.sin(ang) * rho;
+          put(px, py, pz, rc, vs, -0.05 + 0.08 * u);
+          // Short limbs from the trunk out to the layers (every clump on eucalypts, one a layer on the rest).
+          if (!last && (euc || j === 0)) { const from = axis(Math.max(0, u - 0.5 / nt)); limb(from, px, py, pz, rT * (euc ? 0.4 : 0.32), 0.7); }
+        }
+      }
+      limb(top, apex.x, y1 - depth * 0.15, apex.z, rT * 0.45, 0.8);                // the leader up the middle
+      lift(ti);
       return done();
     }
 
@@ -382,7 +444,20 @@ export function treeMaker(low) {
     lod.ms = performance.now() - t0;
   }
   // For console checks: how many crowns were lifted (and by how much in all), and instances drawn per part.
-  const state = () => ({ trees: trees.length, lifted: lifted.n, liftedM: +lifted.m.toFixed(1), rebuildMs: lod?.ms,
+  // How far the lowest leaves of crowns that must clear a street (minBase; not palms) stand above that clearance:
+  // the worst, and how many fall short by over 5 cm (blobs as drawn from afar, clumps near).
+  const clearance = () => {
+    let worst = Infinity, short = 0, n = 0;
+    trees.forEach(t => {
+      if (t.need == null) return;
+      let lo = Infinity;
+      for (let k = t.b0; k < t.b0 + t.bn; k++) lo = Math.min(lo, blobs[k][0].y - blobs[k][2].y);
+      clumps.forEach((l, v) => { for (let k = t.c0[v]; k < t.c0[v] + t.cn[v]; k++) lo = Math.min(lo, l[k][0].y - l[k][2].y); });
+      const d = lo - t.need; n++; worst = Math.min(worst, d); if (d < -0.05) short++;
+    });
+    return { over: n, worst: +worst.toFixed(2), short };
+  };
+  const state = () => ({ trees: trees.length, lifted: lifted.n, liftedM: +lifted.m.toFixed(1), rebuildMs: lod?.ms, clearance: clearance(),
     close: lod ? lod.near.reduce((a, v) => a + (v === 2), 0) : 0, mid: lod ? lod.near.reduce((a, v) => a + (v === 1), 0) : 0,
     cards: lod ? lod.card.reduce((a, q) => a + q.mesh.count, 0) : 0, clumps: lod ? lod.clump.reduce((a, q) => a + q.mesh.count, 0) : 0 });
   return { add, meshes, update, state };
