@@ -121,6 +121,7 @@ export function buildBridges(scene) {
     const { xs, ys, s, z: mz } = densify(chain.pts, chain.z);
     const N = xs.length, len = s[N - 1];
     if (len < 8) continue;
+    if (mz) dropDips(mz, s);
     const off = xs.map((x, k) => Math.abs(x - ox) > hx + S.DX / 2 || Math.abs(ys[k] - oz) > hz + S.DX / 2);
     const g = xs.map((x, k) => ground(x, ys[k])), wet = xs.map((x, k) => !off[k] && river(x, ys[k]));
     const runs = [];
@@ -725,6 +726,29 @@ function labelBridges(ways, decks, ox, oz) {
 function deckWidth(b) {
   if (b.kind !== "road" || !b.k) return b.w;
   return Math.max(4, b.k + (b.c === "motorway" || b.c === "trunk" ? 2.4 : 0.6));
+}
+
+// A deck doesn't dive and come back. Where the survey read through a deck (under an overpass the Riverside
+// Expressway's lowest returns by North Quay were the riverbank, 1.5 m, between readings of 8.6 and 7.9 m), a
+// measured run under 30 m long standing more than 2 m below the line between the measured points either side of
+// it (within 60 m) is dropped, and the deck is drawn across it.
+function dropDips(mz, s) {
+  const N = mz.length;
+  for (let k = 0; k < N;) {
+    if (mz[k] == null) { k++; continue; }
+    // A run: measured points no more than 2.5 m apart in height from one to the next.
+    let e = k; while (e + 1 < N && mz[e + 1] != null && Math.abs(mz[e + 1] - mz[e]) < 2.5) e++;
+    if (s[e] - s[k] < 30) {
+      let a = k - 1; while (a >= 0 && mz[a] == null) a--;
+      let b = e + 1; while (b < N && mz[b] == null) b++;
+      if (a >= 0 && b < N && s[k] - s[a] < 60 && s[b] - s[e] < 60) {
+        let below = Infinity;
+        for (let q = k; q <= e; q++) below = Math.min(below, mz[a] + (mz[b] - mz[a]) * (s[q] - s[a]) / (s[b] - s[a]) - mz[q]);
+        if (below > 2) for (let q = k; q <= e; q++) mz[q] = null;
+      }
+    }
+    k = e + 1;
+  }
 }
 
 function chains(ways, grade = new Set()) {
