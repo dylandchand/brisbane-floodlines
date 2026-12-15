@@ -17,12 +17,14 @@
 //    when unmeasured). props.js leans the trunk toward the crown. Council publishes no street-tree locations
 //    (data.brisbane.qld.gov.au has a species list by precinct only), so these are placed, not surveyed.
 // 4. A form for each measured crown, as a tenth entry (the eighth and ninth then hold the trunk, the crown's own
-//    null where it didn't move): 1 palm, 2 conifer, 3 fig, 4 eucalypt, 5 umbrella; round crowns have none. No
+//    null where it didn't move): 1 palm, 2 conifer, 3 fig, 4 eucalypt, 5 umbrella, 6 column; round crowns have none. No
 //    source names the species, so the form is read from the crown's measured shape and what stands round it:
 //    a palm is a narrow crown high on a stem with little tall vegetation in a ring 1–6 m outside its crown (a
 //    small "crown" inside a forest is a peak of the canopy, which the photo survey squeezed between neighbours);
 //    a conifer a tall narrow column standing over its neighbours (hoop, bunya and kauri pines); a fig a big broad
-//    crown on a big tree; a eucalypt a tall open crown in grey-green; an umbrella a wide crown on a short tree.
+//    crown on a big tree; a eucalypt a tall open crown in grey-green; an umbrella a wide crown on a short tree; a
+//    column any other tall narrow crown (8 m or taller and over 3.2 times its radius; a dark one standing clear of
+//    the canopy round it is taken for a pine). Narrow crowns are drawn deep down the trunk (trees.js).
 //    props.js draws each form (trees.js).
 // The trees are scenery; nothing in the model reads them.
 import fs from "fs";
@@ -64,7 +66,7 @@ console.log(`  ${nSteep} on steep ground took the median; ${hs.filter(h => h > 2
 console.log(`  against the rule of thumb: median ×${q(ratio, 0.5).toFixed(2)}, middle half ×${q(ratio, 0.25).toFixed(2)}–${q(ratio, 0.75).toFixed(2)}`);
 
 // ---- 4. Forms (decided here, written after the trunks move) ----
-const FORM = { palm: 1, conifer: 2, fig: 3, eucalypt: 4, umbrella: 5 };
+const FORM = { palm: 1, conifer: 2, fig: 3, eucalypt: 4, umbrella: 5, column: 6 };
 // Share of the ring 1–6 m outside the crown holding vegetation over `frac` of its height.
 const ringTall = (x, y, R, h, frac) => {
   let all = 0, tall = 0; const r0 = R + 1, r1 = R + 6;
@@ -82,6 +84,14 @@ for (const t of survey.trees) {
   let f = null;
   if (R <= 3.5 && h >= 9 && h >= 3.5 * R + 2 && ringTall(x, y, R, h, 0.5) < 0.12) f = "palm";
   else if (h >= 18 && k >= 3.5 && ringTall(x, y, R, h, 0.7) < 0.3) f = "conifer";
+  else if (h >= 8 && k >= 3.2) {
+    // Tall and narrow: drawn as a small round crown, these read as a ball on a pole. A dark one whose top stands
+    // clear of the canopy round it is a pine; a grey-green one 12 m or taller a eucalypt; the rest a narrow broadleaf
+    // ("column": brush box, lilly pilly and the like, or a tree squeezed between others). All carry a long crown.
+    if (h >= 14 && k >= 4 && mx <= 72 && ringTall(x, y, R, h, 0.7) < 0.45) f = "conifer";
+    else if (h >= 12 && sat < 0.35) f = "eucalypt";
+    else f = "column";
+  }
   else if (R >= 7.5 && k <= 2.3 && h >= 12) f = "fig";
   else if (h >= 12 && k >= 3 && sat < 0.35) f = "eucalypt";
   else if (k <= 1.6 && R >= 4) f = "umbrella";

@@ -9,7 +9,7 @@ import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { deckOver } from "./bridges.js";
-import { treeMaker } from "./trees.js";
+import { treeMaker, drawnRadius } from "./trees.js";
 import { vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
@@ -161,7 +161,8 @@ export function buildProps(scene, density = 1) {
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
-    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), flat: T.sy < 0.5, minBase: crownClear(px, pz, R) });
+    const form = T.sy < 0.5 ? "umbrella" : "round";
+    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R)) });
   }
   // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
   // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
@@ -169,16 +170,18 @@ export function buildProps(scene, density = 1) {
   const LEAF = C("#5f7f45"), BARK = C("#6f604f"), r2 = rng(5150);
   // The survey names no species (nor does Council publish street trees); tools/cbd/trees.mjs reads each crown's
   // form from its measured shape and what stands round it (a tenth entry: 1 palm, 2 conifer, 3 fig, 4 eucalypt,
-  // 5 umbrella, else round). Each form pulls the photo's colour a little toward its own foliage and has its own bark.
+  // 5 umbrella, 6 column (a tall narrow broadleaf), else round). Each form pulls the photo's colour a little toward its
+  // own foliage and has its own bark.
   const FORM = {
     palm: { leaf: C("#7d9a4a"), bark: C("#8f897e"), mix: 0.35 },
     conifer: { leaf: C("#3f5a3c"), bark: C("#5d5246"), mix: 0.35 },
     fig: { leaf: C("#3e6030"), bark: C("#8a847a"), mix: 0.25 },
     eucalypt: { leaf: C("#76875e"), bark: C("#a89f8e"), mix: 0.35 },
     umbrella: { leaf: C("#5f7f45"), bark: BARK, mix: 0 },
+    column: { leaf: C("#4d7038"), bark: C("#6a5848"), mix: 0.2 },
     round: { leaf: LEAF, bark: BARK, mix: 0 },
   };
-  const FORMS = ["round", "palm", "conifer", "fig", "eucalypt", "umbrella"];
+  const FORMS = ["round", "palm", "conifer", "fig", "eucalypt", "umbrella", "column"];
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const forms = {}; treeForms.counts = forms;
   for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) {
@@ -195,7 +198,7 @@ export function buildProps(scene, density = 1) {
       cx = tx + dx / off * reach; cz = tz + dz / off * reach;
     }
     if (R > 3.5) r();
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase: crownClear(cx, cz, R) });
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase: crownClear(cx, cz, drawnRadius(form, H, R)) });
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));
