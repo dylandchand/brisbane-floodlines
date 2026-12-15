@@ -273,12 +273,150 @@ export function streetLife({ osm, features, signsPath, kerbXY, toRoad, settle, b
     }
   }
 
+  // ---- road signs from OSM: speed limits, one way, no entry ----
+  // OSM maps no traffic_sign nodes in the tile, so the signs follow from the ways' own tags, by simple rules:
+  //   speed limit  where a way with a `maxspeed` is entered at a node (its start, and its end too if two-way) where
+  //                another road meets with a different limit (a change of limit along a road, or a turn in from a
+  //                road with another limit): a plate 12 m in (past the junction), at the kerb on the driver's left,
+  //                facing the traffic. None closer than 60 m to another of the same limit facing the same way.
+  //   one way      at each node of a one-way road where another road meets it at an angle: a post at the corner past
+  //                the junction with two plates back to back, along the one-way road, arrows pointing with its flow.
+  //   no entry     at the end of a one-way road that meets a junction (and doesn't run on as another one-way way):
+  //                a plate on each kerb a few metres in, facing the junction.
+  // rsigns: [x, y, facing fx, fy, kind, value] with kind 1 speed (value km/h), 2 one way (value 1: the arrow points
+  // to the reader's right, 0 left), 3 no entry. Placed, not surveyed.
+  const anyDrive = t => DRIVE.has(t.highway) && !(t.highway === "service" && t.service && t.service !== "alley")
+    && !((t.tunnel && t.tunnel !== "no") || +t.layer < 0 || t.covered === "yes") && t.area !== "yes";
+  const at2 = new Map();                         // node → [{ w, i }]: the drive ways through it
+  for (const w of osm.ways.values()) if (anyDrive(w.tags)) w.nds.forEach((id, i) => (at2.get(id) || at2.set(id, []).get(id)).push({ w, i }));
+  const xy = id => { const ll = osm.nodes.get(id); return ll ? toLocal(...ll) : null; };
+  // Unit direction leaving node i of w toward i + s (s ±1), from up to 15 m along the way.
+  const dirFrom = (w, i, s) => {
+    const a = xy(w.nds[i]); if (!a) return null;
+    for (let k = i + s; k >= 0 && k < w.nds.length; k += s) {
+      const b = xy(w.nds[k]); if (!b) return null;
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L > 15 || k + s < 0 || k + s >= w.nds.length) return L > 0.5 ? [(b[0] - a[0]) / L, (b[1] - a[1]) / L] : null;
+    }
+    return null;
+  };
+  // A point d m along w from node i toward i + s (or the way's last point).
+  const along = (w, i, s, d) => {
+    let a = xy(w.nds[i]), run = 0;
+    for (let k = i + s; k >= 0 && k < w.nds.length; k += s) {
+      const b = xy(w.nds[k]); if (!b) return null;
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (run + L >= d) { const u = (d - run) / L; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, (b[0] - a[0]) / L, (b[1] - a[1]) / L]; }
+      run += L; a = b;
+    }
+    return null;
+  };
+  const wayLen = w => { let L = 0; for (let k = 1; k < w.nds.length; k++) { const a = xy(w.nds[k - 1]), b = xy(w.nds[k]); if (a && b) L += Math.hypot(b[0] - a[0], b[1] - a[1]); } return L; };
+  const speed = t => { const v = parseInt(t.maxspeed); return v > 0 && v <= 110 ? v : 0; };
+  const oneway = t => t.oneway === "yes" && t.junction !== "roundabout" && !/motorway/.test(t.highway);
+  // The other roads meeting at a node, each with the direction it leaves the node.
+  const others = (id, w) => {
+    const out = [];
+    for (const e of at2.get(id) || []) {
+      if (e.w === w) continue;
+      for (const s of [1, -1]) { const d = dirFrom(e.w, e.i, s); if (d) out.push({ w: e.w, d, s, i: e.i }); }
+    }
+    return out;
+  };
+  const rsigns = [], spot = (x, y, fx, fy, kind, value) => rsigns.push([r1(x), r1(y), r2(fx), r2(fy), kind, value]);
+  const nearSign = (x, y, kind, value, fx, fy, rad) => rsigns.some(s => s[4] === kind && s[5] === value && s[2] * fx + s[3] * fy > 0.7 && Math.hypot(s[0] - x, s[1] - y) < rad);
+  const kerbSide = (x, y, tx, ty, hk, side) => kerbPoint(x + ty * side * (hk + 0.8), y - tx * side * (hk + 0.8), 0.8);   // side 1: left of (tx, ty)
+  let nSpeed = 0, nOne = 0, nNo = 0;
+  for (const w of osm.ways.values()) {
+    const t = w.tags; if (!isDrive(t) || t.highway === "service") continue;
+    const n = w.nds.length, hk = carriageway(t).k / 2, len = wayLen(w);
+    // Speed limits, at the start (with the way) and, two-way, the end (against it).
+    const v = speed(t);
+    if (v && len > 30) for (const [i, s] of oneway(t) || t.junction === "roundabout" ? [[0, 1]] : [[0, 1], [n - 1, -1]]) {
+      const o = others(w.nds[i], w);
+      if (!o.some(e => speed(e.w.tags) && speed(e.w.tags) !== v)) continue;
+      const half = Math.max(0, ...o.map(e => carriageway(e.w.tags).k / 2));
+      const q = along(w, i, s, Math.min(len * 0.5, half + 12)); if (!q) continue;
+      const [x, y, tx, ty] = q;
+      if (nearSign(x, y, 1, v, -tx, -ty, 60)) continue;
+      const k = kerbSide(x, y, tx, ty, hk, 1); if (!k) continue;
+      spot(k[0], k[1], -tx, -ty, 1, v); nSpeed++;
+    }
+    if (!oneway(t)) continue;
+    // One way: at each node where another road meets at an angle, at the corner past it on the flow's left.
+    for (let i = 0; i < n; i++) {
+      const id = w.nds[i], o = others(id, w); if (!o.length) continue;
+      const f = dirFrom(w, i, i < n - 1 ? 1 : -1); if (!f) continue;
+      const fl = i < n - 1 ? f : [-f[0], -f[1]];                      // the flow leaving (or reaching) the node
+      const cross = o.filter(e => Math.abs(e.d[0] * fl[0] + e.d[1] * fl[1]) < 0.8 && !(e.w.tags.name && e.w.tags.name === t.name));
+      if (!cross.length) continue;
+      const half = Math.max(...cross.map(e => carriageway(e.w.tags).k / 2));
+      const q = i < n - 1 ? along(w, i, 1, half + 1.5) : null;
+      const p = q || (() => { const c = xy(id); return c && [c[0] - fl[0] * (half + 1.5), c[1] - fl[1] * (half + 1.5)]; })();
+      if (!p) continue;
+      // Whichever corner has a footpath, left of the flow first.
+      const k = kerbSide(p[0], p[1], fl[0], fl[1], hk, 1) || kerbSide(p[0], p[1], fl[0], fl[1], hk, -1); if (!k) continue;
+      if (rsigns.some(s => s[4] === 2 && Math.hypot(s[0] - k[0], s[1] - k[1]) < 8)) continue;
+      // Two plates back to back, facing either way across the one-way road. Seen from in front of a plate facing
+      // (nx, ny), the reader looks along (−nx, −ny), whose right is (ny, −nx).
+      for (const sg of [1, -1]) {
+        const nx = -fl[1] * sg, ny = fl[0] * sg;
+        spot(k[0], k[1], nx, ny, 2, fl[0] * ny + fl[1] * -nx > 0 ? 1 : 0);
+      }
+      nOne++;
+    }
+    // No entry where the one-way road ends at a junction it doesn't run on through as another one-way way.
+    const id = w.nds[n - 1], o = others(id, w), into = dirFrom(w, n - 1, -1);
+    if (o.length && into) {
+      const fl = [-into[0], -into[1]];
+      const onward = o.some(e => e.s === 1 && e.i === 0 && oneway(e.w.tags) && e.d[0] * fl[0] + e.d[1] * fl[1] > 0.7);
+      const runs = o.some(e => oneway(e.w.tags) && e.d[0] * fl[0] + e.d[1] * fl[1] > 0.7);
+      if (!onward && !runs && o.some(e => Math.abs(e.d[0] * fl[0] + e.d[1] * fl[1]) < 0.8)) {
+        const half = Math.max(...o.map(e => carriageway(e.w.tags).k / 2));
+        const q = along(w, n - 1, -1, Math.min(len * 0.5, half + 3));
+        if (q) for (const side of [1, -1]) {
+          const k = kerbSide(q[0], q[1], fl[0], fl[1], hk, side); if (!k) continue;
+          spot(k[0], k[1], fl[0], fl[1], 3, 0); nNo++;
+        }
+      }
+    }
+  }
+
+  // ---- turn arrows from OSM turn:lanes, for streets.js (paint) and traffic.js (lane choice) ----
+  // turns: [road index in features.json, direction (1 with the way, −1 against), then per lane from the left of the
+  // travel direction a bit mask: 1 left, 2 through, 4 right, 8 a merge, 0 none]. The way is matched to features.json
+  // by its rounded end points and length; a lane count that doesn't match the road's lanes that way is left out.
+  const BIT = { left: 1, slight_left: 1, sharp_left: 1, through: 2, right: 4, slight_right: 4, sharp_right: 4, merge_to_left: 8, merge_to_right: 8 };
+  const lanesBits = s => s.split("|").map(l => l.split(";").reduce((b, k) => b | (BIT[k.trim()] || 0), 0));
+  const rkey = p => `${p[0]},${p[1]},${p[p.length - 2]},${p[p.length - 1]},${p.length}`;
+  const roadAt = new Map(); features.roads.forEach((rd, ri) => roadAt.set(rkey(rd.p), ri));
+  const turns = []; let nTurnWays = 0, nSkip = 0;
+  for (const w of osm.ways.values()) {
+    const t = w.tags; if (!isDrive(t) || !Object.keys(t).some(k => k.startsWith("turn:lanes"))) continue;
+    const c = w.nds.map(id => osm.nodes.get(id)); if (c.some(q => !q)) continue;
+    let p = []; for (const ll of c) p.push(...toLocal(...ll));
+    if (p[0] === p[p.length - 2] && p[1] === p[p.length - 1]) p.length -= 2;
+    const ri = roadAt.get(rkey(p.map(r1))); if (ri == null) { nSkip++; continue; }
+    const rd = features.roads[ri], fwd = rd.o ? rd.l : rd.f ?? Math.ceil(rd.l / 2), lanes = { 1: fwd, [-1]: rd.o ? 0 : rd.l - fwd };
+    const want = rd.o ? [[1, t["turn:lanes"] ?? t["turn:lanes:forward"]]] : [[1, t["turn:lanes:forward"]], [-1, t["turn:lanes:backward"]]];
+    let used = false;
+    for (const [dir, s] of want) {
+      if (!s) continue;
+      const bits = lanesBits(s);
+      if (bits.length !== lanes[dir] || !bits.some(b => b & 7)) { nSkip++; continue; }
+      turns.push([ri, dir, ...bits]); used = true;
+    }
+    if (used) nTurnWays++;
+  }
+
   const heads = signals.reduce((n, s) => n + (s.length - 5) / 5, 0);
+  console.log(`road signs: ${nSpeed} speed limits, ${nOne} one-way posts (two plates each), ${nNo} no entry`);
+  console.log(`turn lanes: ${turns.length} approaches on ${nTurnWays} ways (${nSkip} left out: unmatched or lanes don't agree)`);
   console.log(`signals: ${signals.length} poles, ${heads} heads (${nArms} mast arms, ${nPed} pedestrian lanterns), ${SL.length} stop lines in ${gid.size} junction groups`);
   console.log(`street names: ${names.length} junction signs (${names.filter(n => n[8]).length} on signal poles)`);
   if (psigns.why && process.env.WHY) { const h = {}; for (const d of psigns.why) { const k = d !== d ? "nan" : d < -4 ? "<-4" : d < 0 ? "road" : d < 6 ? "0-6" : ">6"; h[k] = (h[k] || 0) + 1; } console.log(h); }
   if (psigns.stats) console.log(`parking signs: ${psigns.stats.signs} signs on ${psigns.length} poles (${psigns.stats.moved} moved to the footpath, ${psigns.stats.dropped} dropped)`);
   console.log(`bollards: ${bollards.length / 2} (${nWay} along ways)`);
   if (pdesigns.length) console.log(`parking plates: ${pdesigns.length} designs`);
-  return { signals, slines, names, psigns, pdesigns, bollards };
+  return { signals, slines, names, psigns, pdesigns, bollards, rsigns, turns };
 }

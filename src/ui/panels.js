@@ -535,7 +535,7 @@ export function showSample() {
 const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // Files whose format this code depends on carry a version in their address, so a browser holding an older copy
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
-const DATA_V = { "milestones.json": 3, "features.json": 3, "roofshapes.bin": 2, "buildings.json": 2 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies)
+const DATA_V = { "milestones.json": 3, "features.json": 3, "footpath.json": 2, "roofshapes.bin": 2, "buildings.json": 2 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies)
 let cbdFiles = null;
 // streets.webp decoded on the CPU: the kerb distance (R) and railway corridors (B = 0) per 1 m, for the kerb step
 // (world/kerb.js). The ground's GPU copy is loaded separately as a texture.

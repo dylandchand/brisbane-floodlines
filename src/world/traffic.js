@@ -47,6 +47,7 @@ const DENSITY = 0.45;                       // share of the placed lane cars on 
 const SEE = 16;                             // m: grid for the look-ahead
 // Share of the day's busiest traffic by hour (Brisbane time), a made-up weekday curve with two peaks.
 const HOURS = [0.12, 0.08, 0.06, 0.06, 0.08, 0.18, 0.45, 0.85, 1, 0.85, 0.75, 0.75, 0.8, 0.8, 0.8, 0.85, 0.95, 1, 0.8, 0.55, 0.45, 0.38, 0.3, 0.2];
+const lc = { asked: 0, moved: 0, late: 0 };   // lane changes for turns, for console checks
 let now = 0, R = null, movers = [], active = false, wasActive = false, lastWet = 0, clock = null, lastClock = null, share = 1;
 
 export const setTrafficView = on => { active = on; showClosures(on && !!R); };
@@ -57,7 +58,7 @@ export const setTrafficClock = ms => { clock = ms; };
 // The network: per way its arc lengths, lanes each way, stop lines each way, and where each way can go on.
 // roads from features.json; slines from footpath.json; widthOf, fwdOf as streets.js lays the lanes; decks: road
 // bridges as roads ({ c, l, o, k, t, p, y: the deck's top per point }), numbered after the roads.
-export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf, decks = []) {
+export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf, decks = [], turns = []) {
   const key = (x, y) => `${Math.round(x)},${Math.round(y)}`;
   const ways = [...roads, ...decks].map(rd => {
     const p = rd.p, cum = [0];
@@ -69,6 +70,8 @@ export function initTraffic(roads, slines, ox, oz, widthOf, fwdOf, decks = []) {
       a: key(p[0], p[1]), b: key(p[n - 2], p[n - 1]), d0, d1 };
   });
   for (const [ri, s, dir, g, ph] of slines || []) if (ways[ri]) ways[ri].stops[dir].push([dir > 0 ? s : ways[ri].len - s, g, ph]);
+  // Turn lanes (footpath.json turns, from OSM turn:lanes): per direction, a bit mask per lane from the kerb out.
+  for (const [ri, dir, ...bits] of turns || []) if (ways[ri] && bits.length === Math.ceil(ways[ri].lanes[dir])) (ways[ri].turn ||= {})[dir] = bits;
   for (const w of ways) for (const d of [1, -1]) w.stops[d].sort((a, b) => a[0] - b[0]);
   // Entries: (way, direction) pairs that start at a point; a car leaving a way at its exit point picks one.
   const entries = new Map(), exits = new Set();
@@ -195,11 +198,25 @@ function route(m) {
     if (entryClosed(rj, d) || wetAt(rj, d, Math.min(8, v.len))) { shut++; continue; }
     opts.push([rj, d, c > 0.85 ? 4 : 1]);
   }
-  m.stuck = !opts.length && shut > 0; m.next = null;
+  m.stuck = !opts.length && shut > 0; m.next = null; m.want = null;
   if (!opts.length) return;
   let t = Math.random() * opts.reduce((a, o) => a + o[2], 0);
-  for (const o of opts) if ((t -= o[2]) <= 0) { m.next = o; return; }
-  m.next = opts[0];
+  for (const o of opts) if ((t -= o[2]) <= 0) { m.next = o; break; }
+  m.next ||= opts[0];
+  pickLane(m, out);
+}
+
+// Where the way's lanes are marked for turns, the lane the car wants for the way it goes on to: the nearest lane
+// marked for that turn (left, through or right; an unmarked lane counts as through), if its own isn't. None when
+// no lane is marked for it, or too little of the way is left to change lanes.
+function pickLane(m, out) {
+  const w = R.ways[m.ri], bits = w.turn?.[m.dir];
+  if (!bits || !m.next || w.len - m.q < 12) return;
+  const v = R.ways[m.next[0]], into = m.next[1] > 0 ? v.d0 : [-v.d1[0], -v.d1[1]], cr = out[0] * into[1] - out[1] * into[0];
+  const need = cr > 0.35 ? 4 : cr < -0.35 ? 1 : 2, ok = r => ((bits[r] & 7) || 2) & need;
+  if (ok(m.r)) return;
+  let best = -1; for (let r = 0; r < bits.length; r++) if (ok(r) && (best < 0 || Math.abs(r - m.r) < Math.abs(best - m.r))) best = r;
+  if (best >= 0) { lc.asked++; m.want = best; m.wantOn = m.ri * 2 + (m.dir > 0); }
 }
 
 // The next closure ahead of a car: progress (in its direction) of the barrier it must stop short of, or Infinity.
@@ -421,13 +438,20 @@ function corner(car, m) {
 // next): the jump fades over the next few metres driven, and the heading turns toward the lane's over a few metres
 // at bends in a way. On a corner curve the heading is the curve's own.
 function ease(car, m, dt, onto) {
-  if (car.snap || car.hv === undefined) { car.snap = false; car.ox = car.oz = 0; car.hv = car.h; }
-  else if (onto && !car.cvOn) { car.ox = car.px - car.x; car.oz = car.pz - car.z; }
-  const k = 1 - Math.exp(-m.v * dt / 3.5), kh = 1 - Math.exp(-m.v * dt / 1.2);
+  if (car.snap || car.hv === undefined) { car.snap = false; car.ox = car.oz = 0; car.hv = car.h; car.lc = false; }
+  else if (onto && !car.cvOn) { car.ox = car.px - car.x; car.oz = car.pz - car.z; car.lc = car.shift; }
+  // A change of lane drifts over about 7 m driven (and slowly when stopped, so no car waits astride two lanes), the
+  // nose turned along the drift; other jumps fade over 3.5 m.
+  const k = 1 - Math.exp(-(car.lc ? Math.max(m.v, 1) / 7 : m.v / 3.5) * dt), kh = 1 - Math.exp(-m.v * dt / 1.2);
   car.ox *= 1 - k; car.oz *= 1 - k;
+  if (car.lc && Math.abs(car.ox) + Math.abs(car.oz) < 0.05) car.lc = false;
   if (car.cvOn) car.hv = car.h;
   else { let d = car.h - car.hv; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; car.hv += d * kh; }
   car.x += car.ox; car.z += car.oz; car.h = car.hv;
+  if (car.lc && !car.cvOn) {
+    const mx = car.x - car.px, mz = car.z - car.pz;
+    if (mx * mx + mz * mz > 1e-4) { car.h = Math.atan2(mx, mz); car.hv = car.h; }
+  }
   if (Math.abs(car.ox) + Math.abs(car.oz) > 0.02 && !R.ways[m.ri].rd.y) car.y = groundAt(car.x, car.z);
   car.px = car.x; car.pz = car.z;
 }
@@ -519,6 +543,12 @@ export function moveTraffic(dt, t) {
       if (car.turn.t >= car.turn.T) endTurn(car, m);
       out.push(car); continue;
     }
+    // Changing lane for a turn: at once out of sight, else when the lane beside is clear alongside.
+    if (m.want != null && m.wantOn === m.ri * 2 + (m.dir > 0) && m.want !== m.r && m.want < w.lanes[m.dir]) {
+      const side = lanes.get(LK(m.ri, m.dir, m.want));
+      if (!m.near || !side?.some(o => Math.abs(o.move.q - m.q) < half + LEN[o.kind] / 2 + 3)) { m.r = m.want; m.want = null; lc.moved++; if (m.near) car.shift = true; }
+      else if (w.len - m.q < 12) { m.want = null; lc.late++; }            // too late: it turns from the lane it is in
+    }
     // The gap to the car ahead in the lane, or to the last car on the lane of the way it goes on to.
     let gap = Infinity, lead = null;
     if (i + 1 < list.length) { lead = list[i + 1]; gap = lead.move.q - m.q - half - LEN[lead.kind] / 2; }
@@ -602,7 +632,8 @@ export function moveTraffic(dt, t) {
     place(car, m);
     if (car.turn) swing(car);
     if (!onTile(car) && m.q > (R.ways[m.ri].qIn[m.dir] ?? 0) + 2 && respawn(car, lanes) && !m.off) place(car, m);
-    if (!car.turn) { if (m.near) { corner(car, m); ease(car, m, dt, m.ri !== ri0); } else { car.snap = true; car.cvOn = false; } }
+    if (!car.turn) { if (m.near) { corner(car, m); ease(car, m, dt, m.ri !== ri0 || car.shift); } else { car.snap = true; car.cvOn = false; } }
+    car.shift = false;
     if (car.dirty || (car.x - cx) ** 2 + (car.z - cz) ** 2 < DRAW * DRAW) out.push(car);
   }
   // Cars just hidden or brought back, wherever they are.
@@ -618,4 +649,5 @@ export function carNear(x, z, r) {
 }
 // For checks from the console: cars on the road, share wanted, closed stretches.
 export const trafficState = () => ({ on: movers.filter(c => !c.move.off).length, of: movers.length, share,
-  closed: R ? R.ways.reduce((a, w) => a + w.sec.filter(x => x.closed).length, 0) : 0, clock });
+  closed: R ? R.ways.reduce((a, w) => a + w.sec.filter(x => x.closed).length, 0) : 0, clock,
+  turnWays: R ? R.ways.filter(w => w.turn).length : 0, laneChanges: { ...lc } });
