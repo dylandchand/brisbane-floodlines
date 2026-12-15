@@ -4,7 +4,10 @@
 //              5 m behind the kerb), each slab or paver its own shade, sand grain and the odd gum spot;
 //   asphalt    aggregate chips, a mottle of wear, sealed seams round the resurfaced patches;
 //   grass      colour drifting over a metre or so, clumps, tufts and blade-scale stipple;
-//   under trees  soil and leaf litter.
+//   under trees  soil and leaf litter;
+//   lawn edges a thin line of soil where the grass meets a path or bed (with the land cover map's edge);
+//   rock       stones of a revetment or seawall, 0.3–0.9 m, with dark gaps between them;
+//   mud        wet sheen and grit, and mangrove pneumatophores (pencil roots) as dark dots.
 // Procedural (nothing downloaded) and returned as a colour multiplier, so the photo survey's colours stay the base.
 // Every feature fades to its average (a multiplier of 1) before it is a few pixels across, measured with fwidth
 // of the world position, so nothing shimmers at middle distance; fwidth and texture reads stay outside the branch
@@ -37,8 +40,9 @@ export function kerbAngle(r0, rx, rz) {
 }
 
 // p: world position; w: { pave, tar, grass, under } weights (0–1); d: kerb distance in m (or null); ang: kerbAngle
-// (or null); patch: { n, fw } the asphalt patch field and its fwidth (or null); fw: metres per pixel; low: phones.
-export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low = false }) {
+// (or null); patch: { n, fw } the asphalt patch field and its fwidth (or null); fw: metres per pixel; low: phones;
+// lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud.
+export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low = false, lawn = null }) {
   return Fn(() => {
     const m = vec3(1).toVar();
     const dist = p.sub(cameraPosition).length();
@@ -46,6 +50,7 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
     const fwv = max(fw, 1e-5).toVar();
     const angV = (ang ?? float(GRID)).toVar();
     const pn = patch ? patch.n.toVar() : null, pfw = patch ? max(patch.fw, 1e-6).toVar() : null;
+    const ln = lawn ? lawn.toVar() : null;
     const near = smoothstep(NEAR - 10, NEAR, dist).oneMinus().toVar();
     If(near.greaterThan(0.002), () => {
       const xz = p.xz;
@@ -116,7 +121,39 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
       }
       un = un.mul(stip(0.03, 53).sub(0.5).mul(0.18).mul(show(0.03, 2)).add(1));
       f = mix(f, un, w.under);
-      m.assign(mix(vec3(1), f, near));
+
+      // ---- the lawn's edge: 4 cm of soil just inside it, where mowing and feet wear the grass back ----
+      if (ln) f = f.mul(float(1).sub(line(ln.add(0.04).abs(), 0.03).mul(0.25).mul(show(0.06, 2))));
+
+      // ---- rock: stones on a jittered 0.6 m grid, each its own shade, dark gaps between (distance to the nearest
+      // two centres, as Worley's F2 − F1) ----
+      const fv = vec3(f).toVar();
+      // (Each only where its weight is, so ordinary streets don't pay for them.)
+      if (w.rock) If(w.rock.greaterThan(0.002), () => {
+        let rk = vec3(1);
+        if (!low) {
+          const rc = xz.div(0.6), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar();
+          for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+            const c = cb.add(vec2(a, b)), q = c.add(h22(c.add(61)).mul(0.8).add(0.1)), dd = length(rc.sub(q));
+            If(dd.lessThan(f1), () => { f2.assign(f1); f1.assign(dd); id.assign(c); }).ElseIf(dd.lessThan(f2), () => { f2.assign(dd); });
+          }
+          const gap = smoothstep(0.0, 0.12, f2.sub(f1)).mul(show(0.6, 4)).add(show(0.6, 4).oneMinus());
+          const tone = h12(id.add(67)).sub(0.5).mul(0.3).mul(show(0.6, 3));
+          rk = vec3(tone.add(1)).mul(mix(float(0.45), float(1), gap));
+        }
+        rk = rk.mul(stip(0.04, 71).sub(0.5).mul(0.16).mul(show(0.04, 2)).add(1));          // lichen and grit
+        fv.assign(mix(fv, rk, w.rock));
+      });
+      // ---- mud: fine grit and shell, and the pencil roots of grey mangroves (5–8 mm, about 8 cm apart in patches) ----
+      if (w.mud) If(w.mud.greaterThan(0.002), () => {
+        let md = vec3(1).mul(stip(0.02, 83).sub(0.5).mul(0.14).mul(show(0.02, 2)).add(1));
+        const pc = floor(xz.div(0.08)), pp = pc.add(h22(pc.add(89)).mul(0.6).add(0.2)).mul(0.08);
+        const peg = disc(xz.sub(pp), h12(pc.add(97)).mul(0.002).add(0.003))
+          .mul(h12(pc.add(101)).lessThan(mx_noise_float(xz.mul(0.25)).mul(0.5).add(0.3)).select(1, 0));
+        md = md.mul(float(1).sub(peg.mul(0.55).mul(show(0.012, 2))));
+        fv.assign(mix(fv, md, w.mud));
+      });
+      m.assign(mix(vec3(1), fv, near));
     });
     return m;
   })();
