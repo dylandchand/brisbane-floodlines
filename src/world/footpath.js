@@ -10,6 +10,8 @@ import { uNight } from "../render/sky.js";
 import { vec3 } from "three/tsl";
 
 let group = null;
+// A whole-number hash in 0–1 (Hoskins' hash11), so an awning's posts don't depend on the order things are built in.
+const hashOf = x => { let q = (x * 0.1031) % 1; q *= q + 33.33; q *= q + q; return q % 1; };
 
 export function buildFootpath(scene) {
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
@@ -21,7 +23,7 @@ export function buildFootpath(scene) {
 
   // ---------- bus stops, benches, bins: instanced boxes ----------
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const parts = { roof: [], glass: [], post: [], seat: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [] };
+  const parts = { roof: [], glass: [], post: [], seat: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [], prop: [], rod: [] };
   // ---------- awnings: level slabs off the wall, stepping with the street every 10 m or so ----------
   F.awnings.forEach(([h, x0, y0, x1, y1, nx, ny, depth], a) => {
     const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 10)), hd = Math.atan2(nx, ny), lit = awningLit(a);
@@ -35,6 +37,22 @@ export function buildFootpath(scene) {
       for (let i = 0; lit && i < m; i++) {
         const t = ((i + 0.5) / m - 0.5) * len;
         parts.lamp.push([new THREE.Vector3(wx + nx * depth / 2 + ux * t, y - 0.215, wz + ny * depth / 2 + uz * t), hd, new THREE.Vector3(0.22, 0.02, 0.22)]);
+      }
+      // What holds it up. Deep awnings (3.2 m and more, and half of those from 2.4 m) stand on posts along the
+      // outer edge, about every 4 m, 0.3 m in from the fascia (a verandah on the kerb); the rest hang from the wall on
+      // tie rods every 3 m or so, from 1.6 m up the wall to the fascia. By rule, not seen: the LiDAR can't see posts
+      // under an awning, and OSM maps none. Each piece of a strip has its own.
+      const propped = depth >= 3.2 || (depth >= 2.4 && hashOf(a) < 0.5);
+      const np = Math.max(1, Math.round(len / (propped ? 4 : 3)));
+      for (let i = 0; i < np; i++) {
+        const t = (np === 1 ? 0 : ((i + 0.5) / np - 0.5)) * len;
+        if (propped) {
+          const px = wx + nx * (depth - 0.3) + ux * t, pz = wz + ny * (depth - 0.3) + uz * t, g = groundAt(px, pz);
+          if (y - 0.3 - g > 1.8) parts.prop.push([new THREE.Vector3(px, g, pz), hd, new THREE.Vector3(0.11, y - 0.3 - g, 0.11)]);
+        } else if (depth >= 1.5) {
+          const a0 = new THREE.Vector3(wx + ux * t, y + 1.6, wz + uz * t), a1 = new THREE.Vector3(wx + nx * (depth - 0.12) + ux * t, y - 0.2, wz + ny * (depth - 0.12) + uz * t);
+          parts.rod.push([a0, a1]);
+        }
       }
     }
   });
@@ -79,6 +97,15 @@ export function buildFootpath(scene) {
   // Shelter glass: see-through, a faint grey-green tint; it neither casts shadows nor hides what's behind it.
   make(parts.glass, std({ color: 0xa9c2c4, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false }), false);
   make(parts.post, std({ color: 0x3a3f44, roughness: 0.5, metalness: 0.4 }));
+  make(parts.prop, std({ color: 0x3b4441, roughness: 0.55, metalness: 0.3 }));
+  // Tie rods: a thin box from the wall to the fascia, turned along the rod. Too thin to matter to the sun's shadows.
+  if (parts.rod.length) {
+    const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), std({ color: 0x4a5056, roughness: 0.5, metalness: 0.5 }), parts.rod.length);
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), c = new THREE.Vector3(), sc = new THREE.Vector3();
+    parts.rod.forEach(([a0, a1], k) => { d.subVectors(a1, a0); const L = d.length(); q.setFromUnitVectors(Y, d.normalize()); m.setMatrixAt(k, M.compose(c.addVectors(a0, a1).multiplyScalar(0.5), q, sc.set(0.04, L, 0.04))); });
+    m.receiveShadow = true;
+    group.add(m);
+  }
   make(parts.seat, std({ color: 0x8a6a48, roughness: 0.85 }));
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
   make(parts.bin, std({ color: 0x2f3437, roughness: 0.7 }));
