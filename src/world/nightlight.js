@@ -2,12 +2,21 @@
 // the footpath in front of them, and the downlights under lit awnings. No real lights (there are thousands of
 // sources): a 1 m texture (2 m on phones) over the tile, built once per world from where the sources stand and
 // read by the ground (and so the kerb skin) and the lower walls, × uNight. R holds the warm interior and awning
-// light, G the street lamps. Drawn for the look: which shops are lit is the facade shader's own choice, repeated
-// here (litBay) so the pavement is lit only in front of a lit window.
+// light, G the street lamps, and B and A the offset to the nearest lamp head within 24 m, from which wet paving
+// works out a real glossy highlight of that lamp (`nightReflect`). Drawn for the look: which shops are lit is the facade shader's own choice, repeated here (litBay) so the pavement is lit only
+// in front of a lit window.
+//
+// Traffic signals change colour, so their light is a second, small texture round the viewer (`updateSignalGlow`),
+// splatted again a few times a second from the same cycle the lanterns follow (streetlife.js `signalState`).
+// Textures are few on purpose: the ground's shader is at WebGPU's 16 per stage, so the new data rides in spare
+// channels and halves of existing ones (with a separate lamp map and signal map it reached 18 and the ground's
+// reflections silently vanished).
 import * as THREE from "three/webgpu";
-import { texture, uniform, vec3 } from "three/tsl";
+import { texture, uniform, vec2, vec3, float, max, min, smoothstep, floor, normalize, dot, cameraPosition, positionWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { quality } from "../render/engine.js";
+import { signalState, walkState } from "./streetlife.js";
+import { uNight } from "../render/sky.js";
 
 // One texture for every tile, sized for the CBD (2,000 × 2,100 m); smaller tiles use its top-left corner.
 const SPAN_X = 2000, SPAN_Z = 2100;
@@ -19,8 +28,8 @@ function ensure() {
   if (tex) return;
   res = quality === "low" ? 2 : 1;
   NX = SPAN_X / res; NZ = SPAN_Z / res;
-  data = new Uint8Array(NX * NZ * 2);
-  tex = new THREE.DataTexture(data, NX, NZ, THREE.RGFormat, THREE.UnsignedByteType);
+  data = new Uint8Array(NX * NZ * 4);
+  tex = new THREE.DataTexture(data, NX, NZ, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.needsUpdate = true;
@@ -56,11 +65,12 @@ const sat = v => Math.min(1, Math.max(0, v)), sstep = (a, b, x) => { const t = s
 
 // Rebuild the map from the world just built: lamps [[x, headY, z, groundY]], frontage (city.js: lit-able ground
 // storeys' walls) and the CBD's awnings.
-export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0] } = {}) {
+export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null } = {}) {
   ensure();
   const w = S.NX * S.DX, h = S.NY * S.DX;
   uMap.value.set(-w / 2, -h / 2, 1 / SPAN_X, 1 / SPAN_Z);
   acc = [new Float32Array(NX * NZ), new Float32Array(NX * NZ)];
+  buildSignalHeads(signals, origin);
   // Street lamps: illuminance from a point at height H falls as (1 + (r/H)²)^−1.5 for a bare source; a street
   // lantern's optics throw it down and along, so a steeper fall (power 2.5) and a cut-off by about 1.9 H read as
   // the pool under each lamp. 1.1 under the lamp.
@@ -98,13 +108,172 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
     }
   });
   for (let k = 0; k < NX * NZ; k++) {
-    data[k * 2] = Math.min(255, Math.round(acc[0][k] / MAX * 255));
-    data[k * 2 + 1] = Math.min(255, Math.round(acc[1][k] / MAX * 255));
+    data[k * 4] = Math.min(255, Math.round(acc[0][k] / MAX * 255));
+    data[k * 4 + 1] = Math.min(255, Math.round(acc[1][k] / MAX * 255));
+    data[k * 4 + 2] = data[k * 4 + 3] = 0;
   }
   acc = null;
+  if (quality !== "low") lampMap(lamps);
   tex.needsUpdate = true;
   stats = { lamps: lamps.length, frontage: frontage.length, awnings: awnings?.length || 0 };
 }
 let stats = null;
 // For console checks: what went in, and the stored light at a world point.
-export const nightLightInfo = (x, z) => ({ ...stats, at: x == null ? null : (k => [data[k * 2], data[k * 2 + 1]])(Math.floor((z - uMap.value.y) / res) * NX + Math.floor((x - uMap.value.x) / res)) });
+export const nightLightInfo = (x, z) => ({ ...stats, at: x == null ? null : (k => [data[k * 4], data[k * 4 + 1], data[k * 4 + 2], data[k * 4 + 3]])(Math.floor((z - uMap.value.y) / res) * NX + Math.floor((x - uMap.value.x) / res)) });
+
+// ---- reflections of the sources in wet paving ----
+// A level mirror at the eye's height e above the ground shows a source of height H, seen past a ground point p at
+// horizontal offset d from the eye, standing at d·(e + H)/e. So the nearest-lamp offsets (B, A), read there, name the
+// lamp whose reflection could fall at p; its glossy highlight is then worked out exactly (GGX, the lamp as a point
+// source 7.5 m up), so a wet street draws each lamp out toward the eye as a long streak, and a puddle as a sharper
+// image. Lit shops are read from the spill (R) where a 1.8 m window would be mirrored: a smear of light at the
+// shop's foot. Gone from higher up than 30 m (the map view). Not on phones.
+const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260;
+// Offsets stored 1 … 255 (128 = none away); 0 in B means no lamp within reach.
+function lampMap(lamps) {
+  const best = new Float32Array(NX * NZ).fill(Infinity), x0 = uMap.value.x, z0 = uMap.value.y;
+  for (const [x, , z] of lamps) {
+    const i0 = Math.max(0, Math.floor((x - LAMP_REACH - x0) / res)), i1 = Math.min(NX - 1, Math.floor((x + LAMP_REACH - x0) / res));
+    const j0 = Math.max(0, Math.floor((z - LAMP_REACH - z0) / res)), j1 = Math.min(NZ - 1, Math.floor((z + LAMP_REACH - z0) / res));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = x - (x0 + (i + 0.5) * res), dz = z - (z0 + (j + 0.5) * res), r2 = dx * dx + dz * dz, k = j * NX + i;
+      if (r2 > LAMP_REACH * LAMP_REACH || r2 >= best[k]) continue;
+      best[k] = r2;
+      data[k * 4 + 2] = Math.round(dx / LAMP_REACH * 127) + 128;
+      data[k * 4 + 3] = Math.round(dz / LAMP_REACH * 127) + 128;
+    }
+  }
+}
+
+// The glossy highlight at p of a point source at (lxz, p.y + H): GGX D with roughness a, Fresnel from water's 0.02,
+// over 4·n·v and the squared distance. Linear radiance per unit intensity.
+function glint(p, lxz, H, a) {
+  const L = vec3(lxz.x, p.y.add(H), lxz.y), toL = L.sub(p), dist2 = dot(toL, toL).max(1);
+  const v = normalize(cameraPosition.sub(p)), l = toL.div(dist2.sqrt()), h = normalize(v.add(l));
+  const a2 = a.mul(a), nh = h.y.max(0), den = nh.mul(nh).mul(a2.sub(1)).add(1);
+  const D = a2.div(den.mul(den).mul(Math.PI));
+  const F = float(1).sub(dot(v, h).max(0)).pow(5).mul(0.98).add(0.02);
+  return D.mul(F).div(v.y.max(0.03).mul(4)).div(dist2).mul(l.y.max(0).sqrt());
+}
+
+// Wet paving's reflections at night (linear, before uNight): a = roughness of the wet film (0.04 a puddle … 0.14
+// wet asphalt).
+export function nightReflect(a) {
+  ensure();
+  const p = positionWorld, e = max(cameraPosition.y.sub(p.y), 0.4), d = p.xz.sub(cameraPosition.xz);
+  const target = H => cameraPosition.xz.add(d.mul(e.add(H).div(e)));
+  // The nearest lamp to where a head would be mirrored here, read at its texel's centre (exact under linear filtering).
+  const cellI = floor(target(LAMP_H).sub(uMap.xy).div(res)).add(0.5), cell = cellI.mul(res).add(uMap.xy);
+  const lt = texture(tex, cellI.mul(res).mul(uMap.zw));
+  const lxz = cell.add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH));
+  const lamp = min(glint(p, lxz, float(LAMP_H), a).mul(LAMP_I), 3).mul(lt.b.greaterThan(0.002).select(float(1), float(0)));
+  const shop = texture(tex, target(1.8).sub(uMap.xy).mul(uMap.zw)).r.mul(MAX);
+  const cos = e.div(p.sub(cameraPosition).length()), fres = float(1).sub(cos).pow(5).mul(0.98).add(0.02);
+  const near = smoothstep(8, 30, e).oneMinus().mul(smoothstep(120, 220, d.length()).oneMinus());
+  return vec3(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.8).mul(fres)))
+    .add(signalReflect(p, d, e, a)).mul(near);
+}
+
+// ---- traffic signals: coloured light round the viewer ----
+// Each vehicle lantern throws a pool of its lit colour on the road in front of it, toward the traffic it faces, and
+// each pedestrian lantern a small one under it: the left half of one texture, 0.75 m texels over 192 m round the
+// focus, RGB colour × strength (0 … SIG_MAX). The right half holds, per texel, the nearest lit vehicle lantern within
+// 30 m (offset in R and G, its colour in B, its height in A), for its highlight in wet paving, as the lamps. Not on
+// phones.
+const SIG_N = 256, SIG_RES = 0.75, SIG_SPAN = SIG_N * SIG_RES, SIG_MAX = 3, SN_REACH = 30;
+const sigData = new Uint8Array(2 * SIG_N * SIG_N * 4);
+const sigTex = new THREE.DataTexture(sigData, 2 * SIG_N, SIG_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+sigTex.magFilter = sigTex.minFilter = THREE.LinearFilter;
+sigTex.needsUpdate = true;
+const uSig = uniform(new THREE.Vector4(0, 0, 1 / SIG_SPAN, 0));      // x0, z0, 1 / span, on
+let sigHeads = [], sigAt = null, sigT = -1;
+const SIG_COL = [[0.1, 1, 0.55], [1, 0.55, 0.05], [1, 0.08, 0.03]];   // green, amber, red (linear)
+const PED_COL = [[0.85, 0.95, 1], [1, 0.12, 0.05]];                 // walking man, red man
+
+function buildSignalHeads(signals, origin) {
+  sigHeads = []; sigAt = null; uSig.value.w = 0;
+  if (!signals || quality === "low") return;
+  for (const s of signals) {
+    const x = s[0] - origin[0], z = s[1] - origin[1], arm = s[2];
+    for (let k = 5; k < s.length; k += 5) {
+      const [type, fx, fz, g, ph] = s.slice(k, k + 5);
+      if (type === 3) sigHeads.push({ ped: true, x: x + fx * 0.2, z: z + fz * 0.2, fx, fz, g, ph });
+      else if (type === 2) sigHeads.push({ ped: false, x: x + s[3] * (arm - 0.3), z: z + s[4] * (arm - 0.3), fx, fz, g, ph, y: 5 });
+      else sigHeads.push({ ped: false, x: x + fx * 0.2, z: z + fz * 0.2, fx, fz, g, ph, y: 3.2 });
+    }
+  }
+}
+
+// Each frame (world/index.js) with the point to centre on (null: off). Splats again a few times a second, or when
+// the focus has moved a sixth of the window. Nothing by day.
+export function updateSignalGlow(fx, fz) {
+  if (!sigHeads.length || fx == null || uNight.value < 0.02) { uSig.value.w = 0; sigAt = null; return; }
+  const t = performance.now() / 1000;
+  const moved = !sigAt || Math.abs(fx - sigAt[0]) > SIG_SPAN / 6 || Math.abs(fz - sigAt[1]) > SIG_SPAN / 6;
+  if (!moved && t - sigT < 0.25) return;
+  sigT = t;
+  if (moved) sigAt = [fx, fz];
+  const x0 = sigAt[0] - SIG_SPAN / 2, z0 = sigAt[1] - SIG_SPAN / 2, W2 = 2 * SIG_N;
+  const acc = new Float32Array(SIG_N * SIG_N * 3), best = new Float32Array(SIG_N * SIG_N).fill(Infinity);
+  sigData.fill(0);
+  const blink = Math.floor(t * 2) % 2 === 0;
+  const range = (c, rad, o) => [Math.max(0, Math.floor((c - rad - o) / SIG_RES)), Math.min(SIG_N - 1, Math.floor((c + rad - o) / SIG_RES))];
+  const put = (cx, cz, rad, col, fn) => {
+    const [i0, i1] = range(cx, rad, x0), [j0, j1] = range(cz, rad, z0);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const v = fn(x0 + (i + 0.5) * SIG_RES - cx, z0 + (j + 0.5) * SIG_RES - cz);
+      if (v <= 0) continue;
+      const q = (j * SIG_N + i) * 3;
+      acc[q] += col[0] * v; acc[q + 1] += col[1] * v; acc[q + 2] += col[2] * v;
+    }
+  };
+  for (const h of sigHeads) {
+    if (h.x < x0 - SN_REACH || h.x > x0 + SIG_SPAN + SN_REACH || h.z < z0 - SN_REACH || h.z > z0 + SIG_SPAN + SN_REACH) continue;
+    if (h.ped) {
+      const w = walkState(h.g, h.ph, t), col = w === 0 ? PED_COL[0] : w === 2 || blink ? PED_COL[1] : null;
+      if (col) put(h.x, h.z, 2.2, col, (dx, dz) => 0.12 * (1 - sstep(0.4, 2.2, Math.hypot(dx, dz))));
+      continue;
+    }
+    const st = signalState(h.g, h.ph, t), col = SIG_COL[st];
+    // A pool 1–9 m in front of the lantern, wider as it goes, brightest about 3 m out.
+    const a = h.y > 4 ? 0.35 : 0.2;
+    put(h.x + h.fx * 4, h.z + h.fz * 4, 7, col, (dx, dz) => {
+      const along = dx * h.fx + dz * h.fz + 4, across = Math.abs(dz * h.fx - dx * h.fz);
+      if (along < 0) return 0;
+      const wdt = 1 + along * 0.45;
+      return a * (1 - sstep(0.5 * wdt, wdt, across)) * sstep(0, 1.5, along) * (1 - sstep(4, 8.5, along));
+    });
+    // Nearest lit lantern, in the right half.
+    const [i0, i1] = range(h.x, SN_REACH, x0), [j0, j1] = range(h.z, SN_REACH, z0);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = h.x - (x0 + (i + 0.5) * SIG_RES), dz = h.z - (z0 + (j + 0.5) * SIG_RES), r2 = dx * dx + dz * dz, k = j * SIG_N + i;
+      if (r2 > SN_REACH * SN_REACH || r2 >= best[k]) continue;
+      best[k] = r2;
+      const q = (j * W2 + SIG_N + i) * 4;
+      sigData[q] = Math.round(dx / SN_REACH * 127) + 128; sigData[q + 1] = Math.round(dz / SN_REACH * 127) + 128;
+      sigData[q + 2] = 1 + st; sigData[q + 3] = Math.round(h.y * 20);
+    }
+  }
+  for (let j = 0; j < SIG_N; j++) for (let i = 0; i < SIG_N; i++) {
+    const q = (j * SIG_N + i) * 3, o = (j * W2 + i) * 4;
+    for (let c = 0; c < 3; c++) sigData[o + c] = Math.min(255, Math.round(acc[q + c] / SIG_MAX * 255));
+  }
+  uSig.value.set(x0, z0, 1 / SIG_SPAN, 1);
+  sigTex.needsUpdate = true;
+}
+
+const sigUv = xz => xz.sub(uSig.xy).mul(uSig.z);
+const inSig = uv => uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterThan(0)).and(uv.y.lessThan(1)).select(uSig.w, float(0));
+// The signals' coloured light at a world point (xz node): linear, before uNight. Clamped short of the seam.
+export function signalGlowAt(xz) { const u = sigUv(xz); return texture(sigTex, vec2(u.x.clamp(0, 0.998).mul(0.5), u.y)).rgb.mul(SIG_MAX).mul(inSig(u)); }
+// Their highlights in wet paving: the nearest lit lantern to where a 4 m one would be mirrored here, as the lamps.
+function signalReflect(p, d, e, a) {
+  const t = cameraPosition.xz.add(d.mul(e.add(4).div(e))), u = sigUv(t);
+  const cellI = floor(t.sub(uSig.xy).div(SIG_RES)).clamp(0, SIG_N - 1).add(0.5), cell = cellI.mul(SIG_RES).add(uSig.xy);
+  const n = texture(sigTex, vec2(cellI.x.add(SIG_N).div(2 * SIG_N), cellI.y.div(SIG_N))), code = n.b.mul(255);
+  const lxz = cell.add(n.rg.mul(255).sub(128).div(127).mul(SN_REACH));
+  const col = code.lessThan(1.5).select(vec3(...SIG_COL[0]), code.lessThan(2.5).select(vec3(...SIG_COL[1]), vec3(...SIG_COL[2])));
+  // Not at your feet: a lantern a few metres off, at roughness 0.14, threw a wide coloured blob round the viewer.
+  return col.mul(min(glint(p, lxz, n.a.mul(255 / 20), a).mul(400), 2.5)).mul(code.greaterThan(0.5).select(inSig(u), float(0)))
+    .mul(smoothstep(4, 12, d.length()));
+}

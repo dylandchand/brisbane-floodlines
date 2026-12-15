@@ -8,12 +8,27 @@
 // and toward the skin's edge. `standAt` is the drawn surface a thing stands on: props, the walker and the paint
 // use it. Scenery: the model doesn't see the kerb.
 import * as THREE from "three/webgpu";
+import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { groundAt, cellAt } from "./layout.js";
 
 export const KERB = 0.15;
 const R = 140, MOVE = 30, FAR = 400;      // m: skin half-width, rebuild when the focus moves this far, map range
 let F = null;                                // { r, b, W, H, ramps: Map bucket → [x, z, tx, tz] }
+// The rise as drawn round the focus, for the water (surface.js): shallow water on the footpath is drawn over the
+// raised skin, not under it. One float per 1 m grid point of the skin; uRise = (x, z of point 0, points a side, on).
+const N = 2 * R + 1;
+const riseTex = new THREE.DataTexture(new Float32Array(N * N), N, N, THREE.RedFormat, THREE.FloatType);
+riseTex.magFilter = riseTex.minFilter = THREE.NearestFilter;
+riseTex.needsUpdate = true;
+const uRise = uniform(new THREE.Vector4(0, 0, N, 0));
+// TSL: the footpath's rise (m) at world xz, bilinear between grid points; 0 off the skin or with none built.
+export function riseNode(xz) {
+  const g = clamp(xz.sub(vec2(uRise.x, uRise.y)), vec2(0), vec2(N - 1)), g0 = floor(g), f = g.sub(g0), g1 = g0.add(1).min(N - 1);
+  const ld = q => textureLoad(riseTex, ivec2(q)).x;
+  const inside = xz.x.greaterThan(uRise.x).and(xz.y.greaterThan(uRise.y)).and(xz.x.lessThan(uRise.x.add(N - 1))).and(xz.y.lessThan(uRise.y.add(N - 1)));
+  return mix(mix(ld(g0), ld(vec2(g1.x, g0.y)), f.x), mix(ld(vec2(g0.x, g1.y)), ld(g1), f.x), f.y).mul(uRise.w).mul(inside.select(float(1), float(0)));
+}
 let skin = null, face = null, last = null, lastAt = 0, mat = null, matOf = null;
 
 // streets.webp decoded on the main thread (fetchCbd), plus the ramps from footpath.json and features.json.
@@ -81,6 +96,10 @@ function build(scene, cx, cz) {
     G[k] = groundAt(x, z); E[k] = edge; DR[k] = d;
     Y[k] = G[k] + KERB * riseAt(x, z, d) * edge;
   }
+  const rd = riseTex.image.data;
+  for (let k = 0; k < n * n; k++) rd[k] = D[k] > 0 ? Y[k] - G[k] : 0;
+  riseTex.needsUpdate = true;
+  uRise.value.set(X[0], Z[0], n, 1);
   const top = [], wall = [];
   const v = k => [X[k], Y[k], Z[k], D[k], G[k], E[k], DR[k]];
   // A point on the cut: on the kerb line it takes the full rise there (the step), not a blend of its neighbours'
@@ -145,6 +164,7 @@ function build(scene, cx, cz) {
 }
 let faceMat = null;
 function drop(scene) {
+  uRise.value.w = 0;
   for (const m of [skin, face]) if (m) { scene.remove(m); m.geometry.dispose(); }
   skin = face = null;
 }

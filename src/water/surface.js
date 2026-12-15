@@ -18,8 +18,9 @@ import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
 import { params, quality, camera, MIRROR_SKIP } from "../render/engine.js";
 import { wakeNode } from "./wake.js";
-import { onProbeDraw } from "../render/probe.js";
-import { nightLightAt } from "../world/nightlight.js";
+import { onProbeDraw, reflectGlass } from "../render/probe.js";
+import { riseNode } from "../world/kerb.js";
+import { nightLightAt, signalGlowAt } from "../world/nightlight.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
 // brown water read as dirt. At street level (walking, or the camera within about 130 m) it is the silty brown real
@@ -43,6 +44,7 @@ export function setSiltView(target, dt) {
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the water out
+const uPlane = uniform(-1e4);          // the walk mirror's plane (world y)
 const uVex = uniform(1);
 let mesh, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;
 
@@ -63,9 +65,13 @@ function sampler(tex) {
 const toGrid = xz => vec2(xz.x.div(S.DX).add((S.NX - 1) / 2), xz.y.div(S.DX).add((S.NY - 1) / 2));
 
 // Shared vertex stage: lift each vertex to the surface; normal from central differences of the surface.
+// Near the viewer the footpath stands 15 cm over the model's ground (kerb.js), so shallow water on it lay under the
+// raised skin and vanished: shallow water is lifted by the rise (all of it under 15 cm, none from 40 cm, where the
+// surface is level over road and footpath alike, as it should be).
 function lift(m, F) {
-  const g = toGrid(positionLocal.xz), e = 0.5;
-  m.positionNode = vec3(positionLocal.x, F.bilinear(g).x.mul(uVex), positionLocal.z);
+  const g = toGrid(positionLocal.xz), e = 0.5, fv = F.bilinear(g);
+  const rise = riseNode(positionLocal.xz).mul(smoothstep(0.15, 0.4, fv.y).oneMinus());
+  m.positionNode = vec3(positionLocal.x, fv.x.mul(uVex).add(rise), positionLocal.z);
   const eL = F.bilinear(g.sub(vec2(e, 0))).x, eR = F.bilinear(g.add(vec2(e, 0))).x;
   const eU = F.bilinear(g.sub(vec2(0, e))).x, eD = F.bilinear(g.add(vec2(0, e))).x;
   return varying(normalize(vec3(eL.sub(eR).mul(uVex), float(S.DX), eU.sub(eD).mul(uVex))));
@@ -117,11 +123,16 @@ function realistic(tex, refl = null, wake = false) {
   const shore = smoothstep(0.006, 0.07, h).oneMinus().mul(fade).mul(far.mul(0.55).add(0.1));
   // Scum lines drawn out along the flow, carried with it, so water that moves shows which way.
   const dir = vel.div(max(speed, 0.01)), across = vec2(dir.y.negate(), dir.x);
-  const streak = (ph, seed) => { const q = p.sub(vel.mul(ph.mul(period))); return mx_noise_float(vec3(dot(q, dir).mul(0.22), dot(q, across).mul(2.2), seed)); };
+  // Each line is cut into patches a few metres long by a coarser noise: unbroken, they read as ruled paint.
+  const streak = (ph, seed) => {
+    const q = p.sub(vel.mul(ph.mul(period)));
+    const patch = smoothstep(0.0, 0.45, mx_noise_float(vec3(q.mul(0.18), seed + 3)));
+    return mx_noise_float(vec3(dot(q, dir).mul(0.3), dot(q, across).mul(1.1), seed)).mul(patch);
+  };
   // Phones (low tier) skip the scum lines and floating specks: five more noise and hash layers on every water
   // pixel, for detail only seen close up.
   const lite = quality === "low";
-  const streaks = lite ? float(0) : smoothstep(0.25, 0.6, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.4).mul(near);
+  const streaks = lite ? float(0) : smoothstep(0.2, 0.7, mix(streak(ph1, 21), streak(ph0, 13), w0)).mul(smoothstep(0.08, 0.45, speed)).mul(0.3).mul(near);
   let foam = clamp(max(max(max(smoothstep(0.9, 2.2, speed), smoothstep(0.006, 0.035, h).oneMinus().mul(0.45)).mul(smoothstep(0.35, 0.75, foamN)), shore), streaks), 0, 1);
   // Round a wading walker: churn at the legs.
   if (wk) foam = max(foam, wk.churn);
@@ -145,14 +156,19 @@ function realistic(tex, refl = null, wake = false) {
   // Fresnel: water mirrors the street at a glancing look and lets you see into it looking down.
   const toEye = cameraPosition.sub(positionWorld).normalize();
   const fres = pow(abs(toEye.y).oneMinus().max(0), 5).mul(0.98).add(0.02);
-  const mirrorK = refl ? fres.mul(foam.max(speck).oneMinus()) : float(0);
+  // The mirror is one level plane, at the water round where the walker looks; where the surface stands off it (a
+  // pool at another level, a street falling toward the river) the street seen in it slides off what it mirrors,
+  // by twice the difference. There the mirror gives way, from 6 to 22 cm off, to the reflection probe's view of
+  // the street (probe.js: all round, from one point, softer), and beyond that to the sky.
+  const onPlane = refl ? smoothstep(0.06, 0.22, abs(f.x.mul(uVex).sub(uPlane))).oneMinus() : float(1);
+  const mirrorK = refl ? fres.mul(foam.max(speck).oneMinus()).mul(onPlane) : float(0);
   // Walking at night the moonlit silt read as a lit tan sheet, brighter than the road beside it, and drowned out
   // the lit windows and lamps in the mirror: after dark street water is darker and mirrors more (below).
   const ov = extentOverlay(refl ? surfCol.mul(fres.mul(0.75).oneMinus()).mul(uNight.mul(-0.35).add(1)) : surfCol, positionWorld);
   m.colorNode = ov.col;
   m.roughnessNode = max(mix(mix(float(0.07), float(0.3), far), float(0.55), foam), ov.line);
   // At dusk the blue sky it mirrors turned street water grey-blue; mirror less of it after dark.
-  m.specularIntensityNode = refl ? float(0.35) : mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
+  m.specularIntensityNode = refl ? mix(float(0.35), float(0.6), onPlane.oneMinus()) : mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
   const solid = max(far, uNight.mul(0.8));   // at night a see-through film shows nothing, so draw it as from afar
   const thick = mix(smoothstep(0, 0.4, h).mul(far.oneMinus()).add(smoothstep(0, 0.35, h).mul(far)).min(1), smoothstep(0, 0.35, h), uSilt);
   // Walking, floodwater is murky: you see the road through a few centimetres, nothing through 30 cm (at 95%
@@ -164,13 +180,15 @@ function realistic(tex, refl = null, wake = false) {
   // if lit by the city, and the wrack line a little more. Linear light.
   let glow = mix(col, color("#ece6d4"), foam).mul(mix(float(refl ? 0.03 : 0.11), float(0.1), foam)).mul(uNight).mul(fade);
   // Under a lamp or in front of a lit shopfront the silty water is lit too (the night light map, nightlight.js).
-  glow = glow.add(col.mul(nightLightAt(positionWorld.xz).col).mul(refl ? fres.oneMinus().mul(0.35) : float(0.3)).mul(uNight).mul(fade));
+  // Signals' coloured light (round the viewer) on the water too; their lanterns are in the mirror already.
+  glow = glow.add(col.mul(nightLightAt(positionWorld.xz).col.add(signalGlowAt(positionWorld.xz).mul(1.5))).mul(refl ? fres.oneMinus().mul(0.35) : float(0.3)).mul(uNight).mul(fade));
   if (refl) {
     // The mirror, rippled: the street seen in the water, linear light from the reflection pass.
     refl.uvNode = refl.uvNode.add(pert.mul(0.35));
     glow = glow.add(refl.rgb.mul(mirrorK).mul(uNight.mul(0.4).add(0.55)).mul(fade));
   }
   m.emissiveNode = glow;
+  if (refl) reflectGlass(m, onPlane.oneMinus());
   return m;
 }
 
@@ -237,12 +255,21 @@ export function placeMirror(x, z, yaw) {
   const t = performance.now(); if (t - lastPlane < 200) return; lastPlane = t;
   const d = fieldTex.image.data, cx = x - Math.sin(yaw) * 20, cz = z - Math.cos(yaw) * 20;
   const i0 = Math.round(cx / S.DX + (S.NX - 1) / 2), j0 = Math.round(cz / S.DX + (S.NY - 1) / 2), r = Math.ceil(50 / S.DX);
+  // The level that matters most is the water nearest the walker (an error there shifts the reflection most on
+  // screen): a median weighted by 1 / distance from the walker.
   const v = [];
+  let wsum = 0;
   for (let j = Math.max(0, j0 - r); j <= Math.min(S.NY - 1, j0 + r); j++)
-    for (let i = Math.max(0, i0 - r); i <= Math.min(S.NX - 1, i0 + r); i++) { const o = (j * S.NX + i) * 4; if (d[o + 1] > 0.02) v.push(d[o]); }
+    for (let i = Math.max(0, i0 - r); i <= Math.min(S.NX - 1, i0 + r); i++) {
+      const o = (j * S.NX + i) * 4; if (!(d[o + 1] > 0.02)) continue;
+      const w = 1 / Math.max(6, Math.hypot(cellX(i) - x, cellZ(j) - z)); v.push([d[o], w]); wsum += w;
+    }
   if (!v.length !== !mirrorOn) { mirrorOn = v.length > 0; if (mesh) mesh.material = pickMat(); }
   if (!v.length) return;
-  v.sort((a, b) => a - b);
-  mirror.target.position.set(cx, v[v.length >> 1] * W.vex, cz);
+  v.sort((a, b) => a[0] - b[0]);
+  let acc = 0, k = 0;
+  while (k < v.length - 1 && (acc += v[k][1]) < wsum / 2) k++;
+  mirror.target.position.set(cx, v[k][0] * W.vex, cz);
   mirror.target.updateMatrixWorld();
+  uPlane.value = v[k][0] * W.vex;
 }

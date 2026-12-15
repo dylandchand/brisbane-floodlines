@@ -15,7 +15,7 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { W, groundAt } from "./layout.js";
-import { vec3, uv, float } from "three/tsl";
+import { vec3, uv, float, vec2, smoothstep } from "three/tsl";
 import { quality } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { moveTraffic, addMover, resetTraffic } from "./traffic.js";
@@ -72,7 +72,7 @@ export function vehicleMeshes(cars) {
         add("tail", v(sx, bus ? 0.75 : 0.68, -len / 2 - 0.045), v(bus ? 0.26 : 0.3, 0.14, 0.04), TAIL);
       }
       car.tails = car.parts.filter(p => p[0] === "tail");
-      if (quality !== "low") add("beam", v(0, 0.07, len / 2 + 5.5), v(3.2, 1, 10));
+      if (quality !== "low") { add("beam", v(0, 0.07, len / 2 + 0.3 + BEAM_L / 2), v(BEAM_W, 1, BEAM_L)); car.beam = car.parts[car.parts.length - 1][2]; car.front = len / 2 + 0.3; }
     }
     fleet.push(car);
     if (lane) addMover(car, ...lane);
@@ -101,10 +101,17 @@ function lampMat() {
   return m;
 }
 // A headlight pool: brightest by the car, fading ahead and to the sides; added onto the scene, after dark only.
+// Low beams on the road ahead: two lobes from the lamps (0.6 m either side of the middle), each spreading at about
+// 16° and falling off with distance (an inverse square softened over the first metres), so the light is
+// strongest 4–8 m ahead, overlaps into one pool farther on, and is gone by about 24 m. Additive, after dark only.
+const BEAM_W = 9, BEAM_L = 24;
 function beamMat() {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const near = uv().y, across = uv().x.sub(0.5).mul(2).abs(), side = across.mul(across).oneMinus().max(0);
-  m.colorNode = vec3(1, 0.93, 0.78).mul(near.pow(1.6)).mul(side).mul(uNight).mul(float(0.3));
+  const s = uv().y.oneMinus().mul(BEAM_L), a = uv().x.sub(0.5).mul(BEAM_W);   // m ahead of the bumper, m across
+  const w = s.mul(0.28).add(0.35);
+  const lobe = off => { const q = a.sub(off).div(w); return q.mul(q).oneMinus().max(0).pow(1.5); };
+  const fall = float(1).div(s.div(9).pow(2).add(1)).mul(smoothstep(0.3, 4, s)).mul(smoothstep(BEAM_L * 0.7, BEAM_L, s).oneMinus());
+  m.colorNode = vec3(1, 0.93, 0.8).mul(lobe(-0.6).add(lobe(0.6)).mul(fall)).mul(uNight).mul(float(0.2));
   m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
   return m;
 }
@@ -129,8 +136,23 @@ function pose(car, lift, t) {
   const bob = lift > 0 ? 0.025 * Math.sin(t * 1.3 + s * 40) : 0;
   E.set(f * (-0.07 + 0.02 * Math.sin(t * 0.9 + s * 17)), car.h + f * (s - 0.5) * 0.25, f * ((s * 7 % 1) - 0.5) * 0.16 + f * 0.015 * Math.sin(t * 1.1 + s * 9));
   C.compose(POS.set(car.x, car.y + (lift + bob) * (lift > 0 ? 1 : 0), car.z), Q.setFromEuler(E), UNIT);
-  for (const [m, k, p, sc] of car.parts) m.setMatrixAt(k, M.multiplyMatrices(C, P.compose(p, ONE, sc)));
+  for (const [m, k, p, sc] of car.parts) {
+    P.compose(p, ONE, sc);
+    if (p === car.beam) P.premultiply(beamTilt(car));
+    m.setMatrixAt(k, M.multiplyMatrices(C, P));
+  }
 }
+// The headlight pool lies along the road ahead, not level with the car: on a street climbing 3% a level 24 m pool
+// sank under the road after a couple of metres. Tilted about the front bumper to the ground 12 m ahead.
+const TILT = new THREE.Matrix4(), TR = new THREE.Matrix4();
+function beamTilt(car) {
+  const fx = Math.sin(car.h), fz = Math.cos(car.h);
+  // On a bridge deck the ground under it says nothing about the deck's slope: left level there.
+  const slope = Math.abs(groundAt(car.x, car.z) - car.y) > 1 ? 0 : (groundAt(car.x + fx * 12, car.z + fz * 12) - car.y) / 12;
+  const a = -Math.atan(Math.max(-0.3, Math.min(0.3, slope)));
+  return TILT.makeTranslation(0, 0, car.front).multiply(TR.makeRotationX(a)).multiply(M2.makeTranslation(0, 0, -car.front));
+}
+const M2 = new THREE.Matrix4();
 
 // How far a parked car is off the road at depth d: afloat from its draft, settled back once it has filled.
 function liftAt(d, kind) {
