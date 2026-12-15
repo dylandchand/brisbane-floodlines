@@ -10,7 +10,7 @@ import { uNight } from "../render/sky.js";
 import { vec3 } from "three/tsl";
 
 let group = null;
-// Light pole heads in the malls and squares, [x, head height, z, ground] like props.js's lamps, for the night light map.
+// Light pole heads in the malls and squares, [x, head height, z, ground, strength] like props.js's lamps (strength 0.5), for the night light map.
 export let plazaLamps = [];
 let bedsDrawn = null;   // the garden beds drawn (some are left out); plazaSolids keeps walkers off these
 // A whole-number hash in 0–1 (Hoskins' hash11), so an awning's posts don't depend on the order things are built in.
@@ -199,7 +199,7 @@ function plazaFurniture(list, parts, at, ox, oz) {
       at(parts.mpole, x, z, 0, 0, 0, 0, 0.075, H, 0.075);
       at(parts.mhead, x, z, 0, 0, 0, H, 0.22, 0.55, 0.22);
       const p = parts.mhead[parts.mhead.length - 1][0];
-      plazaLamps.push([p.x, p.y + 0.2, p.z, p.y - H]);
+      plazaLamps.push([p.x, p.y + 0.2, p.z, p.y - H, 0.5]);   // half a street lamp's pool: they stand among street lamps
     } else if (kind === 3) {                // a planter with a shrub
       const S = a || 1.4, c = SHRUB[Math.floor(hs * SHRUB.length)];
       if (b) at(parts.rplanter, x, z, h, 0, 0, 0, S / 2, 0.55, S / 2); else at(parts.planter, x, z, h, 0, 0, 0, S, 0.55, S);

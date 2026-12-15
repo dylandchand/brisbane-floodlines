@@ -12,7 +12,7 @@
 // channels and halves of existing ones (with a separate lamp map and signal map it reached 18 and the ground's
 // reflections silently vanished).
 import * as THREE from "three/webgpu";
-import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, floor, normalize, dot, length, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
+import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { quality } from "../render/engine.js";
 import { signalState, walkState } from "./streetlife.js";
@@ -63,8 +63,8 @@ function splat(ch, x, z, rad, fn) {
 let acc = null;
 const sat = v => Math.min(1, Math.max(0, v)), sstep = (a, b, x) => { const t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-// Rebuild the map from the world just built: lamps [[x, headY, z, groundY]], frontage (city.js: lit-able ground
-// storeys' walls) and the CBD's awnings.
+// Rebuild the map from the world just built: lamps [[x, headY, z, groundY, strength?]] (strength 1 when left out),
+// frontage (city.js: lit-able ground storeys' walls) and the CBD's awnings.
 export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null, deckLights = [] } = {}) {
   ensure();
   const w = S.NX * S.DX, h = S.NY * S.DX;
@@ -73,10 +73,11 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
   buildSignalHeads(signals, origin);
   // Street lamps: illuminance from a point at height H falls as (1 + (r/H)²)^−1.5 for a bare source; a street
   // lantern's optics throw it down and along, so a steeper fall (power 2.5) and a cut-off by about 1.9 H read as
-  // the pool under each lamp. 1.1 under the lamp.
-  for (const [x, y, z, g] of lamps) {
+  // the pool under each lamp. 1.1 under a street lamp; less under the lanterns of the malls and squares (footpath.js
+  // plazaLamps), which stand among the street lamps there.
+  for (const [x, y, z, g, k = 1] of lamps) {
     const H = Math.max(3, y - g), R = 1.9 * H;
-    splat(1, x, z, R, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -2.5) * (1 - sstep(0.6 * R, R, Math.sqrt(r2) * H)) * 1.1; });
+    splat(1, x, z, R, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -2.5) * (1 - sstep(0.6 * R, R, Math.sqrt(r2) * H)) * 1.1 * k; });
   }
   // Fittings under bridge decks (bridges.js deckLights): broad LED floods throwing a wide, even pool under the deck
   // and out past its edges, gone by about 1.7 clearances out. Into the lamps' channel.
@@ -132,13 +133,18 @@ export const nightLightInfo = (x, z) => ({ ...stats, at: x == null ? null : (k =
 // real normal: on a bank rising toward or above the eye a level mirror sent r nowhere sensible). Followed up to a
 // lamp head's height (LAMP_H over p), r lands at a point on the map, and the nearest-lamp offsets (B, A) read there
 // name the lamp whose reflection could fall at p; its glossy highlight is then worked out (GGX with Smith's
-// shadowing, the lamp as a point source), so a wet street draws each lamp out toward the eye as a short streak, and a
-// puddle as a sharper image. The highlight is faded out as r lands farther from that lamp (`REFL_R`, shorter on
-// rougher ground; longer along the view than across it): that keeps streaks short and hides the seams where the
-// nearest lamp changes. Lit shops are read
-// from the spill (R) where r reaches 1.8 m: a smear of light at the shop's foot. Gone from higher up than 30 m (the
-// map view). Not on phones.
-const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260, REFL_R = [15, 10], REFL_W = [3.2, 2.4];   // reach of a glint (m, at r's landing) along and across the view, smooth … rough
+// shadowing, the lamp as a point source), so a wet street draws each lamp out toward the eye as a streak, and a
+// puddle as a sharper image. The highlight is shaped by how far r lands from that lamp (`REFL_R` along the view,
+// `REFL_W` across it; shorter on rougher ground), brightest where r meets it and fading smoothly to nothing: that
+// keeps streaks to their lamps and hides the seams where the nearest lamp changes. Seen from eye height, r's landing
+// moves about 5.5 times as fast as p, along the view and across it alike, so a mask n times longer than wide is
+// n times longer than wide on the ground, and that foreshortens to about n / 5 on screen: at 15 by 3.2 m (and
+// capped at 1.1, so its middle was flat) every lamp left a round white disc on wet paving, and bloom spread them
+// into a haze (Queen Street Mall at night in rain). At 18 by 1.1 m, a soft peak and a cap of 0.45 they are streaks
+// running toward the eye. Lit shops are read from the spill (R) where r reaches 1.8 m, only where it is strong (within
+// a metre or so of lit glass): a smear of light at the shop's foot; read everywhere, the spill across a mall of lit
+// shops mirrored as a pale haze over the whole floor. Gone from higher up than 30 m (the map view). Not on phones.
+const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260, LAMP_CAP = 0.45, REFL_R = [18, 12], REFL_W = [1.1, 0.85];   // reach of a glint (m, at r's landing) along and across the view, smooth … rough
 // Offsets stored 1 … 255 (128 = none away); 0 in B means no lamp within reach.
 function lampMap(lamps) {
   const best = new Float32Array(NX * NZ).fill(Infinity), x0 = uMap.value.x, z0 = uMap.value.y;
@@ -193,15 +199,16 @@ export function nightReflect(a, n = normalWorld) {
     const lxz = cell.add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH)), o = tL.sub(lxz);
     const qa = dot(o, dh).div(RA), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(RC);
     const q = qa.mul(qa).add(qc.mul(qc));   // (pow of a negative base is undefined in WGSL)
-    const reach = smoothstep(0.15, 1, q).oneMinus().mul(lt.b.greaterThan(0.002).select(float(1), float(0)));
-    return min(glint(p, n, v, lxz, float(LAMP_H), a).mul(LAMP_I), 1.1).mul(reach);
+    const reach = smoothstep(0, 1, q).oneMinus().mul(lt.b.greaterThan(0.002).select(float(1), float(0)));
+    return min(glint(p, n, v, lxz, float(LAMP_H), a).mul(LAMP_I), LAMP_CAP).mul(reach);
   };
   // Rougher ground: a dimmer, shorter streak.
   const lamp = max(lampAt(0), max(lampAt(-6), lampAt(6))).mul(mix(float(1), float(0.7), rough));
-  const shop = texture(tex, along(p, r, 1.8).sub(uMap.xy).mul(uMap.zw)).r.mul(MAX);
+  const spill = texture(tex, along(p, r, 1.8).sub(uMap.xy).mul(uMap.zw)).r.mul(MAX);
+  const shop = smoothstep(0.35, 1.1, spill).mul(spill.min(1.2));
   const fres = float(1).sub(nv.max(0)).pow(5).mul(0.98).add(0.02);
   const near = smoothstep(8, 30, e).oneMinus().mul(smoothstep(120, 220, d.length()).oneMinus()).mul(seen);
-  return vec3(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.8).mul(fres)))
+  return vec3(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.25).mul(fres)))
     .add(signalReflect(p, n, v, r, d, a)).mul(near);
 }
 
@@ -304,7 +311,9 @@ function signalReflect(p, n, v, r, d, a) {
   const q = texture(sigTex, vec2(cellI.x.add(SIG_N).div(2 * SIG_N), cellI.y.div(SIG_N))), code = q.b.mul(255);
   const lxz = cell.add(q.rg.mul(255).sub(128).div(127).mul(SN_REACH));
   const col = code.lessThan(1.5).select(vec3(...SIG_COL[0]), code.lessThan(2.5).select(vec3(...SIG_COL[1]), vec3(...SIG_COL[2])));
-  const reach = smoothstep(2, 7, length(t.sub(lxz))).oneMinus();
+  // A streak toward the eye, as the lamps' (a round reach of 7 m left round coloured spots).
+  const dh = normalize(r.xz.add(vec2(1e-5, 0))), o = t.sub(lxz), qa = dot(o, dh).div(9), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(1.1);
+  const reach = smoothstep(0, 1, qa.mul(qa).add(qc.mul(qc))).oneMinus();
   // Not at your feet: a lantern a few metres off, at roughness 0.14, threw a wide coloured blob round the viewer.
   return col.mul(min(glint(p, n, v, lxz, q.a.mul(255 / 20), a).mul(400), 2.5)).mul(code.greaterThan(0.5).select(inSig(u), float(0)))
     .mul(reach).mul(smoothstep(4, 12, d.length()));
