@@ -1,10 +1,12 @@
 // Atmosphere: physical sky with clouds, sun with soft shadows fitted to the tile, image-based light, haze.
-// Rain turns the day overcast: thicker cloud, a weaker sun and flatter light.
+// Weather (setWeather): rain and cloud cover turn the day overcast: a low grey cloud deck over the sky, a weaker
+// sun, flatter and greyer light; poor visibility draws the haze in. While a CBD flood plays they come from the
+// weather record of that hour (world/weather.js); otherwise from the live model's rain, as before.
 // While a recorded flood plays, the sun stands where it really was over Brisbane at that moment (setClock):
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform, positionWorldDirection, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
+import { uniform, positionWorldDirection, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender } from "./engine.js";
 import { sunDirection } from "./solar.js";
@@ -12,7 +14,8 @@ import { sunDirection } from "./solar.js";
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
 const MOON_DIR = new THREE.Vector3(-0.3, 0.85, 0.42).normalize();     // night light: high, from the south-west, behind the opening view (from in front, the water glinted)
 export const uNight = uniform(0);                                    // 0 by day … 1 at night: lit windows and lamps
-let sky, sun, hemi, pmrem, envRT, span = 960, envLevel = 0.3, weather = 0, centre = new THREE.Vector3();
+let sky, sun, hemi, pmrem, envRT, span = 960, envLevel = 0.3, centre = new THREE.Vector3();
+const wx = { rain: 0, cloud: 0, haze: 0 };                            // rain 0–1 (60 mm/h), cloud 0–1 of the sky, haze 0–1
 const sunDir = SUN_DIR.clone(), lightDir = SUN_DIR.clone();
 let clockMs = null, baked = "";
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -24,7 +27,8 @@ const REAL = params.has("realnight");
 const N = REAL
   ? { moon: C(0x9fb6dc), moonI: 0.55, sky: C(0x3a5378), gnd: C(0x10161c), hemiI: 0.75, env: 0.2, haze: C(0x2a2b35), top: C(0x081220), bg: C(0x0d1a29), exp: 0.45, stars: 1, bloom: 0.68, thr: 1.1, vig: 0.2, sat: 0.1 }
   : { moon: C(0xc3d0e8), moonI: 1.7, sky: C(0x8ea5c9), gnd: C(0x3b4048), hemiI: 1.0, env: 0.55, haze: C(0x5a6a82), top: C(0x22365a), bg: C(0x2c3f60), exp: 0.2, stars: 0.5, bloom: 0.4, thr: 0.9, vig: 0.08, sat: 0.03 };
-const WARM = C(0xfff1dc), LOW = C(0xffa45c), MOON = N.moon, HEMI_SKY = C(0xcfe3f5), HEMI_GND = C(0x7a6a50), NIGHT_SKY = N.sky, NIGHT_GND = N.gnd;
+// The sun low down: a soft gold, not the deep orange (#ffa45c) that turned the whole city orange-brown at golden hour.
+const WARM = C(0xfff1dc), LOW = C(0xffbf86), MOON = N.moon, HEMI_SKY = C(0xcfe3f5), HEMI_GND = C(0x7a6a50), NIGHT_SKY = N.sky, NIGHT_GND = N.gnd;
 const tmpC = new THREE.Color(), NIGHT_BG = N.bg, NIGHT_HAZE = N.haze;
 
 // The night sky: deep blue overhead, the city's own light glowing warm-grey along the horizon (the fog fades
@@ -33,10 +37,30 @@ function nightSky() {
   const d = positionWorldDirection, up = max(d.y, 0);
   const sky = mix(color(NIGHT_HAZE), color(N.top), smoothstep(0, 0.45, up));
   const cell = floor(d.mul(420)), hash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
-  const star = step(0.9984, hash).mul(smoothstep(0.25, 0.7, up)).mul(fract(hash.mul(91.7)).mul(0.5).add(0.15)).mul(N.stars);
-  return sky.add(vec3(star));
+  const star = step(0.9984, hash).mul(smoothstep(0.25, 0.7, up)).mul(fract(hash.mul(91.7)).mul(0.5).add(0.15)).mul(N.stars).mul(uDeck.oneMinus());
+  return cloudDeck(sky.add(vec3(star)), d);
 }
 let nightBg = null;
+
+// The cloud deck: a low grey layer under the physical sky's own fair-weather cumulus, for broken to overcast skies
+// (uDeck 0 … 1, from the cover: none under about 3 oktas). Seen from below as a plane about 600 m up, a few octaves of
+// noise drifting slowly, thin and pale in places and dark and heavy in others (uDeckLit, uDeckDark: the
+// underside lit by day, or by the city's own light at night), fading to the haze at the horizon. At full cover it
+// closes over the whole sky; between, the sky shows through the gaps.
+const uDeck = uniform(0), uDeckLit = uniform(new THREE.Color(0.5, 0.52, 0.55)), uDeckDark = uniform(new THREE.Color(0.25, 0.27, 0.3)), uDeckHaze = uniform(new THREE.Color(0.6, 0.62, 0.65));
+function cloudDeck(base, d) {
+  const up = max(d.y, 0), plane = d.xz.div(up.add(0.07));
+  const n = mx_fractal_noise_float(vec3(plane.mul(0.55).add(time.mul(0.006)), time.mul(0.002)), 4, 2.1, 0.55).mul(0.5).add(0.5);   // about 0 … 1
+  const cov = uDeck, a = smoothstep(cov.mul(-0.95).add(0.66), cov.mul(-0.95).add(0.88), n).mul(smoothstep(0, 0.12, cov));
+  const thick = smoothstep(0.35, 0.85, n).mul(cov);
+  const deck = mix(color(uDeckLit), color(uDeckDark), thick);
+  return mix(base, mix(color(uDeckHaze), deck, smoothstep(0.0, 0.3, up)), a);
+}
+// Dress a physical sky with the deck (the visible sky, and the one baked into the environment light).
+function dress(s) {
+  const base = s.material.colorNode;
+  s.material.colorNode = Fn(() => vec4(cloudDeck(base.xyz, positionWorldDirection), 1))();
+}
 
 export function initSky() {
   sky = new SkyMesh();
@@ -46,6 +70,7 @@ export function initSky() {
   sky.mieCoefficient.value = 0.004;
   sky.mieDirectionalG.value = 0.8;
   sky.sunPosition.value.copy(SUN_DIR);
+  dress(sky);
   scene.add(sky);
 
   sun = new THREE.DirectionalLight(0xfff1dc, 3.2);
@@ -69,9 +94,7 @@ export function initSky() {
 export function fitSky(tileSpan, at = new THREE.Vector3()) {
   span = tileSpan; centre.copy(at);
   focus = null;                      // the tile's map: half-width span × 0.72 covers its corners with the sun at 45° azimuth
-  placeSun();
-  scene.fog.near = span * 1.6;
-  scene.fog.far = span * 6;
+  applyLight();                      // the fog's distances follow the span (and the haze)
 }
 
 // Walk mode: the shadow map covers a square round the walker instead of the whole tile. Over the tile a texel is
@@ -184,6 +207,7 @@ function bakeEnvironment() {
   s.scale.setScalar(1000);
   for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) s[k].value = sky[k].value;
   s.sunPosition.value.copy(sunDir);
+  dress(s);
   envScene.add(s);
   const rt = pmrem.fromScene(envScene, 0, 1, 2000);
   envRT?.dispose();
@@ -192,11 +216,15 @@ function bakeEnvironment() {
   scene.environmentIntensity = envLevel;
 }
 
-// rain in mm/h: 0 is a clear day, 60+ is heavy overcast.
-export function setWeather(rainMmH) {
-  weather = Math.min(1, rainMmH / 60);
+// rainMmH: rain falling (0 clear, 60+ the heaviest); cloud: cover 0–1, or null to take it from the rain as before
+// (the live model's rain slider); haze 0–1 from the visibility. Cheap to call every frame: it acts on changes.
+export function setWeather(rainMmH, cloud = null, haze = 0) {
+  const rain = Math.min(1, rainMmH / 60), c = cloud === null ? rain : Math.max(cloud, Math.min(1, rain * 2));
+  if (Math.abs(rain - wx.rain) < 0.004 && Math.abs(c - wx.cloud) < 0.004 && Math.abs(haze - wx.haze) < 0.004) return;
+  wx.rain = rain; wx.cloud = c; wx.haze = haze;
   applyLight();
 }
+export const weatherNow = () => ({ ...wx });
 
 // ms: the moment the recording shows (UTC ms), or null for the fixed afternoon sun. Cheap to call every frame.
 export function setClock(ms) {
@@ -208,46 +236,65 @@ export function setClock(ms) {
 export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after civil twilight
 
 function applyLight() {
-  const t = weather, y = sunDir.y;
+  const y = sunDir.y, { rain, cloud, haze } = wx;
   const day = ss(-0.1, 0.08, y), up = ss(0, 0.14, y), warm = 1 - ss(0.04, 0.42, y), night = 1 - day;
+  // How overcast: nothing under about 3 oktas (the physical sky's own scattered cumulus), the deck closing from
+  // broken cloud to a full grey lid at 8.
+  const t = ss(0.35, 1, cloud);
   sky.sunPosition.value.copy(sunDir);
   // The physical sky goes a muddy brown-black once the sun is well down; full night is a plain dark blue.
   sky.visible = night < 0.9;
   scene.background = sky.visible ? null : NIGHT_BG;
   const bg = sky.visible ? null : (nightBg ||= nightSky());
   if (scene.backgroundNode !== bg) scene.backgroundNode = bg;
-  sky.cloudCoverage.value = 0.25 + 0.7 * t;
-  sky.cloudDensity.value = 0.35 + 0.5 * t;
-  sky.turbidity.value = 3.2 + 6 * t;
+  sky.cloudCoverage.value = 0.25 + 0.6 * Math.min(1, cloud * 1.3);
+  sky.cloudDensity.value = 0.35 + 0.5 * cloud;
+  sky.turbidity.value = 3.2 + 6 * t + 4 * haze;
+  uDeck.value = t;
+  // The deck's underside: pale grey where thin, slate where heavy (more so in rain), dimming with the day; after
+  // dark lit from below by the city, a warm grey that keeps the night sky readable.
+  const dim = 0.25 + 0.75 * up;
+  uDeckLit.value.setRGB(0.58, 0.6, 0.63).multiplyScalar(dim * (1 - 0.25 * rain)).lerp(C(0x4a4a55), night);
+  uDeckDark.value.setRGB(0.3, 0.32, 0.36).multiplyScalar(dim * (1 - 0.35 * rain)).lerp(C(0x2c2d36), night);
   // The light: the sun while it is up (never lower than 3°, so shadows stay on the tile), the moon after.
   if (y > 0.02) lightDir.set(sunDir.x, Math.max(0.05, y), sunDir.z).normalize(); else lightDir.copy(MOON_DIR);
   placeSun();
-  sun.color.copy(WARM).lerp(LOW, warm * up);
+  sun.color.copy(WARM).lerp(LOW, warm * up * 0.8 * (1 - t)).lerp(C(0xe8edf2), t * 0.6);
   if (y <= 0.02) sun.color.copy(MOON);
-  // Keep the fill low on a clear day so shadows read; cloud swaps direct sun for soft sky light.
-  sun.intensity = y > 0.02 ? 3.6 * (1 - 0.55 * t) * (0.25 + 0.75 * up) : N.moonI * night;
-  hemi.color.copy(HEMI_SKY).lerp(NIGHT_SKY, night);
-  hemi.groundColor.copy(HEMI_GND).lerp(NIGHT_GND, night);
+  // Keep the fill low on a clear day so shadows read; cloud swaps direct sun for soft sky light: under a full deck
+  // the sun keeps a tenth (shadows all but gone), the sky's light rises to make up most of it. The moon is barely
+  // dimmed by cloud: the readable dusk is kept for the flood's sake.
+  sun.intensity = y > 0.02 ? 3.6 * (1 - 0.9 * t ** 1.2) * (0.25 + 0.75 * up) : N.moonI * night * (1 - 0.25 * t);
+  hemi.color.copy(HEMI_SKY).lerp(C(0xd6dadf), t).lerp(NIGHT_SKY, night);
+  hemi.groundColor.copy(HEMI_GND).lerp(C(0x6a665c), t).lerp(NIGHT_GND, night);
   // The physical sky's environment is bright and blue: at 0.3 it lit walls facing away from the sun almost as
   // brightly as sunlit ones, pale lavender. Less of it, and a little more hemisphere light with warm ground
-  // bounce, keeps the shadow sides neutral and the colours deeper.
-  hemi.intensity = (0.32 + 0.22 * t) * day + N.hemiI * night;
-  envLevel = (0.13 + 0.3 * t) * (N.env + (1 - N.env) * day);
+  // bounce, keeps the shadow sides neutral and the colours deeper. With the sun low the sky still lights the
+  // shade (a little more hemisphere light), so shadowed streets at golden hour aren't brown-black.
+  hemi.intensity = (0.32 + 0.12 * warm * up + 0.5 * t * dim) * day + N.hemiI * night * (1 + 0.15 * t);
+  envLevel = (0.13 + 0.32 * t) * (N.env + (1 - N.env) * day);
   scene.environmentIntensity = envLevel;
-  tmpC.setRGB(0.79 - 0.2 * t, 0.86 - 0.18 * t, 0.9 - 0.15 * t).lerp(NIGHT_HAZE, night);
-  if (warm * day > 0) tmpC.lerp(C(0xe2b08a), 0.35 * warm * up * (1 - t));
+  // Haze: greyer and closer with cloud, rain and poor visibility (from 15 km down to 1 km), never so close that the
+  // map view loses the far side of the tile.
+  const grey = Math.max(t, haze);
+  tmpC.setRGB(0.79 - 0.16 * grey, 0.86 - 0.16 * grey, 0.9 - 0.15 * grey).lerp(NIGHT_HAZE, night);
+  if (warm * day > 0) tmpC.lerp(C(0xe6cdb4), 0.18 * warm * up * (1 - t));
   scene.fog.color.copy(tmpC);
-  renderer.toneMappingExposure = 1 + N.exp * night;
+  uDeckHaze.value.copy(tmpC);
+  scene.fog.near = span * 1.6 * (1 - 0.7 * haze - 0.15 * rain);
+  scene.fog.far = span * 6 * (1 - 0.6 * haze - 0.15 * rain);
+  renderer.toneMappingExposure = (1 + N.exp * night) * (1 + 0.08 * t * day);
   uNight.value = night;
   // The frame's look: by day a little more colour and contrast and only the sun's glints bloom; at golden hour
-  // warmer and richer; at night lamps, lit windows and their reflections glow, with a deeper vignette.
+  // a touch warmer (it was +8% saturation over an orange sun: the city went orange-brown); at night lamps, lit
+  // windows and their reflections glow, with a deeper vignette. Overcast: softer and greyer.
   const golden = warm * up * (1 - t);
   look.bloom.value = 0.12 + N.bloom * night;
   look.threshold.value = 1.4 - N.thr * night;
-  look.sat.value = (1.1 + 0.08 * golden) * (1 - 0.12 * t) * (1 - N.sat * night);
+  look.sat.value = (1.1 + 0.03 * golden) * (1 - 0.14 * t) * (1 - N.sat * night);
   look.contrast.value = 0.18 - 0.08 * night - 0.08 * t;
   look.vignette.value = 0.2 + N.vig * night;
   // Re-bake the environment only on coarse steps of weather and sun.
-  const key = `${Math.round(t * 4)}|${Math.round(Math.asin(Math.min(1, Math.max(-1, y))) / 0.1)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
+  const key = `${Math.round(t * 4)}|${Math.round(rain * 2)}|${Math.round(Math.asin(Math.min(1, Math.max(-1, y))) / 0.1)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
   if (key !== baked) { baked = key; bakeEnvironment(); }
 }

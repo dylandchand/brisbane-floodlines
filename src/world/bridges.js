@@ -8,6 +8,7 @@
 // clearance of its navigation span; one that runs along the river (the Riverside Expressway, riverwalks) clears
 // the tide like land. The flow model ignores decks: water passes under every bridge.
 import * as THREE from "three/webgpu";
+import { vertexColor, normalWorld, positionWorld, smoothstep, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundCell, groundAt } from "./layout.js";
@@ -16,6 +17,8 @@ import { densify } from "./deckline.js";
 import { kerbAt } from "./kerb.js";
 import { SIGNATURES } from "./signature/index.js";
 import { JUNCTIONS, streetLevel, levelAt } from "./junctions.js";
+import { uNight } from "../render/sky.js";
+import { nightLightAt } from "./nightlight.js";
 
 const SLOPE = 0.08, THICK = 1.4, PIER_EVERY = 38;
 const CLEAR = { road: 6.5, rail: 6.5, foot: 4 };                    // over land (and along the river, over the tide), m
@@ -35,13 +38,18 @@ const WIDTH = { "Goodwill Bridge": 6.5, "Kurilpa Bridge": 6.5 };
 // Walkways along the bank sit just above it: a boardwalk 0.6 m over the ground, 1.2 m over the tide offshore.
 const LOW = /boardwalk|riverwalk|mangrove walk/i;
 const TOP = { road: new THREE.Color("#55585c"), rail: new THREE.Color("#6d655b"), foot: new THREE.Color("#a59e8e") };
-const SIDE = new THREE.Color("#bdb7aa"), UNDER = new THREE.Color("#8d887e"), PIER = new THREE.Color("#b3ad9f");
+const SIDE = new THREE.Color("#bdb7aa"), UNDER = new THREE.Color("#8d887e"), PIER = new THREE.Color("#b3ad9f"), HOUSING = new THREE.Color("#3a3d40");
 // Boardwalks: weathered hardwood decking on piles, galvanised rails.
 const DECKING = new THREE.Color("#8f7c66"), BEARER = new THREE.Color("#6b5d4e"), PILE = new THREE.Color("#776d61"), RAIL = new THREE.Color("#a3a8a7");
 // OSM names the roads on the two big road bridges, not the bridges themselves.
 const BRIDGE_NAME = { "Bradfield Highway": "Story Bridge", "Pacific Motorway": "Captain Cook Bridge" };
-let mesh = null;
-export const bridgeLabels = [];                  // { name, x, y, z } in world space, for ui/labels.js
+let mesh = null, lights = null;
+export const bridgeLabels = [];
+// Light fittings on deck undersides (world x, fitting y, z, ground y under it): nightlight.js lights the ground under
+// them after dark. Placed by rule, not surveyed: every LIGHT_EVERY m along each deck standing 2.4–22 m clear of land
+// (one row, two on decks 12 m or wider), none over the river or over another deck lower down.
+export const deckLights = [];
+const LIGHT_EVERY = 17;                  // { name, x, y, z } in world space, for ui/labels.js
 // Cells where a deck runs 0.3–4.5 m above the ground: a ramp you would walk into, not under. Walk mode's facing
 // treats them as walls (ui/walkhud.js). Null on the sample.
 export let rampCells = null;
@@ -81,6 +89,8 @@ function banks() {
 
 export function buildBridges(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
+  if (lights) { scene.remove(lights); lights.geometry.dispose(); lights = null; }
+  deckLights.length = 0;
   rampCells = null;
   over.clear();
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
@@ -96,7 +106,7 @@ export function buildBridges(scene) {
   bridgeAudit.length = 0;
   bridgeRoads.length = 0;
 
-  const parts = [], decks = [], hx = (S.NX - 1) / 2 * S.DX, hz = (S.NY - 1) / 2 * S.DX;
+  const parts = [], decks = [], lightSpots = [], hx = (S.NX - 1) / 2 * S.DX, hz = (S.NY - 1) / 2 * S.DX;
   bridgeLabels.length = 0;
   // Pass 1: each chain densified to ~5 m (so the river is seen), with its ground, which points lie off the tile
   // or over the river, and its runs over the river with the bank before and after (−1 off the tile).
@@ -625,6 +635,16 @@ export function buildBridges(scene) {
       const wx = xs[k] - ox, wz = ys[k] - oz, key = `${Math.floor(wx / 10)},${Math.floor(wz / 10)}`;
       if (!over.has(key)) over.set(key, []); over.get(key).push([wx, wz, Math.max(out[0][k], out[1][k]) + 3, Y[k] - THICK]);
     }
+    // Fittings under the deck (placed once every deck is known, below): every LIGHT_EVERY m, half a spacing in.
+    if (!board) {
+      const sig = SIGNATURES.some(g => g.match(chain.names)), wide = chain.w >= 12;
+      for (let at = LIGHT_EVERY / 2; at < len - 4; at += LIGHT_EVERY) {
+        let k = 1; while (k < N - 1 && s[k] < at) k++;
+        const t = (at - s[k - 1]) / Math.max(1e-6, s[k] - s[k - 1]), dx = xs[k] - xs[k - 1], dy = ys[k] - ys[k - 1], L = Math.hypot(dx, dy) || 1;
+        const x = xs[k - 1] + dx * t, y = ys[k - 1] + dy * t, under = Y[k - 1] + (Y[k] - Y[k - 1]) * t - THICK - (sig ? 1.2 : 0) - 0.12;   // under the girders on the expressway
+        for (const q of wide ? [-0.25, 0.25] : [0]) lightSpots.push([x - dy / L * q * chain.w, y + dx / L * q * chain.w, under, Math.atan2(dy, dx)]);
+      }
+    }
     if (chain.kind === "road") { const mk = deckMarks(xs, ys, s, Y, hw, features.roads || [], ox, oz, hx, hz, onOther(si), gored[si]); if (mk) parts.push(mk); }
     // Piers where the deck stands clear of the ground, and not on a road under it: a pier that would stand in a
     // carriageway (the street layout's kerb distance, kerb.js) moves along the deck, up to 12 m, to clear it.
@@ -681,6 +701,28 @@ export function buildBridges(scene) {
     return hit;
   };
   parts.push(...junctionWalls(ox, oz, underDeck));
+  // The fittings: over land, clear of the ground by 2.4–22 m, with no lower deck between them and it.
+  for (const [x, y, under, a] of lightSpots) {
+    if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz || river(x, y)) continue;
+    const g = ground(x, y) * W.vex, wx = x - ox, wz = y - oz;
+    if (under - g < 2.4 || under - g > 22 || deckOver(wx, wz) < under - 0.5) continue;
+    if (deckLights.some(([px, , pz]) => (px - wx) ** 2 + (pz - wz) ** 2 < 36)) continue;   // two decks side by side: one fitting
+    deckLights.push([wx, under, wz, g, a]);
+  }
+  if (deckLights.length) {
+    // A slim LED housing (dark grey, merged with the decks) with a lens under it that glows after dark.
+    for (const [x, y, z, , a] of deckLights) {
+      const h = new THREE.BoxGeometry(1.3, 0.16, 0.42).toNonIndexed();
+      h.rotateY(-a); h.translate(x, y + 0.04, z); paint(h, () => HOUSING); h.deleteAttribute("uv"); parts.push(h);
+    }
+    const lens = new THREE.MeshBasicNodeMaterial({ color: 0xffffff });
+    lens.colorNode = vec3(0.92, 0.95, 1).mul(uNight.mul(2.6).add(0.18));   // faint by day, bright enough to bloom at night
+    lights = new THREE.InstancedMesh(new THREE.BoxGeometry(1.1, 0.04, 0.3), lens, deckLights.length);
+    const m = new THREE.Matrix4(), qn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    deckLights.forEach(([x, y, z, , a], i) => lights.setMatrixAt(i, m.compose(new THREE.Vector3(x, y - 0.06, z), qn.setFromAxisAngle(up, -a), new THREE.Vector3(1, 1, 1))));
+    lights.layers.enableAll();
+    scene.add(lights);
+  }
   bridgeSegs.length = 0;
   for (const g of segs) bridgeSegs.push({ names: [...g.chain.names].join(" / "), kind: g.kind, merged: !!g.merged, a: [g.xs[0], g.ys[0], g.deck[0]], b: [g.xs[g.N - 1], g.ys[g.N - 1], g.deck[g.N - 1]], N: g.N, paths: g.out.map(o => Math.max(...o) - g.w / 2), open: g.wall ? g.wall.map(o => o.length - o.reduce((s, v) => s + v, 0)) : null });
   bridgeAudit.measured = nMeasured; bridgeAudit.extended = extended;
@@ -689,8 +731,22 @@ export function buildBridges(scene) {
   const merged = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide }));
+  mesh.material.emissiveNode = underLight();
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+}
+
+// Light under the decks. By day the underside and the piers face away from the sky and only the hemisphere light's
+// warm ground colour reached them, so the space under a viaduct read as a brown-black hole; real ones are lit by
+// the sunlit ground around them. So faces turned down or sideways get a neutral fill (less as the day fades). After
+// dark they take the light of the night light map below them (the deck fittings' pools, street lamps nearby), as
+// the ground does. Deck tops are left as they are.
+function underLight() {
+  const down = smoothstep(-0.2, 0.6, normalWorld.y).oneMinus(), c = vertexColor();
+  const day = c.mul(vec3(0.5, 0.52, 0.55)).mul(down.mul(0.22)).mul(uNight.oneMinus());
+  const nl = nightLightAt(positionWorld.xz);   // the lamps' channel holds the deck fittings too: LED white, not sodium amber
+  const night = c.mul(vec3(0.92, 0.92, 0.88).mul(nl.lamp).add(vec3(1, 0.86, 0.68).mul(nl.shop))).mul(down.mul(0.45)).mul(uNight);
+  return day.add(night);
 }
 
 // One label per named bridge, at the deck point nearest the middle of its longest way.

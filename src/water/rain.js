@@ -1,10 +1,10 @@
 // Rain: thin streaks falling through a box that travels with the camera, drawn entirely on the GPU. How many
-// streaks draw scales with the model's rain rate; the same level drives the ring ripples on the water.
+// streaks draw scales with the rain rate drawn; the same level drives the ring ripples on the water.
 import * as THREE from "three/webgpu";
 import { attribute, vec3, vec4, float, time, cameraPosition, normalize, cross, mod, smoothstep, length, mix, uniform, mrt } from "three/tsl";
-import { S } from "../sim/solver.js";
 import { quality, MIRROR_SKIP } from "../render/engine.js";
 import { uRain } from "./surface.js";
+import { drawnRain } from "../world/weather.js";
 
 const BOX = 90, LEN = 1.1, WIDTH = 0.014, SPEED = 9;
 let mesh, max = 0;
@@ -53,9 +53,10 @@ export function buildRain(scene) {
   scene.add(mesh);
 }
 
-// Once a frame: match the streak count and ring ripples to the model's rain rate (60 mm/h and up is full).
+// Once a frame: match the streak count and ring ripples to the rain drawn (60 mm/h and up is full): the model's
+// own on the sample suburb, the weather record's while a CBD flood plays (world/weather.js).
 export function updateRain() {
-  const level = Math.min(1, (S.rain * 3.6e6) / 60);
+  const level = Math.min(1, drawnRain() / 60);
   uRain.value = level;
   const n = Math.round(max * Math.sqrt(level));
   if (n !== uCount.value) { uCount.value = n; mesh.geometry.setDrawRange(0, n * 6); mesh.visible = n > 0; }

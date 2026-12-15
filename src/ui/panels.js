@@ -9,6 +9,7 @@ import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
 import { controls, renderer } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
+import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
@@ -563,10 +564,11 @@ async function fetchCbdFiles() {
   const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
   // Roof shapes from the LiDAR (drawing only), gzipped like grid.bin.
   const roofShapes = () => get("roofshapes.bin", "arrayBuffer").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u) : u; }).then(parseRoofShapes).catch(e => { console.warn("roof shapes not loaded:", e); return null; });
-  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
-    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant")]);
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record")]);
   app.milestones = milestones;
+  setWeatherRecord(weather);
   return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs, decks, roofPlant: plant?.roofs || null });
 }
 

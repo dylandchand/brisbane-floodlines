@@ -1,5 +1,5 @@
 // Light thrown on the ground after dark, as a map: street lamps' pools, lit shopfronts and lobbies spilling onto
-// the footpath in front of them, and the downlights under lit awnings. No real lights (there are thousands of
+// the footpath in front of them, the downlights under lit awnings and the fittings under bridge decks. No real lights (there are thousands of
 // sources): a 1 m texture (2 m on phones) over the tile, built once per world from where the sources stand and
 // read by the ground (and so the kerb skin) and the lower walls, × uNight. R holds the warm interior and awning
 // light, G the street lamps, and B and A the offset to the nearest lamp head within 24 m, from which wet paving
@@ -65,7 +65,7 @@ const sat = v => Math.min(1, Math.max(0, v)), sstep = (a, b, x) => { const t = s
 
 // Rebuild the map from the world just built: lamps [[x, headY, z, groundY]], frontage (city.js: lit-able ground
 // storeys' walls) and the CBD's awnings.
-export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null } = {}) {
+export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null, deckLights = [] } = {}) {
   ensure();
   const w = S.NX * S.DX, h = S.NY * S.DX;
   uMap.value.set(-w / 2, -h / 2, 1 / SPAN_X, 1 / SPAN_Z);
@@ -77,6 +77,12 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
   for (const [x, y, z, g] of lamps) {
     const H = Math.max(3, y - g), R = 1.9 * H;
     splat(1, x, z, R, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -2.5) * (1 - sstep(0.6 * R, R, Math.sqrt(r2) * H)) * 1.1; });
+  }
+  // Fittings under bridge decks (bridges.js deckLights): broad LED floods throwing a wide, even pool under the deck
+  // and out past its edges, gone by about 1.7 clearances out. Into the lamps' channel.
+  for (const [x, y, z, g] of deckLights) {
+    const H = Math.max(2.4, y - g), R = 1.7 * H + 3;
+    splat(1, x, z, R, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -1.6) * (1 - sstep(0.55 * R, R, Math.sqrt(r2) * H)) * 0.85; });
   }
   // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
   // sideways as it goes. Shops 1, lobbies 0.6.
@@ -115,7 +121,7 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
   acc = null;
   if (quality !== "low") lampMap(lamps);
   tex.needsUpdate = true;
-  stats = { lamps: lamps.length, frontage: frontage.length, awnings: awnings?.length || 0 };
+  stats = { lamps: lamps.length, frontage: frontage.length, awnings: awnings?.length || 0, deckLights: deckLights.length };
 }
 let stats = null;
 // For console checks: what went in, and the stored light at a world point.

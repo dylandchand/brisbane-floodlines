@@ -11,6 +11,7 @@ import { textureLoad, texture, ivec2, vec2, clamp, floor, min, mix, float, unifo
 import { S } from "../sim/solver.js";
 import { flow, sim } from "../sim/client.js";
 import { groundCell } from "../world/layout.js";
+import { drawn, drawnRain, rainWetAt } from "../world/weather.js";
 
 const WET = 0.005;
 export let fieldTex = null;
@@ -47,7 +48,7 @@ export function surfaceAt(p) {
 // cell, in a second texture (RG8, read with linear filtering, so wet ground fades out over a cell or so):
 //   R  wetness: 1 while water stands on the cell, then falling to 0 over DRY seconds of the flood's own clock
 //   G  silt: how deep the water stood at its deepest so far (0 at 5 cm … 1 at 0.6 m), drawn as dried mud once dry
-// Rain wets all ground (uRainWet: up over ten simulated minutes of rain, dry again over two hours).
+// Rain wets all ground, the live model's or the weather record's (world/weather.js) (uRainWet: up over ten simulated minutes of rain, dry again over two hours).
 // Drawn for the look: the model knows where and how deep the water stood, not how fast paving dries or how much
 // mud a flood leaves. After a scrub, ground that was flooded before the new moment and is dry now is taken to
 // have dried half an hour before it (the frames between weren't seen); a recording's running peak (the
@@ -55,7 +56,7 @@ export function surfaceAt(p) {
 const DRY = 4 * 3600, JUMP = 1800;
 export let wetTex = null;
 export const uRainWet = uniform(0);
-let lastWet = new Float32Array(0), deepest = new Float32Array(0), wetT = NaN;
+let lastWet = new Float32Array(0), deepest = new Float32Array(0), wetT = NaN, wxOn = false;
 function wetTexture() {
   if (wetTex?.image.width === S.NX && wetTex.image.height === S.NY) return wetTex;
   wetTex?.dispose();
@@ -77,9 +78,11 @@ function updateWet() {
   const rp = sim.recording ? sim.recordedPeak() : null;
   if (rp && rp.length === n) deepest.set(rp);
   // Rain: wet through over ten simulated minutes of 10 mm/h or more; dry over two hours once it stops.
-  const dt = wetT === wetT && !jump ? t - wetT : 0, rain = Math.min(1, S.rain * 3.6e6 / 10);
+  const dt = wetT === wetT && !jump ? t - wetT : 0, rain = Math.min(1, drawnRain() / 10);
   uRainWet.value = Math.min(1, Math.max(0, rain > 0 ? uRainWet.value + dt / 600 * rain : uRainWet.value - dt / 7200));
-  if (jump) uRainWet.value = rain > 0 ? 1 : 0;
+  // the record's last hours, while one shows; also when the weather switch turns on or off
+  if (jump || drawn.on !== wxOn) uRainWet.value = rainWetAt(t) ?? (rain > 0 ? 1 : 0);
+  wxOn = drawn.on;
   for (let c = 0; c < n; c++) {
     const hc = h[c];
     if (hc > deepest[c]) deepest[c] = hc;
