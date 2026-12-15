@@ -12,7 +12,7 @@
 // channels and halves of existing ones (with a separate lamp map and signal map it reached 18 and the ground's
 // reflections silently vanished).
 import * as THREE from "three/webgpu";
-import { texture, uniform, vec2, vec3, float, max, min, smoothstep, floor, normalize, dot, cameraPosition, positionWorld } from "three/tsl";
+import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, floor, normalize, dot, length, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { quality } from "../render/engine.js";
 import { signalState, walkState } from "./streetlife.js";
@@ -128,13 +128,17 @@ let stats = null;
 export const nightLightInfo = (x, z) => ({ ...stats, at: x == null ? null : (k => [data[k * 4], data[k * 4 + 1], data[k * 4 + 2], data[k * 4 + 3]])(Math.floor((z - uMap.value.y) / res) * NX + Math.floor((x - uMap.value.x) / res)) });
 
 // ---- reflections of the sources in wet paving ----
-// A level mirror at the eye's height e above the ground shows a source of height H, seen past a ground point p at
-// horizontal offset d from the eye, standing at d·(e + H)/e. So the nearest-lamp offsets (B, A), read there, name the
-// lamp whose reflection could fall at p; its glossy highlight is then worked out exactly (GGX, the lamp as a point
-// source 7.5 m up), so a wet street draws each lamp out toward the eye as a long streak, and a puddle as a sharper
-// image. Lit shops are read from the spill (R) where a 1.8 m window would be mirrored: a smear of light at the
-// shop's foot. Gone from higher up than 30 m (the map view). Not on phones.
-const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260;
+// Wet ground at a point p mirrors what lies along the view ray reflected in its own surface (r, from the ground's
+// real normal: on a bank rising toward or above the eye a level mirror sent r nowhere sensible). Followed up to a
+// lamp head's height (LAMP_H over p), r lands at a point on the map, and the nearest-lamp offsets (B, A) read there
+// name the lamp whose reflection could fall at p; its glossy highlight is then worked out (GGX with Smith's
+// shadowing, the lamp as a point source), so a wet street draws each lamp out toward the eye as a short streak, and a
+// puddle as a sharper image. The highlight is faded out as r lands farther from that lamp (`REFL_R`, shorter on
+// rougher ground; longer along the view than across it): that keeps streaks short and hides the seams where the
+// nearest lamp changes. Lit shops are read
+// from the spill (R) where r reaches 1.8 m: a smear of light at the shop's foot. Gone from higher up than 30 m (the
+// map view). Not on phones.
+const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260, REFL_R = [15, 10], REFL_W = [3.2, 2.4];   // reach of a glint (m, at r's landing) along and across the view, smooth … rough
 // Offsets stored 1 … 255 (128 = none away); 0 in B means no lamp within reach.
 function lampMap(lamps) {
   const best = new Float32Array(NX * NZ).fill(Infinity), x0 = uMap.value.x, z0 = uMap.value.y;
@@ -151,33 +155,54 @@ function lampMap(lamps) {
   }
 }
 
-// The glossy highlight at p of a point source at (lxz, p.y + H): GGX D with roughness a, Fresnel from water's 0.02,
-// over 4·n·v and the squared distance. Linear radiance per unit intensity.
-function glint(p, lxz, H, a) {
+// The glossy highlight at p (ground normal n, unit vector v to the eye) of a point source at (lxz, p.y + H): GGX D
+// with roughness a, Smith's shadowing and masking (Schlick's form, k = a / 2: without it the highlight grew without
+// bound at grazing angles and stood up the far side of every lamp as a spike), Fresnel from water's 0.02, times n·l
+// over the squared distance. Linear radiance per unit intensity.
+function glint(p, n, v, lxz, H, a) {
   const L = vec3(lxz.x, p.y.add(H), lxz.y), toL = L.sub(p), dist2 = dot(toL, toL).max(1);
-  const v = normalize(cameraPosition.sub(p)), l = toL.div(dist2.sqrt()), h = normalize(v.add(l));
-  const a2 = a.mul(a), nh = h.y.max(0), den = nh.mul(nh).mul(a2.sub(1)).add(1);
+  const l = toL.div(dist2.sqrt()), h = normalize(v.add(l));
+  const a2 = a.mul(a), nh = dot(n, h).max(0), den = nh.mul(nh).mul(a2.sub(1)).add(1);
   const D = a2.div(den.mul(den).mul(Math.PI));
   const F = float(1).sub(dot(v, h).max(0)).pow(5).mul(0.98).add(0.02);
-  return D.mul(F).div(v.y.max(0.03).mul(4)).div(dist2).mul(l.y.max(0).sqrt());
+  const k = a.mul(0.5), nv = dot(n, v).max(0), nl = dot(n, l).max(0);
+  const vis = float(0.25).div(nv.mul(k.oneMinus()).add(k).mul(nl.mul(k.oneMinus()).add(k)));
+  return D.mul(F).mul(vis).mul(nl).div(dist2);
 }
 
+// Where the reflected ray r from p reaches H above p (horizontal), capped 200 m out.
+const along = (p, r, H) => p.xz.add(r.xz.mul(min(float(H).div(r.y.max(0.005)), 200)));
+
 // Wet paving's reflections at night (linear, before uNight): a = roughness of the wet film (0.04 a puddle … 0.14
-// wet asphalt).
-export function nightReflect(a) {
+// wet asphalt); n the ground's normal (world).
+export function nightReflect(a, n = normalWorld) {
   ensure();
-  const p = positionWorld, e = max(cameraPosition.y.sub(p.y), 0.4), d = p.xz.sub(cameraPosition.xz);
-  const target = H => cameraPosition.xz.add(d.mul(e.add(H).div(e)));
-  // The nearest lamp to where a head would be mirrored here, read at its texel's centre (exact under linear filtering).
-  const cellI = floor(target(LAMP_H).sub(uMap.xy).div(res)).add(0.5), cell = cellI.mul(res).add(uMap.xy);
-  const lt = texture(tex, cellI.mul(res).mul(uMap.zw));
-  const lxz = cell.add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH));
-  const lamp = min(glint(p, lxz, float(LAMP_H), a).mul(LAMP_I), 3).mul(lt.b.greaterThan(0.002).select(float(1), float(0)));
-  const shop = texture(tex, target(1.8).sub(uMap.xy).mul(uMap.zw)).r.mul(MAX);
-  const cos = e.div(p.sub(cameraPosition).length()), fres = float(1).sub(cos).pow(5).mul(0.98).add(0.02);
-  const near = smoothstep(8, 30, e).oneMinus().mul(smoothstep(120, 220, d.length()).oneMinus());
+  const p = positionWorld, e = cameraPosition.y.sub(p.y), d = p.xz.sub(cameraPosition.xz);
+  const v = normalize(cameraPosition.sub(p)), nv = dot(n, v), r = reflect(v.negate(), n);
+  // Nothing when the ground faces away or the reflected ray runs back into the ground.
+  const seen = smoothstep(0.0, 0.05, nv).mul(smoothstep(0.0, 0.04, r.y));
+  // The nearest lamp to where r reaches a head's height, read at its texel's centre (exact under linear filtering),
+  // and how far r landed from it, along the view (where a streak runs) and across it. Looked up at three points
+  // 6 m apart along the view, keeping the brightest: from one point alone a streak was cut off in a hard, stepped
+  // line where the next lamp became the nearest (the map's 1 m texels), so streaks had to be kept to round blobs.
+  const tL = along(p, r, LAMP_H), dh = normalize(r.xz.add(vec2(1e-5, 0))), rough = smoothstep(0.04, 0.14, a);
+  const RA = mix(float(REFL_R[0]), float(REFL_R[1]), rough), RC = mix(float(REFL_W[0]), float(REFL_W[1]), rough);
+  const lampAt = (k) => {
+    const cellI = floor(tL.add(dh.mul(k)).sub(uMap.xy).div(res)).add(0.5), cell = cellI.mul(res).add(uMap.xy);
+    const lt = texture(tex, cellI.mul(res).mul(uMap.zw));
+    const lxz = cell.add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH)), o = tL.sub(lxz);
+    const qa = dot(o, dh).div(RA), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(RC);
+    const q = qa.mul(qa).add(qc.mul(qc));   // (pow of a negative base is undefined in WGSL)
+    const reach = smoothstep(0.15, 1, q).oneMinus().mul(lt.b.greaterThan(0.002).select(float(1), float(0)));
+    return min(glint(p, n, v, lxz, float(LAMP_H), a).mul(LAMP_I), 1.1).mul(reach);
+  };
+  // Rougher ground: a dimmer, shorter streak.
+  const lamp = max(lampAt(0), max(lampAt(-6), lampAt(6))).mul(mix(float(1), float(0.7), rough));
+  const shop = texture(tex, along(p, r, 1.8).sub(uMap.xy).mul(uMap.zw)).r.mul(MAX);
+  const fres = float(1).sub(nv.max(0)).pow(5).mul(0.98).add(0.02);
+  const near = smoothstep(8, 30, e).oneMinus().mul(smoothstep(120, 220, d.length()).oneMinus()).mul(seen);
   return vec3(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.8).mul(fres)))
-    .add(signalReflect(p, d, e, a)).mul(near);
+    .add(signalReflect(p, n, v, r, d, a)).mul(near);
 }
 
 // ---- traffic signals: coloured light round the viewer ----
@@ -273,13 +298,14 @@ const inSig = uv => uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterTh
 // The signals' coloured light at a world point (xz node): linear, before uNight. Clamped short of the seam.
 export function signalGlowAt(xz) { const u = sigUv(xz); return texture(sigTex, vec2(u.x.clamp(0, 0.998).mul(0.5), u.y)).rgb.mul(SIG_MAX).mul(inSig(u)); }
 // Their highlights in wet paving: the nearest lit lantern to where a 4 m one would be mirrored here, as the lamps.
-function signalReflect(p, d, e, a) {
-  const t = cameraPosition.xz.add(d.mul(e.add(4).div(e))), u = sigUv(t);
+function signalReflect(p, n, v, r, d, a) {
+  const t = along(p, r, 4), u = sigUv(t);
   const cellI = floor(t.sub(uSig.xy).div(SIG_RES)).clamp(0, SIG_N - 1).add(0.5), cell = cellI.mul(SIG_RES).add(uSig.xy);
-  const n = texture(sigTex, vec2(cellI.x.add(SIG_N).div(2 * SIG_N), cellI.y.div(SIG_N))), code = n.b.mul(255);
-  const lxz = cell.add(n.rg.mul(255).sub(128).div(127).mul(SN_REACH));
+  const q = texture(sigTex, vec2(cellI.x.add(SIG_N).div(2 * SIG_N), cellI.y.div(SIG_N))), code = q.b.mul(255);
+  const lxz = cell.add(q.rg.mul(255).sub(128).div(127).mul(SN_REACH));
   const col = code.lessThan(1.5).select(vec3(...SIG_COL[0]), code.lessThan(2.5).select(vec3(...SIG_COL[1]), vec3(...SIG_COL[2])));
+  const reach = smoothstep(2, 7, length(t.sub(lxz))).oneMinus();
   // Not at your feet: a lantern a few metres off, at roughness 0.14, threw a wide coloured blob round the viewer.
-  return col.mul(min(glint(p, lxz, n.a.mul(255 / 20), a).mul(400), 2.5)).mul(code.greaterThan(0.5).select(inSig(u), float(0)))
-    .mul(smoothstep(4, 12, d.length()));
+  return col.mul(min(glint(p, n, v, lxz, q.a.mul(255 / 20), a).mul(400), 2.5)).mul(code.greaterThan(0.5).select(inSig(u), float(0)))
+    .mul(reach).mul(smoothstep(4, 12, d.length()));
 }
