@@ -108,6 +108,28 @@ export function buildStreets(scene) {
   };
   // The point and unit direction at arc length s along a way, as world x, z.
   const at = (p, s) => { let r = null; walk(p, 1e9, (x, y, dx, dy) => { r = [x - ox, y - oz, dx, dy]; }, s, 0); return r; };
+  // A triangle lying on the ground, wound to face up.
+  const tri = (a, b, c) => {
+    if ((b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]) < 0) [b, c] = [c, b];
+    for (const q of [a, b, c]) pos.push(q[0], standAt(q[0], q[1]) + 0.05, q[1]);
+  };
+  // Turn arrows (footpath.json turns, from OSM turn:lanes): painted in each marked lane 3 m back from the stop line
+  // (or from the junction the way ends at) and again 30 m before that, about 5 m long. In the lane's own frame,
+  // a along the travel and b to its right: a stem, a head straight on for through, a branch at 45° for a turn.
+  const turnsOf = new Map(); for (const [ri, dir, ...bits] of city.data?.footpath?.turns || []) (turnsOf.get(ri) || turnsOf.set(ri, []).get(ri)).push([dir, bits]);
+  const arrow = (x, z, tx, tz, bits, sc) => {
+    const rx = -tz, rz = tx, P = (a, b) => [x + (tx * a + rx * b) * sc, z + (tz * a + rz * b) * sc];
+    const bar = (a0, b0, a1, b1) => { const [x0, z0] = P(a0, b0), [x1, z1] = P(a1, b1), L = Math.hypot(x1 - x0, z1 - z0); quad((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / L, (z1 - z0) / L, L, 0.16 * sc); };
+    const thru = bits & 2, top = thru ? 1.0 : 0.05;
+    bar(-2.5, 0, top, 0);
+    if (thru) tri(P(1.0, -0.33), P(1.0, 0.33), P(2.5, 0));
+    for (const [bit, sg] of [[1, -1], [4, 1]]) if (bits & bit) {
+      const a0 = thru ? -0.5 : 0, c = Math.SQRT1_2, a1 = a0 + 0.6 * c, b1 = sg * 0.6 * c;
+      bar(a0, 0, a1, b1);
+      const ha = a1 + 0.85 * c, hb = b1 + sg * 0.85 * c, pa = 0.3 * c, pb = -sg * 0.3 * c;   // head: base across the branch
+      tri(P(a1 - pa, b1 - pb), P(a1 + pa, b1 + pb), P(ha, hb));
+    }
+  };
   for (const rd of F.roads) {
     if (rd.c === "service" || rd.l < 2 && !rd.o) continue;
     const wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
@@ -129,6 +151,26 @@ export function buildStreets(scene) {
       const c = crossingNear(x, z, 3.5);
       if (c) { const t = (c[0] - ox - x) * dx * dir + (c[1] - oz - z) * dz * dir; x += dx * dir * (t - 2.5); z += dz * dir * (t - 2.5); }
       across(x, z, dx, dz, a, b, BAR);
+    }
+    for (const [dir, bits] of turnsOf.get(F.roads.indexOf(rd)) || []) {
+      const len = walk(rd.p, 1e9, () => {}), end = dir > 0 ? len : 0;
+      // Where the approach ends: its stop line, else the near side of the junction at the end, else the end.
+      let b = end - dir * 3;
+      const stops = []; if (rd.sl) for (let k = 0; k < rd.sl.length; k += 2) if (rd.sl[k + 1] === dir) stops.push(rd.sl[k]);
+      if (stops.length) b = dir > 0 ? Math.max(...stops) : Math.min(...stops);
+      else if (rd.j) for (let k = 0; k < rd.j.length; k += 2) if (Math.abs(rd.j[k] - end) < rd.j[k + 1] + 1) b = rd.j[k] - dir * rd.j[k + 1];
+      for (const back of [5.5, 35.5]) {
+        const s0 = b - dir * back;
+        if (s0 < 4 || s0 > len - 4 || inCut(rd, s0, 3)) continue;
+        const q = at(rd.p, s0); if (!q) continue;
+        const [x, z, dx, dz] = q, tx = dx * dir, tz = dz * dir;
+        bits.forEach((bt, i) => {
+          if (!(bt & 7)) return;
+          const k = dir > 0 ? i : rd.l - 1 - i, off = -wc / 2 + (k + 0.5) * lw, cx = x - dz * off, cz = z + dx * off;
+          if (!onRoad(cx, cz) || onCrossing(cx, cz) || onCrossing(cx + tx * 3, cz + tz * 3) || onCrossing(cx - tx * 3, cz - tz * 3)) return;
+          arrow(cx, cz, tx, tz, bt, Math.min(1, lw / 3.2));
+        });
+      }
     }
   }
   // Crossings: zebra bars 0.6 m wide every 1.2 m, 3 m long along the road; at signals two lines 3 m apart.
@@ -189,7 +231,7 @@ export function buildStreets(scene) {
   for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
   // Road bridges carry the traffic on over their decks (bridges.js measures the deck's top along each).
   const decks = []; F.bridges.forEach((b, i) => { const d = bridgeRoads[i]; if (d) decks.push({ ...b, p: d.p, y: d.y }); });
-  initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf, decks);
+  initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf, decks, city.data?.footpath?.turns);
   for (let ri = 0; ri < F.roads.length; ri++) {
     const rd = F.roads[ri], busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     const len = walk(rd.p, 1e9, () => {});

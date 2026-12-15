@@ -1,7 +1,7 @@
 // What stands at the CBD's kerbs besides the footpath furniture (footpath.json, from tools/cbd/streetlife.mjs):
 // traffic signals where OSM maps them (posts at the stop lines, secondaries across the junction, mast arms over
 // wide approaches, pedestrian lanterns with push buttons at signal crossings), street name blades at junctions,
-// Council's parking signs and OSM's bollards. Instanced. The signals cycle (illustratively: a fixed two-phase
+// Council's parking signs, road signs from OSM's tags (speed limits, one way, no entry) and OSM's bollards. Instanced. The signals cycle (illustratively: a fixed two-phase
 // cycle per junction, offset junction to junction, in real seconds whatever the flood's speed) and glow brighter
 // after dark; traffic.js stops cars at their red lights through `signalGreen`. Scenery: the model never sees it.
 import * as THREE from "three/webgpu";
@@ -122,6 +122,44 @@ function plateAtlas(designs, scale) {
   return { tex, du: CW / W, dv: CH / H, cell: i => [(i % cols) * CW / W, 1 - (Math.floor(i / cols) + 1) * CH / H] };
 }
 
+// Road signs (footpath.json rsigns: kind 1 speed limit, 2 one way, 3 no entry), each design once in an atlas at its
+// own proportions: plate size in metres and how to draw it. cell(key) gives [u offset, u scale, v offset, v scale].
+const ROAD = { 1: [0.45, 0.6], 2: [0.75, 0.25], 3: [0.5, 0.65] };
+const roadKey = (kind, v) => kind === 1 ? `s${v}` : kind === 2 ? `o${v}` : "n";
+function roadAtlas(keys, scale) {
+  const C = Math.round(256 * scale), cols = Math.max(1, Math.min(keys.length, Math.floor(2048 * scale / C))), rows = Math.ceil(keys.length / cols);
+  const cv = document.createElement("canvas"); cv.width = cols * C; cv.height = rows * C;
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height, at = new Map();
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  keys.forEach((key, i) => {
+    const kind = key[0] === "s" ? 1 : key[0] === "o" ? 2 : 3, [pw, ph] = ROAD[kind], k = C * 0.96 / Math.max(pw, ph);
+    const w = pw * k, h = ph * k, x0 = (i % cols) * C + (C - w) / 2, y0 = Math.floor(i / cols) * C + (C - h) / 2, cx = x0 + w / 2, m = h / 100;
+    at.set(key, [x0 / W, w / W, 1 - (y0 + h) / H, h / H]);
+    if (kind === 1) {                       // R4-1: a red ring round the limit in black, on white with a black rule
+      ctx.fillStyle = "#f4f4ef"; ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = "#16181a"; ctx.lineWidth = 1.6 * m; ctx.strokeRect(x0 + 2 * m, y0 + 2 * m, w - 4 * m, h - 4 * m);
+      const r = w * 0.43, cy = y0 + h / 2;
+      ctx.strokeStyle = "#c3161c"; ctx.lineWidth = r * 0.2; ctx.beginPath(); ctx.arc(cx, cy, r - r * 0.1, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = "#16181a"; fitText(ctx, key.slice(1), cx, cy + r * 0.06, Math.round(r * 0.95), r * 1.45);
+    } else if (kind === 2) {                // R2-2: a white arrow on black, ONE WAY in black in its shaft
+      ctx.fillStyle = "#16181a"; ctx.fillRect(x0, y0, w, h);
+      const dir = key[1] === "1" ? 1 : -1, cy = y0 + h / 2, tip = cx + dir * w * 0.45, neck = cx + dir * w * 0.25;
+      ctx.fillStyle = "#f4f4ef";
+      ctx.fillRect(Math.min(cx - dir * w * 0.44, neck), cy - h * 0.24, Math.abs(neck - (cx - dir * w * 0.44)), h * 0.48);
+      ctx.beginPath(); ctx.moveTo(tip, cy); ctx.lineTo(neck, cy - h * 0.4); ctx.lineTo(neck, cy + h * 0.4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#16181a"; fitText(ctx, "ONE WAY", (cx - dir * w * 0.44 + neck) / 2, cy + h * 0.02, Math.round(h * 0.36), w * 0.6);
+    } else {                                // R2-4: a red disc with a white bar over NO ENTRY, on white
+      ctx.fillStyle = "#f4f4ef"; ctx.fillRect(x0, y0, w, h);
+      ctx.strokeStyle = "#16181a"; ctx.lineWidth = 1.4 * m; ctx.strokeRect(x0 + 2 * m, y0 + 2 * m, w - 4 * m, h - 4 * m);
+      const r = w * 0.4, cy = y0 + h * 0.38;
+      ctx.fillStyle = "#c3161c"; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f4f4ef"; ctx.fillRect(cx - r * 0.72, cy - r * 0.17, r * 1.44, r * 0.34);
+      ctx.fillStyle = "#16181a"; fitText(ctx, "NO ENTRY", cx, y0 + h * 0.86, Math.round(h * 0.13), w * 0.84);
+    }
+  });
+  return { tex: canvasTexture(cv), cell: key => at.get(key) };
+}
+
 export function buildStreetLife(scene) {
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
   lamps = null; heads = []; lastT = -1;
@@ -137,7 +175,7 @@ export function buildStreetLife(scene) {
   const disc = new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).rotateX(Math.PI / 2);   // lying along local z
 
   // Parts: [position, heading, scale] (heading h turns local +z toward (sin h, cos h)), plus extra per-instance data.
-  const P = { pole: [], arm: [], housing: [], board: [], rim: [], cleat: [], visor: [], lamp: [], ped: [], button: [], blade: [], plate: [], bollard: [], cap: [] };
+  const P = { pole: [], arm: [], housing: [], board: [], rim: [], cleat: [], visor: [], lamp: [], ped: [], button: [], blade: [], plate: [], rplate: [], bollard: [], cap: [] };
   const put = (list, x, z, h, a, c, y, sx, sy, sz, extra) => {
     const cs = Math.cos(h), sn = Math.sin(h), px = x + a * cs + c * sn, pz = z - a * sn + c * cs;
     list.push([new THREE.Vector3(px, y, pz), h, new THREE.Vector3(sx, sy, sz), extra]);
@@ -235,6 +273,20 @@ export function buildStreetLife(scene) {
     });
   }
 
+  // ---------- road signs from OSM ----------
+  // Speed limits and no entry face the traffic they speak to; one-way plates hang back to back on one post, along
+  // the one-way road. Bottom edge 2.1 m up (one way 2.3 m, above a plate on the same post is left out).
+  const roadCode = [], posts = new Map();
+  for (const [lx, ly, fx, fy, kind, v] of F.rsigns || []) {
+    const x = lx - ox, z = ly - oz, y0 = standAt(x, z), [w, hgt] = ROAD[kind], bot = kind === 2 ? 2.3 : 2.1;
+    if (covered(x, z, y0, bot + hgt)) continue;
+    const pk = `${lx},${ly}`;
+    if (!posts.has(pk)) { posts.set(pk, P.pole.length); put(P.pole, x, z, 0, 0, 0, y0, 0.03, bot + hgt, 0.03); }
+    else { const pl = P.pole[posts.get(pk)]; pl[2].y = Math.max(pl[2].y, bot + hgt); }
+    put(P.rplate, x, z, Math.atan2(fx, fy), 0, 0.035, y0 + bot + hgt, w, hgt, 0.012);
+    roadCode.push(roadKey(kind, v));
+  }
+
   // ---------- bollards ----------
   for (let k = 0; k < F.bollards.length; k += 2) {
     const x = F.bollards[k] - ox, z = F.bollards[k + 1] - oz, y0 = standAt(x, z);
@@ -275,6 +327,15 @@ export function buildStreetLife(scene) {
     const front = step(0.5, normalLocal.z);
     plateMat.colorNode = mix(vec3(0.55, 0.57, 0.58), mix(face, ink, arrow), front);
   }
+  // Road signs: the design on the face, galvanised grey behind.
+  const roadMat = std({ color: 0xf4f4ef, roughness: 0.5, metalness: 0 });
+  if (roadCode.length) {
+    const A = roadAtlas([...new Set(roadCode)], low ? 0.5 : 1), d = [];
+    for (const key of roadCode) d.push(...A.cell(key));
+    const c = instancedBufferAttribute(new THREE.InstancedBufferAttribute(new Float32Array(d), 4));
+    const face = texture(A.tex, vec2(c.x.add(uv().x.mul(c.y)), c.z.add(uv().y.mul(c.w)))).rgb;
+    roadMat.colorNode = mix(vec3(0.55, 0.57, 0.58), face, step(0.5, normalLocal.z));
+  }
   // Lamps: unlit, per-instance colour (lit or dark lens), brighter after dark.
   const lampMat = new THREE.MeshBasicNodeMaterial({ color: 0xffffff });
   lampMat.colorNode = vec3(1).mul(uNight.mul(1.2).add(1));
@@ -299,6 +360,7 @@ export function buildStreetLife(scene) {
   make(P.button, box, std({ color: 0x3a3f43, roughness: 0.5, metalness: 0.4 }), false);
   make(P.blade, box.clone().translate(0, -0.5, 0), bladeMat);
   make(P.plate, box.clone().translate(0, -0.5, 0), plateMat);
+  make(P.rplate, box.clone().translate(0, -0.5, 0), roadMat);
   make(P.bollard, cyl, std({ color: 0x2b2f31, roughness: 0.5, metalness: 0.5 }));
   make(P.cap, cyl, std({ color: 0xb9bdbf, roughness: 0.3, metalness: 0.8 }), false);
   lamps = make(P.lamp, disc, lampMat, false);

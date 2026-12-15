@@ -14,11 +14,19 @@
 // How many: per m² of footpath round the viewer, by the hour of the flood's own clock (a made-up weekday curve
 // with a lunchtime peak, lower at weekends) and fewer as the river rises (a fifth of normal from 3.4 m at the
 // City gauge). People leave and arrive out of sight, except on a jump (first in view, a scrub, a flight).
-// Water: nobody walks into water over 10 cm (above the footpath's 15 cm kerb). Seeing it ahead, a walker turns
-// back, and about a third stop at the edge for a while to look. Nobody crosses a flooded road.
+// Water: most people turn back at any water over the footpath (3 cm); about a quarter wade on through shallow water
+// (to 15 cm over the footpath, which stands 15 cm over the road), slowly and with short steps. Seeing water too deep
+// for them ahead, a walker turns back, and about a third stop at the edge for a while to look. Nobody crosses a
+// flooded road.
+// Doors: people come out of buildings' front doors (buildings.json `door`) and shop doors (every second 4 m bay of a
+// shopfront, where the facade shader draws one), and now and then go in at one they pass, or stop at a shop window
+// for a while. Groups: about a quarter walk in twos or threes side by side at one pace (single file where the
+// footpath is narrow), and go in, cross and turn back together. Pace: each their own, slower in groups and pushing
+// a pram, drifting over a walk. Carried: bags, shopping bags, backpacks, a few prams, and umbrellas up while it
+// rains (S.rain), drawn as parts of the one figure mesh that show only for those who carry them.
 // Decorative: the model never sees them.
 import * as THREE from "three/webgpu";
-import { attribute, vec3, sin, cos, max, abs, mix, step, clamp, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
+import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { camera, controls, quality } from "../render/engine.js";
 import { cellAt } from "./layout.js";
@@ -28,18 +36,19 @@ import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
 import { deckOver } from "./bridges.js";
 
-const WET = 0.10;                            // m of water over the footpath nobody walks into
+const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
+const STRIDE = 20;                           // floats per instance in the pose buffer
 const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m figure
 const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
-const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4;
+const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, MODES = 9;
 // Share of the day's busiest footfall by hour (Brisbane time): a made-up CBD weekday, busiest at lunch.
 const HOURS = [0.06, 0.04, 0.03, 0.02, 0.02, 0.04, 0.12, 0.45, 0.85, 0.55, 0.5, 0.65, 1, 0.95, 0.6, 0.55, 0.7, 0.9, 0.6, 0.4, 0.35, 0.3, 0.2, 0.1];
 
 let mesh = null, data = null, F = null, CL = null, clFor = null, Wd = 0, Hd = 0, NBx = 0, NBz = 0, off = null, idx = null, MAXB = 1;
-let xb = null, spots = [], people = [], pool = [], MAXW = 0;
+let xb = null, spots = [], people = [], pool = [], MAXW = 0, doors = [], DB = null, doorsNear = [];
 let frame = 0, clock = null, lastClock = null, wasOn = false, focus = null, area = null, share = 0, wetClock = 0;
 const stats = { walkers: 0, want: 0, drawn: 0, ms: 0 };
 const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), sph = new THREE.Sphere();
@@ -102,6 +111,29 @@ function figure(low) {
   add(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 6, 1, true).translate(0, 1.54, 0), 2);                       // neck
   add(new THREE.IcosahedronGeometry(0.105, low ? 0 : 1).scale(1, 1.18, 1.05).translate(0, 1.67, 0.005), 2);     // head
   add(new THREE.IcosahedronGeometry(0.112, low ? 0 : 1).scale(1.02, 0.9, 1.05).translate(0, 1.71, -0.02), 3);   // hair
+  // Things carried, each its own slot, hidden unless this person has one (see the material): 6 a bag in the left
+  // hand (swinging with the arm), 7 a backpack, 8 an umbrella's canopy and 9 its shaft, from the right hand held up in
+  // front (the arm turned 0.75 rad forward: the hand at about (0.23, 0.98, 0.42)), 10 a pram's body and 11 its frame
+  // and wheels, pushed with both arms forward (0.55 rad: the hands at about y 0.91, z 0.33).
+  const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion();
+  const rod = (a, b, t, seg = 0) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length();
+    const g = seg ? new THREE.CylinderGeometry(t, t, L, seg) : new THREE.BoxGeometry(t, L, t);
+    return g.applyQuaternion(q.setFromUnitVectors(up, d.normalize())).translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  };
+  add(box(0.08, 0.26, 0.3, -0.275, 0.6, 0.02), 6, 0, 0, -1);            // bag
+  add(box(0.02, 0.13, 0.16, -0.262, 0.78, 0.02), 6, 0, 0, -1);          // its handles
+  add(box(0.28, 0.38, 0.14, 0, 1.24, -0.17), 7);                         // backpack
+  add(new THREE.ConeGeometry(0.52, 0.22, low ? 6 : 8).translate(0.08, 2.06, 0.15), 8);   // umbrella
+  add(rod([0.23, 0.96, 0.42], [0.08, 2.17, 0.15], 0.018), 9);
+  add(box(0.42, 0.3, 0.64, 0, 0.6, 0.97), 10);                           // pram: bassinet and hood
+  add(box(0.44, 0.24, 0.28, 0, 0.84, 0.78), 10);
+  add(box(0.52, 0.035, 0.035, 0, 0.89, 0.36), 11);                       // handle, side rails, wheels
+  for (const s of [1, -1]) {
+    add(rod([0.21 * s, 0.89, 0.36], [0.21 * s, 0.2, 0.8], 0.025), 11);
+    add(rod([0.21 * s, 0.2, 0.62], [0.21 * s, 0.2, 1.2], 0.025), 11);
+    for (const z of [0.66, 1.18]) add(new THREE.CylinderGeometry(0.11, 0.11, 0.04, low ? 6 : 10).rotateZ(Math.PI / 2).translate(0.23 * s, 0.11, z), 11);
+  }
   const g = new THREE.BufferGeometry(), keys = ["position", "normal", "rig"];
   for (const k of keys) {
     const size = parts[0].attributes[k].itemSize, all = new Float32Array(parts.reduce((a, p) => a + p.attributes[k].count * size, 0));
@@ -111,12 +143,15 @@ function figure(low) {
   return g;
 }
 
-// Per instance, 16 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
-// trouser colour and shorts, skin colour and hair tone.
+// Per instance, 20 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
+// trouser colour and shorts, skin colour and hair tone, carried (bag: 0 none, 1 bag, 2 shopping bag, 3 backpack;
+// umbrella up 0/1; pram 0/1; a tone for their colours).
 function material(buf) {
-  const pose = instancedDynamicBufferAttribute(buf, "vec4", 16, 0), top = instancedDynamicBufferAttribute(buf, "vec4", 16, 4);
-  const bot = instancedDynamicBufferAttribute(buf, "vec4", 16, 8), skin = instancedDynamicBufferAttribute(buf, "vec4", 16, 12);
+  const pose = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 0), top = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 4);
+  const bot = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 8), skin = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 12);
+  const ex = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 16);
   const rig = attribute("rig", "vec4"), raw = attribute("position", "vec3");
+  const inR = (a, b, x) => step(a, x).mul(step(x, b));
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
   // The pose: legs swing from the hip (knees bending as each leg comes forward), arms swing against them; sitting
   // folds the thighs forward and the shins down, and drops the body onto the seat. Worked on the figure's own
@@ -126,12 +161,19 @@ function material(buf) {
     const sw = sin(ph).mul(amp).mul(0.42);
     const hipA = leg.mul(sw).add(abs(leg).mul(sit).mul(-1.5));
     const kneeA = shin.mul(max(leg.mul(cos(ph)).negate(), 0).mul(amp).mul(0.85).add(sit.mul(1.5)));
-    const armA = arm.mul(sw).mul(-0.75).add(abs(arm).mul(sit).mul(-0.5));
+    // An umbrella holds the right arm up in front; a pram both arms forward, barely moving.
+    const swing = arm.mul(sw).mul(-0.75).add(abs(arm).mul(sit).mul(-0.5));
+    const armA = mix(mix(swing, float(-0.75), ex.y.mul(step(0.5, arm))), sin(ph.mul(2)).mul(0.03).add(-0.55), ex.z.mul(abs(arm)));
     const rot = (q, y0, a) => { const dy = q.y.sub(y0), c = cos(a), s = sin(a); return vec3(q.x, dy.mul(c).sub(q.z.mul(s)).add(y0), dy.mul(s).add(q.z.mul(c))); };
     let q = rot(raw, KNEE, kneeA);
     q = rot(q, HIP, hipA);
     q = rot(q, SHOULDER, armA);
     q = vec3(q.x, q.y.sub(sit.mul(HIP - SEAT)), q.z);
+    // What isn't carried folds to a point (no area: nothing is drawn).
+    const slot = rig.x, bag = ex.x;
+    const vis = inR(-1, 5.5, slot).add(inR(5.5, 6.5, slot).mul(inR(0.5, 2.5, bag))).add(inR(6.5, 7.5, slot).mul(step(2.5, bag)))
+      .add(inR(7.5, 9.5, slot).mul(ex.y)).add(inR(9.5, 11.5, slot).mul(ex.z));
+    q = mix(vec3(0, 1, 0), q, vis);
     const d = q.sub(raw).mul(top.w), c = cos(hd), s = sin(hd);
     return positionLocal.add(vec3(d.x.mul(c).add(d.z.mul(s)), d.y, d.z.mul(c).sub(d.x.mul(s))));
   })();
@@ -143,6 +185,16 @@ function material(buf) {
   col = mix(col, mix(hair, vec3(0.45, 0.44, 0.42), step(0.97, skin.w)), step(2.5, slot));   // the last few grey
   col = mix(col, vec3(0.025, 0.022, 0.02), step(3.5, slot));
   col = mix(col, mix(bot.xyz, skin.xyz, bot.w), step(4.5, slot));
+  // Carried things: bags black to tan (shopping bags paper white to kraft), backpacks dark or the trousers' colour,
+  // umbrellas mostly black, else a darker shade of the top, prams charcoal to grey.
+  const tone = ex.w, bag = ex.x;
+  const bagCol = mix(mix(vec3(0.015, 0.012, 0.01), vec3(0.3, 0.16, 0.07), tone), mix(vec3(0.72, 0.7, 0.64), vec3(0.42, 0.27, 0.13), tone), step(1.5, bag));
+  col = mix(col, bagCol, step(5.5, slot));
+  col = mix(col, mix(vec3(0.02, 0.024, 0.03), bot.xyz.mul(0.8), tone), step(6.5, slot));
+  col = mix(col, mix(vec3(0.012, 0.012, 0.014), top.xyz.mul(0.6), step(0.6, tone)), step(7.5, slot));
+  col = mix(col, vec3(0.03, 0.03, 0.03), step(8.5, slot));
+  col = mix(col, mix(vec3(0.03, 0.035, 0.045), vec3(0.16, 0.17, 0.19), tone), step(9.5, slot));
+  col = mix(col, vec3(0.02, 0.02, 0.022), step(10.5, slot));
   mat.colorNode = col;
   return mat;
 }
@@ -154,20 +206,26 @@ const SHIRT = ["#f2f2ee", "#dfe8f2", "#c4d4e8", "#fbfbf8"].map(lin);
 const BOTS = ["#1b1c20", "#2a3242", "#34496a", "#4f5f7d", "#6b6b66", "#a8957a", "#2e2a26", "#d8d2c4", "#3d3f44"].map(lin);
 const SKIN = ["#f1c7a5", "#e8b896", "#d6a07a", "#c68a62", "#a26a45", "#7a4a2e", "#5a3520", "#f5d5bd"].map(lin);
 const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
-// 12 floats: top rgb, height scale, trousers rgb, shorts, skin rgb, hair tone.
-function look(r) {
+// 16 floats: top rgb, height scale, trousers rgb, shorts, skin rgb, hair tone, then what they carry: bag (0 none,
+// 1 a bag, 2 a shopping bag, 3 a backpack), an umbrella for the rain (1, or 0: they get wet), a pram (walkers only;
+// `pram` gives the share), a tone for those things' colours.
+function look(r, pram = 0) {
   const kid = r() < 0.06, office = !kid && r() < 0.28;
   const s = kid ? 0.6 + r() * 0.17 : 0.88 + r() * 0.2;
   const top = office ? (r() < 0.25 ? lin("#22262e") : pick(r, SHIRT)) : pick(r, TOPS);
   const bot = office ? pick(r, [BOTS[0], BOTS[1], BOTS[8], BOTS[4]]) : pick(r, BOTS);
   const shorts = !office && r() < (kid ? 0.7 : 0.33) ? 1 : 0;
-  return Float32Array.of(...top, s, ...bot, shorts, ...pick(r, SKIN), kid ? r() * 0.9 : r());
+  const hair = kid ? r() * 0.9 : r(), b = r();
+  const bag = kid ? (b < 0.3 ? 3 : 0) : office ? (b < 0.3 ? 1 : b < 0.5 ? 3 : 0) : b < 0.16 ? 1 : b < 0.28 ? 2 : b < 0.38 ? 3 : 0;
+  const umb = !kid && r() < 0.8 ? 1 : 0, pr = !kid && !office && r() < pram ? 1 : 0;
+  return Float32Array.of(...top, s, ...bot, shorts, ...pick(r, SKIN), hair, bag, umb, pr, r());
 }
+const KID = 0.78;                            // height scale under which a figure is a child
 
 // ---------- building ----------
 export function buildPeople(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }
-  people = []; pool = []; spots = []; wasOn = false; focus = null; area = null; F = null;
+  people = []; pool = []; spots = []; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
   const d = city.data;
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
@@ -234,10 +292,28 @@ export function buildPeople(scene) {
     for (const [a, w] of [[-0.45, 0.3], [0.45, 0.16]]) spot(x + a * cs + 0.1 * sn, z - a * sn + 0.1 * cs, h + Math.PI, 1, w);
   }
 
+  // Doors people come out of and go in at: each building's front door (buildings.json `door`: the middle of its wall
+  // facing the street, and the outward normal) and, along shopfronts (city.frontage, power 1), every second 4 m bay's
+  // door where the facade shader draws it (at 0.21 of each bay, counted along the wall from the world's origin);
+  // only those opening onto a footpath.
+  DB = new Map();
+  const addDoor = (x, z, nx, nz, shop) => {
+    if (G(x + nx * 1.6, z + nz * 1.6) < 0.3) return;
+    const dr = { id: doors.length, x, z, nx, nz, shop }, key = Math.floor(x / 20) * 4096 + Math.floor(z / 20);
+    doors.push(dr); (DB.get(key) || DB.set(key, []).get(key)).push(dr);
+  };
+  for (const b of d.buildings || []) if (b.door && !b.part && !b.hidden) addDoor(b.door[0] - Wd / 2, b.door[1] - Hd / 2, b.door[2], b.door[3], 0);
+  for (const f of city.frontage) {
+    if (f.power !== 1) continue;
+    const tx = -f.nz, tz = f.nx, ua = f.ax * tx + f.az * tz, ub = f.bx * tx + f.bz * tz, lo = Math.min(ua, ub) + 0.8, hi = Math.max(ua, ub) - 0.8;
+    for (let u = Math.ceil((lo - 0.84) / 8) * 8 + 0.84; u <= hi; u += 8) addDoor(f.ax + (u - ua) * tx, f.az + (u - ua) * tz, f.nx, f.nz, 1);
+  }
+
   const cap = MAXW + 400;
-  data = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * 16), 16);
+  data = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE);
   data.setUsage(THREE.DynamicDrawUsage);
   mesh = new THREE.InstancedMesh(figure(low), material(data), cap);
+  mesh.name = "people";
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.count = 0; mesh.frustumCulled = false;
   mesh.castShadow = !low; mesh.receiveShadow = true;
@@ -312,9 +388,41 @@ function seen(x, z) {
   return frustum.intersectsSphere(sph);
 }
 
-// A walker put on the footpath round the focus (out of sight unless `anywhere`).
+// A person's own ways: pace, how close to the kerb, how deep they'll wade, what they carry.
+function setUp(p, pram) {
+  p.look = look(Math.random, pram);
+  const kid = p.look[3] < KID;
+  p.v = (1.1 + Math.random() * 0.45) * (p.look[14] ? 0.85 : 1); p.pref = 0.9 + Math.random() * 2.2;
+  p.lim = !kid && !p.look[14] && Math.random() < 0.25 ? WADE : DRY;
+  p.seed = Math.random(); p.vk = 1; p.stride = 1; p.sp = 0; p.wading = false;
+  p.goal = null; p.goalT = 0; p.cool = 0; p.mode = WALK; p.timer = 0; p.next = Math.random() * 0.4;
+  p.phase = Math.random() * 6.3; p.amp = 1; p.flee = 0; p.sit = 0; p.lastX = -1; p.lastDoor = -1; p.wetFor = 0; p.looked = false;
+  p.gone = false; p.inside = false; p.lead = null; p.fol = [];
+}
+// Along the kerb, either way.
+function kerbHeading(p) {
+  const x = p.x, z = p.z;
+  if (K(x, z) < 9) { const gx = K(x + 0.6, z) - K(x - 0.6, z), gz = K(x, z + 0.6) - K(x, z - 0.6); p.h = Math.atan2(-gz, gx) + (Math.random() < 0.5 ? Math.PI : 0); }
+}
+const putAt = (p, x, z) => { p.x = x; p.z = z; p.y = standAt(x, z); p.yx = x; p.yz = z; };
+
+// A walker put on the footpath round the focus (out of sight unless `anywhere`), or, now and then, coming out of a
+// door near the focus (in sight or not).
 function spawn(p, anywhere) {
+  const wasIn = p.inside;                                             // one who went in is matched by one coming out
+  ungroup(p);
   const { x: fx, z: fz, r: R } = focus;
+  if (!anywhere && doorsNear.length && Math.random() < (wasIn ? 0.6 : 0.25)) {
+    const d = doorsNear[Math.floor(Math.random() * doorsNear.length)];
+    if (wetAt(d.x + d.nx * 1.5, d.z + d.nz * 1.5) < DRY * 0.5) {
+      setUp(p, 0.03);
+      putAt(p, d.x - d.nx * 0.3, d.z - d.nz * 0.3);
+      const j = (Math.random() - 0.5) * (d.shop ? 0.6 : 1.4), o = 1.3 + Math.random() * 1.2;
+      p.tx = d.x + d.nx * o - d.nz * j; p.tz = d.z + d.nz * o + d.nx * j;
+      p.h = Math.atan2(d.nx, d.nz); p.mode = EXIT; p.lastDoor = d.id; p.nxD = d.nx; p.nzD = d.nz;
+      return true;
+    }
+  }
   for (let tries = 0; tries < 40; tries++) {
     const a = Math.random() * Math.PI * 2, rr = R * Math.sqrt(Math.random()), x = fx + Math.cos(a) * rr, z = fz + Math.sin(a) * rr;
     const bi = Math.floor((x + Wd / 2) / BK), bj = Math.floor((z + Hd / 2) / BK);
@@ -323,18 +431,57 @@ function spawn(p, anywhere) {
     if (!n || Math.random() * MAXB > n) continue;                     // as many as the footpath there holds
     const t = idx[off[b] + Math.floor(Math.random() * n)];
     const px = t % Wd + 0.5 - Wd / 2 + (Math.random() - 0.5) * 1.6, pz = Math.floor(t / Wd) + 0.5 - Hd / 2 + (Math.random() - 0.5) * 1.6;
-    if ((px - fx) ** 2 + (pz - fz) ** 2 > R * R || G(px, pz) < 0.4 || wetAt(px, pz) > WET * 0.5) continue;
+    if ((px - fx) ** 2 + (pz - fz) ** 2 > R * R || G(px, pz) < 0.4 || wetAt(px, pz) > DRY * 0.5) continue;
     if (!anywhere && seen(px, pz)) continue;
-    p.x = px; p.z = pz; p.y = standAt(px, pz); p.yx = px; p.yz = pz;
-    p.v = 1.1 + Math.random() * 0.45; p.pref = 0.9 + Math.random() * 2.2; p.goal = null; p.goalT = 0; p.cool = 0;
-    p.h = Math.random() * Math.PI * 2; p.mode = WALK; p.timer = 0; p.next = Math.random() * 0.4;
-    p.phase = Math.random() * 6.3; p.amp = 1; p.flee = 0; p.sit = 0; p.lastX = -1; p.wetFor = 0; p.looked = false; p.gone = false;
-    p.look = look(Math.random);
-    const d = K(px, pz);                                              // along the kerb, either way
-    if (d < 9) { const gx = K(px + 0.6, pz) - K(px - 0.6, pz), gz = K(px, pz + 0.6) - K(px, pz - 0.6); p.h = Math.atan2(-gz, gx) + (Math.random() < 0.5 ? Math.PI : 0); }
+    setUp(p, 0.03);
+    putAt(p, px, pz);
+    p.h = Math.random() * Math.PI * 2;
+    kerbHeading(p);
     return true;
   }
   return false;
+}
+
+// ---------- groups: a leader and one or two walking beside it ----------
+// Out of a group: a follower walks on alone; a leader's followers do.
+function ungroup(p) {
+  if (p.lead) { const f = p.lead.fol, i = f.indexOf(p); if (i >= 0) f.splice(i, 1); p.lead = null; if (p.mode === FOLLOW) { p.mode = WALK; p.goal = null; } }
+  if (p.fol?.length) { for (const f of p.fol) { f.lead = null; if (f.mode === FOLLOW) { f.mode = WALK; f.goal = null; f.h = p.h; } } p.fol = []; }
+}
+// About a quarter of new walkers bring one or two others (who share their pace and how deep they'll wade).
+function addGroup(p, room) {
+  if (room < 1 || p.look[14] || Math.random() > 0.27) return 0;
+  const n = room > 1 && Math.random() < 0.25 ? 2 : 1;
+  p.v = Math.min(p.v, 1.15 + Math.random() * 0.15);
+  const fx = Math.sin(p.h), fz = Math.cos(p.h);
+  for (let k = 0; k < n; k++) {
+    const f = pool.pop() || {};
+    setUp(f, 0);
+    f.lead = p; f.mode = FOLLOW; f.lim = p.lim; f.v = p.v;
+    f.side = n === 1 ? (Math.random() < 0.5 ? -0.62 : 0.62) : (k ? 0.62 : -0.62); f.rank = k + 1;
+    f.h = p.h; f.lastDoor = p.lastDoor;
+    // Beside the leader; coming out of a door, behind it in the doorway.
+    if (p.mode === EXIT) putAt(f, p.x - p.nxD * 0.8 * (k + 1), p.z - p.nzD * 0.8 * (k + 1));
+    else putAt(f, p.x + fz * f.side, p.z - fx * f.side);
+    p.fol.push(f); people.push(f);
+  }
+  return n;
+}
+// A follower each frame: to its place beside the leader (single file behind where the footpath is too narrow),
+// at the leader's pace, a little faster to catch up; facing the way the leader faces once there.
+function follow(p, dt) {
+  const L = p.lead;
+  if (!L) { p.mode = WALK; return true; }
+  const fx = Math.sin(L.h), fz = Math.cos(L.h);
+  let tx = L.x + fz * p.side, tz = L.z - fx * p.side;
+  if (L.mode !== CROSS && L.mode !== ENTER && L.mode !== EXIT && G(tx, tz) < 0.25) { tx = L.x - fx * 0.95 * p.rank; tz = L.z - fz * 0.95 * p.rank; }
+  const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), ls = L.sp || 0;
+  if (d < 0.06) { turnTo(p, L.h, 3, dt); p.sp = ls; return ls > 0.15; }
+  const sp = Math.min(ls * 1.35 + 0.7, ls + d * 1.6), s = Math.min(d, sp * dt);
+  p.x += dx / d * s; p.z += dz / d * s;
+  turnTo(p, d > 0.5 && ls < 0.2 || d > 1.2 ? Math.atan2(dx, dz) : L.h, 3, dt);
+  p.sp = s / Math.max(dt, 1e-3);
+  return p.sp > 0.15;
 }
 
 // ---------- moving ----------
@@ -349,16 +496,16 @@ function stepTo(p, x, z, v, dt) {
   return L < 0.3;
 }
 // Open ground (the mall, plazas, park paths): how far the footpath runs clear and dry from (x, z) along a.
-function openRun(x, z, a, max = 60) {
+function openRun(x, z, a, lim, max = 60) {
   const sx = Math.sin(a), sz = Math.cos(a);
-  for (let s = 2; s <= max; s += 2) if (G(x + sx * s, z + sz * s) < 0.3 || wetAt(x + sx * s, z + sz * s) > WET) return s - 2;
+  for (let s = 2; s <= max; s += 2) if (G(x + sx * s, z + sz * s) < 0.3 || wetAt(x + sx * s, z + sz * s) > lim) return s - 2;
   return max;
 }
 // A heading to keep for a while: a long clear run, mostly onward, now and then back the way they came.
 function pickGoal(p) {
   let best = p.h, bw = -1;
   for (let k = 0; k < 16; k++) {
-    const a = k * Math.PI / 8 + (Math.random() - 0.5) * 0.3, run = openRun(p.x, p.z, a);
+    const a = k * Math.PI / 8 + (Math.random() - 0.5) * 0.3, run = openRun(p.x, p.z, a, p.lim);
     const w = run * (1.4 + Math.cos(wrap(a - p.h))) * (0.5 + Math.random());
     if (w > bw) { bw = w; best = a; }
   }
@@ -366,7 +513,7 @@ function pickGoal(p) {
 }
 // Along the footpath: follow the kerb at the walker's own distance, or on open ground keep a heading, never off
 // the footpath.
-function walk(p, dt) {
+function walk(p, dt, v) {
   const x = p.x, z = p.z, hx = Math.sin(p.h), hz = Math.cos(p.h), d = K(x, z);
   let ang;
   if (p.flee > 0) { p.flee -= dt; ang = p.h; }                          // out of the water first
@@ -384,7 +531,7 @@ function walk(p, dt) {
     } else ang = p.h;
   } else {                                                            // open ground: a heading held, not a drift
     p.cool -= dt; p.goalT -= dt;
-    if (p.goal == null || p.goalT <= 0 || (p.cool <= 0 && openRun(x, z, p.goal, 6) < 4)) pickGoal(p);
+    if (p.goal == null || p.goalT <= 0 || (p.cool <= 0 && openRun(x, z, p.goal, p.lim, 6) < 4)) pickGoal(p);
     ang = p.goal + 0.06 * Math.sin(p.phase * 0.11 + p.pref * 3);      // a slight weave about it
   }
   // Keep off the footpath's edge: turn toward the side with more footpath until 1.3 m ahead is on it.
@@ -401,15 +548,39 @@ function walk(p, dt) {
     ang = best ?? ang + Math.PI;
   }
   turnTo(p, ang, 2.6, dt);
-  const nx = x + Math.sin(p.h) * p.v * dt, nz = z + Math.cos(p.h) * p.v * dt;
+  const nx = x + Math.sin(p.h) * v * dt, nz = z + Math.cos(p.h) * v * dt;
   if (G(nx, nz) < 0.05 && G(x, z) >= 0.05) { p.h += Math.PI * 0.5 * (Math.random() < 0.5 ? 1 : -1); p.goal = null; }   // blocked
   else { p.x = nx; p.z = nz; }
 }
 
-// A few times a second: water, and crossings passed.
-function check(p) {
+// A door within 3 m ahead that they haven't just passed: going in now and then, or stopping at a shop's window.
+function nearDoor(p) {
+  const kx = Math.floor(p.x / 20), kz = Math.floor(p.z / 20), hx = Math.sin(p.h), hz = Math.cos(p.h);
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const d of DB.get((kx + a) * 4096 + kz + b) || []) {
+    const dx = d.x - p.x, dz = d.z - p.z;
+    if (d.id !== p.lastDoor && dx * dx + dz * dz < 9 && dx * hx + dz * hz > -0.5) return d;
+  }
+  return null;
+}
+function goIn(p, d, j = 0) {
+  p.mode = ENTER; p.stage = 0; p.lastDoor = d.id;
+  p.tx = d.x + d.nx * 0.7 - d.nz * j; p.tz = d.z + d.nz * 0.7 + d.nx * j;
+  p.ix = d.x - d.nx * 0.6 - d.nz * j; p.iz = d.z - d.nz * 0.6 + d.nx * j;
+}
+
+// A few times a second: water, doors and crossings passed, and their pace.
+function check(p, t) {
+  const here = wetAt(p.x, p.z);
+  p.wading = here > 0.02;
+  p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1);
+  p.stride = p.wading ? 0.6 : 1;
+  if (p.mode === FOLLOW || p.mode === ENTER || p.mode === EXIT) {
+    if (p.mode === FOLLOW && here > p.lim + 0.05) ungroup(p);         // left behind in the water: on their own
+    if (p.mode !== FOLLOW) return;
+    if (p.lead) return;
+  }
   const ax = p.x + Math.sin(p.h) * 2.5, az = p.z + Math.cos(p.h) * 2.5;
-  if (wetAt(p.x, p.z) > WET) {                                        // the water came to them: walk away
+  if (here > p.lim) {                                                 // the water came to them: walk away
     p.mode = WALK;
     let best = Infinity;                                              // toward the shallowest water 4 m off
     for (let k = 0; k < 12; k++) {
@@ -421,18 +592,31 @@ function check(p) {
     return;
   }
   p.wetFor = 0;
-  if (p.mode === WALK && wetAt(ax, az) > WET) {
+  if (p.mode === WALK && wetAt(ax, az) > p.lim) {
     if (!p.looked && Math.random() < 0.35) { p.mode = LOOK; p.timer = 20 + Math.random() * 60; p.looked = true; }
     else { p.h += Math.PI; p.goal = null; }
     return;
   }
   if (p.mode !== WALK) return;
+  // Doors: in now and then (the group too), or a look in a shop's window.
+  const d = nearDoor(p);
+  if (d) {
+    p.lastDoor = d.id;
+    const r = Math.random();
+    if (r < (d.shop ? 0.05 : 0.12)) { goIn(p, d); p.fol.forEach((f, k) => { goIn(f, d, (k ? 0.45 : -0.45)); }); return; }
+    if (d.shop && r < 0.12 && !p.wading) {
+      const along = (p.x - d.x) * -d.nz + (p.z - d.z) * d.nx + (Math.random() - 0.5) * 2;
+      p.mode = BROWSE; p.stage = 0; p.timer = 3 + Math.random() * 10; p.resumeH = p.h; p.faceH = Math.atan2(-d.nx, -d.nz);
+      p.tx = d.x + d.nx * 0.9 - d.nz * along; p.tz = d.z + d.nz * 0.9 + d.nx * along;
+      return;
+    }
+  }
   const key = Math.floor(p.x / 20), kz = Math.floor(p.z / 20);
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const e of xb.get((key + a) * 4096 + kz + b) || []) {
     const [c, s, ex, ez] = e;
     if (c.id === p.lastX || (ex - p.x) ** 2 + (ez - p.z) ** 2 > 6.25) continue;
     p.lastX = c.id;
-    if (Math.random() > 0.5 || wetAt(c.x, c.z) > WET * 0.5) return;  // walks on, or the road is flooded
+    if (Math.random() > 0.5 || wetAt(c.x, c.z) > 0.05) return;        // walks on, or the road is flooded
     const far = 1 - s;
     if (G(c.x + c.nx * sideOf(far) * c.r[far], c.z + c.nz * sideOf(far) * c.r[far]) < 0.2) return;   // no footpath over there
     p.mode = APPROACH; p.cx = c; p.cs = s; p.jit = (Math.random() - 0.5) * 2.2; p.back = Math.random() * 0.7; p.goT = 0; p.react = 0.2 + Math.random() * 1.3; p.timer = 0;
@@ -447,13 +631,14 @@ function waitPoint(p, s) {
 
 function advance(p, dt, t) {
   p.next -= dt;
-  if (p.next <= 0) { p.next = 0.3 + Math.random() * 0.1; check(p); }
+  if (p.next <= 0) { p.next = 0.3 + Math.random() * 0.1; check(p, t); }
   let moving = true;
+  const v = p.v * p.vk;
   switch (p.mode) {
-    case WALK: walk(p, dt); break;
+    case WALK: walk(p, dt, v); break;
     case APPROACH: {
       const [x, z] = waitPoint(p, p.cs);
-      if (stepTo(p, x, z, p.v, dt)) p.mode = WAIT;
+      if (stepTo(p, x, z, v, dt)) p.mode = WAIT;
       break;
     }
     case WAIT: {
@@ -463,13 +648,13 @@ function advance(p, dt, t) {
       p.timer += dt;
       const go = c.g >= 0 ? walkState(c.g, c.ph, t) === 0 : !carNear(c.x, c.z, 20);
       p.goT = go ? p.goT + dt : 0;
-      if (wetAt(c.x, c.z) > WET * 0.5 || p.timer > 150) { p.mode = WALK; p.h += Math.PI; p.goal = null; }
+      if (wetAt(c.x, c.z) > 0.05 || p.timer > 150) { p.mode = WALK; p.h += Math.PI; p.goal = null; }
       else if (p.goT > p.react) p.mode = CROSS;
       break;
     }
     case CROSS: {
       const [x, z] = waitPoint(p, 1 - p.cs);
-      if (stepTo(p, x, z, p.v * 1.08, dt)) {
+      if (stepTo(p, x, z, v * 1.08, dt)) {
         const c = p.cx; p.mode = WALK; p.lastX = c.id;
         p.h = Math.atan2(c.tx, c.tz) + (Math.random() < 0.5 ? Math.PI : 0); p.goal = null;   // along the road, either way
       }
@@ -480,9 +665,28 @@ function advance(p, dt, t) {
       p.timer -= dt;
       if (p.timer < 0) { p.mode = WALK; p.h += Math.PI; p.goal = null; }
       break;
+    case EXIT:                                                         // out of the door onto the footpath, then along it
+      if (stepTo(p, p.tx, p.tz, v * 0.9, dt)) { p.mode = WALK; p.goal = null; kerbHeading(p); }
+      break;
+    case ENTER:                                                        // to the door, then in (and gone)
+      if (p.inside) { moving = false; break; }
+      if (stepTo(p, p.stage ? p.ix : p.tx, p.stage ? p.iz : p.tz, v * 0.85, dt)) { if (p.stage) { p.inside = p.gone = true; } else p.stage = 1; }
+      break;
+    case BROWSE:                                                       // to the window, a look, then on the way they went
+      if (!p.stage) { if (stepTo(p, p.tx, p.tz, v * 0.8, dt)) p.stage = 1; break; }
+      moving = false;
+      turnTo(p, p.faceH, 3, dt);
+      p.timer -= dt;
+      if (p.timer < 0) { p.mode = WALK; p.h = p.resumeH; p.goal = null; }
+      break;
+    case FOLLOW:
+      moving = follow(p, dt);
+      break;
   }
-  p.amp += ((moving ? 1 : 0) - p.amp) * Math.min(1, dt * 5);
-  if (moving) p.phase += dt * Math.PI * 2 * p.v / (1.5 * p.look[3]);
+  if (p.mode !== FOLLOW) p.sp = moving ? v : 0;
+  const sp = p.sp;
+  p.amp += ((moving ? p.stride : 0) - p.amp) * Math.min(1, dt * 5);
+  if (moving) p.phase += dt * Math.PI * 2 * sp / ((p.wading ? 1.0 : 1.5) * p.look[3]);
 }
 
 // ---------- each frame ----------
@@ -497,35 +701,50 @@ export function updatePeople(dt, walking) {
   const jump = !wasOn || !focus || Math.hypot(fx - focus.x, fz - focus.z) > 60 || (clock == null) !== (lastClock == null) || clock != null && Math.abs(clock - lastClock) > 600e3;
   wasOn = true; lastClock = clock;
   focus = { x: fx, z: fz, r: R };
-  if (!area || jump || Math.hypot(fx - area.x, fz - area.z) > 10 || Math.abs(R - area.r) > 10) area = { x: fx, z: fz, r: R, a: footArea(fx, fz, R) };
+  if (!area || jump || Math.hypot(fx - area.x, fz - area.z) > 10 || Math.abs(R - area.r) > 10) {
+    area = { x: fx, z: fz, r: R, a: footArea(fx, fz, R) };
+    doorsNear = doors.filter(d => (d.x - fx) ** 2 + (d.z - fz) ** 2 < R * R);
+  }
   camera.updateMatrixWorld();
   pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
-  share = targetShare();
+  const raining = (S.rain || 0) > 0;
+  share = targetShare() * (raining ? 0.7 : 1);
   const want = Math.min(MAXW, Math.round(area.a * FOOT * share));
   stats.want = want;
   if (jump) {
+    for (const p of people) { p.lead = null; p.fol = []; }
     pool.push(...people); people = [];
-    for (let k = 0; k < want; k++) { const p = pool.pop() || {}; if (spawn(p, true)) people.push(p); else pool.push(p); }
+    for (let k = 0; k < want * 2 && people.length < want; k++) {
+      const p = pool.pop() || {};
+      if (!spawn(p, true)) { pool.push(p); continue; }
+      people.push(p); addGroup(p, want - people.length);
+    }
   } else {
-    // Out of range, gone, or one too many: leave (and come back, if wanted, somewhere out of sight).
+    // Out of range, gone, or one too many: leave (and come back, if wanted, somewhere out of sight, or out of a
+    // door). Someone who went in at a door is gone at once, in sight or not.
     let extra = people.length - want, added = 0;
     for (let k = people.length - 1; k >= 0; k--) {
-      const p = people[k], far = (p.x - fx) ** 2 + (p.z - fz) ** 2 > (R + 15) ** 2;
+      const p = people[k]; if (!p) continue;
+      const far = (p.x - fx) ** 2 + (p.z - fz) ** 2 > (R + 15) ** 2;
       if (!far && !(p.gone || extra > 0)) continue;
-      if (!far && seen(p.x, p.z)) continue;
-      if (extra > 0) { people.splice(k, 1); pool.push(p); extra--; continue; }
+      if (!far && !p.inside && seen(p.x, p.z)) continue;
+      if (extra > 0) { ungroup(p); people.splice(k, 1); pool.push(p); extra--; continue; }
       if (!spawn(p, false)) { people.splice(k, 1); pool.push(p); }
       if (++added > 6) break;
     }
-    for (let k = 0; k < 4 && people.length < want; k++) { const p = pool.pop() || {}; if (spawn(p, false)) people.push(p); else { pool.push(p); break; } }
+    for (let k = 0; k < 4 && people.length < want; k++) {
+      const p = pool.pop() || {};
+      if (spawn(p, false)) { people.push(p); addGroup(p, want - people.length); } else { pool.push(p); break; }
+    }
   }
-  // Walkers over 120 m from the eye move every third frame, three frames at a time.
+  // Walkers over 120 m from the eye move every third frame, three frames at a time (followers with their leader).
   const t = performance.now() / 1000, ex = camera.position.x, ez = camera.position.z;
   frame++;
   for (let k = 0; k < people.length; k++) {
     const p = people[k];
     p.acc = (p.acc || 0) + dt;
-    if ((k + frame) % 3 && (p.x - ex) ** 2 + (p.z - ez) ** 2 > 120 * 120 && p.acc < 0.3) continue;
+    if (!p.lead && (k + frame) % 3 && (p.x - ex) ** 2 + (p.z - ez) ** 2 > 120 * 120 && p.acc < 0.3) continue;
+    if (p.lead && p.lead.acc > 0 && p.acc < 0.3) continue;
     advance(p, Math.min(p.acc, 0.3), t); p.acc = 0;
   }
   // The spots: present by the hour, dry, near the focus.
@@ -536,24 +755,26 @@ export function updatePeople(dt, walking) {
   let n = 0;
   const put = (p, sit) => {
     if (n >= cap || (p.x - cx) ** 2 + (p.z - cz) ** 2 > DRAW * DRAW) return;
-    sph.center.set(p.x, p.y + 0.9, p.z); sph.radius = 1.2;
+    sph.center.set(p.x, p.y + 0.9, p.z); sph.radius = 1.6;
     if (!frustum.intersectsSphere(sph)) return;
-    const s = p.look[3], c = Math.cos(p.h), sn = Math.sin(p.h), o = n * 16;
+    const s = p.look[3], c = Math.cos(p.h), sn = Math.sin(p.h), o = n * 16, e = n * STRIDE;
     M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
     M[o + 4] = 0; M[o + 5] = s; M[o + 6] = 0; M[o + 7] = 0;
     M[o + 8] = sn * s; M[o + 9] = 0; M[o + 10] = c * s; M[o + 11] = 0;
     M[o + 12] = p.x; M[o + 13] = p.y; M[o + 14] = p.z; M[o + 15] = 1;
-    D[o] = p.phase; D[o + 1] = p.amp; D[o + 2] = sit; D[o + 3] = p.h;
-    D.set(p.look, o + 4);
+    D[e] = p.phase; D[e + 1] = p.amp; D[e + 2] = sit; D[e + 3] = p.h;
+    for (let i = 0; i < 12; i++) D[e + 4 + i] = p.look[i];
+    D[e + 16] = p.look[12]; D[e + 17] = raining && !sit && p.look[13] && !p.look[14] ? 1 : 0; D[e + 18] = sit ? 0 : p.look[14]; D[e + 19] = p.look[15];
     n++;
   };
   for (const p of people) {
+    if (p.inside) continue;
     if ((p.x - p.yx) ** 2 + (p.z - p.yz) ** 2 > 0.16) { p.y = standAt(p.x, p.z); p.yx = p.x; p.yz = p.z; }
     put(p, 0);
   }
   for (const s of spots) {
     if ((s.x - fx) ** 2 + (s.z - fz) ** 2 > R * R || s.roll > share * s.w) continue;
-    if (checkWet) s.dry = wetAt(s.x, s.z) <= WET;
+    if (checkWet) s.dry = wetAt(s.x, s.z) <= DRY;
     if (s.dry) put(s, s.sit);
   }
   mesh.count = n;
@@ -563,24 +784,35 @@ export function updatePeople(dt, walking) {
 }
 
 // For checks from the console: walkers, how many wanted, drawn, and the update's cost (ms a frame, smoothed).
-export const peopleState = () => ({ ...stats, share, crossEnds: xb ? [...xb.values()].reduce((a, l) => a + l.length, 0) : 0, modes: people.reduce((a, p) => (a[p.mode]++, a), [0, 0, 0, 0, 0]) });
+export const peopleState = () => ({ ...stats, share, crossEnds: xb ? [...xb.values()].reduce((a, l) => a + l.length, 0) : 0, doors: doors.length,
+  modes: people.reduce((a, p) => (a[p.mode]++, a), new Array(MODES).fill(0)),
+  groups: people.filter(p => p.fol?.length).length, followers: people.filter(p => p.lead).length, wading: people.filter(p => p.wading).length, waders: people.filter(p => p.lim > DRY).length,
+  bags: people.filter(p => p.look[12]).length, prams: people.filter(p => p.look[14]).length });
 export const peopleList = () => people;
 export const crossingEnds = () => xb;
+export const doorList = () => doors;
 // For checks from the console: move everyone `seconds` on in steps of 1/30 s (the signals' clock runs on with
-// them), and report how many stood where they shouldn't: off the footpath while walking (G under 0), in water.
+// them), and report how many stood where they shouldn't: off the footpath while walking (G under 0), in water
+// deeper than they'd wade, and how many crossed, went in and came out of doors.
 export function simulatePeople(seconds, t0 = performance.now() / 1000) {
-  const out = { off: 0, wet: 0, samples: 0, crossed: 0, modes: [0, 0, 0, 0, 0] };
+  const out = { off: 0, wet: 0, samples: 0, crossed: 0, entered: 0, exited: 0, browsed: 0, apart: 0, modes: new Array(MODES).fill(0) };
   for (let k = 0; k < seconds * 30; k++) {
     const t = t0 + k / 30;
     for (const p of people) {
+      if (p.inside) continue;
       const m = p.mode; advance(p, 1 / 30, t);
       if (m === CROSS && p.mode === WALK) out.crossed++;
+      if (p.inside) out.entered++;
+      if (m === EXIT && p.mode === WALK) out.exited++;
+      if (m === WALK && p.mode === BROWSE) out.browsed++;
     }
     if (k % 15) continue;
     for (const p of people) {
+      if (p.inside) continue;
       out.samples++; out.modes[p.mode]++;
       if (p.mode === WALK && G(p.x, p.z) < 0) out.off++;
-      if (wetAt(p.x, p.z) > WET) out.wet++;
+      if (wetAt(p.x, p.z) > p.lim + 0.02) out.wet++;
+      if (p.lead && Math.hypot(p.x - p.lead.x, p.z - p.lead.z) > 3) out.apart++;
     }
   }
   return out;
