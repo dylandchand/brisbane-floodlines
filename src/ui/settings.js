@@ -13,7 +13,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, clock: settings.clock, weather: settings.weather, volume: +$("vol").value })); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, clock: settings.clock, weather: settings.weather, silt: settings.silt, volume: +$("vol").value })); } catch { /* private mode */ }
 }
 
 function showQuality() {
@@ -47,8 +47,10 @@ export function initSettings() {
   if (typeof saved.drape === "boolean") setPhoto(saved.drape);
   if (typeof saved.clock === "boolean") settings.clock = saved.clock;
   if (typeof saved.weather === "boolean") settings.weather = saved.weather;
+  if (typeof saved.silt === "boolean") settings.silt = saved.silt;
   $("clockChk").checked = settings.clock;
   $("weatherChk").checked = settings.weather;
+  $("siltChk").checked = settings.silt;
   $("photoChk").checked = settings.photo;
   if (typeof saved.volume === "number") { $("vol").value = saved.volume; setVolume(saved.volume); }
   $("tiltChk").checked = settings.tilt;
@@ -62,6 +64,7 @@ export function initSettings() {
   $("tiltChk").addEventListener("change", e => { settings.tilt = e.target.checked; save(); });
   $("clockChk").addEventListener("change", e => { settings.clock = e.target.checked; save(); });
   $("weatherChk").addEventListener("change", e => { settings.weather = e.target.checked; save(); });
+  $("siltChk").addEventListener("change", e => { settings.silt = e.target.checked; save(); });
   $("photoChk").addEventListener("change", e => { setPhoto(e.target.checked); save(); });
   $("soundChk").addEventListener("change", e => sound(e.target.checked));
   $("vol").addEventListener("input", e => { setVolume(+e.target.value); if (!soundOn() && +e.target.value > 0) sound(true); else auto = false; save(); });

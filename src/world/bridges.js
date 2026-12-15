@@ -90,7 +90,7 @@ function banks() {
 export function buildBridges(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (lights) { scene.remove(lights); lights.geometry.dispose(); lights = null; }
-  deckLights.length = 0;
+  deckLights.length = 0; riverPiers.length = 0;
   rampCells = null;
   over.clear();
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
@@ -728,12 +728,51 @@ export function buildBridges(scene) {
   bridgeAudit.measured = nMeasured; bridgeAudit.extended = extended;
   labelBridges(features.bridges, decks, ox, oz);
   if (!parts.length) return;
+  findRiverPiers(parts);
   const merged = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide }));
   mesh.material.emissiveNode = underLight();
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+}
+
+// Piers standing in the river, generic and hand-drawn alike, for the wakes the water draws behind them
+// (water/river.js): whatever the bridge geometry puts more than 2 m below sea level over a river cell, gathered
+// into clumps on a 2 m grid. [x, z, radius] in world metres.
+export const riverPiers = [];
+function findRiverPiers(parts) {
+  riverPiers.length = 0;
+  const G = 2, cells = new Map(), ox = (S.NX - 1) / 2 * S.DX, oz = (S.NY - 1) / 2 * S.DX;
+  for (const g of parts) {
+    const p = g.getAttribute("position"); if (!p) continue;
+    for (let k = 0; k < p.count; k++) {
+      const y = p.getY(k); if (y > -2 * W.vex) continue;
+      const x = p.getX(k), z = p.getZ(k);
+      const i = Math.floor((x + ox) / S.DX + 0.5), j = Math.floor((z + oz) / S.DX + 0.5);
+      if (i < 0 || j < 0 || i >= S.NX || j >= S.NY || S.kind[j * S.NX + i] !== KIND.CHANNEL) continue;
+      const key = `${Math.floor(x / G)},${Math.floor(z / G)}`;
+      const c = cells.get(key) || cells.set(key, { n: 0, sx: 0, sz: 0, x0: x, x1: x, z0: z, z1: z }).get(key);
+      c.n++; c.sx += x; c.sz += z; c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.z0 = Math.min(c.z0, z); c.z1 = Math.max(c.z1, z);
+    }
+  }
+  const seen = new Set();
+  for (const key of cells.keys()) {
+    if (seen.has(key)) continue;
+    const stack = [key], acc = { n: 0, sx: 0, sz: 0, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    seen.add(key);
+    while (stack.length) {
+      const k = stack.pop(), c = cells.get(k), [a, b] = k.split(",").map(Number);
+      acc.n += c.n; acc.sx += c.sx; acc.sz += c.sz;
+      acc.x0 = Math.min(acc.x0, c.x0); acc.x1 = Math.max(acc.x1, c.x1); acc.z0 = Math.min(acc.z0, c.z0); acc.z1 = Math.max(acc.z1, c.z1);
+      for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) {
+        const nk = `${a + da},${b + db}`;
+        if (cells.has(nk) && !seen.has(nk)) { seen.add(nk); stack.push(nk); }
+      }
+    }
+    const r = Math.max(acc.x1 - acc.x0, acc.z1 - acc.z0) / 2;
+    if (r < 30) riverPiers.push([(acc.x0 + acc.x1) / 2, (acc.z0 + acc.z1) / 2, Math.max(0.5, r)]);
+  }
 }
 
 // Light under the decks. By day the underside and the piers face away from the sky and only the hemisphere light's

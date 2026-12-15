@@ -18,7 +18,7 @@ export let renderer, controls, pipeline, quality;
 // tilt: false while walking (no miniature effect at eye level).
 export const view = { orbit: true, tilt: true };
 // The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low", tilt-shift.
-export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true };   // clock: daylight follows a recording's time; weather: its sky and rain from the record
+export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true, silt: false };   // clock: daylight follows a recording's time; weather: its sky and rain from the record; silt: brown floodwater on the map in flood
 // The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
 // brightness it starts at) and a grade after tone mapping (saturation, an S-curve's share, vignette).
 export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0) };

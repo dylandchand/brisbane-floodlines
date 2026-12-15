@@ -5,6 +5,7 @@ import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
+import { updateRiver } from "./water/river.js";
 import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
@@ -69,7 +70,7 @@ if (import.meta.env.DEV) {
   const engine = await import("./render/engine.js");
   const field = await import("./water/field.js"), { flow } = await import("./sim/client.js");
   const { city } = await import("./world/city.js");
-  window.__flood = { ...engine, S, app, world, field, flow, city };
+  window.__flood = { ...engine, S, app, world, field, flow, city, river: await import("./water/river.js") };
 }
 
 let simDone = 0;
@@ -116,8 +117,10 @@ function frame(now) {
   // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the
   // water, so the band is narrow and the view rarely rests in it.
   // Walking, and through the swoop down and the climb back out, the camera's height stands in for the distance.
+  // Settings "Silty river in flood": brown everywhere once the river passes minor flood level (1.7 m at the City gauge).
   { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
-    setSiltView(1 - t * t * (3 - 2 * t), fdt); }
+    setSiltView(settings.silt && S.scene === "cbd" && S.stage > 1.7 ? 1 : 1 - t * t * (3 - 2 * t), fdt); }
+  updateRiver(fdt);                      // the river's drawn current and what floats on it
   world.updateKerbView(walker.active && !walker.flying);
   world.updateVehicles();
   world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths
