@@ -445,55 +445,75 @@ export function loadRoofPhoto(dir) {
 // direction, rad), −1 on a parapet's coping; on plant boxes (style −2 measured, −3 made up) the box's centre (x, z,
 // world m), its angle and 1 where it is a cooling tower with fans, with its half length and width in facade2.y, z.
 const ROOF_CAP = -2, COPING = -1, PLANT = { measured: -2, made: -3 };
-function roofLook({ p, n, wall, fa, fb, fc, style }) {
-  const up = smoothstep(0.3, 0.55, n.y), side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
-  const plant = step(style, -1.5), madeUp = step(style, -2.5), cap = step(fc.x, -1.5).mul(plant.oneMinus());
-  const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
-  // Roofs turned magenta (paintCity: water at the door) stay magenta.
-  const wet = step(wall.g, 0.03).mul(step(0.3, wall.r));
-  const ph = roofPhoto.sample(vec2(p.x.add(uRoofTile.x).mul(uRoofTile.z), p.z.add(uRoofTile.y).mul(uRoofTile.w)));
-  // Pale membranes picked up the sky in the photo: take the blue cast out, as roofColour does for the survey colours.
-  const pl = dot(ph.rgb, vec3(0.3, 0.59, 0.11)), cool = clamp(ph.b.sub(ph.r.add(ph.g).mul(0.5)).mul(8), 0, 0.7);
-  const photo = mix(ph.rgb, vec3(pl), cool);
-  const share = smoothstep(0.3, 0.7, ph.a).mul(up).mul(max(cap, plant.mul(madeUp.oneMinus()))).mul(wet.oneMinus()).mul(uRoofOn);
-  // A roof the photo can't serve: sheets of membrane with lapped seams every 1.8 m, or ribbed metal decking (one roof
-  // in three), along the building's main wall, and a broad patchy tone (weathering, repairs). Each fades to its
-  // average before it is a few pixels across.
-  const dist = cameraPosition.sub(p).length();
-  const ang = fc.y, ca = cos(ang), sa = sin(ang);
-  const ra = p.x.mul(ca).add(p.z.mul(sa)), rb = p.z.mul(ca).sub(p.x.mul(sa));
-  const bid = floor(fa.x.mul(10).add(0.5)).mul(13).add(floor(fa.y.mul(10).add(0.5)).mul(7));
-  const metal = step(0.67, hash(bid.add(41.3)));
-  const sq = rb.div(1.8), seam = smoothstep(0.03, 0.07, fract(sq)).oneMinus().mul(smoothstep(0.08, 0.2, fwidth(sq)).oneMinus());
-  const rq = ra.div(0.32), rib = smoothstep(0.35, 0.5, abs(fract(rq).sub(0.5))).mul(smoothstep(0.12, 0.3, fwidth(rq)).oneMinus());
-  const cellV = (s, o) => { const q = p.xz.div(s).add(o), i = floor(q), f = fract(q), u = f.mul(f).mul(f.mul(-2).add(3));
-    const h = (dx, dy) => hash(i.x.add(dx).mul(127.1).add(i.y.add(dy).mul(311.7)).add(bid));
-    return mix(mix(h(0, 0), h(1, 0), u.x), mix(h(0, 1), h(1, 1), u.x), u.y); };
-  const patch = cellV(7, 0.37).mul(0.7).add(cellV(2.3, 5.1).mul(0.3)).sub(0.5).mul(0.16).add(1);
-  const rule = mix(float(1).sub(seam.mul(0.06)).add(seam.mul(0.05).mul(step(0.5, fract(sq.mul(0.5))))), float(1).sub(rib.mul(0.14)), metal).mul(patch);
-  const ruleOn = cap.mul(up).mul(share.oneMinus()).mul(wet.oneMinus()).mul(smoothstep(500, 900, dist).oneMinus());
-  let c = mix(wall, photo, share).mul(mix(float(1), rule, ruleOn));
-  // Plant: louvred sides (slats every 0.14 m, a frame post every 1.8 m, a pale capping), and on cooling towers' tops a
-  // grid of fans about 3 m apart: a dark opening behind a guard with blades and a hub, in a pale rim.
-  const sl = p.y.div(0.14), dSl = fwidth(sl), slat = smoothstep(0.55, 0.7, fract(sl)).mul(smoothstep(0.2, 0.45, dSl).oneMinus());
-  const uu = dot(p.xz, vec2(n.z.negate(), n.x)).div(1.8), post = smoothstep(0.03, 0.06, abs(fract(uu).sub(0.5)).mul(-1).add(0.5)).oneMinus().mul(smoothstep(0.1, 0.3, fwidth(uu)).oneMinus());
-  const capBand = smoothstep(0.12, 0.16, fa.y.sub(p.y)).oneMinus();
-  const louvre = float(1).sub(slat.mul(0.32)).sub(smoothstep(0.2, 0.45, dSl).mul(0.1)).sub(post.mul(0.25)).add(capBand.mul(0.18));
-  c = c.mul(mix(float(1), louvre, plant.mul(side)));
-  const hu = fb.y, hv = fb.z, dx = p.x.sub(fc.x), dz = p.z.sub(fc.y), fa_ = fc.z, cf = cos(fa_), sf = sin(fa_);
-  const lx = dx.mul(cf).add(dz.mul(sf)), lz = dz.mul(cf).sub(dx.mul(sf));
-  const nxF = max(floor(hu.mul(2).div(3)), 1), nzF = max(floor(hv.mul(2).div(3)), 1), cw = hu.mul(2).div(nxF), cd = hv.mul(2).div(nzF);
-  const ix = clamp(floor(lx.add(hu).div(cw)), 0, nxF.sub(1)), iz = clamp(floor(lz.add(hv).div(cd)), 0, nzF.sub(1));
-  const fx = lx.add(hu).sub(ix.add(0.5).mul(cw)), fz = lz.add(hv).sub(iz.add(0.5).mul(cd)), r = vec2(fx, fz).length();
-  const R = min(cw, cd).mul(0.4), dR = max(fwidth(r), 0.005);
-  const hole = smoothstep(R.sub(dR), R, r).oneMinus(), rim = smoothstep(R.add(0.12), R.add(0.12).add(dR), r).oneMinus().sub(hole);
-  const hub = smoothstep(R.mul(0.22).sub(dR), R.mul(0.22), r).oneMinus();
-  const blades = sin(atan(fz, fx).mul(5).add(hash(ix.add(iz.mul(7)).add(bid)).mul(6.28))).mul(0.5).add(0.5).mul(smoothstep(0.02, 0.06, dR).oneMinus());
-  const fan = vec3(0.1, 0.105, 0.11).add(vec3(0.12).mul(blades)).mul(max(hole.sub(hub), 0)).add(vec3(0.42).mul(hub));
-  const fanOn = plant.mul(step(0.5, fc.w)).mul(up).mul(share.oneMinus()).mul(smoothstep(0.03, 0.12, dR).oneMinus());
-  c = mix(c, fan, hole.mul(fanOn));
-  c = c.mul(rim.mul(0.18).mul(fanOn).add(1));
-  return c;
+// Only roof caps and plant run it (If): the walls, most of the facade's pixels, skip the photo and the rules. So the
+// derivatives are taken first (WGSL allows them only in uniform control flow), and the inputs made variables, so
+// nothing first built inside the branch is used outside it.
+function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0 }) {
+  return Fn(() => {
+    const p = p0.toVar(), n = n0.toVar(), wall = w0.toVar(), fa = fa0.toVar(), fb = fb0.toVar(), fc = fc0.toVar(), style = s0.toVar();
+    const plant = step(style, -1.5).toVar(), cap = step(fc.x, -1.5).mul(plant.oneMinus()).toVar();
+    const uv = vec2(p.x.add(uRoofTile.x).mul(uRoofTile.z), p.z.add(uRoofTile.y).mul(uRoofTile.w)).toVar();
+    const dUx = dFdx(uv).toVar(), dUy = dFdy(uv).toVar(), fw = fwidth(p).toVar();
+    const out = wall.toVar();
+    If(max(cap, plant).greaterThan(0.5), () => {
+      const up = smoothstep(0.3, 0.55, n.y), side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
+      const madeUp = step(style, -2.5);
+      const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
+      // Roofs turned magenta (paintCity: water at the door) stay magenta.
+      const wet = step(wall.g, 0.03).mul(step(0.3, wall.r));
+      const ph = roofPhoto.sample(uv).grad(dUx, dUy);
+      // Pale membranes picked up the sky in the photo: take the blue cast out, as roofColour does for the survey colours.
+      const pl = dot(ph.rgb, vec3(0.3, 0.59, 0.11)), cool = clamp(ph.b.sub(ph.r.add(ph.g).mul(0.5)).mul(8), 0, 0.7);
+      const photo = mix(ph.rgb, vec3(pl), cool);
+      const share = smoothstep(0.3, 0.7, ph.a).mul(up).mul(max(cap, plant.mul(madeUp.oneMinus()))).mul(wet.oneMinus()).mul(uRoofOn);
+      // A roof the photo can't serve: sheets of membrane with lapped seams every 1.8 m, or ribbed metal decking (one roof
+      // in three), along the building's main wall, and a broad patchy tone (weathering, repairs). Each fades to its
+      // average before it is a few pixels across (pixel sizes from fw, the world position's).
+      const dist = cameraPosition.sub(p).length();
+      const ang = fc.y, ca = cos(ang), sa = sin(ang), aca = abs(ca), asa = abs(sa);
+      const ra = p.x.mul(ca).add(p.z.mul(sa)), rb = p.z.mul(ca).sub(p.x.mul(sa));
+      const bid = floor(fa.x.mul(10).add(0.5)).mul(13).add(floor(fa.y.mul(10).add(0.5)).mul(7));
+      const metal = step(0.67, hash(bid.add(41.3)));
+      const sq = rb.div(1.8), fwSq = aca.mul(fw.z).add(asa.mul(fw.x)).div(1.8);
+      const seam = smoothstep(0.03, 0.07, fract(sq)).oneMinus().mul(smoothstep(0.08, 0.2, fwSq).oneMinus());
+      const rq = ra.div(0.32), fwRq = aca.mul(fw.x).add(asa.mul(fw.z)).div(0.32);
+      const rib = smoothstep(0.35, 0.5, abs(fract(rq).sub(0.5))).mul(smoothstep(0.12, 0.3, fwRq).oneMinus());
+      const cellV = (sc, o) => { const q = p.xz.div(sc).add(o), i = floor(q), f = fract(q), u = f.mul(f).mul(f.mul(-2).add(3));
+        const h = (dx, dy) => hash(i.x.add(dx).mul(127.1).add(i.y.add(dy).mul(311.7)).add(bid));
+        return mix(mix(h(0, 0), h(1, 0), u.x), mix(h(0, 1), h(1, 1), u.x), u.y); };
+      const ruleOn = cap.mul(up).mul(share.oneMinus()).mul(wet.oneMinus()).mul(smoothstep(500, 900, dist).oneMinus());
+      const patch = cellV(7, 0.37).mul(0.7).add(cellV(2.3, 5.1).mul(0.3)).sub(0.5).mul(0.16).add(1);
+      const rule = mix(float(1).sub(seam.mul(0.06)).add(seam.mul(0.05).mul(step(0.5, fract(sq.mul(0.5))))), float(1).sub(rib.mul(0.14)), metal).mul(patch);
+      const c = mix(wall, photo, share).mul(mix(float(1), rule, ruleOn)).toVar();
+      // Plant: louvred sides (slats every 0.14 m, a frame post every 1.8 m, a pale capping), and on cooling towers' tops a
+      // grid of fans about 3 m apart: a dark opening behind a guard with blades and a hub, in a pale rim.
+      If(plant.greaterThan(0.5), () => {
+        const sl = p.y.div(0.14), dSl = fw.y.div(0.14), slat = smoothstep(0.55, 0.7, fract(sl)).mul(smoothstep(0.2, 0.45, dSl).oneMinus());
+        const uu = dot(p.xz, vec2(n.z.negate(), n.x)).div(1.8), fwU = abs(n.z).mul(fw.x).add(abs(n.x).mul(fw.z)).div(1.8);
+        const post = smoothstep(0.03, 0.06, abs(fract(uu).sub(0.5)).mul(-1).add(0.5)).oneMinus().mul(smoothstep(0.1, 0.3, fwU).oneMinus());
+        const capBand = smoothstep(0.12, 0.16, fa.y.sub(p.y)).oneMinus();
+        const louvre = float(1).sub(slat.mul(0.32)).sub(smoothstep(0.2, 0.45, dSl).mul(0.1)).sub(post.mul(0.25)).add(capBand.mul(0.18));
+        c.mulAssign(mix(float(1), louvre, side));
+        const fanOn = step(0.5, fc.w).mul(up).mul(share.oneMinus());
+        If(fanOn.greaterThan(0.01), () => {
+          const hu = fb.y, hv = fb.z, dx = p.x.sub(fc.x), dz = p.z.sub(fc.y), fa_ = fc.z, cf = cos(fa_), sf = sin(fa_);
+          const lx = dx.mul(cf).add(dz.mul(sf)), lz = dz.mul(cf).sub(dx.mul(sf));
+          const nxF = max(floor(hu.mul(2).div(3)), 1), nzF = max(floor(hv.mul(2).div(3)), 1), cw = hu.mul(2).div(nxF), cd = hv.mul(2).div(nzF);
+          const ix = clamp(floor(lx.add(hu).div(cw)), 0, nxF.sub(1)), iz = clamp(floor(lz.add(hv).div(cd)), 0, nzF.sub(1));
+          const fx = lx.add(hu).sub(ix.add(0.5).mul(cw)), fz = lz.add(hv).sub(iz.add(0.5).mul(cd)), r = vec2(fx, fz).length();
+          const R = min(cw, cd).mul(0.4), dR = max(fw.x.add(fw.z).mul(0.7), 0.005);
+          const hole = smoothstep(R.sub(dR), R, r).oneMinus(), rim = smoothstep(R.add(0.12), R.add(0.12).add(dR), r).oneMinus().sub(hole);
+          const hub = smoothstep(R.mul(0.22).sub(dR), R.mul(0.22), r).oneMinus();
+          const blades = sin(atan(fz, fx).mul(5).add(hash(ix.add(iz.mul(7)).add(bid)).mul(6.28))).mul(0.5).add(0.5).mul(smoothstep(0.02, 0.06, dR).oneMinus());
+          const fan = vec3(0.1, 0.105, 0.11).add(vec3(0.12).mul(blades)).mul(max(hole.sub(hub), 0)).add(vec3(0.42).mul(hub));
+          const fo = fanOn.mul(smoothstep(0.03, 0.12, dR).oneMinus());
+          c.assign(mix(c, fan, hole.mul(fo)).mul(rim.mul(0.18).mul(fo).add(1)));
+        });
+      });
+      out.assign(c);
+    });
+    return out;
+  })();
 }
 
 // The light's direction (toward the sun, or the moon after dark), from the scene's shadow-casting directional
@@ -1220,14 +1240,19 @@ function mainAngle(b) {
   }
   return ang;
 }
-// A parapet round a flat roof: each outer ring and the same ring moved in by the coping's width w (insetRing). Null
-// when any ring can't be moved in cleanly (a thin wing, a sharp notch, over 80 corners): that roof stays flush.
+// A parapet round a flat roof: each outer ring and the same ring moved in by the coping's width w (insetRing), and
+// round each courtyard its ring moved out into the roof. Null when an outer ring can't be moved in cleanly (a thin
+// wing, a sharp notch, over 80 corners): that roof stays flush; a courtyard that can't is left without a rim.
 function parapetRing(b, w) {
-  const out = [];
-  for (const ring of b.rings.slice(0, b.n || 1)) {
+  const out = [], n = b.n || 1;
+  for (const ring of b.rings.slice(0, n)) {
     const inner = insetRing(ring, w, inFlat);
     if (!inner) return null;
-    out.push([ring, inner]);
+    out.push([ring, inner, false]);
+  }
+  for (const ring of b.rings.slice(n)) {
+    const inner = insetRing(ring, -w, (x, y, r) => !inFlat(x, y, r));
+    if (inner) out.push([ring, inner, true]);
   }
   return out;
 }
@@ -1243,13 +1268,13 @@ function parapetGeometry(rings, ox, oz, y0, y1, wall) {
   };
   const quad = (A, B, C, D, N, c) => { tri(A, B, C, N, c); tri(A, C, D, N, c); };
   const faces = [], coping = [];
-  for (const [o, i] of rings) {
+  for (const [o, i, hole] of rings) {
     const n = o.length / 2;
     for (let a = 0; a < n; a++) {
       const b = (a + 1) % n, ax = o[2 * a], ay = o[2 * a + 1], bx = o[2 * b], by = o[2 * b + 1], L = Math.hypot(bx - ax, by - ay);
       if (L < 1e-3) continue;
       let nx = (by - ay) / L, ny = -(bx - ax) / L;                  // outward, local metres
-      if (inFlat((ax + bx) / 2 + nx * 0.05, (ay + by) / 2 + ny * 0.05, o)) { nx = -nx; ny = -ny; }
+      if (inFlat((ax + bx) / 2 + nx * 0.05, (ay + by) / 2 + ny * 0.05, o) !== !!hole) { nx = -nx; ny = -ny; }   // round a courtyard, into it
       const P = (x, y, h) => [x - ox, h, y - oz];
       const ix = i[2 * a], iy = i[2 * a + 1], jx = i[2 * b], jy = i[2 * b + 1];
       faces.push(() => quad(P(ax, ay, y0), P(bx, by, y0), P(bx, by, y1), P(ax, ay, y1), [nx, 0, ny], wall));
