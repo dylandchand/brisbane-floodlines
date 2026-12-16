@@ -6,6 +6,7 @@ import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
 import { updateRiver } from "./water/river.js";
+import { updateBackdrop } from "./world/backdrop.js";
 import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
@@ -133,6 +134,7 @@ function tick(now) {
   { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
     setSiltView(settings.silt && S.scene === "cbd" && S.stage > 1.7 ? 1 : 1 - t * t * (3 - 2 * t), fdt); }
   updateRiver(fdt);                      // the river's drawn current and what floats on it
+  updateBackdrop(camera);                // the land beyond the tile, as the camera comes down to the ground
   lap("water");
   world.updateKerbView(walker.active && !walker.flying);
   lap("traffic view");

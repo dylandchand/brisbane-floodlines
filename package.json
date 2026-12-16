@@ -30,6 +30,7 @@
     "cbd:footpath": "node tools/cbd/footpath.mjs",
     "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs",
     "cbd:landcover": "node --max-old-space-size=8192 tools/cbd/landcover.mjs",
+    "cbd:backdrop": "node --max-old-space-size=8192 tools/cbd/backdrop.mjs",
     "cbd:places": "node tools/cbd/places.mjs",
     "cbd:shopnames": "node tools/cbd/shopnames.mjs",
     "cbd:milestones": "node tools/cbd/milestones.mjs",

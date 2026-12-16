@@ -23,6 +23,7 @@ import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
 import { parseRoofShapes, loadRoofPhoto } from "../world/city.js";
+import { loadBackdrop } from "../world/backdrop.js";
 import { drawBeside } from "./beside.js";
 import { DEPTH } from "../sim/replay.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
@@ -588,6 +589,7 @@ function loadExtras(meta) {
     ]);
     setAddresses(addr);
     loadRoofPhoto(DATA);   // the aerial photo on the roofs (city.js), drawing only
+    loadBackdrop(DATA);    // the land beyond the tile, seen at eye level (world/backdrop.js)
     await setSpots(spots, meta.NX, meta.NY).catch(e => console.warn("spots not loaded:", e));
     await setRanges(ranges, meta.NX, meta.NY).catch(e => console.warn("ranges not loaded:", e));
     setDoubt(allRanges(), code => DEPTH[code]);
