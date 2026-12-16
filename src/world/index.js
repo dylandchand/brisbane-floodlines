@@ -171,6 +171,7 @@ export function updateKerbView(walking) {
   setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }
 
+export function showPin(on) { pin.visible = on; }   // film mode leaves the magenta pin out
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;
   pin.position.set(cellX(probe.i), (groundCell(c) + S.h[c]) * W.vex, cellZ(probe.j));

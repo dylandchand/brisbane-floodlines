@@ -613,3 +613,8 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
 .beside-note .sw{margin-top:7px}
 .sw.bside{height:3px;width:14px;border-radius:2px;background:#6b3fa0}
 .dotk.bside{width:14px;height:3px;border-radius:2px;background:#6b3fa0;vertical-align:3px}
+
+/* Film mode (dev server, ?film): only the 3D view, at the film's size (film/film.js sets it). */
+body.film{background:#000}
+body.film>:not(#view){display:none!important}
+body.film #view>:not(canvas){display:none!important}
