@@ -130,9 +130,13 @@ async function run() {
     for (const p of outputPipelines()) { newFrame(); for (const f of beforeRender) f(); p.render(); }
     // And one with the walk water on the chunks the scene draws: compiling it on a stand-in mesh left a build
     // for walking in (the chunks' render objects keyed differently).
-    if (mesh && mats.walk && mesh.material !== mats.walk) {
-      const m0 = mesh.material; mesh.material = mats.walk;
-      try { newFrame(); for (const f of beforeRender) f(); outputPipelines()[0].render(); } finally { mesh.material = m0; }
+    // The lite level's walk water likewise, through the lite output (the last), so switching to Lite mid-walk
+    // builds nothing.
+    const outs = outputPipelines();
+    for (const [m, out] of [[mats.walk, outs[0]], [mats.walkLite, outs[outs.length - 1]]]) {
+      if (!mesh || !m || mesh.material === m) continue;
+      const m0 = mesh.material; mesh.material = m;
+      try { newFrame(); for (const f of beforeRender) f(); out.render(); } finally { mesh.material = m0; }
     }
   } finally { holdFar(false); restore(); setShadowFocus(null); }
   step("drawn");

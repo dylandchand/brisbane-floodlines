@@ -144,6 +144,8 @@ function riverLook(p, lite) {
 
 // refl: walk mode's mirror of the street (a reflector node), or null for the map view and phones.
 // wake: draw the rings and churn round a wading walker (wake.js); walk mode's material only.
+// plain: leave out the finer detail as phones do (the chop, scum lines along the flow, floating specks, the river's
+// boils), for the walk water at the lite level.
 // The walk water's depth read: a copy of the main scene pass's depth, made each frame it is drawn. three r187 keeps a
 // copy per render target, and for a depth texture with no target of its own it decides whether the copy is
 // multisampled from the render target current when it asks. The shader and its bind group layout ask at different
@@ -159,14 +161,14 @@ function walkDepth() {
   return viewportDepthTexture(screenUV, null, d);
 }
 
-function realistic(tex, refl = null, wake = false) {
+function realistic(tex, refl = null, wake = false, plain = false) {
   const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: 1.333 });
   const nBase = lift(m, F);
   const p = positionWorld.xz, f = F.bilinear(toGrid(p));
   const h = f.y.max(0), velM = vec2(f.z, f.w), speed = length(velM);   // (the field's depth is signed: below 0 on dry cells, field.js)
   // Phones (low tier) skip the finer detail below: more noise and hash layers on every water pixel, for detail only
   // seen close up.
-  const lite = quality === "low";
+  const lite = quality === "low" || plain;
   // On the river the drawn current (river.js) carries the ripples, specks and scum lines as the model's own flow
   // does on land; foam and how rough the water is still follow the model's flow (the river's are in riverLook).
   const rv = riverLook(p, lite), vel = velM.add(rv.vel), speedD = length(vel);
@@ -357,6 +359,10 @@ export function buildWater(scene) {
     scene.add(mirror.target);
   }
   mats = { real: realistic(tex), depth: depthMap(tex), walk: realistic(tex, mirror, true) };
+  // The lite level has no mirror pass, but walking it keeps the walk water's close-up colour, murk, Fresnel and
+  // wake (with the map material the water at your feet was a flat opaque tan sheet that read as mud): the phones'
+  // version, the sky's reflection instead of the street's, murk from the depth and the angle of view.
+  if (mirror) mats.walkLite = realistic(tex, null, true, true);
   mesh = new THREE.Mesh(g, pickMat());
   mesh.frustumCulled = false;           // heights come from the shader, so the CPU bounds are meaningless
   mesh.receiveShadow = true;
@@ -389,10 +395,13 @@ export const waterLod = (p, fine) => chooseChunks(drawn, p, fine);
 // The water mesh, its three materials and the walk mirror, for the shader warm-up (world/warmup.js).
 export const waterParts = () => ({ mesh, mats, mirror, chunk: drawn?.children[0] });   // chunk: what the scene draws (its geometry for the warm-up)
 
-// Walking, the walk material (the mirror where there is one, and the wake); phones have no mirror and use it always.
-const pickMat = () => mats[walking && (mirrorOn || !mirror) && mode === "real" ? "walk" : mode];
+// Walking, the walk material (the mirror where there is one, and the wake); phones have no mirror and use it always,
+// and so does the lite level (its own version, without the mirror's depth read and the finer detail).
+let liteWalk = false;
+const pickMat = () => !walking || mode !== "real" ? mats[mode]
+  : liteWalk && mats.walkLite ? mats.walkLite : mats[mirrorOn || !mirror ? "walk" : mode];
 export function setWaterMode(m) { mode = m; if (mesh) mesh.material = pickMat(); showDebris(m === "real"); }
-export function setWaterWalk(on) { walking = on; if (mesh) mesh.material = pickMat(); }
+export function setWaterWalk(on) { walking = on; liteWalk = isLite(); if (mesh) mesh.material = pickMat(); }
 // The glass's reflection probe draws the water without the mirror (its pass is set up for the main camera).
 onProbeDraw(on => { if (mesh && walking) mesh.material = on ? mats.real : pickMat(); });
 
@@ -404,7 +413,9 @@ let lastPlane = 0;
 export function placeMirror(x, z, yaw) {
   if (!mirror || !walking) return;
   const t = performance.now(); if (t - lastPlane < 200) return; lastPlane = t;
-  if (isLite()) { if (mirrorOn) { mirrorOn = false; if (mesh) mesh.material = pickMat(); } return; }   // the lite level: no mirror pass
+  const lite = isLite();
+  if (lite !== liteWalk) { liteWalk = lite; if (lite) mirrorOn = false; if (mesh) mesh.material = pickMat(); }
+  if (lite) return;                      // the lite level: no mirror pass
   const d = fieldTex.image.data, cx = x - Math.sin(yaw) * 20, cz = z - Math.cos(yaw) * 20;
   const i0 = Math.round(cx / S.DX + (S.NX - 1) / 2), j0 = Math.round(cz / S.DX + (S.NY - 1) / 2), r = Math.ceil(50 / S.DX);
   // The level that matters most is the water nearest the walker (an error there shifts the reflection most on
