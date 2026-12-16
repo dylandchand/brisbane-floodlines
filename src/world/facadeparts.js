@@ -103,7 +103,8 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
   return group;
 }
 
-// An outline ring (local metres, flat [x, y, …]) moved inward by d: each edge moved in along its normal, corners
+// An outline ring (local metres, flat [x, y, …]) moved inward by d (outward when d is negative, with `inside` then
+// telling the side it moves to): each edge moved in along its normal, corners
 // where the moved edges meet. Null when that turns the ring inside out or leaves it (a thin wing, a sharp notch).
 export function insetRing(ring, d, inside) {
   const n = ring.length / 2;
@@ -124,7 +125,7 @@ export function insetRing(ring, d, inside) {
   for (let i = 0; i < n; i++) {
     const mx = (out[2 * i] + out[2 * ((i + 1) % n)]) / 2, my = (out[2 * i + 1] + out[2 * ((i + 1) % n) + 1]) / 2;
     if (!inside(out[2 * i], out[2 * i + 1], ring) || !inside(mx, my, ring)) return null;
-    if (Math.hypot(out[2 * i] - ring[2 * i], out[2 * i + 1] - ring[2 * i + 1]) > d * 4) return null;   // a spike at a sharp corner
+    if (Math.hypot(out[2 * i] - ring[2 * i], out[2 * i + 1] - ring[2 * i + 1]) > Math.abs(d) * 4) return null;   // a spike at a sharp corner
   }
   // Edges must keep their direction (an edge shorter than the inset flips) and not cross each other.
   for (let i = 0; i < n; i++) {

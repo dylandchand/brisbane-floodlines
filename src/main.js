@@ -137,7 +137,7 @@ function tick(now) {
   updateRiver(fdt);                      // the river's drawn current and what floats on it
   lap("water");
   world.updateKerbView(walker.active && !walker.flying);
-  lap("kerb, trees, street life");
+  lap("traffic view");
   world.updateVehicles();
   lap("traffic");
   world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths

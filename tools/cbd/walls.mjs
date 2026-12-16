@@ -29,11 +29,11 @@
 // and data-raw/cbd/facade-measured.csv: every building measured, with the figures behind each value.
 import fs from "fs";
 import crypto from "crypto";
-import sharp from "sharp";
 import { createLazPerf } from "laz-perf";
 import { AREA } from "./area.mjs";
 import { strokeLine, fillRings, pointInRings } from "./raster.mjs";
 import { gda94to2020Shift, W1, H1, RAW, OUT } from "./lidar.mjs";
+import { wallsOf, photoRGB, photoTools } from "./photoshift.mjs";
 
 const BPATH = new URL("buildings.json", OUT), bbuf = fs.readFileSync(BPATH), B = JSON.parse(bbuf);
 const IDS = JSON.parse(fs.readFileSync(new URL("building-ids.json", RAW)));
@@ -41,21 +41,7 @@ const q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(a.length * p)
 const drawn = (b, k) => !b.hidden && !b.open;
 const owner = k => B[k].of != null ? B[k].of : k;          // tiers count toward their outline
 
-// ---- Walls: each outer edge of each drawn piece, with its outward normal ----
-function wallsOf(b) {
-  const out = [];
-  for (const r of b.rings.slice(0, b.n || 1)) {
-    const n = r.length / 2; let a = 0;
-    for (let e = 0; e < n; e++) a += r[2 * e] * r[2 * ((e + 1) % n) + 1] - r[2 * ((e + 1) % n)] * r[2 * e + 1];
-    const sg = a > 0 ? 1 : -1;
-    for (let e = 0; e < n; e++) {
-      const ax = r[2 * e], ay = r[2 * e + 1], bx = r[2 * ((e + 1) % n)], by = r[2 * ((e + 1) % n) + 1], L = Math.hypot(bx - ax, by - ay);
-      if (L < 0.3) continue;
-      out.push({ ax, ay, bx, by, L, nx: sg * (by - ay) / L, ny: -sg * (bx - ax) / L });
-    }
-  }
-  return out;
-}
+// Walls: each outer edge of each drawn piece, with its outward normal (wallsOf, photoshift.mjs).
 function nearestWall(W, x, y) {
   let best = null, bd = Infinity;
   for (const w of W) {
@@ -180,27 +166,7 @@ function storey(zs) {
 }
 
 // ---- Wall colour from the photo ----
-const PX = 4, WP = AREA.W * PX, HP = AREA.H * PX, PCACHE2 = new URL("photo-025.raw", RAW);
-let rgb;
-if (fs.existsSync(PCACHE2) && fs.statSync(PCACHE2).size === WP * HP * 3) rgb = fs.readFileSync(PCACHE2);
-else {
-  const tiles = [], rows = Math.ceil(AREA.H / 500), cols = Math.ceil(AREA.W / 500);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    const f = new URL(`photo/r${r}c${c}.jpg`, RAW);
-    if (!fs.existsSync(f)) { console.log(`missing ${f.pathname}: run npm run cbd:fetch photo`); process.exit(2); }
-    tiles.push({ input: fs.readFileSync(f), left: c * 2000, top: r * 2000 });
-  }
-  const big = await sharp({ create: { width: cols * 2000, height: rows * 2000, channels: 3, background: "#000" }, limitInputPixels: false }).composite(tiles).raw().toBuffer({ resolveWithObject: true });
-  rgb = await sharp(big.data, { raw: big.info, limitInputPixels: false }).extract({ left: 0, top: 0, width: WP, height: HP }).removeAlpha().raw().toBuffer();
-  fs.writeFileSync(PCACHE2, rgb);
-}
-const W2 = AREA.W * 2, H2 = AREA.H * 2, L2 = new Float32Array(W2 * H2);   // luminance at 0.5 m
-for (let y = 0; y < H2; y++) for (let x = 0; x < W2; x++) {
-  let s = 0; for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const p = ((2 * y + j) * WP + 2 * x + i) * 3; s += 0.3 * rgb[p] + 0.59 * rgb[p + 1] + 0.11 * rgb[p + 2]; }
-  L2[y * W2 + x] = s / 4;
-}
-const lum = (x, y) => { const i = Math.round(x * 2), j = Math.round(y * 2); return i < 1 || j < 1 || i >= W2 - 1 || j >= H2 - 1 ? NaN : L2[j * W2 + i]; };
-const pix = (x, y) => { const i = Math.floor(x * PX), j = Math.floor(y * PX); if (i < 0 || j < 0 || i >= WP || j >= HP) return null; const p = (j * WP + i) * 3; return [rgb[p], rgb[p + 1], rgb[p + 2]]; };
+const { lum, pix, displacement } = photoTools(await photoRGB());   // photoshift.mjs, shared with roofphoto.mjs
 
 // The sun's bearing, from where tall buildings' shadows fall (dark pixels 0.5–0.9 of their height away).
 const sun = (() => {
@@ -217,30 +183,6 @@ const sun = (() => {
   return { x: Math.sin(t), y: -Math.cos(t) };                 // local axes: x east, y south
 })();
 
-function samples(b) {
-  const out = [];
-  for (const w of wallsOf(b)) for (let s = 0.25; s < w.L; s += 0.5) out.push([w.ax + (w.bx - w.ax) * s / w.L, w.ay + (w.by - w.ay) * s / w.L, w.nx, w.ny]);
-  return out;
-}
-function edgeScore(S, dx, dy) {
-  let s = 0, m = 0;
-  for (const [x, y, nx, ny] of S) { const a = lum(x + dx + nx * 0.75, y + dy + ny * 0.75), c = lum(x + dx - nx * 0.75, y + dy - ny * 0.75); if (a === a && c === c) { s += Math.abs(a - c); m++; } }
-  return m > S.length * 0.6 ? s / m : 0;
-}
-function displacement(b) {
-  const S = samples(b), R = Math.min(90, 0.45 * b.h);
-  let best = [0, 0, 0]; const all = [];
-  for (const step of [2, 0.5, 0.25]) {
-    const [cx, cy] = step === 2 ? [0, 0] : [best[0], best[1]], span = step === 2 ? R : step * 6;
-    for (let dy = cy - span; dy <= cy + span; dy += step) for (let dx = cx - span; dx <= cx + span; dx += step) {
-      if (Math.hypot(dx, dy) > R || Math.hypot(dx, dy) < 2) continue;
-      const s = edgeScore(S, dx, dy); if (step === 2) all.push(s);
-      if (s > best[2]) best = [dx, dy, s];
-    }
-  }
-  all.sort((a, c) => a - c);
-  return { dx: best[0], dy: best[1], conf: best[2] / (q(all, 0.5) || 1) };
-}
 const photo = new Map();                       // outline index → { px: [[r, g, b], ...], walls, conf }
 B.forEach((b, k) => {
   if (!drawn(b) || b.h - (b.mh || 0) < 20) return;

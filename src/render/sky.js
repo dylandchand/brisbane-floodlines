@@ -41,6 +41,9 @@ function nightSky() {
   return cloudDeck(sky.add(vec3(star)), d);
 }
 let nightBg = null;
+// The night background (colour and sky node), for the shader warm-up: renderer.compileAsync leaves the background
+// out, and its pipeline was otherwise compiled on the GPU at the first night moment (a 190 ms frame).
+export const nightBackground = () => ({ color: NIGHT_BG, node: (nightBg ||= nightSky()) });
 
 // The cloud deck: a low grey layer under the physical sky's own fair-weather cumulus, for broken to overcast skies
 // (uDeck 0 … 1, from the cover: none under about 3 oktas). Seen from below as a plane about 600 m up, a few octaves of

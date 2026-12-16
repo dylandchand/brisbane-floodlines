@@ -9,15 +9,16 @@
 //      map, walk with its mirror) beside the water mesh;
 //   2. makes everything visible and switches off frustum culling for a moment, and asks the renderer to compile
 //      the scene for each place it is drawn into: the main scene pass (with its MRT), the walk water's mirror and
-//      the glass's reflection probe (renderer.compileAsync, which builds the graphs and pipelines off the frame
+//      the glass's reflection probe, each of its six faces (renderer.compileAsync, which builds the graphs and pipelines off the frame
 //      and yields between them; the render lists are taken at the call, so everything is put back at once);
 //   3. draws one real frame of each post-processing output (with and without tilt-shift) with everything still
-//      visible, for what compileAsync doesn't cover: the shadow maps' depth passes and the post passes;
+//      visible, for what compileAsync doesn't cover: the shadow maps' depth passes, the post passes, the probe's
+//      blur and the night sky's background (one more frame with it set);
 //   4. puts everything back. The next frame rebuilds what is near the real camera.
 // ?nowarm skips it, to compare. `warmed()` resolves when it is done (the loading card waits for it).
 import * as THREE from "three/webgpu";
 import { renderer, scene, camera, controls, scenePass, outputPipelines, beforeRender, NOWARM } from "../render/engine.js";
-import { setShadowFocus } from "../render/sky.js";
+import { setShadowFocus, nightBackground } from "../render/sky.js";
 import { probeParts } from "../render/probe.js";
 import { newFrame } from "../render/prof.js";
 import { waterParts } from "../water/surface.js";
@@ -63,7 +64,7 @@ function nearThings(x, z) {
   const cam = camera.position.clone(), tgt = controls.target.clone();
   camera.position.set(x, standAt(x, z) + 1.65, z); controls.target.set(x, standAt(x, z), z - 20);
   camera.lookAt(controls.target); camera.updateMatrixWorld();
-  world.updateKerbView(true);
+  world.updateKerbView(true, true);
   updatePeople(1 / 60, true);
   camera.position.copy(cam); controls.target.copy(tgt); camera.lookAt(tgt); camera.updateMatrixWorld();
 }
@@ -100,7 +101,7 @@ async function run() {
   const pass = scenePass(), mirrorCam = mirror ? mirror.reflector.getVirtualCamera(camera) : null, pp = probeParts();
   const targets = [[pass.renderTarget, pass.getMRT(), camera, extra]];
   if (mirror) targets.push([mirror.reflector.getRenderTarget(mirrorCam), null, mirrorCam, []]);
-  if (pp) targets.push([pp.rt, null, pp.camera, []]);
+  if (pp) for (const cam of pp.cameras) targets.push([pp.rt, null, cam, []]);
   for (const [rt, mrt, cam, add] of targets) {
     for (const w of add) scene.add(w);
     const restore = exposeAll();
@@ -117,6 +118,12 @@ async function run() {
   const restore = exposeAll();
   try {
     setShadowFocus(x, z, 160);                 // the near shadow map is drawn too
+    if (pp) pp.rt.texture.needsPMREMUpdate = true;   // and the probe's blur (its PMREM materials), unused until walking
+    // The first frame with the night sky's background (compileAsync leaves backgrounds out); then as it was.
+    const bg = [scene.background, scene.backgroundNode], night = nightBackground();
+    scene.background = night.color; scene.backgroundNode = night.node;
+    try { newFrame(); for (const f of beforeRender) f(); outputPipelines()[0].render(); }
+    finally { [scene.background, scene.backgroundNode] = bg; }
     for (const p of outputPipelines()) { newFrame(); for (const f of beforeRender) f(); p.render(); }
   } finally { restore(); setShadowFocus(null); }
   step("drawn");

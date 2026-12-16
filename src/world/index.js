@@ -1,5 +1,6 @@
 // World facade: builds and refreshes everything drawn from the model (ground, houses, props, water, probe)
 // and frames the camera. The UI talks to this, not to the individual modules.
+import { lap } from "../render/prof.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { scene, camera, controls, quality, pick, pointerRay, bounds } from "../render/engine.js";
@@ -161,13 +162,28 @@ export { updateVehicles, updatePeople };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.
 
-export function updateKerbView(walking) {
+// While the camera moves fast (a flight, the swoop, a quick drag) nothing new is started: the kerb skin starts its
+// next build, and the trees swap their near set, once it settles (moving under SETTLE m/s for a quarter second).
+// What is near the camera at speed is a blur anyway, and the work fell on the frames of every flight.
+// sync: finish the kerb skin at once (the shader warm-up).
+const SETTLE = 30;
+let lastCam = null, lastCamT = 0, slowFor = 0;
+export function updateKerbView(walking, sync = false) {
+  const now = performance.now(), dt = Math.max(1e-3, (now - lastCamT) / 1000);
+  const speed = lastCam ? camera.position.distanceTo(lastCam) / dt : 0;
+  (lastCam ||= camera.position.clone()).copy(camera.position); lastCamT = now;
+  slowFor = speed < SETTLE ? slowFor + dt : 0;
+  const settled = sync || slowFor > 0.25;
   const near = camera.position.distanceTo(controls.target) < 400;
-  updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null);
-  updateTrees(camera.position);
+  updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null, settled, sync);
+  lap("kerb skin");
+  updateTrees(camera.position, settled);
+  lap("trees");
   updateStreetLife(camera, controls.target, walking);
+  lap("street life");
   if (walking) updateSignalGlow(camera.position.x, camera.position.z);   // signals' coloured light round the viewer
   else if (near) updateSignalGlow(controls.target.x, controls.target.z); else updateSignalGlow(null);
+  lap("signal glow");
   setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }
 

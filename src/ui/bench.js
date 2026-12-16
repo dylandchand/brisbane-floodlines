@@ -5,7 +5,7 @@
 // Only a fresh load means anything: shaders built once stay built, so a second run of the same parts is smooth.
 import * as THREE from "three/webgpu";
 import { params } from "../render/engine.js";
-import { PROF, profMark, profReport, segments, gapStats, nextFrame, driven, slow } from "../render/prof.js";
+import { PROF, profMark, profReport, segments, gapStats, nextFrame, driven, slow, frameNo } from "../render/prof.js";
 import { flyToView, arriving } from "./arrival.js";
 import { orbitPose, inFlight } from "../camera/tour.js";
 import { walkAt } from "./walkhud.js";
@@ -89,15 +89,15 @@ export async function bench(order = params.get("bench") || "flights,story,walk")
   const choice = document.querySelector('#welcome:not([hidden]) [data-view="full"]');
   choice?.click();                       // a first visit: the full view
   await until(() => !arriving());
-  const from = slow.length;
+  const from = frameNo();
   profMark("opening view");
   await frames(120);
   for (const p of order.split(",")) await PARTS[p.trim()]?.();
   profMark(null);
   const all = gapStats(segments.flatMap(s => s.gaps));
-  const text = `Benchmark (${order}), ${new Date().toISOString()}, ${innerWidth} × ${innerHeight}, ${driven ? "background page, frames driven back to back" : "page shown"}\n`
+  const text = `Benchmark (${order}), ${new Date().toISOString()}, ${innerWidth} × ${innerHeight}, ${driven ? `background page, ${driven} frames driven back to back (the rest the page's own)` : "page shown"}\n`
     + `All parts: ${all.n} frames, median ${all.median.toFixed(1)} ms, p99 ${all.p99.toFixed(1)}, max ${all.max.toFixed(1)}, ${all.over33} over 33 ms, ${all.over50} over 50 ms\n` + profReport(false)
-    + "\nSlowest frames (ms: the parts of the loop over 2 ms; builds):\n" + slow.slice(from).sort((a, b) => b.ms - a.ms).slice(0, 10).map(f => `  ${f.ms.toFixed(0)}: ${Object.entries(f.laps).filter(([, v]) => v > 2).map(([k, v]) => `${k} ${v}`).join(", ")}${f.builds.length ? `; ${f.builds.length} builds` : ""}`).join("\n");
+    + "\nSlowest frames (ms: the parts of the loop over 2 ms; builds):\n" + slow.filter(f => f.f >= from).sort((a, b) => b.ms - a.ms).slice(0, 10).map(f => `  ${f.ms.toFixed(0)}: ${Object.entries(f.laps).filter(([, v]) => v > 2).map(([k, v]) => `${k} ${v}`).join(", ")}${f.upMB > 0.05 ? `; uploads ${f.upMB} MB` : ""}${f.builds.length ? `; ${f.builds.length} builds` : ""}`).join("\n");
   console.log(text);
   window.__benchResult = text;
   running = false;

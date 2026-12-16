@@ -16,6 +16,7 @@
 //                half floats keep it to 2 cm and bilinear filtering stays exact), n across it (m), lee (0–1)
 //   B (RGBA8)    speed share (0 … 1.25, ×0.8), wake (0–1), flow direction x and z (×0.5 + 0.5)
 // The water material reads them through `riverAt(p)`; the floating debris (below) reads the same values on the CPU.
+import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { texture, vec2, uniform, normalize, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
@@ -360,7 +361,7 @@ export function updateRiver(dt) {
       d.mesh.setMatrixAt(drawn++, m4.compose(v3, q4, s3));
     }
     d.mesh.count = drawn;
-    d.mesh.instanceMatrix.needsUpdate = true;
+    sendFirst(d.mesh.instanceMatrix, drawn);
   }
 }
 // For console checks: what floats now.
