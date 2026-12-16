@@ -449,6 +449,52 @@ Realism of the scene (Dylan's focus from 13 Dec 2026: someone standing in a stre
 3. Done (14 Dec 2026, see "Roads and lanes"), apart from turn arrows, bike and bus lanes and the roads that don't join: roads and lanes. Lane counts and directions from OSM (`lanes`, `lanes:forward`/`backward`, `turn:lanes`, bus and bike lanes), stop lines, lane lines ending before junctions, signal crossings (two parallel lines) instead of zebras at lights, no parked traffic inside junctions; and the places where roads don't join (Dylan to point some out). Council's ArcGIS org has `Parking_Line_locations` and `Parking_Sign_locations` layers, to check for kerbside marks.
 4. Done (14 Dec 2026, see "Footpath detail"), apart from the mall's paving: awnings over CBD footpaths (from the LiDAR), kerb ramps, bus stops, benches and bins. Scenery: the model's 5 m cells don't see them.
 
+## Performance plan (16 Dec 2026)
+
+Dylan, 16 Dec 2026: as detail has grown the site has started to lag. The tour and big camera moves stutter; walking in first person is fine. A beefy PC lags, so lower-end PCs and phones will be worse.
+
+Measured on the dev server (WebGPU, desktop, the pane shown, about 1558 × 1309, auto quality at medium, pixel ratio 1):
+
+- **Between stutters the frame is cheap.** The median frame interval is 3.4 ms, during flights too, and the frame loop's own updates are all under 0.1 ms a call (`render` 2.8–3.3 ms mean, 8 ms max).
+- **The stutter is shaders being built on first use.** The first flight down from the opening view to Queen Street Mall froze for 6.1–6.6 s in one frame. A second flight to a new area (Kangaroo Point) built 11 new pipelines (renderer `_pipelines.caches` 63 → 74), and its frame gaps were 93, 73, 297, 103 and 183 ms, while the frame loop's measured work stayed small. The time goes to building TSL graphs and compiling pipelines (WGSL to D3D on Windows) the first time a near-only material or variant is seen: leaf cards, close trees, people, street life, kerb skin, closures, plaza furniture, the walk water.
+- **Tilt-shift switches its output on and off.** Crossing the 260 m tilt-shift line swaps the post-processing output (`chooseOutput` sets `pipeline.needsUpdate`), a 50–80 ms hitch each time.
+- **A lot is drawn.** 18.5 M triangles and 392 draw calls a frame at the opening view, all passes counted; the low tier draws 5.7 M triangles and 275 calls. Of the visible geometry, about 7.5 M triangles are drawn in one pass: tree blobs 2.7 M (57 meshes, casting shadows), the ground 1.34 M (casting shadows), the water grid 1.34 M, facade relief 0.93 M (casting shadows), the city mesh and the rest.
+- **Rebuilds near the camera are already known costs**:
+  - the kerb skin, about 40 ms every 30 m (also in the map view within 400 m);
+  - close trees, 1.3–6.5 ms every 12 m;
+  - the signal glow and the near shadow map, which follows the orbit target.
+  - During a flight these can fall on the same frames.
+- **Auto quality** starts at the best level, steps down only after two 2-second windows under 40 fps, and never steps back up.
+
+Order:
+
+1. **A measuring harness first.** A permanent `?prof`:
+   - frame gaps (median, p99, max, frames over 33 ms);
+   - pipelines compiled per second;
+   - per-section times in the frame loop;
+   - triangles and draw calls.
+
+   Plus a scripted benchmark that flies the story's stops and a walk, and prints those numbers. Every later step, and every scenery session, reports them. Cheap, and it makes the rest measurable.
+2. **Build every shader before it's needed.** While the loading card shows, or in idle frames after the first flood is ready:
+   - make each near-only object visible off-screen, in each state that changes its pipeline (shadow passes, the walk water with its mirror, the probe, night and day branches if they change code), and `renderer.compileAsync(scene, camera)`;
+   - find why flying to a new area needs new pipelines at all (per-block materials or clones, different attribute sets, `castShadow` toggled), and share them;
+   - precompile both tilt-shift outputs, or keep one graph with the strength at 0.
+
+   Target: after load, no frame over 50 ms on a full story run or a flight across the tile.
+3. **Spread or defer the rebuilds near the camera.** No kerb skin, close-tree or glow rebuild while the camera is flying fast or high; do the kerb skin over several frames or in a worker.
+4. **Draw less from afar.**
+   - Trees past 230 m as cheaper impostors (camera-facing cards or one merged blob per stand), with far trees out of the near shadow map.
+   - The ground and water at the 2× grid near the camera only (a coarser mesh from afar).
+   - Facade relief out of the shadow pass beyond a few hundred metres.
+   - Target: half the triangles at the opening view on desktop, under 3 M on the low tier.
+5. **Quality that fits the machine.**
+   - A short GPU benchmark at load (a few frames timed with timestamp queries, or `onSubmittedWorkDone`) picks the starting level.
+   - A "lite" level between the low tier and medium: no GTAO, bloom or tilt-shift, no near shadow map, probe or mirror, fewer people and cars, no leaf cards.
+   - Auto may step back up after a minute of headroom.
+   - Real checks need a lower-end laptop and Dylan's phone (gap 7).
+
+Side sessions: 1 and 2 together touch `src/main.js`, `src/render/engine.js` and a new warm-up module, so they can run beside the third round's sessions (`city.js`, `nightlight.js`, `ground.js`, `footpath.js`). Steps 3–5 touch `kerb.js`, `trees.js`, `ground.js`, `surface.js`, so they wait for those.
+
 ## Refinement plan, third round (16 Dec 2026)
 
 The second round below is done apart from its items 6 (a real phone) and 7 (the limits), carried here as items 7 and 8. This round comes from a walk at eye level late on 16 Dec 2026 with all of it merged and deployed (dev server, WebGPU, desktop): Queen Street Mall at 11:00 27 Feb 2022 and at 02:00 28 Feb, Edward Street at (167, −345), the flooded South Brisbane street at (−862.5, 242.5) at 09:20 28 Feb, the Gardens bank at (482.5, −137.5) by day, South Bank at about (−418, 532) at 16:00 27 Feb in rain, and the map view at the 2022 peak. What holds up: the mall by day (open shops with shelves, café tables, people, trees with leaves), Edward Street (signals, brick and glass, street trees), the flooded street (khaki water mirroring the street, a floating car), the view across the river to the Story Bridge, the map view. What gives it away now, most first:
