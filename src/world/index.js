@@ -29,6 +29,7 @@ import { settings } from "../render/engine.js";
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildPlinth, updatePlinth } from "./plinth.js";
+import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
@@ -109,6 +110,7 @@ export function buildWorld(probe) {
   nightLight();
   buildWater(scene);
   buildPlinth(scene);
+  buildBackdrop(scene);
   buildPipes(scene);
   // Keep the city in reach: the orbit target stays over the tile (plus a tenth), the camera within 2.6 spans.
   bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
@@ -150,13 +152,14 @@ export function setVex(v, probe) {
   buildProps(scene, quality === "low" ? 0.45 : 1);
   nightLight();
   buildPlinth(scene);
+  buildBackdrop(scene);
   paintWater();
   placePin(probe);
   paintRoofs(roofFlags);
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { paintWater(); updatePlinth(); }
+export function updateWater() { paintWater(); updatePlinth(); updateBackdropWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;
