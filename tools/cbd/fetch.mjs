@@ -293,5 +293,12 @@ if (part("backdrop")) {
     });
     await get(`${PHOTO}?${p}`, `backdrop/photo-8m-${k}.jpg`);
   }
+  // Near the tile the 8 m colour reads as a smear from mid heights: a ring 600 m wide round it at 2 m.
+  const R = 600, e0 = AREA.E0 - R, n0 = AREA.N0 - R, w = AREA.W + 2 * R, h = AREA.H + 2 * R;
+  const pn = new URLSearchParams({
+    bbox: `${e0},${n0},${e0 + w},${n0 + h}`, bboxSR: 7856, imageSR: 7856, size: `${w / 2},${h / 2}`,
+    format: "jpg", compressionQuality: 90, interpolation: "RSP_BilinearInterpolation", f: "image",
+  });
+  await get(`${PHOTO}?${pn}`, "backdrop/photo-2m-near.jpg");
   await get("https://download.bbbike.org/osm/bbbike/Brisbane/Brisbane.osm.gz", "backdrop/Brisbane.osm.gz");
 }

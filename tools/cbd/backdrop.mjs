@@ -13,6 +13,8 @@
 //   backdrop.webp  the colour of the land from the State's aerial imagery, 1024², laid out on the grid's own lines
 //                  (u = the vertex column / (nx − 1), v = row / (nz − 1)), so a pixel near the tile covers 6 m and one
 //                  at the edge 80 m; backdrop-low.webp at 512² for phones
+//   backdrop-near.webp  the imagery within 600 m of the tile at 2.5 m (1280 × 1320, world-aligned, north up), which
+//                  the page lays over the first near the tile (not on phones)
 // and data-raw/cbd/backdrop/preview.png, a plan view to check by eye.
 //
 // The grid: lines 20 m apart across the tile's width (they carry the strips north and south of it), then spacing
@@ -36,7 +38,7 @@ const RAW = new URL("../../data-raw/cbd/backdrop/", import.meta.url), OUT = new 
 const HALF = BACK.HALF, PX = 20, N = 2 * HALF / PX;                  // the DEM: 1200² at 20 m
 const XE = AREA.W / 2 - AREA.DX / 2, ZE = AREA.H / 2 - AREA.DX / 2;  // the tile's drawn edge (its edge cells' centres), world m
 const XH = XE + 22.5, ZH = ZE + 22.5;                                // the grid's hole
-const LOW_R = +(process.env.BACK_LOW_R || 2600), TALL = 12;
+const LOW_R = +(process.env.BACK_LOW_R || 2600), TALL = 12, NEAR_R = 600;
 
 // ---- inputs
 const need = f => { const u = new URL(f, RAW); if (!fs.existsSync(u)) throw new Error(`missing ${u.pathname}: run npm run cbd:fetch backdrop`); return u; };
@@ -241,6 +243,7 @@ const blob = zlib.gzipSync(bytes, { level: 9 });
 const header = Buffer.from(JSON.stringify({
   version: 1, built: new Date().toISOString().slice(0, 10), half: HALF, nx, nz, nb,
   xs: xs.map(v => Math.round(v * 10) / 10), zs: zs.map(v => Math.round(v * 10) / 10), hole: [XH, ZH],
+  near: [-AREA.W / 2 - NEAR_R, -AREA.H / 2 - NEAR_R, AREA.W + 2 * NEAR_R, AREA.H + 2 * NEAR_R],
   crossings: runs, layout: "ground Int16 dm [nz][nx], water Uint8 [nz][nx], then buildings in columns: x, z Int16 0.5 m; base Int16 dm; L, W, h Uint16 0.1 m; angle Uint8 π/256; kind Uint8 (type | 16 pitched)",
   kinds: ["house", "low commercial", "flats", "industrial", "civic", "shed", "tower", "residential tower"],
 }));
@@ -273,6 +276,23 @@ for (const [name, T, q] of [["backdrop.webp", 1024, 72], ["backdrop-low.webp", 5
   const buf = await sharp(out, { raw: { width: T, height: T, channels: 3 } }).modulate({ saturation: 1.12 }).webp({ quality: q, effort: 6 }).toBuffer();
   fs.writeFileSync(new URL(name, OUT), buf);
   console.log(`${name}: ${T}², ${(buf.length / 1024).toFixed(0)} KB`);
+}
+
+// ---- near: within 600 m of the tile the 8 m colour, spread over the grid's 20 m lines, read as a grey smear from
+// mid heights. A ring round the tile at 2.5 m (from the 2 m photo), laid out plainly in world metres (the page
+// samples it at the fragment's position), the tile itself a flat tone (never drawn: the tile covers it).
+{
+  const R = NEAR_R, M = 2.5, w = Math.round((AREA.W + 2 * R) / M), h = Math.round((AREA.H + 2 * R) / M);
+  const img = await sharp(fs.readFileSync(need("photo-2m-near.jpg"))).removeAlpha().resize(w, h, { kernel: "lanczos3" }).raw().toBuffer();
+  const x0 = Math.round(R / M) + 6, x1 = Math.round((R + AREA.W) / M) - 6, y0 = Math.round(R / M) + 6, y1 = Math.round((R + AREA.H) / M) - 6;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const o = (j * w + i) * 3;
+    if (i > x0 && i < x1 && j > y0 && j < y1) img.fill(110, o, o + 3);
+    else for (let ch = 0; ch < 3; ch++) img[o + ch] = Math.round(lift(img[o + ch]));
+  }
+  const buf = await sharp(img, { raw: { width: w, height: h, channels: 3 } }).modulate({ saturation: 1.12 }).webp({ quality: 68, effort: 6 }).toBuffer();
+  fs.writeFileSync(new URL("backdrop-near.webp", OUT), buf);
+  console.log(`backdrop-near.webp: ${w} × ${h} (${M} m, ${R} m round the tile), ${(buf.length / 1024).toFixed(0)} KB`);
 }
 
 // ---- preview: the DEM shaded, water by crossing, buildings kept, at 20 m
