@@ -1,0 +1,178 @@
+// Frame profiling, off unless the page has ?prof (or ?bench, which turns it on). It keeps:
+//   frame gaps      the time between frames (rAF to rAF), as recorded by main.js
+//   sections        time spent in each part of main.js's frame loop (lap() between them), in a ring buffer
+//   builds          TSL node graphs built (renderer._nodes) and render pipelines created (the backend), with what
+//                   asked for them and how long the JS side took; the GPU's own compile shows up as a frame gap
+//   draws           draw calls and triangles per frame (renderer.info, reset by hand once a frame)
+// `profReport()` (also window.__prof) prints a summary; `profMark()` starts a new segment for the benchmark.
+import { renderer, params } from "./engine.js";
+
+export const PROF = params.has("prof") || params.has("bench");
+
+const N = 4096;
+const gaps = new Float32Array(N); let gi = 0, gn = 0;
+const sect = new Map();          // name → { ring: Float32Array, i, n, sum, max }
+let t = 0, frameN = 0, drawCalls = 0, tris = 0, hooked = false;
+const builds = [];               // { f: frame, kind: "nodes" | "pipeline" | "program", ms, what }
+// Frames over 33 ms: the time each part of the loop took in them, and what was built.
+export const slow = [];
+let cur = {};
+// Segments: the benchmark marks the start of each part; each collects its own gaps and builds.
+let seg = null;
+export const segments = [];
+
+const what = ro => {
+  const o = ro.object, m = ro.material;
+  let name = o?.name || "", p = o?.parent;
+  while (!name && p) { name = p.name || ""; p = p.parent; }
+  const ctx = ro.context, target = ctx?.textures ? `rt${ctx.textures.length}${ctx.isCubeRenderTarget ? "cube" : ""}` : "canvas";
+  return `${name || o?.type || "?"}|${m?.name || m?.type || "?"}${m?.isShadowPassMaterial || ro.material?.name === "shadow" ? "|shadow" : ""}|${target}`;
+};
+
+// Wrap the node manager's and the backend's builders once the renderer exists.
+function hook() {
+  if (hooked || !renderer) return;
+  hooked = true;
+  const nodes = renderer._nodes, getForRender = nodes.getForRender.bind(nodes);
+  nodes.getForRender = (ro, y) => {
+    const before = nodes.get(ro).nodeBuilderState, size = nodes.nodeBuilderCache.size, t0 = performance.now();
+    const r = getForRender(ro, y);
+    if (before === undefined && (nodes.nodeBuilderCache.size !== size || (r && !r.then && performance.now() - t0 > 1))) note("nodes", performance.now() - t0, ro);
+    return r;
+  };
+  const be = renderer.backend, crp = be.createRenderPipeline.bind(be);
+  be.createRenderPipeline = (ro, promises) => { const t0 = performance.now(); const r = crp(ro, promises); note(promises ? "pipeline-async" : "pipeline", performance.now() - t0, ro); return r; };
+  const cp = be.createProgram.bind(be);
+  be.createProgram = st => { const t0 = performance.now(); const r = cp(st); note("program", performance.now() - t0, null, st.stage + " " + (st.name || "")); return r; };
+  renderer.info.autoReset = false;
+}
+function note(kind, ms, ro, label) {
+  const b = { f: frameN, kind, ms, what: label || (ro ? what(ro) : "") };
+  // Why a material was built again: its render object's keys (material and geometry; lights, environment, fog).
+  if (ro && kind === "nodes") try { b.key = [ro.getMaterialCacheKey().length, ro.getDynamicCacheKey(), ro.lightsNode?.getCacheKey(true), ro.context?.id, ro.camera?.id]; } catch {}
+  if (builds.length < 20000) builds.push(b);
+  if (seg) seg.builds.push(b);
+}
+
+// Waiting for frames (the benchmark): resolves after the next frame is drawn, whoever drew it.
+let waiters = [];
+export const nextFrame = () => new Promise(r => waiters.push(r));
+
+// A background page gets few or no animation frames, so with ?prof a driver takes over once none has come for
+// half a second: frames back to back, yielding between them. Each gap is then that frame's own CPU time (TSL
+// builds and pipeline creation included); a background page's GPU queue reports done only about once a second,
+// so the GPU's share (and a pipeline's compile on the GPU) can't be timed there: the driver waits for the GPU
+// every 20 frames and leaves that wait out. The real loop resumes when frames come steadily again. Gaps measured
+// this way are flagged in the report; count the pipelines and builds there instead.
+let tickFn = null, lastRaf = performance.now(), driving = false, excluded = 0;
+export let driven = 0;
+// A page coming back to the front gets frames again; a background page gets one now and then (a screenshot), which
+// mustn't stop the driver, so it hands back only after a steady run of them.
+const hits = [];
+export function rafSeen() {
+  const now = performance.now();
+  hits.push(now); if (hits.length > 6) hits.shift();
+  if (hits.length === 6 && now - hits[0] < 400) lastRaf = now;
+  return !driving;
+}
+export function profLoop(fn) {
+  tickFn = fn;
+  if (PROF) setInterval(() => { if (!driving && performance.now() - lastRaf > 500) drive(); }, 250);
+}
+const ch = new MessageChannel(), yielders = [];
+ch.port1.onmessage = () => yielders.shift()?.();
+const yieldNow = () => new Promise(r => { yielders.push(r); ch.port2.postMessage(0); });
+// three advances its node frame (what passes such as the scene pass and AO run once per) on its own animation-frame
+// tick; frames drawn without one (the driver; the shader warm-up's extra frame) move it on themselves, or the scene
+// pass isn't drawn again.
+export function newFrame() {
+  const nf = renderer?._nodes?.nodeFrame;
+  if (nf) { nf.update(); renderer.info.frame = nf.frameId; }
+}
+async function drive() {
+  driving = true;
+  while (performance.now() - lastRaf > 300) {
+    newFrame();                  // three's own frame clock moves on animation frames only
+    tickFn(performance.now());
+    if (++driven % 20 === 0) {
+      const t0 = performance.now(), dev = renderer.backend.device;
+      if (dev) await dev.queue.onSubmittedWorkDone(); else renderer.backend.gl?.finish();
+      excluded += performance.now() - t0;
+    }
+    const t0 = performance.now(); await yieldNow(); excluded += performance.now() - t0;
+  }
+  driving = false;
+}
+
+// Called by main.js at the top of each frame with the gap since the last one (ms).
+export function profFrame(gapMs) {
+  if (!PROF) return;
+  hook();
+  gapMs -= excluded; excluded = 0;
+  // The gap ends the frame before: if it was slow, keep what that frame spent its time on.
+  if (gapMs > 33.4 && slow.length < 200) slow.push({ f: frameN, ms: gapMs, laps: cur, builds: builds.filter(b => b.f === frameN).map(b => `${b.kind} ${b.what} ${b.ms.toFixed(1)}`) });
+  cur = {};
+  frameN++;
+  gaps[gi] = gapMs; gi = (gi + 1) % N; gn = Math.min(N, gn + 1);
+  if (seg) seg.gaps.push(gapMs);
+  t = performance.now();
+}
+// Between two parts of the frame loop: the time since the last lap goes to `name`.
+export function lap(name) {
+  if (!PROF) return;
+  const now = performance.now(), ms = now - t; t = now;
+  cur[name] = +ms.toFixed(2);
+  let s = sect.get(name);
+  if (!s) sect.set(name, s = { ring: new Float32Array(600), i: 0, n: 0, max: 0 });
+  s.ring[s.i] = ms; s.i = (s.i + 1) % 600; s.n = Math.min(600, s.n + 1); if (ms > s.max) s.max = ms;
+}
+// After the frame is drawn: draw calls and triangles over every pass of this frame.
+export function profDrawn() {
+  if (!PROF || !renderer) return;
+  const w = waiters; waiters = []; for (const r of w) r();
+  const r = renderer.info.render;
+  drawCalls = r.drawCalls; tris = r.triangles;
+  if (seg) { seg.draws = Math.max(seg.draws, drawCalls); seg.tris = Math.max(seg.tris, tris); }
+  renderer.info.reset();
+}
+
+export const pipelineCount = () => renderer?._pipelines?.caches?.size ?? 0;
+
+const q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0;
+export function gapStats(list) {
+  const a = Float32Array.from(list).sort();
+  return { n: a.length, median: q(a, 0.5), p90: q(a, 0.9), p99: q(a, 0.99), max: a.length ? a[a.length - 1] : 0, over33: a.filter(x => x > 33.4).length, over50: a.filter(x => x > 50).length };
+}
+const f1 = x => x.toFixed(1);
+const gapLine = s => `${s.n} frames, median ${f1(s.median)} ms, p90 ${f1(s.p90)}, p99 ${f1(s.p99)}, max ${f1(s.max)}, ${s.over33} over 33 ms, ${s.over50} over 50 ms`;
+
+// Start a benchmark segment (null ends the current one).
+export function profMark(name) {
+  if (seg) { seg.pipelinesAfter = pipelineCount(); segments.push(seg); }
+  seg = name ? { name, gaps: [], builds: [], draws: 0, tris: 0, pipelinesBefore: pipelineCount() } : null;
+}
+
+const buildSum = list => {
+  const k = {}; for (const b of list) { const e = k[b.kind] || (k[b.kind] = { n: 0, ms: 0 }); e.n++; e.ms += b.ms; }
+  return Object.entries(k).map(([n, e]) => `${e.n} ${n} (${f1(e.ms)} ms JS)`).join(", ") || "none";
+};
+
+// One block of text: overall gaps, sections, draws, builds; then each benchmark segment.
+export function profReport(log = true) {
+  const all = [];
+  for (let k = 0; k < gn; k++) all.push(gaps[(gi - gn + k + N) % N]);
+  const lines = [`Frames (last ${gn}): ${gapLine(gapStats(all))}${driven ? ` (${driven} frames driven back to back in a background page: each gap is that frame's CPU time only)` : ""}`, `Pipelines: ${pipelineCount()}; draw calls ${drawCalls}, triangles ${(tris / 1e6).toFixed(2)} M (last frame, all passes)`];
+  const ss = [...sect.entries()].map(([n, s]) => { const a = Array.from(s.ring.subarray(0, s.n)); return { n, mean: a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), max: Math.max(...a) }; });
+  ss.sort((a, b) => b.mean - a.mean);
+  lines.push("Sections (mean / max ms over the last 600 frames): " + ss.map(s => `${s.n} ${s.mean.toFixed(2)}/${s.max.toFixed(1)}`).join(", "));
+  lines.push("Builds since load: " + buildSum(builds));
+  for (const s of segments) {
+    lines.push(`- ${s.name}: ${gapLine(gapStats(s.gaps))}; pipelines +${s.pipelinesAfter - s.pipelinesBefore}; builds ${buildSum(s.builds)}; up to ${s.draws} draws, ${(s.tris / 1e6).toFixed(2)} M triangles`);
+  }
+  const text = lines.join("\n");
+  if (log) console.log(text);
+  return text;
+}
+// The builds behind the slowest frames: which objects asked for new shaders (for finding what to warm up).
+export function profBuilds(filter) { return builds.filter(b => !filter || b.what.includes(filter) || b.kind === filter); }
+if (PROF) Object.assign(window, { __prof: { report: profReport, builds: profBuilds, segments, gapStats, slow } });

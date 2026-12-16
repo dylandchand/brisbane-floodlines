@@ -96,6 +96,9 @@ export function updateProbe(at, dt) {
   want = face >= 0;
 }
 
+// The cube's render target and one face's camera, for the shader warm-up (world/warmup.js).
+export const probeParts = () => rt && { rt, camera: cube.children[0] };
+
 // After the main frame: one face. The main frame has drawn the shadow maps and the water's mirror this frame
 // (both are drawn once a frame, so the cube's cameras don't redraw them).
 let hide = null;

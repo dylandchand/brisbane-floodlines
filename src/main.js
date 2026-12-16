@@ -30,6 +30,8 @@ import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
 import { startLoading, stage, finishLoading, loading } from "./ui/loader.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
+import { profFrame, lap, profDrawn, profLoop, rafSeen } from "./render/prof.js";
+import "./ui/bench.js";              // ?prof or ?bench: __bench() runs the stutter benchmark (?bench runs it at once)
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
 
@@ -73,6 +75,7 @@ if (import.meta.env.DEV) {
   window.__flood = { ...engine, S, app, world, field, flow, city, river: await import("./water/river.js") };
 }
 
+
 let simDone = 0;
 sim.onFrame(done => {
   simDone += done;
@@ -85,13 +88,18 @@ sim.onFrame(done => {
 let last = performance.now(), frames = 0, rateClock = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (!rafSeen()) tick(now);       // ?prof in a background page drives tick() itself (render/prof.js)
+}
+function tick(now) {
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
+  profFrame(now - last);           // ?prof: frame gaps and time per part of the loop (lap), for render/prof.js
   last = now;
   applyPaint();
   // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
   if (app.playing && !app.hold && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card and while the camera lands
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
+  lap("sim");
   // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).
   setClock(settings.clock && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
   // The weather of that hour from the record (cloud, rain, haze; drawn only), clear while the first flood loads, as
@@ -99,6 +107,7 @@ function frame(now) {
   { const on = settings.weather && S.scene === "cbd" && app.replay && app.replayYear && !loading();
     updateWeather(on ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, on ? app.replay.clock0 : null);
     setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze); }
+  lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
   setPeopleClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);
   updateTimeline();
@@ -106,6 +115,7 @@ function frame(now) {
   updateShare();
   updateArrival(fdt);
   updateWalkHud(fdt);
+  lap("ui");
   // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead; in the
   // map view round what the camera looks at, sized by its distance (none from far out).
   if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
@@ -113,6 +123,7 @@ function frame(now) {
   if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
   updateProbe(walker.active && !walker.flying ? camera.position : null, fdt);
   updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
+  lap("shadow, mirror, probe");
   // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
   // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the
   // water, so the band is narrow and the view rarely rests in it.
@@ -121,18 +132,26 @@ function frame(now) {
   { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
     setSiltView(settings.silt && S.scene === "cbd" && S.stage > 1.7 ? 1 : 1 - t * t * (3 - 2 * t), fdt); }
   updateRiver(fdt);                      // the river's drawn current and what floats on it
+  lap("water");
   world.updateKerbView(walker.active && !walker.flying);
+  lap("kerb, trees, street life");
   world.updateVehicles();
+  lap("traffic");
   world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths
+  lap("people");
   updateTour(fdt);
   updateSettings(fdt);
   world.updateRain();
   world.updatePipes();
+  lap("tour, rain, pipes");
   render(fdt);
+  lap("render");
+  profDrawn();
   updateLabels();
   updateInspect(fdt);
   updateExplain(fdt);
   updateHud();
+  lap("labels, cards");
   rateClock += fdt;
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
   if (++frames % 10 === 0) {
@@ -141,3 +160,4 @@ function frame(now) {
   }
 }
 requestAnimationFrame(frame);
+profLoop(tick);

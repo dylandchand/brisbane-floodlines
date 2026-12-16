@@ -17,6 +17,7 @@ import { openReplay } from "../sim/replay.js";
 import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
+import { warmUp, warmed, warming } from "../world/warmup.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
@@ -66,9 +67,12 @@ export function leadIn(r) {
 // Files the first view doesn't need wait until it is ready, so they don't share the line with the first flood.
 let afterFirst = null;
 function loaded() {
-  finishLoading(); arrivalReady();
-  if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
-  performance.mark("first-flood");
+  if (warming() && loading()) stage("Preparing the 3D view");   // the shader warm-up (world/warmup.js) is still going
+  warmed().then(() => {
+    finishLoading(); arrivalReady();
+    if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
+    performance.mark("first-flood");
+  });
 }
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
@@ -615,7 +619,7 @@ export async function showCbd() {
     app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false;
     setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && !link.council ? 0 : ev.year);
     findProbe(); resetSamples(); world.buildWorld(app.probe);
-    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[k0].n} flood`, "build"); }
+    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[k0].n} flood`, "build"); warmUp(); }   // shaders build while the flood downloads
     applyRecord(); readouts(); legendText(); drawDrains();
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground and aerial photo © State of Queensland (LiDAR 2019, photo 2022), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");

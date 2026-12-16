@@ -8,6 +8,8 @@ import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export const params = new URLSearchParams(location.search);
+// ?nowarm: no shader warm-up while loading and the old swap of the post output, to compare against (world/warmup.js)
+export const NOWARM = params.has("nowarm");
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
@@ -74,9 +76,14 @@ export async function initEngine(container) {
 //   aoTilt / plainTilt  the same with tilt-shift: the top and bottom of the frame blurred, so the suburb
 //                     reads as a miniature. Its strength (uTilt) rises with camera distance; it is off at
 //                     street level, and the blur passes aren't run at all while it is off.
+// Each output has a render pipeline of its own, all sharing the one scene pass. Swapping one pipeline's output
+// node (needsUpdate) rebuilt the whole post graph's nodes every time the camera crossed the tilt-shift line
+// (50–80 ms); switching between pipelines that are already built costs nothing (world/warmup.js builds both
+// tilt variants while the first flood loads).
 const uTilt = uniform(0);
-const outputs = {};
-let level, outKey = "";
+const outputs = {}, pipes = {};
+let level, outKey = "", scenePassNode = null;
+export const scenePass = () => scenePassNode;
 
 function tiltShift(src) {
   const sharp = convertToTexture(src);
@@ -94,11 +101,20 @@ function grade(node) {
   return vec4(curved.mul(smoothstep(0.4, 1.05, d).mul(look.vignette).oneMinus()), c.a);
 }
 
+function pipelineFor(key) {
+  if (!pipes[key]) {
+    const p = pipes[key] = new THREE.RenderPipeline(renderer);
+    p.outputColorTransform = false;                // grade() tone-maps and converts, then grades
+    p.outputNode = outputs[key];
+  }
+  return pipes[key];
+}
+// The output pipelines this level can switch between (the warm-up draws each once).
+export const outputPipelines = () => quality === "low" ? [pipes.plain] : [level === "low" ? "plain" : "ao"].flatMap(k => [k, k + "Tilt"]).map(pipelineFor);
+
 function buildPipeline() {
-  pipeline = new THREE.RenderPipeline(renderer);
-  pipeline.outputColorTransform = false;           // grade() tone-maps and converts, then grades
-  const scenePass = pass(scene, camera);
-  if (quality === "low") { outputs.plain = grade(scenePass); pipeline.outputNode = outputs.plain; return; }   // phones
+  const scenePass = scenePassNode = pass(scene, camera);
+  if (quality === "low") { outputs.plain = grade(scenePass); pipeline = pipelineFor("plain"); return; }   // phones
   scenePass.setMRT(mrt({ output, normal: normalView, aoMask: vec4(1) }));
   const color = scenePass.getTextureNode("output");
   // Bloom from the linear scene colour: lamps, lit windows and glints on the water glow at night.
@@ -123,6 +139,8 @@ function chooseOutput(tilt) {
   const key = (level === "low" ? "plain" : "ao") + (tilt ? "Tilt" : "");
   if (key === outKey) return;
   outKey = key;
+  if (!NOWARM) { pipeline = pipelineFor(key); return; }
+  pipeline = pipelineFor("plain");                 // ?nowarm: one pipeline whose output is swapped, as before 16 Dec 2026
   pipeline.outputNode = outputs[key];
   pipeline.needsUpdate = true;
 }
@@ -195,9 +213,15 @@ export function render(dt) {
   }
   judgeFrame(performance.now());
   updateTilt(dt);
+  // renderer.compileAsync (the shader warm-up, world/warmup.js) leaves the target and MRT it compiles for set on
+  // the renderer while it waits between steps; a frame drawn then compiled the post quad against them (an invalid
+  // pipeline). Draw from a clean state and hand its state back.
+  const rt = renderer.getRenderTarget(), mrt0 = renderer.getMRT(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+  if (rt || mrt0) { renderer.setRenderTarget(null); renderer.setMRT(null); }
   for (const f of beforeRender) f();
   pipeline.render();
   for (const f of afterRender) f();
+  if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); }
   frames++; acc += dt;
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }
 }

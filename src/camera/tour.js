@@ -30,6 +30,8 @@ export function flyTo({ pos, target }, onArrive) {
   view.orbit = false; controls.enabled = false; controls.autoRotate = false;
 }
 
+export const inFlight = () => flight !== null;   // for the benchmark (ui/bench.js)
+
 export function updateFlight(dt) {
   if (!flight) return;
   flight.u = Math.min(1, flight.u + dt / flight.dur);
