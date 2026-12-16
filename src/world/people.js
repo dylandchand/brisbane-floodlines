@@ -25,6 +25,7 @@
 // a pram, drifting over a walk. Carried: bags, shopping bags, backpacks, a few prams, and umbrellas up while it
 // rains (the model's rain or the weather record's, world/weather.js), drawn as parts of the one figure mesh that show only for those who carry them.
 // Decorative: the model never sees them.
+import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, fract, varying, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
@@ -387,10 +388,10 @@ export function buildPeople(scene) {
   // Two meshes on desktop: the finer figure within FINE m of the camera, the plainer one beyond; phones one coarse one.
   const make = (level, cap) => {
     const buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE);
-    buf.setUsage(THREE.DynamicDrawUsage);
+    // Not DynamicDrawUsage: three's WebGPU renderer sends such buffers whole on every draw; updatePeople sends the
+    // figures in use (render/upload.js).
     const m = new THREE.InstancedMesh(figure(level), material(buf), cap);
     m.name = level === 2 ? "people-near" : "people";
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     m.count = 0; m.frustumCulled = false;
     m.castShadow = !low; m.receiveShadow = true;
     m.visible = false;
@@ -862,7 +863,7 @@ export function updatePeople(dt, walking) {
   }
   for (const L of fineMesh ? [far, near] : [far]) {
     L.m.count = L.n;
-    if (L.n) { L.m.instanceMatrix.needsUpdate = true; L.d.needsUpdate = true; }
+    sendFirst(L.m.instanceMatrix, L.n); sendFirst(L.d, L.n);
   }
   stats.walkers = people.length; stats.drawn = far.n + (fineMesh ? near.n : 0); stats.near = fineMesh ? near.n : 0;
   stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05;
