@@ -7,6 +7,7 @@
 //   spray   specks of water thrown up at the foot on each stride (a stroke when swimming), more running and
 //           deeper, an instanced mesh moved on the CPU.
 // The rings are drawn by the walk-mode water material (surface.js `wakeNode`), from one uniform per ring.
+import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { uniform, vec2, float, length, exp, sin, cos, max, smoothstep, mx_noise_float, vec3, time, mrt, vec4 } from "three/tsl";
 import { W, groundAt } from "../world/layout.js";
@@ -88,7 +89,7 @@ function moveSpray(dt) {
     spray.mesh.setMatrixAt(n++, M);
   }
   spray.mesh.count = n;
-  if (n) spray.mesh.instanceMatrix.needsUpdate = true;
+  sendFirst(spray.mesh.instanceMatrix, n);
 }
 
 // ---------- each frame ----------

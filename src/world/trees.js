@@ -9,6 +9,7 @@
 // trunk and end inside the clumps. A crown over a carriageway is lifted to clear it by 4.5 m, over a footpath by 3 m
 // (props.js says which): its underside rises and its measured top stays, the trunk taller to suit.
 // The crown's centre, size and colour come from the caller (props.js: the photo survey, or a tree type).
+import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { positionWorld, vec3, float, varying, mx_noise_float, texture, uniform, uv, smoothstep, mix, distance } from "three/tsl";
 import { rng } from "./layout.js";
@@ -409,9 +410,10 @@ export function treeMaker(low) {
 
   // Each frame, with the camera's position: swap clumps in and blobs out round it, and finer clumps with leaf
   // cards in close by.
-  function update(p) {
+  // settled false (the camera moving fast): wait for it to settle, unless it has gone 100 m.
+  function update(p, settled = true) {
     uEye.value.copy(p);
-    if (!lod || (lod.last && lod.last.distanceToSquared(p) < MOVE * MOVE)) return;
+    if (!lod || (lod.last && lod.last.distanceToSquared(p) < (settled ? MOVE * MOVE : 1e4))) return;
     const t0 = performance.now();
     lod.last = p.clone();
     let changed = lod.first;
@@ -437,9 +439,12 @@ export function treeMaker(low) {
       (close ? lod.fine : lod.clump).forEach((q, v) => copy(q, t.c0[v], t.cn[v]));
       if (close) lod.card.forEach((q, v) => copy(q, t.c0[v], t.cn[v]));
     });
+    // Send only the instances in use: the buffers are sized for every tree (44k clumps), and sending them whole
+    // put about 19 MB on the GPU in one frame, a 100 ms stall during flights.
     for (const q of parts) {
       q.mesh.count = q.n;
-      q.mesh.instanceMatrix.needsUpdate = true; q.mesh.instanceColor.needsUpdate = true;
+      if (!q.n) continue;
+      sendFirst(q.mesh.instanceMatrix, q.n); sendFirst(q.mesh.instanceColor, q.n);
     }
     lod.ms = performance.now() - t0;
   }

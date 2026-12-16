@@ -16,7 +16,7 @@ import { uNight } from "../render/sky.js";
 const C = s => new THREE.Color(s);
 let group, trees = null;
 // Each frame, with the camera's position: near trees get their leaf clumps (trees.js).
-export const updateTrees = p => trees?.update(p);
+export const updateTrees = (p, settled) => trees?.update(p, settled);
 // How many surveyed crowns took each form, for console checks.
 export const treeForms = { counts: null };
 // For console checks: crowns lifted over streets, the clump and card counts near the camera (trees.js).

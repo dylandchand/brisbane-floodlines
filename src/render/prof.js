@@ -44,8 +44,25 @@ function hook() {
   be.createRenderPipeline = (ro, promises) => { const t0 = performance.now(); const r = crp(ro, promises); note(promises ? "pipeline-async" : "pipeline", performance.now() - t0, ro); return r; };
   const cp = be.createProgram.bind(be);
   be.createProgram = st => { const t0 = performance.now(); const r = cp(st); note("program", performance.now() - t0, null, st.stage + " " + (st.name || "")); return r; };
+  // Uploads: buffers created or written and textures sent, in bytes and JS time, per frame (a big upload stalls
+  // the frame that draws it).
+  const up = (name, tex) => {
+    const f = be[name]?.bind(be); if (!f) return;
+    be[name] = (a, o) => {
+      const src = a?.data?.isInterleavedBuffer ? a.data : a;      // an interleaved buffer carries its own ranges
+      const arr = tex ? a?.image?.data : src?.array, rs = src?.updateRanges;
+      let b = tex ? (arr?.byteLength || (a?.image?.width || 0) * (a?.image?.height || 0) * 4) : arr?.byteLength || 0;
+      if (!tex && name === "updateAttribute" && rs?.length) b = rs.reduce((s, r) => s + r.count, 0) * (arr?.BYTES_PER_ELEMENT || 4);
+      const t0 = performance.now(), r = f(a, o);
+      upMs += performance.now() - t0; upB += b;
+      return r;
+    };
+  };
+  for (const n of ["createAttribute", "createIndexAttribute", "updateAttribute"]) up(n, false);
+  up("updateTexture", true);
   renderer.info.autoReset = false;
 }
+let upB = 0, upMs = 0;
 function note(kind, ms, ro, label) {
   const b = { f: frameN, kind, ms, what: label || (ro ? what(ro) : "") };
   // Why a material was built again: its render object's keys (material and geometry; lights, environment, fog).
@@ -75,9 +92,12 @@ export function rafSeen() {
   if (hits.length === 6 && now - hits[0] < 400) lastRaf = now;
   return !driving;
 }
+// ?drive: the driver draws every frame from the start, page shown or not, so runs on different code in one sitting
+// are measured the same way (a hidden page's own frames come and go, and the run mixes the two otherwise).
+const FORCE = PROF && params.has("drive");
 export function profLoop(fn) {
   tickFn = fn;
-  if (PROF) setInterval(() => { if (!driving && performance.now() - lastRaf > 500) drive(); }, 250);
+  if (PROF) setInterval(() => { if (!driving && (FORCE || performance.now() - lastRaf > 500)) drive(); }, 250);
 }
 const ch = new MessageChannel(), yielders = [];
 ch.port1.onmessage = () => yielders.shift()?.();
@@ -89,9 +109,13 @@ export function newFrame() {
   const nf = renderer?._nodes?.nodeFrame;
   if (nf) { nf.update(); renderer.info.frame = nf.frameId; }
 }
+// The gap across a hand-over (the driver starting after half a second without frames, or the page's own frames
+// taking over) is waiting, not work: it isn't counted (handovers).
+let handover = false;
+export let handovers = 0;
 async function drive() {
-  driving = true;
-  while (performance.now() - lastRaf > 300) {
+  driving = true; handover = true;
+  while (FORCE || performance.now() - lastRaf > 300) {
     newFrame();                  // three's own frame clock moves on animation frames only
     tickFn(performance.now());
     if (++driven % 20 === 0) {
@@ -101,17 +125,22 @@ async function drive() {
     }
     const t0 = performance.now(); await yieldNow(); excluded += performance.now() - t0;
   }
-  driving = false;
+  driving = false; handover = true;
 }
 
+const slowMin = () => { let k = 0; for (let i = 1; i < slow.length; i++) if (slow[i].ms < slow[k].ms) k = i; return k; };
+const slowPut = e => { if (slow.length < 200) slow.push(e); else slow[slowMin()] = e; };
 // Called by main.js at the top of each frame with the gap since the last one (ms).
 export function profFrame(gapMs) {
   if (!PROF) return;
   hook();
   gapMs -= excluded; excluded = 0;
+  if (handover) { handover = false; handovers++; cur = {}; upB = 0; upMs = 0; frameN++; t = performance.now(); return; }
   // The gap ends the frame before: if it was slow, keep what that frame spent its time on.
-  if (gapMs > 33.4 && slow.length < 200) slow.push({ f: frameN, ms: gapMs, laps: cur, builds: builds.filter(b => b.f === frameN).map(b => `${b.kind} ${b.what} ${b.ms.toFixed(1)}`) });
-  cur = {};
+  // The 200 slowest (a page held to 30 fps makes every frame 33 ms).
+  if (gapMs > 33.4 && (slow.length < 200 || gapMs > slow[slowMin()].ms)) slowPut({ f: frameN, ms: gapMs, laps: cur, upMB: +(upB / 1e6).toFixed(2), upMs: +upMs.toFixed(1), builds: builds.filter(b => b.f === frameN).map(b => `${b.kind} ${b.what} ${b.ms.toFixed(1)}`) });
+  if (seg) { seg.upMB += upB / 1e6; seg.upMax = Math.max(seg.upMax, upB / 1e6); }
+  cur = {}; upB = 0; upMs = 0;
   frameN++;
   gaps[gi] = gapMs; gi = (gi + 1) % N; gn = Math.min(N, gn + 1);
   if (seg) seg.gaps.push(gapMs);
@@ -136,6 +165,7 @@ export function profDrawn() {
   renderer.info.reset();
 }
 
+export const frameNo = () => frameN;
 export const pipelineCount = () => renderer?._pipelines?.caches?.size ?? 0;
 
 const q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0;
@@ -149,7 +179,7 @@ const gapLine = s => `${s.n} frames, median ${f1(s.median)} ms, p90 ${f1(s.p90)}
 // Start a benchmark segment (null ends the current one).
 export function profMark(name) {
   if (seg) { seg.pipelinesAfter = pipelineCount(); segments.push(seg); }
-  seg = name ? { name, gaps: [], builds: [], draws: 0, tris: 0, pipelinesBefore: pipelineCount() } : null;
+  seg = name ? { name, gaps: [], builds: [], draws: 0, tris: 0, upMB: 0, upMax: 0, pipelinesBefore: pipelineCount() } : null;
 }
 
 const buildSum = list => {
@@ -161,13 +191,13 @@ const buildSum = list => {
 export function profReport(log = true) {
   const all = [];
   for (let k = 0; k < gn; k++) all.push(gaps[(gi - gn + k + N) % N]);
-  const lines = [`Frames (last ${gn}): ${gapLine(gapStats(all))}${driven ? ` (${driven} frames driven back to back in a background page: each gap is that frame's CPU time only)` : ""}`, `Pipelines: ${pipelineCount()}; draw calls ${drawCalls}, triangles ${(tris / 1e6).toFixed(2)} M (last frame, all passes)`];
+  const lines = [`Frames (last ${gn}): ${gapLine(gapStats(all))}${driven ? ` (${driven} frames driven back to back in a background page: each gap is that frame's CPU time only; ${handovers} gaps across a hand-over between the driver and the page's own frames left out)` : ""}`, `Pipelines: ${pipelineCount()}; draw calls ${drawCalls}, triangles ${(tris / 1e6).toFixed(2)} M (last frame, all passes)`];
   const ss = [...sect.entries()].map(([n, s]) => { const a = Array.from(s.ring.subarray(0, s.n)); return { n, mean: a.reduce((x, y) => x + y, 0) / Math.max(1, a.length), max: Math.max(...a) }; });
   ss.sort((a, b) => b.mean - a.mean);
   lines.push("Sections (mean / max ms over the last 600 frames): " + ss.map(s => `${s.n} ${s.mean.toFixed(2)}/${s.max.toFixed(1)}`).join(", "));
   lines.push("Builds since load: " + buildSum(builds));
   for (const s of segments) {
-    lines.push(`- ${s.name}: ${gapLine(gapStats(s.gaps))}; pipelines +${s.pipelinesAfter - s.pipelinesBefore}; builds ${buildSum(s.builds)}; up to ${s.draws} draws, ${(s.tris / 1e6).toFixed(2)} M triangles`);
+    lines.push(`- ${s.name}: ${gapLine(gapStats(s.gaps))}; pipelines +${s.pipelinesAfter - s.pipelinesBefore}; builds ${buildSum(s.builds)}; up to ${s.draws} draws, ${(s.tris / 1e6).toFixed(2)} M triangles; uploads ${f1(s.upMB)} MB (most in a frame ${f1(s.upMax)})`);
   }
   const text = lines.join("\n");
   if (log) console.log(text);
