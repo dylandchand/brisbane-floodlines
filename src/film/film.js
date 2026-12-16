@@ -11,6 +11,9 @@
 //   &ss=2                       render at twice the size and scale down (sharper edges; slower)
 //   &nocaptions                 no captions or clock (to caption it in an editor)
 //   &fps=60                     frames a second (default the film's, usually 30)
+//   &blur=8                     motion blur: that many moments inside each frame, averaged in linear light over
+//                               the film's shutter (FILM.shutter, a share of the frame; default 0.5, a 180° shutter)
+//   &noblur                     no motion blur (quick drafts)
 //
 // window.__film reports progress ({ state, shot, frame, frames, file }); the page title shows it too.
 import * as THREE from "three/webgpu";
@@ -31,6 +34,8 @@ import { loading } from "../ui/loader.js";
 import { toggleSound } from "../ui/settings.js";
 import { soundOn } from "../audio/sound.js";
 import { FILMS } from "./films.js";
+import { setCloseTrees } from "../world/trees.js";
+import { setFinePeople } from "../world/people.js";
 
 const NAME = params.get("film") || "showcase";
 const FILM = FILMS[NAME];
@@ -38,6 +43,7 @@ const SS = Math.max(1, Math.min(3, +params.get("ss") || 1));
 let STILLS = params.has("stills");
 const CAPTIONS = !params.has("nocaptions");
 const ONLY = params.has("shot") ? +params.get("shot") : 0;
+const BLUR = params.has("noblur") ? 1 : Math.max(1, Math.min(32, +params.get("blur") || FILM?.blur || 1));
 const BNE = 10 * 3600e3;
 const status = window.__film = { state: "waiting", shot: 0, frame: 0, frames: 0, file: "" };
 
@@ -167,7 +173,7 @@ function endCard(c, a) {
 }
 
 // ---------- recording ----------
-let enc = null, mux = null, frameN = 0;
+let enc = null, mux = null, frameN = 0, encCfg = null, fresh = false;
 async function openVideo() {
   const fps = FILM.fps, base = { width: W(), height: H(), bitrate: FILM.bitrate || 10e6, framerate: fps, latencyMode: "quality", avc: { format: "avc" } };
   let cfg = null;
@@ -177,17 +183,34 @@ async function openVideo() {
   }
   if (!cfg) throw new Error("This browser can't encode H.264 (WebCodecs)");
   mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W(), height: H(), frameRate: fps }, fastStart: "in-memory" });
-  enc = new VideoEncoder({ output: (chunk, meta) => mux.addVideoChunk(chunk, meta), error: e => { status.error = String(e); console.error(e); } });
-  enc.configure(cfg);
+  encCfg = cfg;
+  newEncoder();
   frameN = 0;
 }
-async function addFrame() {
+// A hidden page's idle encoder gets reclaimed by the browser (while a flood loads, say): start another, from a key frame.
+function newEncoder() {
+  enc = new VideoEncoder({ output: (chunk, meta) => mux.addVideoChunk(chunk, meta), error: e => { if (!/reclaimed/i.test(String(e))) { status.error = String(e); console.error(e); } } });
+  enc.configure(encCfg);
+  fresh = true;
+}
+// Frames are kept as high-quality JPEGs while the film renders and encoded in one burst at the end: in a hidden page
+// the browser reclaims an encoder that sits idle (while a flood loads, say), losing what it held.
+const kept = [];
+async function addFrame() { kept.push(await out.convertToBlob({ type: "image/jpeg", quality: 0.96 })); }
+async function encodeKept() {
   const us = 1e6 / FILM.fps;
-  const vf = new VideoFrame(out, { timestamp: Math.round(frameN * us), duration: Math.round(us) });
-  enc.encode(vf, { keyFrame: frameN % (FILM.fps * 2) === 0 });
-  vf.close();
-  frameN++;
-  while (enc.encodeQueueSize > 6) await wait(2);
+  for (let i = 0; i < kept.length; i++) {
+    if (enc.state === "closed") newEncoder();
+    const bmp = await createImageBitmap(kept[i]);
+    const vf = new VideoFrame(bmp, { timestamp: Math.round(frameN * us), duration: Math.round(us) });
+    enc.encode(vf, { keyFrame: fresh || frameN % (FILM.fps * 2) === 0 });
+    fresh = false;
+    vf.close(); bmp.close();
+    frameN++;
+    while (enc.encodeQueueSize > 6) await wait(2);
+    if (i % 30 === 0) say(`encoding ${Math.round(100 * i / kept.length)}%`);
+  }
+  kept.length = 0;
 }
 async function save(file, blob) {
   const r = await fetch(`/__film/save?file=${encodeURIComponent(file)}`, { method: "POST", body: blob });
@@ -200,13 +223,119 @@ let tickFn = null, clock = 0;
 const yieldCh = new MessageChannel(), yielders = [];
 yieldCh.port1.onmessage = () => yielders.shift()?.();
 const yieldNow = () => new Promise(r => { yielders.push(r); yieldCh.port2.postMessage(0); });
-// One frame of the page at the film's frame rate, then the 3D view and the overlays into the output canvas.
-function step(overlay) {
-  clock += 1000 / FILM.fps;
+// One tick of the page, dtMs of film time on.
+function render(dtMs) {
+  clock += dtMs;
   newFrame();
   tickFn(clock);
+}
+// One frame of the page at the film's frame rate, then the 3D view and the overlays into the output canvas.
+function step(overlay) {
+  render(1000 / FILM.fps);
   ctx.drawImage(renderer.domElement, 0, 0, W(), H());
   overlay?.();
+}
+
+// ---------- motion blur and grade ----------
+// Each moment is read back and added up in linear light, then averaged, with a vignette and a little grain (which
+// also breaks up banding in the sky), back into the output canvas. sRGB averaging would darken the streaks.
+let grab = null, gctx = null, acc = null, LIN = null, SRGB = null, VIG = null, img = null, accN = 0, seed = 1;
+function initAcc() {
+  const w = W(), h = H();
+  grab = new OffscreenCanvas(w, h); gctx = grab.getContext("2d", { willReadFrequently: true, alpha: false });
+  gctx.imageSmoothingEnabled = true; gctx.imageSmoothingQuality = "high";
+  acc = new Float32Array(w * h * 3); img = new ImageData(w, h);
+  LIN = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  SRGB = new Float32Array(4096).map((_, i) => { const l = i / 4095; return 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055); });
+  const v = FILM.vignette ?? 0;
+  VIG = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = (x - w / 2) / (w / 2), dy = (y - h / 2) / (h / 2), r = Math.min(1, Math.hypot(dx * 0.85, dy) / 1.25);
+    VIG[y * w + x] = 1 - v * r * r * (3 - 2 * r);
+  }
+}
+function accumulate() {
+  gctx.drawImage(renderer.domElement, 0, 0, W(), H());
+  const d = gctx.getImageData(0, 0, W(), H()).data;
+  if (accN === 0) acc.fill(0);
+  for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { acc[j] += LIN[d[i]]; acc[j + 1] += LIN[d[i + 1]]; acc[j + 2] += LIN[d[i + 2]]; }
+  accN++;
+}
+function resolve() {
+  const o = img.data, inv = 1 / accN, g = FILM.grain ?? 0;
+  for (let p = 0, i = 0, j = 0; p < VIG.length; p++, i += 4, j += 3) {
+    const k = inv * VIG[p] * 4095;
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+    const n = g * ((seed >>> 0) / 4294967296 - 0.5);
+    o[i] = SRGB[Math.min(4095, acc[j] * k | 0)] + n;
+    o[i + 1] = SRGB[Math.min(4095, acc[j + 1] * k | 0)] + n;
+    o[i + 2] = SRGB[Math.min(4095, acc[j + 2] * k | 0)] + n;
+    o[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  accN = 0;
+}
+
+// ---------- titles ----------
+// Short-form titles: big, centred in the upper part of the frame (clear of the platform's own buttons at the
+// bottom), popping in and out. t is a line or [big line, small line].
+function title(t, a, pop) {
+  if (!t || a <= 0) return;
+  const [big, small] = Array.isArray(t) ? t : [t], w = W(), u = w / 1080;
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const y = H() * 0.2 + (1 - pop) * 18 * u, s = 1 + (1 - pop) * 0.06;
+  ctx.translate(w / 2, y); ctx.scale(s, s);
+  ctx.shadowColor = "rgba(5,12,18,0.6)"; ctx.shadowBlur = 28 * u; ctx.shadowOffsetY = 3 * u;
+  ctx.fillStyle = "#fff";
+  ctx.font = `800 ${Math.round(84 * u)}px ${font}`;
+  const lines = wrap(big, w * 0.86);
+  lines.forEach((l, i) => ctx.fillText(l, 0, i * 92 * u));
+  let yy = (lines.length - 1) * 92 * u;
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.fillStyle = MAG; ctx.fillRect(-36 * u, yy + 26 * u, 72 * u, 7 * u);
+  if (small) {
+    ctx.shadowColor = "rgba(5,12,18,0.6)"; ctx.shadowBlur = 18 * u;
+    ctx.fillStyle = "rgba(255,255,255,0.94)";
+    ctx.font = `600 ${Math.round(40 * u)}px ${font}`;
+    wrap(small, w * 0.82).forEach((l, i) => ctx.fillText(l, 0, yy + 92 * u + i * 50 * u));
+  }
+  ctx.restore();
+}
+
+// ---------- the drone ----------
+// A flight along a smooth path through points [x, z, h]: world metres, h above the ground or the water (whichever is
+// higher), looking ahead along the path (or at shot.look), banking into turns. The camera is the walker's, flying, so
+// the water has its street mirror and night reflections; with shot.map the map view's look instead (pink roofs).
+const easeOf = { linear: u => u, in: u => u * u, out: u => 1 - (1 - u) ** 2, ramp: u => 1 - (1 - u) ** 3, inout: u => smoother(u) };
+function base(x, z) { return Math.max(groundAt(x, z), S.stage || 0); }
+function flightOf(shot) {
+  const pts = shot.path.map(([x, z, h]) => new THREE.Vector3(x, base(x, z) + h, z));
+  const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
+  return { curve, len: curve.getLength() };
+}
+const fv = new THREE.Vector3(), fa = new THREE.Vector3(), fb = new THREE.Vector3(), fl = new THREE.Vector3();
+function placeFly(shot, fl0, u) {
+  const { curve, len } = fl0, k = (easeOf[shot.ease] || easeOf.linear)(u), s = Math.min(1, Math.max(0, k));
+  curve.getPointAt(s, fv);
+  const ahead = (shot.ahead ?? 30) / len;
+  curve.getPointAt(Math.min(1, s + ahead), fa);
+  if (s + ahead > 1) { curve.getTangentAt(1, fb); fa.addScaledVector(fb, (s + ahead - 1) * len); }
+  if (shot.look) { const [x, z, h] = shot.look; fa.set(x, base(x, z) + h, z); }
+  fa.y -= Math.tan(THREE.MathUtils.degToRad(shot.tilt ?? 8)) * fv.distanceTo(fa);
+  // Bank: how fast the heading turns per metre, a little ahead and behind.
+  const d = 4 / len, t0 = curve.getTangentAt(Math.max(0, s - d)), t1 = curve.getTangentAt(Math.min(1, s + d));
+  const turn = Math.atan2(t0.x * t1.z - t0.z * t1.x, t0.x * t1.x + t0.z * t1.z) / (8 + 1e-6);
+  const roll = Math.max(-0.45, Math.min(0.45, turn * (shot.bank ?? 30)));
+  camera.position.copy(fv); camera.up.set(0, 1, 0); camera.lookAt(fa); camera.rotateZ(roll);
+  const fov = shot.fov ?? 70;
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  // What the near detail and shadows follow: where the view meets the ground, else a point ahead.
+  fl.subVectors(fa, fv).normalize();
+  const gy = base(fv.x, fv.z), dist = fl.y < -0.02 ? Math.min(400, (fv.y - gy) / -fl.y) : 60;
+  controls.target.set(fv.x + fl.x * dist, gy, fv.z + fl.z * dist);
+  if (walker.active) { walker.x = fv.x; walker.z = fv.z; walker.yaw = Math.atan2(-fl.x, -fl.z); }
 }
 
 // The shots, each { kind, dur, ... } (films.js says what each takes). Fills in the derived timing.
@@ -232,10 +361,17 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
 
   // Into position.
   const cut = shot.cut ?? n === 1;
-  if (shot.kind === "orbit" || shot.kind === "card") {
-    if (walker.active) leaveWalk(false);
-    view.orbit = true; view.tilt = true;
+  if (shot.kind === "orbit" || shot.kind === "card" || (shot.kind === "fly" && shot.map)) {
+    if (walker.active) { walker.flying = false; leaveWalk(false); }
+    view.orbit = shot.kind !== "fly"; view.tilt = true;
   }
+  const fly = shot.kind === "fly" ? flightOf(shot) : null;
+  if (fly && !shot.map) {
+    const p = fly.curve.getPointAt(0);
+    if (!walker.active) walkAt(p.x, p.z, 0, false);
+    walker.flying = true; view.orbit = false;
+  }
+  if (shot.kind === "walk" && walker.active) walker.flying = false;
   const from = shot.kind === "orbit" || shot.kind === "card" ? (shot.from ? { ...shot.from } : poseNow()) : null;
   if (from && !from.at) Object.assign(from, { at: poseNow().at });
   const to = shot.to ? shot.to : from;
@@ -251,6 +387,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     const pre = Math.round((shot.pre ?? 2) * fps);
     for (let i = 0; i < pre; i++) {
       if (from) placeOrbit(from);
+      if (fly) placeFly(shot, fly, 0);
       step(); if (i % 4 === 3) await yieldNow();
     }
   }
@@ -258,24 +395,40 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
   if (shot.kind === "swoopOut") { leaveWalk(true); frames = 0; }
 
   const capA = f => { const t = f / fps, d = frames / fps; return d < 1 ? 1 : Math.min(1, t / 0.4, (d - t) / 0.4); };
-  for (let f = 0; ; f++) {
-    const swoop = shot.kind === "swoopIn" || shot.kind === "swoopOut";
-    if (swoop ? !swooping() && f > 1 : f >= frames) break;
-    const u = frames > 1 ? f / (frames - 1) : 0, k = shot.ease === "linear" ? u : smoother(u);
-    await showTime(swoop ? sim.playTime + rate / fps : timeAt(u));
+  const swoop = shot.kind === "swoopIn" || shot.kind === "swoopOut";
+  // Where everything stands at u (0–1 through the shot; past 1 only inside the last frame's shutter).
+  const place = async uf => {
+    const u = Math.min(1, uf), k = shot.ease === "linear" ? u : smoother(u);
+    await showTime(swoop ? sim.playTime : timeAt(u));
     if (from) placeOrbit(mixPose(from, to, k));
+    if (fly) placeFly(shot, fly, u);
     if (shot.kind === "walk") {
       const [x0, z0] = shot.at, [x1, z1] = shot.to || shot.at;
       walker.x = lerp(x0, x1, k); walker.z = lerp(z0, z1, k);
       walker.yaw = lerp(shot.yaw ?? walker.yaw, shot.yawTo ?? shot.yaw ?? walker.yaw, k);
       walker.pitch = lerp(shot.pitch ?? -0.05, shot.pitchTo ?? shot.pitch ?? -0.05, k);
     }
-    step(() => {
-      if (!CAPTIONS) return;
+  };
+  for (let f = 0; ; f++) {
+    if (swoop ? !swooping() && f > 1 : f >= frames) break;
+    const frameMs = 1000 / fps, keep = STILLS ? record && f === Math.floor(frames / 2) : record;
+    const subs = keep ? BLUR : 1, shutter = FILM.shutter ?? 0.5, subMs = frameMs * shutter / subs;
+    if (swoop) await showTime(sim.playTime + rate / fps);
+    for (let s = 0; s < subs; s++) {
+      await place(frames > 1 ? (f + (subs > 1 ? s / subs * shutter : 0)) / (frames - 1) : 0);
+      render(s === 0 ? frameMs - (subs - 1) * subMs : subMs);
+      if (keep && (subs > 1 || FILM.grain || FILM.vignette)) accumulate();
+    }
+    if (accN) resolve(); else ctx.drawImage(renderer.domElement, 0, 0, W(), H());
+    if (CAPTIONS) {
       if (shot.clock !== false && FILM.clock !== false) clockChip(shot.kind === "card" ? 0 : 1);
       if (!swoop) caption(shot.caption, capA(f));
+      for (const [t, a, b] of shot.titles || (shot.title ? [[shot.title, ...(shot.titleAt || [0, frames / fps])]] : [])) {
+        const ts = f / fps, x = Math.min((ts - a) / 0.18, (b - ts) / 0.18);
+        title(t, Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, (ts - a) / 0.22)));
+      }
       if (shot.card) endCard(shot.card, Math.min(1, (f / fps) / 0.6));
-    });
+    }
     status.frame++;
     if (STILLS && record && f === Math.floor(frames / 2)) {
       const blob = await out.convertToBlob({ type: "image/png" });
@@ -300,10 +453,12 @@ export async function startFilm(tick) {
   controls.enabled = false; controls.enableDamping = false;
   controls.minDistance = 1; controls.maxPolarAngle = Math.PI / 2 - 0.01; controls.maxDistance = 1e5;
   world.showPin(false);
+  world.setFilmSync(true);                           // near things built at once, at the film's own clock
+  if (FILM.detail !== false) { setCloseTrees(FILM.trees ?? 160); setFinePeople(FILM.people ?? 45); }
   sizeView();
+  initAcc();
   clock = performance.now();
   for (let i = 0; i < 3; i++) step();               // the new size reaches the renderer
-  if (!STILLS) await openVideo();
   status.frames = Math.round(FILM.shots.reduce((s, x) => s + (x.dur || 3), 0) * FILM.fps);
   const t0 = performance.now();
   try {
@@ -317,6 +472,8 @@ export async function startFilm(tick) {
     }
     if (!STILLS) {
       say("encoding");
+      await openVideo();
+      await encodeKept();
       await enc.flush(); mux.finalize();
       const file = `${NAME}${ONLY ? `-shot${ONLY}` : ""}.mp4`;
       status.file = await save(file, new Blob([mux.target.buffer], { type: "video/mp4" }));

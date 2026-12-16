@@ -155,7 +155,9 @@ const limbGeometry = seg => new THREE.CylinderGeometry(0.28, 1, 1, seg, 1, true)
 
 // Trees within NEAR of the camera get the clumps and limbs; farther ones keep one or two blobs, as before (all 44k
 // clumps in the shadow pass cost about a millisecond a frame). Rebuilt when the camera moves MOVE.
-const NEAR = 230, CLOSE = 90, MOVE = 12;
+const NEAR = 230, MOVE = 12;
+let CLOSE = 90;
+export function setCloseTrees(m) { CLOSE = m; }   // film mode: leafy crowns farther out (no frame budget)
 
 // Pack instance items ([position, rotation (a number: about the vertical), scale, colour]) into matrices and colours.
 function pack(items) {

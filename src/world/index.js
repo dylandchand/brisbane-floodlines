@@ -168,7 +168,10 @@ export { updateVehicles, updatePeople };
 // sync: finish the kerb skin at once (the shader warm-up).
 const SETTLE = 30;
 let lastCam = null, lastCamT = 0, slowFor = 0;
-export function updateKerbView(walking, sync = false) {
+// Film mode renders at its own clock, so the camera's speed by the wall clock means nothing: build near things at once.
+let filmSync = false;
+export function setFilmSync(on) { filmSync = on; }
+export function updateKerbView(walking, sync = filmSync) {
   const now = performance.now(), dt = Math.max(1e-3, (now - lastCamT) / 1000);
   const speed = lastCam ? camera.position.distanceTo(lastCam) / dt : 0;
   (lastCam ||= camera.position.clone()).copy(camera.position); lastCamT = now;
