@@ -6,7 +6,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture } from "three/tsl";
+import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, atan } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
@@ -175,7 +175,8 @@ export function facadeMaterial({ names = null } = {}) {
   const is = k => step(k - 0.5, style).mul(step(k + 0.5, style).oneMinus());
   const isGlass = is(0), isPunch = is(1), isBrick = is(2), isHer = is(3), isFlats = is(4), isPark = is(5);
   // Flags rounded first: interpolation leaves 10 as 9.99999, whose remainder by 2 is 1.99999, and speckled the shopfronts.
-  const fl = floor(flags.add(0.5));
+  // Over 32: the building's depth behind this wall, in half metres (shopAttrs), which bounds the rooms behind the glass.
+  const flAll = floor(flags.add(0.5)), dq = floor(flAll.div(32).add(0.001)), fl = flAll.sub(dq.mul(32)), roomD = dq.mul(0.5);
   const shop = step(0.5, mod(fl, 2)), arched = step(1.5, mod(fl, 4)), ashlar = step(3.5, mod(fl, 8)), coursing = step(7.5, mod(fl, 16)), crown = step(15.5, fl);
   const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
   const u = dot(p.xz, vec2(n.z.negate(), n.x));                       // distance along the wall
@@ -276,14 +277,28 @@ export function facadeMaterial({ names = null } = {}) {
     kind = floor(packed.div(1024).add(0.001));
     nm = packed.sub(kind.mul(1024));
   }
+  // The shop's kind for every fascia: as mapped, else by chance, as shopRoom picks it for the room behind (the same
+  // hash of the same room: 8 m shop cells, the ground storey's row), so the word over the door matches what's inside.
+  const hk = hash(tcol.mul(17.3).add(row.mul(31.7)).add(bid).mul(0.731).add(55.1));
+  const kindAll = mix(float(1).add(step(0.18, hk)).add(step(0.34, hk)).add(step(0.56, hk)).add(step(0.70, hk)).add(step(0.82, hk)), kind, step(0.5, kind)).toVar();
   if (names?.tex) {
-    const sw = streetA.yzw;
-    const a = max(tcol.mul(8).add(0.12), sw.x.add(0.25)), b = min(tcol.mul(8).add(7.88), sw.y.sub(0.25));
-    const sc = clamp(min(b.sub(a).div(7.8), sH.mul(0.155).div(0.8)), 0.05, 1), mid = a.add(b).mul(0.5);
+    // A fascia with no mapped name says what the shop is (nameAtlas's GENERIC words, one of five for its kind by a
+    // hash of the shop), sized to the word rather than the whole cell; where the part of the fascia on this wall is
+    // too narrow for the word at a fair size, a plain fascia with a small logo block. The wall's ends along u come
+    // from shopAttrs (every wall of a building carries them); with none, the whole 8 m cell.
+    const sw = streetA.yzw, known = step(0.01, sw.y.sub(sw.x)), named = step(0.5, nm);
+    const c0 = tcol.mul(8).add(0.12), c1 = tcol.mul(8).add(7.88);
+    const a = mix(c0, max(c0, sw.x.add(0.25)), known), b = mix(c1, min(c1, sw.y.sub(0.25)), known), wide = b.sub(a);
+    const scH = sH.mul(0.155).div(0.8), scW = wide.div(mix(float(7.8 * GENERIC_W), float(7.8), named));
+    const sc = clamp(min(scW, scH), 0.05, 1), mid = a.add(b).mul(0.5);
+    const fits = max(named, step(scH.mul(0.6), scW));
+    const word = float(names.first).add(clamp(kindAll, 1, 6).sub(1).mul(WORDS)).add(floor(hash(tcol.mul(5.7).add(bid).add(31.3)).mul(WORDS - 0.001)));
     const nx = float(0.5).sub(u.sub(mid).div(sc.mul(7.8))), ny = float(0.5).add(ym.sub(sH.mul(0.865)).div(sc.mul(0.8)));
-    const has = step(0.5, nm).mul(step(0.5, sign)).mul(step(0.4, b.sub(a)));
-    const ink = signName({ names, has, idx: nm.sub(1), x: nx, y: ny, dx: vec2(dFdx(nx), dFdx(ny)), dy: vec2(dFdy(nx), dFdy(ny)) });
-    letters = mix(standIn, ink.mul(sign), has);
+    const has = step(0.5, sign).mul(step(0.4, wide)).mul(fits);
+    const ink = signName({ names, has, idx: mix(word, nm.sub(1), named), x: nx, y: ny, dx: vec2(dFdx(nx), dFdx(ny)), dy: vec2(dFdy(nx), dFdy(ny)) });
+    const lw = min(float(0.55), wide.mul(0.45)).mul(0.5), dL = max(fwidth(u), 0.01);
+    const logo = span(mid.sub(lw), mid.add(lw), u, dL).mul(span(sH.mul(0.83), sH.mul(0.9), ym, max(dY, 0.01))).mul(fits.oneMinus()).mul(step(0.3, wide));
+    letters = max(ink, logo).mul(sign);
   }
   const bU = u.div(2.4), lobby = band(0.03, 0.9, fy, dF).mul(band(0.03, 0.97, fract(bU), fwidth(bU)));
   const groundWin = mix(lobby.mul(isGlass.add(isPunch).add(isFlats)).add(bays.mul(isBrick.add(isPark))).add(hwin.mul(isHer)), shopWin, shop);
@@ -376,7 +391,7 @@ export function facadeMaterial({ names = null } = {}) {
   const closedShop = ground.mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(litOn.oneMinus()).toVar();
   const openDay = ground.mul(max(shop.mul(step(0.1, hash(tcol.mul(5.1).add(bid).add(8.8)))), shop.oneMinus().mul(isGlass.add(isPunch).add(isFlats)).mul(0.55))).mul(uNight.oneMinus()).toVar();
   const room = quality === "low" ? vec3(1)
-    : roomsBehind({ p, n, kind, u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, openDay))).toVar() });
+    : roomsBehind({ p, n, kind: kindAll, depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, openDay))).toVar() });
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
   // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
   // instead it widens to at least a pixel and a half far off, dimmed to keep its brightness, so it can't break up.
@@ -552,7 +567,7 @@ function roomsBehind(o) {
     const V = p.sub(cameraPosition).normalize().toVar(), pix = max(length(fwidth(V)), 1e-4).toVar(), d0 = p.sub(cameraPosition).length().toVar();
     const u = o.u.toVar(), y0in = ym.toVar(), sHv = sH.toVar(), rowV = row.toVar(), bidV = bid.toVar(), gr = ground.toVar(), sp = shop.toVar();
     const her = isHer.toVar(), fl = isFlats.toVar(), gl = isGlass.toVar(), pu = isPunch.toVar(), br = isBrick.toVar(), pk = isPark.toVar(), hbv = hb.toVar();
-    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar();
+    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar(), dB = o.depth.toVar();
     const out = vec3(1).toVar(), showV = show.toVar();
     If(showV.greaterThan(0.002), () => {
       const dx = V.x.mul(nz.negate()).add(V.z.mul(nx)).toVar(), dy = V.y.toVar(), dz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.02).toVar();
@@ -563,7 +578,10 @@ function roomsBehind(o) {
       const rid = cell.mul(17.3).add(rowV.mul(31.7)).add(bidV).toVar();
       const h1 = hash(rid).toVar(), h2 = hash(rid.add(41.3)).toVar(), h3 = hash(rid.mul(1.37).add(7.9)).toVar(), h4 = hash(rid.mul(2.11).add(3.3)).toVar();
       const H = sHv.mul(0.96).toVar(), y0 = min(y0in, H.sub(0.02)).toVar();
-      const D = mix(mix(float(8).add(h2.mul(4)), float(5).add(h2.mul(2)), kHome), mix(float(9), float(8).add(h2.mul(4)), sp), gr).toVar();
+      // No deeper than the building behind this wall (less a back wall's thickness), where shopAttrs measured it: a
+      // kiosk shows a kiosk, not a hall.
+      const D0 = mix(mix(float(8).add(h2.mul(4)), float(5).add(h2.mul(2)), kHome), mix(float(9), float(8).add(h2.mul(4)), sp), gr);
+      const D = mix(D0, clamp(dB.sub(0.3), 1.2, D0), step(0.25, dB)).toVar();
       // The ray from the glass (x0, y0, 0) into the box [0, W] × [0, H] × [0, D].
       const sx = step(0, dx), sy = step(0, dy).toVar();
       const tx = min(sx.mul(W).sub(x0).div(dx.add(sx.mul(2e-4).sub(1e-4))), 60);
@@ -584,22 +602,41 @@ function roomsBehind(o) {
         const cX = hx.div(2.4), cZ = hz.div(2.4), a24 = aa.div(2.4);
         const panel = band(0.3, 0.7, fract(cX.add(h1)), a24).mul(band(0.38, 0.62, fract(cZ), a24));
         const pend = smoothstep(0, 1.1, vec2(hx.sub(W.mul(0.5)), hz.sub(D.mul(0.4))).length()).oneMinus();
-        const fit = panel.mul(kOffice).mul(step(0.12, h4)).add(pend.mul(kHome));
-        const ceil = fit.mul(3).add(0.7);
-        const floorTint = mix(mix(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.45, 0.3), kHome), vec3(0.72, 0.7, 0.66), lobby);
+        // A lobby: downlights on a 1.6 m grid, a floor of large stone tiles whose joints show close up.
+        const down = smoothstep(0.08, aa.add(0.08), vec2(fract(hx.div(1.6)).sub(0.5).mul(1.6), fract(hz.div(1.6)).sub(0.5).mul(1.6)).length()).oneMinus();
+        const fit = panel.mul(kOffice).mul(step(0.12, h4)).mul(lobby.oneMinus()).add(pend.mul(kHome)).add(down.mul(lobby).mul(1.6));
+        const ceil = fit.mul(3).add(mix(float(0.7), float(0.62), lobby));
+        const tile = band(0.012, 0.988, fract(hx.div(1.2)), aa.div(1.2)).mul(band(0.012, 0.988, fract(hz.div(1.2)), aa.div(1.2)));
+        const floorTint = mix(mix(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.45, 0.3), kHome), vec3(0.72, 0.7, 0.66).mul(mix(float(0.78), float(1), tile)), lobby);
         const flo = floorTint.mul(mix(float(1), float(0.55), deep)).mul(0.8);
         const surf = mix(vec3(ceil), flo, sy.oneMinus());
         // Walls, a warm or cool white by room; on the back wall a door or the lift core in offices, a picture in homes.
         const wallT = mix(vec3(0.95, 0.9, 0.8), mix(vec3(0.85, 0.88, 0.9), vec3(0.8, 0.86, 0.78), step(0.7, h3)), step(0.45, h3));
         const dl = W.mul(h1.mul(0.5).add(0.2));
-        const doorM = span(dl, dl.add(1), hx, aa).mul(smoothstep(2.1, aa.add(2.1), hy).oneMinus()).mul(kOffice);
+        const doorM = span(dl, dl.add(1), hx, aa).mul(smoothstep(2.1, aa.add(2.1), hy).oneMinus()).mul(kOffice).mul(lobby.oneMinus());
         const pic = span(W.mul(0.38), W.mul(0.62), hx, aa).mul(span(float(1.3), float(1.9), hy, aa)).mul(kHome).mul(step(0.4, h4));
         const wallC = wallT.mul(mix(float(0.55), float(0.7), onZ)).mul(vf).toVar();
         wallC.assign(mix(wallC, wallC.mul(0.45), max(doorM, pic.mul(0.6)).mul(onZ)));
+        // A lobby's back wall: a feature finish (stone, timber or dark panelling) and the lifts, two or three pairs
+        // of steel doors with a seam down the middle, a frame and a lit indicator over each.
+        If(lobby.greaterThan(0.5), () => {
+          const feat = mix(mix(vec3(0.74, 0.68, 0.58), vec3(0.46, 0.33, 0.22), step(0.45, h3)), vec3(0.2, 0.21, 0.22), step(0.8, h3));
+          wallC.assign(mix(wallC, feat.mul(vf), onZ));
+          const nL = mix(float(2), float(3), step(0.5, h4)), lx = hx.sub(W.mul(0.5)).div(1.8).add(nL.mul(0.5)), li = floor(lx), lf = fract(lx).sub(0.5).mul(1.8);
+          const inL = step(0, li).mul(step(li, nL.sub(1))).mul(onZ).mul(step(1.6, W.sub(nL.mul(1.8))));
+          const frame = span(float(-0.62), float(0.62), lf, aa).mul(span(float(0), float(2.42), hy, aa));
+          const leaf = span(float(-0.55), float(0.55), lf, aa).mul(span(float(0), float(2.35), hy, aa));
+          const seam = span(float(-0.012), float(0.012), lf, max(aa, 0.006)).mul(leaf).mul(smoothstep(0.012, 0.04, aa).oneMinus());
+          const lamp = smoothstep(0.05, aa.add(0.05), vec2(lf, hy.sub(2.6)).length()).oneMinus();
+          const steel = vec3(0.6, 0.61, 0.63).mul(mix(float(0.85), float(1.08), smoothstep(0, 2.35, hy)));
+          wallC.assign(mix(wallC, vec3(0.16).mul(vf), frame.mul(inL)));
+          wallC.assign(mix(wallC, steel.mul(vf).mul(seam.mul(0.6).oneMinus()), leaf.mul(inL)));
+          wallC.assign(mix(wallC, vec3(1.4, 1.15, 0.8), lamp.mul(inL)));
+        });
         col.assign(mix(wallC, surf, onY));
         // What stands in the room, as a plane across it: desks (with a monitor's glow), a sofa back; in a lobby a
         // reception desk of pale stone in the middle third.
-        const zd = mix(mix(float(1.3).add(h1.mul(1.4)), float(3).add(h1.mul(2)), lobby), float(1.6).add(h2.mul(1.2)), kHome);
+        const zd = min(mix(mix(float(1.3).add(h1.mul(1.4)), float(3).add(h1.mul(2)), lobby), float(1.6).add(h2.mul(1.2)), kHome), max(D.mul(0.55), 0.5));
         const td = zd.div(dz), yd = y0.add(dy.mul(td)), xd = x0.add(dx.mul(td)), aD = max(pix.mul(d0.add(td)).mul(1.5), 0.004);
         const fH = mix(mix(float(0.75), float(1.1), lobby), float(0.85), kHome);
         const inRoom = step(td, t).mul(span(mix(W.mul(0.1), W.mul(0.36), lobby), mix(W.mul(0.9), W.mul(0.64), lobby), xd, aD));
@@ -614,8 +651,25 @@ function roomsBehind(o) {
         const xc = W.mul(h2.mul(0.5).add(0.25)), aP = max(pix.mul(d0.add(tp)).mul(1.5), 0.004);
         const torso = span(xc.sub(0.21), xc.add(0.21), xp, aP).mul(span(float(0), float(1.4), yp, aP));
         const headM = smoothstep(0.11, aP.add(0.11), vec2(xp.sub(xc), yp.sub(1.58)).length()).oneMinus();
-        const person = max(torso, headM).mul(step(tp, t)).mul(step(0.87, h4));
+        const person = max(torso, headM).mul(step(tp, t)).mul(step(mix(float(0.87), float(0.5), lobby), h4)).mul(step(zp, D));
         col.assign(mix(col, vec3(0.05, 0.045, 0.04), person.mul(max(step(tp, td), furn.oneMinus()))));
+        // A lobby's planters near the glass: a dark pot with a leafy plant, at one side or both.
+        If(lobby.greaterThan(0.5), () => {
+          const zq = min(float(0.9).add(h2.mul(0.5)), D.mul(0.4)), tq = zq.div(dz), yq = y0.add(dy.mul(tq)), xq = x0.add(dx.mul(tq)), aQ = max(pix.mul(d0.add(tq)).mul(1.5), 0.004);
+          const pl = s2 => {
+            const lq = xq.sub(W.mul(s2)), pot = span(float(-0.32), float(0.32), lq, aQ).mul(span(float(0), float(0.6), yq, aQ));
+            const bq = vec2(lq.div(0.55), yq.sub(1.1).div(0.62)), lobe = sin(atan(bq.y, bq.x).mul(7).add(h1.mul(6).add(s2 * 5))).mul(0.07).add(1);
+            const r2 = bq.length().mul(lobe), bush = smoothstep(1, aQ.div(0.55).add(1), r2).oneMinus();
+            const leafy = hash(floor(lq.div(0.09)).mul(7.1).add(floor(yq.div(0.09)).mul(3.3)).add(rid)).mul(0.5).add(0.65);
+            const g = vec3(0.16, 0.3, 0.14).mul(mix(leafy, float(0.9), smoothstep(0.01, 0.03, aQ)));
+            return { m: max(pot, bush.mul(step(0.55, yq))), c: mix(g, vec3(0.2, 0.2, 0.21), pot) };
+          };
+          const L1 = pl(0.1), L2 = pl(0.9), both = step(0.4, h3), first = step(0.5, h1);
+          const m1 = L1.m.mul(max(first, both)), m2 = L2.m.mul(max(first.oneMinus(), both));
+          const near = step(tq, t).mul(max(step(tq, td), furn.oneMinus()));
+          col.assign(mix(col, L1.c, m1.mul(near)));
+          col.assign(mix(col, L2.c, m2.mul(near)));
+        });
         // On the glass: office blinds part-way down (not in lobbies); curtains drawn to the sides in homes (now and then right across).
         const a0 = max(pix.mul(d0).mul(1.5), 0.004);
         const bl = H.mul(h1.mul(0.4).add(0.55));
@@ -1174,7 +1228,7 @@ export function buildCity(scene) {
     g.setAttribute("facade2", facade2Attr(g, st, grounded ? doors : null));
     g.setAttribute("facade3", facade3Attr(n, st));
     g.setAttribute("street", beside ? beside.attr : flatAttr(n, ref));
-    shopAttrs(g, grounded ? shops.runs.get(k) : null);
+    shopAttrs(g, grounded ? shops.runs.get(k) : null, wallSpans(b, ox, oz));
     if ((st.style === FACADE.flats && st.bal !== 0) || st.bal > 0) balconies(b, k, st, ref, top, r, feet, slabs);
     relief(b, k, st, art, ref, ground, top, !!shape || !!lp, feet, rel);
     if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz);
@@ -1214,8 +1268,8 @@ export function buildCity(scene) {
   const merged = mergeGeometries(parts);
   for (const g of parts) g.dispose();
   if (atlas) atlas.tex.dispose();
-  atlas = shops.names.length ? nameAtlas(shops.names, quality === "low" ? 0.5 : 1) : null;
-  mesh = new THREE.Mesh(merged, facadeMaterial({ names: atlas || { tex: null } }));
+  atlas = nameAtlas(shops.names, quality === "low" ? 0.5 : 1);
+  mesh = new THREE.Mesh(merged, facadeMaterial({ names: atlas }));
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   linkParts();
@@ -1236,24 +1290,7 @@ function placeShops(ox, oz, feet) {
   let placed = 0, dropped = 0;
   data.buildings.forEach((b, k) => {
     if (!b.sn || b.hidden || b.open || (b.mh || 0) > 2 || LANDMARKS.has(k)) return;
-    const list = [], lvl = b.base * W.vex + 1;
-    for (const ring of b.rings.slice(0, b.n || 1)) {
-      const m = ring.length / 2, edges = [];
-      for (let e = 0; e < m; e++) {
-        const ax = ring[2 * e], ay = ring[2 * e + 1], bx = ring[2 * ((e + 1) % m)], by = ring[2 * ((e + 1) % m) + 1], L = Math.hypot(bx - ax, by - ay);
-        if (L < 0.05) continue;
-        let nx = (by - ay) / L, ny = -(bx - ax) / L;
-        if (inFlat((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
-        edges.push({ ax, ay, bx, by, nx, ny });
-      }
-      // Straight runs: consecutive edges within 4° and on one line (OSM splits a straight wall at every node).
-      for (const e of edges) {
-        const last = list[list.length - 1];
-        if (last && last.ring === ring && last.nx * e.nx + last.ny * e.ny > 0.9976 && Math.abs((e.ax - last.ax) * last.nx + (e.ay - last.ay) * last.ny) < 0.25) {
-          last.bx = e.bx; last.by = e.by;
-        } else list.push({ ...e, ring });
-      }
-    }
+    const list = wallRuns(b), lvl = b.base * W.vex + 1;
     const walls = [];
     for (const w of list) {
       const len = Math.hypot(w.bx - w.ax, w.by - w.ay);
@@ -1295,19 +1332,84 @@ function placeShops(ox, oz, feet) {
   });
   return { names, runs, placed, dropped, at };
 }
+// A footprint's outer walls joined into straight runs: consecutive edges within 4° and on one line (OSM splits a
+// straight wall at every node), each with its outward normal. In footprint metres (x east, y south).
+function wallRuns(b) {
+  const list = [];
+  for (const ring of b.rings.slice(0, b.n || 1)) {
+    const m = ring.length / 2, edges = [];
+    for (let e = 0; e < m; e++) {
+      const ax = ring[2 * e], ay = ring[2 * e + 1], bx = ring[2 * ((e + 1) % m)], by = ring[2 * ((e + 1) % m) + 1], L = Math.hypot(bx - ax, by - ay);
+      if (L < 0.05) continue;
+      let nx = (by - ay) / L, ny = -(bx - ax) / L;
+      if (inFlat((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
+      edges.push({ ax, ay, bx, by, nx, ny });
+    }
+    for (const e of edges) {
+      const last = list[list.length - 1];
+      if (last && last.ring === ring && last.nx * e.nx + last.ny * e.ny > 0.9976 && Math.abs((e.ax - last.ax) * last.nx + (e.ay - last.ay) * last.ny) < 0.25) {
+        last.bx = e.bx; last.by = e.by;
+      } else list.push({ ...e, ring });
+    }
+  }
+  return list;
+}
+// How deep the building is behind each run of wall: from points along it (every 2 m, 3 to 9 of them), the distance
+// inward to the far side of the footprint (any of its rings, courtyards included), the median of those. A kiosk
+// 4 m across is 4 m deep; a block's street wall, as far as its back wall. 0 where nothing was found. The rooms
+// behind the glass (roomsBehind) are kept inside it. In world metres along u as the shader measures it.
+function wallSpans(b, ox, oz) {
+  const rings = b.rings, out = [];
+  const hit = (px, py, dx, dy) => {
+    let best = Infinity;
+    for (const r of rings) {
+      const m = r.length / 2;
+      for (let e = 0; e < m; e++) {
+        const ax = r[2 * e], ay = r[2 * e + 1], ex = r[2 * ((e + 1) % m)] - ax, ey = r[2 * ((e + 1) % m) + 1] - ay;
+        const den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const qx = ax - px, qy = ay - py, t = (qx * ey - qy * ex) / den, s2 = (qx * dy - qy * dx) / den;
+        if (t > 0.05 && s2 >= 0 && s2 <= 1 && t < best) best = t;
+      }
+    }
+    return best;
+  };
+  for (const w of wallRuns(b)) {
+    const len = Math.hypot(w.bx - w.ax, w.by - w.ay);
+    if (len < 0.5) continue;
+    const n = Math.max(3, Math.min(9, Math.ceil(len / 2))), d = [];
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, x = w.ax + (w.bx - w.ax) * t - w.nx * 0.02, y = w.ay + (w.by - w.ay) * t - w.ny * 0.02;
+      const h = hit(x, y, -w.nx, -w.ny);
+      if (h < 500) d.push(h);
+    }
+    const X0 = w.ax - ox, Z0 = w.ay - oz, X1 = w.bx - ox, Z1 = w.by - oz, ua = -w.ny * X0 + w.nx * Z0, ub = -w.ny * X1 + w.nx * Z1;
+    out.push({ nx: w.nx, nz: w.ny, c: w.nx * X0 + w.ny * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), depth: d.length ? median(d) : 0 });
+  }
+  return out;
+}
 // `street` becomes (street level, wall's first u, last u, first sign column) and `shopn` = names (atlas index + 1)
 // (+ 1024 × the shop's kind, shopnames.mjs KIND) for that column and the next three, on every side triangle of g lying on one of the building's runs (same facing,
 // same plane); zeros elsewhere.
-function shopAttrs(g, runs) {
+// Every other side triangle lying on one of the building's walls (`spans`, wallSpans) gets that wall's ends too, so
+// a fascia with no mapped name can centre a word on the part of it this wall carries, and the building's depth
+// behind the wall packed into facade2's flags (+ 32 × depth in half metres; flags themselves stay under 32).
+const run = (list, nx, nz, cx, cz, cu) => list?.find(r => r.nx * nx + r.nz * nz > 0.99 && Math.abs(r.nx * cx + r.nz * cz - r.c) < 0.3 && cu > r.u0 - 0.3 && cu < r.u1 + 0.3);
+function shopAttrs(g, runs, spans = null) {
   const n = g.attributes.position.count, w = new Float32Array(n * 4), nm = new Float32Array(n * 4), st = g.attributes.street.array;
   for (let v = 0; v < n; v++) w[v * 4] = st[v];
-  if (runs) {
-    const P = g.attributes.position.array, N = g.attributes.normal.array;
+  if (runs || spans) {
+    const P = g.attributes.position.array, N = g.attributes.normal.array, F = g.attributes.facade2?.array;
     for (let v = 0; v + 2 < n; v += 3) {
       const nx = N[v * 3], nz = N[v * 3 + 2];
       if (Math.abs(N[v * 3 + 1]) > 0.5) continue;
       const cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3, cu = -nz * cx + nx * cz;
-      const r = runs.find(r => r.nx * nx + r.nz * nz > 0.99 && Math.abs(r.nx * cx + r.nz * cz - r.c) < 0.3 && cu > r.u0 - 0.3 && cu < r.u1 + 0.3);
+      const s2 = run(spans, nx, nz, cx, cz, cu);
+      if (s2) for (let i = v; i < v + 3; i++) {
+        w[i * 4 + 1] = s2.u0; w[i * 4 + 2] = s2.u1;
+        if (F) F[i * 4 + 3] = (F[i * 4 + 3] % 32) + 32 * Math.min(120, Math.round(s2.depth * 2));
+      }
+      const r = run(runs, nx, nz, cx, cz, cu);
       if (!r) continue;
       const t0 = Math.min(...r.cells.keys());
       for (let i = v; i < v + 3; i++) {
@@ -1322,8 +1424,21 @@ function shopAttrs(g, runs) {
 // The names, lettered in a canvas atlas: cells of 512 × 52 px (a fascia's 7.8 × 0.8 m), four across, three names to a
 // cell, one in each colour channel (drawn additively), white on black: coverage, not colour, which the shader inks.
 // Bold condensed sans in mixed case, a few in capitals, squeezed to fit. Half size on the low tier.
+// After the names come the words for fascias with no mapped name (GENERIC, WORDS a kind), drawn no wider than
+// GENERIC_W of a cell so the shader can size them to the fascia without knowing each word's width.
 const SIGN_FONT = '"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
-function nameAtlas(names, scale) {
+// By shop kind (tools/cbd/shopnames.mjs KIND): 1 clothes, 2 shelves, 3 café, 4 dining, 5 desks, 6 display.
+const WORDS = 5, GENERIC_W = 0.42;
+const GENERIC = [
+  ["FASHION", "BOUTIQUE", "SHOES", "Denim Co.", "MENSWEAR"],
+  ["PHARMACY", "NEWSAGENT", "CONVENIENCE", "BOOKS", "Chemist"],
+  ["CAFE", "ESPRESSO", "BAKERY", "Espresso Bar", "GELATO"],
+  ["RESTAURANT", "BAR", "SUSHI", "THAI", "Pizzeria"],
+  ["BANK", "TRAVEL", "OPTOMETRIST", "Hair Studio", "REAL ESTATE"],
+  ["GIFTS", "PHONES", "JEWELLERY", "Homewares", "FLOWERS"],
+].flat();
+function nameAtlas(mapped, scale) {
+  const names = mapped.concat(GENERIC), first = mapped.length;
   const CW = Math.round(512 * scale), CH = Math.round(52 * scale), cols = 4, rows = Math.max(1, Math.ceil(names.length / 3 / cols));
   const cv = document.createElement("canvas"); cv.width = cols * CW; cv.height = rows * CH;
   const ctx = cv.getContext("2d");
@@ -1332,17 +1447,17 @@ function nameAtlas(names, scale) {
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   names.forEach((name, i) => {
     const cell = Math.floor(i / 3), x = (cell % cols + 0.5) * CW, y = (Math.floor(cell / cols) + 0.54) * CH;
-    const caps = name.length < 18 && (name.charCodeAt(0) * 7 + name.length) % 3 === 0, text = caps ? name.toUpperCase() : name;
-    const size = Math.round(CH * (caps ? 0.56 : 0.64));
+    const word = i >= first, caps = !word && name.length < 18 && (name.charCodeAt(0) * 7 + name.length) % 3 === 0, text = caps ? name.toUpperCase() : name;
+    const size = Math.round(CH * (caps || (word && name === name.toUpperCase()) ? 0.56 : 0.64));
     ctx.font = `bold ${size}px ${SIGN_FONT}`;
     ctx.fillStyle = ["#ff0000", "#00ff00", "#0000ff"][i % 3];
-    const k = Math.min(1, CW * 0.92 / Math.max(1, ctx.measureText(text).width));
+    const k = Math.min(1, CW * (word ? GENERIC_W : 0.92) / Math.max(1, ctx.measureText(text).width));
     ctx.save(); ctx.translate(x, y); ctx.scale(k, 1); ctx.fillText(text, 0, 0); ctx.restore();
   });
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
-  return { tex, cols, rows };
+  return { tex, cols, rows, first };
 }
 
 // The walls of a ground storey whose windows light up at night, for the light they throw on the pavement
