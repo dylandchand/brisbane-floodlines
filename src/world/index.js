@@ -6,7 +6,8 @@ import { S } from "../sim/solver.js";
 import { scene, camera, controls, quality, pick, pointerRay, bounds } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
-import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
+import { buildGround, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
+import { onFar } from "./farview.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps, updateTrees, lamps } from "./props.js";
 import { buildNightLight, updateSignalGlow } from "./nightlight.js";
@@ -28,7 +29,7 @@ import { settings } from "../render/engine.js";
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildPlinth, updatePlinth } from "./plinth.js";
-import { buildWater, updateWater as paintWater, setWaterMode as waterMode } from "../water/surface.js";
+import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
 import { buildStand, showStand, updateStand } from "./stand.js";
@@ -84,6 +85,8 @@ export function framePose() {
 
 // Fires "before" each rebuild (a DEM dropped, back to the sample) so walk mode can step out first, and "after".
 export const rebuilds = new EventTarget();
+// The ground and water draw in full only near the camera (gridlod.js), chosen once a frame (farview.js).
+onFar((p, fine) => { groundLod(p, fine); waterLod(p, fine); });
 
 export function buildWorld(probe) {
   rebuilds.dispatchEvent(new Event("before"));

@@ -8,6 +8,7 @@ import { city } from "./city.js";
 import { awningLit } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
+import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
 
@@ -26,6 +27,7 @@ const inRing = (r, x, y) => {
 };
 
 export function buildFootpath(scene) {
+  forgetFar(o => o.userData.far === "footpath");
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
   const F = city.data?.footpath;
   plazaLamps = [];
@@ -105,8 +107,13 @@ export function buildFootpath(scene) {
     list.forEach(([p, h, s, c], k) => { m.setMatrixAt(k, M.compose(p, q.setFromAxisAngle(up, h), s)); if (c) m.setColorAt(k, c); });
     m.castShadow = shadow; m.receiveShadow = true;
     group.add(m);
+    // Small things (benches, bins, posts, planters, café tables, tree grates) aren't drawn once the camera is over
+    // SMALL from all of them (farview.js): a pixel or two from there. Awnings, shelters' roofs, kiosks and the lights
+    // that glow after dark stay.
+    if (!BIG.has(list)) { m.userData.far = "footpath"; hideBeyond(m, SMALL); }
     return m;
   };
+  const BIG = new Set([parts.roof, parts.soffit, parts.fascia, parts.lamp, parts.kiosk, parts.kglass, parts.kband, parts.kroof, parts.mhead, parts.stage]);
   make(parts.roof, std({ color: 0xdfe2e4, roughness: 0.5, metalness: 0.3 }));
   make(parts.soffit, std({ color: 0xc4c8c9, roughness: 0.7 }));
   make(parts.fascia, std({ color: 0x59626a, roughness: 0.45, metalness: 0.3 }));

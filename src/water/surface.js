@@ -23,6 +23,7 @@ import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
 import { nightLightAt, signalGlowAt } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver, showDebris } from "./river.js";
+import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "../world/gridlod.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
 // brown water read as dirt. At street level (walking, or the camera within about 130 m) it is the silty brown real
@@ -48,7 +49,7 @@ export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the water out
 const uPlane = uniform(-1e4);          // the walk mirror's plane (world y)
 const uVex = uniform(1);
-let mesh, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;
+let mesh, drawn, vxN, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;   // mesh: the whole grid; drawn: its chunks
 
 const SUB = 2;                          // surface vertices per model cell along each axis
 
@@ -322,7 +323,7 @@ function depthMap(tex) {
 }
 
 export function buildWater(scene) {
-  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); }
+  if (mesh) { scene.remove(drawn); drawn.children.forEach(c => c.geometry.dispose()); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); }
   const tex = buildField();
   buildRiver();                          // before the materials, which read its textures
   const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1, pos = new Float32Array(vx * vz * 3), idx = [];
@@ -345,13 +346,33 @@ export function buildWater(scene) {
   mesh.frustumCulled = false;           // heights come from the shader, so the CPU bounds are meaningless
   mesh.receiveShadow = true;
   mesh.renderOrder = 2;
-  scene.add(mesh);
+  // What the scene draws: the grid in chunks, fine near the camera and coarse beyond (world/gridlod.js), each with
+  // the whole mesh's material (switched by mode, walking and the probe). The heights come from the shader, so each
+  // chunk's box spans the ground's range of heights and the water above it (fitWater).
+  vxN = vx;
+  drawn = chunkMeshes(gridChunks(vx, vz), vx, { position: g.attributes.position }, null);
+  drawn.name = "water";
+  for (const c of drawn.children) {
+    Object.defineProperty(c, "material", { get: () => mesh.material, set() {}, configurable: true });
+    c.receiveShadow = true; c.renderOrder = 2;
+  }
+  scene.add(drawn);
   updateWater();
 }
 
-export function updateWater() { uVex.value = W.vex; updateField(); }
+export function updateWater() { if (uVex.value !== W.vex || !drawn.userData.fit) fitWater(); uVex.value = W.vex; updateField(); }
+// The chunks' boxes: from the lowest ground less 5 m to the highest plus 20 m (floods here stand under 9 m), × the
+// height exaggeration. The vertex positions are all at 0, so the pads are the box.
+function fitWater() {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of S.z) { if (v < lo) lo = v; if (v > hi) hi = v; }
+  fitChunks(drawn, vxN, [-(lo - 5) * W.vex, (hi + 20) * W.vex]);
+  drawn.userData.fit = true;
+}
+// Each frame, with the camera's position: which chunks of the water are drawn in full.
+export const waterLod = (p, fine) => chooseChunks(drawn, p, fine);
 // The water mesh, its three materials and the walk mirror, for the shader warm-up (world/warmup.js).
-export const waterParts = () => ({ mesh, mats, mirror });
+export const waterParts = () => ({ mesh, mats, mirror, chunk: drawn?.children[0] });   // chunk: what the scene draws (its geometry for the warm-up)
 
 // Walking, the walk material (the mirror where there is one, and the wake); phones have no mirror and use it always.
 const pickMat = () => mats[walking && (mirrorOn || !mirror) && mode === "real" ? "walk" : mode];

@@ -10,6 +10,7 @@ import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { deckOver } from "./bridges.js";
 import { treeMaker, drawnRadius } from "./trees.js";
+import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
@@ -107,6 +108,7 @@ function instanced(geometry, material, items, coloured = true) {
 }
 
 export function buildProps(scene, density = 1) {
+  forgetFar(o => o.userData.far === "props");
   if (group) { scene.remove(group); group.traverse(o => o.geometry?.dispose()); }
   group = new THREE.Group();
   const v = (x, y, z) => new THREE.Vector3(x, y, z), r = rng(424242);
@@ -236,8 +238,11 @@ export function buildProps(scene, density = 1) {
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);
   }
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), centred = new THREE.BoxGeometry(1, 1, 1);
-  group.add(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false));
-  group.add(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false));
+  // Poles and arms: a fraction of a pixel across once the camera is over SMALL from all of them (farview.js), so not
+  // drawn there; the heads, which glow after dark, stay.
+  const thin = m => { m.userData.far = "props"; hideBeyond(m, SMALL); return m; };
+  group.add(thin(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false)));
+  group.add(thin(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false)));
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
   lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).add(0.2));   // a faint glow by day, lit after dark
   group.add(instanced(centred, lamp, heads, false));

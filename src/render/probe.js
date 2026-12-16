@@ -16,7 +16,7 @@
 // Not on the low tier, and not in the map view, where the sky's reflection reads as glass from above.
 import * as THREE from "three/webgpu";
 import { uniform, pmremTexture, positionWorld, vec3, float, dot, sqrt, max, mix, smoothstep, length } from "three/tsl";
-import { scene, renderer, quality, params, afterRender } from "./engine.js";
+import { scene, renderer, quality, params, afterRender, FAR_LAYER } from "./engine.js";
 import { uNight } from "./sky.js";
 
 const SIZE = 128, R = 70;                 // face size; radius of the parallax sphere (m), about a street block
@@ -34,7 +34,7 @@ let face = -1, want = false, ready = false, last = new THREE.Vector3(1e9, 0, 0),
 function init() {
   rt = new THREE.CubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: true });
   cube = new THREE.CubeCamera(0.5, 1500, rt);
-  for (const c of cube.children) c.layers.set(0);   // layer 1 (rain, spray: MIRROR_SKIP) stays out of it
+  for (const c of cube.children) { c.layers.set(0); c.layers.enable(FAR_LAYER); }   // layer 1 (rain, spray: MIRROR_SKIP) stays out of it
   scene.add(cube);
   afterRender.push(drawFace);
 }

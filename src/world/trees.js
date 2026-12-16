@@ -13,6 +13,7 @@ import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { positionWorld, vec3, float, varying, mx_noise_float, texture, uniform, uv, smoothstep, mix, distance } from "three/tsl";
 import { rng } from "./layout.js";
+import { FAR_LAYER } from "../render/engine.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -25,8 +26,11 @@ function blobGeometry(seed, detail) {
     const s = bump.get(key);
     p.setXYZ(k, p.getX(k) * s, p.getY(k) * s, p.getZ(k) * s);
   }
+  return blobNormals(g);
+}
+function blobNormals(g) {
   g.computeVertexNormals();
-  const n = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3();
+  const n = g.attributes.normal, p = g.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3();
   for (let k = 0; k < n.count; k++) {
     a.fromBufferAttribute(n, k).multiplyScalar(0.45);
     b.fromBufferAttribute(p, k).normalize().multiplyScalar(0.55);
@@ -35,6 +39,25 @@ function blobGeometry(seed, detail) {
   }
   return g;
 }
+// The same blob with fewer corners, for farther away (80 triangles at detail 1, 20 at detail 0, against the near
+// blob's 180): each corner sits where its direction meets the finer blob's surface, so the shape keeps its lumps
+// and nothing pops when a tree crosses from one to the other.
+function blobLike(fine, detail) {
+  const g = new THREE.IcosahedronGeometry(1, detail), p = g.attributes.position, f = fine.attributes.position;
+  const ray = new THREE.Ray(new THREE.Vector3()), A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), hit = new THREE.Vector3();
+  for (let k = 0; k < p.count; k++) {
+    ray.direction.fromBufferAttribute(p, k).normalize();
+    let r = 1;
+    for (let t = 0; t < f.count; t += 3) {
+      A.fromBufferAttribute(f, t); B.fromBufferAttribute(f, t + 1); C.fromBufferAttribute(f, t + 2);
+      if (ray.intersectTriangle(A, B, C, false, hit)) { r = hit.length(); break; }
+    }
+    p.setXYZ(k, ray.direction.x * r, ray.direction.y * r, ray.direction.z * r);
+  }
+  return blobNormals(g);
+}
+// The far trunk: four sides, no flare (8 triangles against 64; under a pixel across from where it is drawn).
+const farTrunkGeometry = () => new THREE.LatheGeometry([new THREE.Vector2(1.05, -0.02), new THREE.Vector2(0.6, 1)], 4);
 // A leaf clump near the camera: an icosahedron pushed in and out by a smooth function of direction (so the finer
 // build within CLOSE m has the same shape as the coarser one beyond it), normals mostly round.
 function bumpOf(seed) {
@@ -156,6 +179,10 @@ const limbGeometry = seg => new THREE.CylinderGeometry(0.28, 1, 1, seg, 1, true)
 // Trees within NEAR of the camera get the clumps and limbs; farther ones keep one or two blobs, as before (all 44k
 // clumps in the shadow pass cost about a millisecond a frame). Rebuilt when the camera moves MOVE.
 const NEAR = 230, CLOSE = 90, MOVE = 12;
+// Farther still, the blobs lose corners: the near blob (180 triangles) to FAR1, 80 to FAR2, 20 beyond (phones: their
+// 80 to FAR1, 20 beyond), and past FAR1 the trunk has four sides. Those far parts are drawn on FAR_LAYER, which the
+// sun's sharp near map leaves out while its square lies within FAR1 of the camera (sky.js).
+export const FAR1 = 600, FAR2 = 1200;
 // A crown the photo saw out over the road from a trunk on the footpath: the crown sits over the trunk's top, moved
 // toward that side by up to SIDE of its radius, and spreads out on that side by up to SPREAD of it (props.js caps the
 // trunk's lean at 8°, so the trunk can't carry the crown out there itself).
@@ -209,7 +236,7 @@ export function treeMaker(low) {
   function add({ x, y, z, lean, H, R, sy, cx, cz, tint, bark, flat = false, form = flat ? "umbrella" : "round", minBase = 0 }) {
     const q = typeof lean === "number" ? new THREE.Quaternion().setFromAxisAngle(UP, lean) : lean.clone();
     foot.set(x, y - 0.15, z);
-    const t = { x: cx, y: y + H * 0.6, z: cz, fx: x, fy: y, fz: z, b0: blobs.length, c0: clumps.map(l => l.length), l0: limbs.length, f0: fronds.length, need: minBase && form !== "palm" ? y + minBase : null };
+    const t = { x: cx, y: y + H * 0.6, z: cz, fx: x, fy: y, fz: z, t0: trunks.length, b0: blobs.length, c0: clumps.map(l => l.length), l0: limbs.length, f0: fronds.length, need: minBase && form !== "palm" ? y + minBase : null };
     trees.push(t);
     const put = (px, py, pz, rc, vs, dl, hue = 0, R_ = rs) => {
       clumps[Math.floor(R_() * V)].push([new THREE.Vector3(px, py, pz), R_() * 6.3, new THREE.Vector3(rc, rc * vs, rc),
@@ -269,7 +296,7 @@ export function treeMaker(low) {
       }
       const dy = ny(t.y) - t.y; t.x += dy * lx; t.z += dy * lz; t.y += dy; lifted.n++; lifted.m += d;
     };
-    const done = () => { t.bn = blobs.length - t.b0; t.cn = clumps.map((l, v) => l.length - t.c0[v]); t.ln = limbs.length - t.l0; t.fn = fronds.length - t.f0; };
+    const done = () => { t.tn = trunks.length - t.t0; t.bn = blobs.length - t.b0; t.cn = clumps.map((l, v) => l.length - t.c0[v]); t.ln = limbs.length - t.l0; t.fn = fronds.length - t.f0; };
 
     if (form === "palm" || form === "conifer") t.straight = true;
     if (form === "palm") {
@@ -442,9 +469,21 @@ export function treeMaker(low) {
 
   let lod = null;
   function meshes(instanced, std) {
-    const out = [instanced(trunkGeometry(low ? 5 : 8), std({ roughness: 0.95 }), trunks)];
-    const crowns = std({ roughness: 0.9 });
-    if (low) { out.push(instanced(blobGeometry(11, 1), crowns, blobs)); return out; }
+    const bark = std({ roughness: 0.95 }), crowns = std({ roughness: 0.9 }), near = blobGeometry(11, low ? 1 : 2);
+    const far = m => { m.layers.set(FAR_LAYER); return m; };
+    const tsrc = pack(trunks), bsrc = pack(blobs);
+    lod = {
+      trunk: { mesh: lodMesh(trunkGeometry(low ? 5 : 8), bark, trunks.length), src: tsrc },
+      trunkFar: { mesh: far(lodMesh(farTrunkGeometry(), bark, trunks.length)), src: tsrc },
+      blob: { mesh: lodMesh(near, crowns, blobs.length), src: bsrc },
+      blob1: low ? null : { mesh: far(lodMesh(blobLike(near, 1), crowns, blobs.length)), src: bsrc },
+      blob0: { mesh: far(lodMesh(blobLike(near, 0), crowns, blobs.length)), src: bsrc },
+      limb: null, frond: null, clump: [], fine: [], card: [],
+      near: new Uint8Array(trees.length), last: null, first: true,
+    };
+    const out = [lod.trunk.mesh, lod.trunkFar.mesh, lod.blob.mesh, lod.blob0.mesh];
+    if (low) return out;
+    out.push(lod.blob1.mesh);
     const leaves = std({ roughness: 0.88 });
     // Lighter and darker patches of leaves across each clump, from a noise taken at the clump's corners (per
     // vertex: per pixel it cost a third of the frame in the Botanic Gardens).
@@ -456,35 +495,38 @@ export function treeMaker(low) {
     cards.colorNode = tc.rgb.mul(dapple).mul(1.22);
     cards.maskNode = tc.a.greaterThan(mix(float(0.42), float(1.01), smoothstep(50, 85, distance(positionWorld, uEye))));
     const packs = clumps.map(l => pack(l));
-    lod = {
-      blob: { mesh: lodMesh(blobGeometry(11, 2), crowns, blobs.length), src: pack(blobs) },
-      limb: { mesh: lodMesh(limbGeometry(5), std({ roughness: 0.95 }), limbs.length), src: pack(limbs) },
+    Object.assign(lod, {
+      limb: { mesh: lodMesh(limbGeometry(5), bark, limbs.length), src: pack(limbs) },
       clump: clumps.map((l, v) => ({ mesh: lodMesh(clumpGeometry(11 + v * 12, 1), leaves, l.length), src: packs[v] })),
       fine: clumps.map((l, v) => ({ mesh: lodMesh(clumpGeometry(11 + v * 12, 2, 0.86), leaves, l.length), src: packs[v] })),
       card: clumps.map((l, v) => ({ mesh: lodMesh(cardGeometry(11 + v * 12, 72), cards, l.length), src: packs[v] })),
       frond: { mesh: lodMesh(frondGeometry(31), std({ roughness: 0.8, side: THREE.DoubleSide }), fronds.length), src: pack(fronds) },
-      near: new Uint8Array(trees.length), last: null, first: true,
-    };
-    out.push(lod.blob.mesh, lod.limb.mesh, lod.frond.mesh, ...lod.clump.map(c => c.mesh), ...lod.fine.map(c => c.mesh), ...lod.card.map(c => c.mesh));
+    });
+    out.push(lod.limb.mesh, lod.frond.mesh, ...lod.clump.map(c => c.mesh), ...lod.fine.map(c => c.mesh), ...lod.card.map(c => c.mesh));
     return out;
   }
 
   // Each frame, with the camera's position: swap clumps in and blobs out round it, and finer clumps with leaf
   // cards in close by.
   // settled false (the camera moving fast): wait for it to settle, unless it has gone 100 m.
+  // Bands (lod.near): 4 within CLOSE, 3 within NEAR, 2 within FAR1, 1 within FAR2, 0 beyond (phones: 2 or 0).
+  // A camera high over the map moves farther before the bands are looked at again (5% of its height, up to 80 m).
   function update(p, settled = true) {
     uEye.value.copy(p);
-    if (!lod || (lod.last && lod.last.distanceToSquared(p) < (settled ? MOVE * MOVE : 1e4))) return;
+    const move = Math.max(MOVE, Math.min(80, (p.y - 30) * 0.05));
+    if (!lod || (lod.last && lod.last.distanceToSquared(p) < (settled ? move * move : 1e4))) return;
     const t0 = performance.now();
     lod.last = p.clone();
     let changed = lod.first;
     for (let i = 0; i < trees.length; i++) {
-      const t = trees[i], dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz, nr = d2 < CLOSE * CLOSE ? 2 : d2 < NEAR * NEAR ? 1 : 0;
+      const t = trees[i], dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz;
+      let nr = d2 < CLOSE * CLOSE ? 4 : d2 < NEAR * NEAR ? 3 : d2 < FAR1 * FAR1 ? 2 : d2 < FAR2 * FAR2 ? 1 : 0;
+      if (low) nr = nr >= 2 ? 2 : 0;
       if (nr !== lod.near[i]) { lod.near[i] = nr; changed = true; }
     }
     if (!changed) return;
     lod.first = false;
-    const parts = [lod.blob, lod.limb, lod.frond, ...lod.clump, ...lod.fine, ...lod.card];
+    const parts = [lod.trunk, lod.trunkFar, lod.blob, lod.blob1, lod.blob0, lod.limb, lod.frond, ...lod.clump, ...lod.fine, ...lod.card].filter(Boolean);
     for (const q of parts) q.n = 0;
     const copy = (q, a, n) => {
       if (!n) return;
@@ -493,10 +535,12 @@ export function treeMaker(low) {
       q.n += n;
     };
     trees.forEach((t, i) => {
-      if (!lod.near[i]) { copy(lod.blob, t.b0, t.bn); return; }
+      const b = lod.near[i];
+      copy(b >= 2 ? lod.trunk : lod.trunkFar, t.t0, t.tn);
+      if (b < 3) { copy(b === 2 ? lod.blob : b === 1 ? lod.blob1 : lod.blob0, t.b0, t.bn); return; }
       copy(lod.limb, t.l0, t.ln);
       copy(lod.frond, t.f0, t.fn);
-      const close = lod.near[i] === 2;
+      const close = b === 4;
       (close ? lod.fine : lod.clump).forEach((q, v) => copy(q, t.c0[v], t.cn[v]));
       if (close) lod.card.forEach((q, v) => copy(q, t.c0[v], t.cn[v]));
     });
@@ -542,7 +586,8 @@ export function treeMaker(low) {
       crownMax: +cmax.toFixed(1), crownOver: Object.fromEntries(at.map((d, k) => [d, cn[k]])) };
   };
   const state = () => ({ trees: trees.length, leans: leans(), lifted: lifted.n, liftedM: +lifted.m.toFixed(1), rebuildMs: lod?.ms, clearance: clearance(),
-    close: lod ? lod.near.reduce((a, v) => a + (v === 2), 0) : 0, mid: lod ? lod.near.reduce((a, v) => a + (v === 1), 0) : 0,
+    close: lod ? lod.near.reduce((a, v) => a + (v === 4), 0) : 0, mid: lod ? lod.near.reduce((a, v) => a + (v === 3), 0) : 0,
+    bands: lod ? [0, 1, 2, 3, 4].map(b => lod.near.reduce((a, v) => a + (v === b), 0)) : null,
     cards: lod ? lod.card.reduce((a, q) => a + q.mesh.count, 0) : 0, clumps: lod ? lod.clump.reduce((a, q) => a + q.mesh.count, 0) : 0 });
   return { add, meshes, update, state };
 }
