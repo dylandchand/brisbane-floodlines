@@ -1,4 +1,4 @@
-// npm run cbd:roofphoto (after cbd:roofs; about a minute): the 2022 aerial photo on the CBD's roofs.
+// npm run cbd:roofphoto (after cbd:roofs, cbd:roofshapes and cbd:roofplant; under a minute): the 2022 aerial photo on the CBD's roofs.
 //
 // The page draws every roof from its outline, and the photo (0.25 m, photo-025.raw) shows what is really on each one:
 // plant, cooling towers, solar panels, membranes, skylights, terraces and pools. Here each drawn roof's pixels are cut
@@ -14,13 +14,22 @@
 //      shadows on open ground; each building's shadow swept away from the sun, falling as it goes, gives the height
 //      under which a point is shaded. Shaded roof pixels darker than the roof's lit ones are lifted by the ratio of
 //      the roof's lit to shaded colours, channel by channel, so the pattern under the shadow stays;
-//   4. tones lifted as photo.mjs lifts the ground photo (c' = 1 − (1 − c)^1.5, saturation ×1.1): the scene lights it
+//   4. what each roof's own things shade (plant, lift overruns, parapets, masts): shadows cast from the LiDAR's surface
+//      (roofs-1m.bin) at the same sun; dark pixels there are filled from the lit roof round them, keeping their texture;
+//      on pale roofs, small dark patches the LiDAR can't explain (30 m² or less) too; a roof wholly in a neighbour's
+//      shadow takes the photo's typical lit-to-shaded ratio;
+//   5. plant doubled: a ring 1.2 m wide round each measured plant box (roofplant.json), which the page draws standing,
+//      takes the roof's colour round it;
+//   6. the photo's light softened: brightness at 1.5–10 m scales pulled 35% toward the roof's broad tone, so the
+//      scene's sun and night carry the roof, not the morning sun the photo was taken in; the fine pattern stays;
+//   7. tones lifted as photo.mjs lifts the ground photo (c' = 1 − (1 − c)^1.5, saturation ×1.1): the scene lights it
 //      again.
-// Output: public/data/cbd/roofphoto.webp (0.5 m, 4000 × 4200, RGBA: alpha 255 on roofs, 0 elsewhere; colours spread
+// Output (WebP quality 70): public/data/cbd/roofphoto.webp (0.5 m, 4000 × 4200, RGBA: alpha 255 on roofs, 0 elsewhere; colours spread
 // a few metres past each roof's edge so mipmaps don't fade roofs into black) and roofphoto-low.webp (1 m, phones);
 // data-raw/cbd/roofphoto-preview.png (1 m, blanks dark red). Drawing only: the model never reads it.
 // Photo: the State's 2022 Brisbane CBD capture, CC BY-NC 4.0, © State of Queensland.
-// --dry writes nothing; --stats prints the per-building table.
+// --dry writes nothing; --stats prints the per-building table; --peek=x,y,w,h[;…] (local m) writes crops to PNGs (PEEK_OUT
+// prefix) instead of the images.
 import fs from "fs";
 import sharp from "sharp";
 import { AREA } from "./area.mjs";
@@ -28,7 +37,8 @@ import { fillRings } from "./raster.mjs";
 import { RAW, OUT, W1, H1, dem } from "./lidar.mjs";
 import { PX, WP, photoRGB, photoTools } from "./photoshift.mjs";
 
-const DRY = process.argv.includes("--dry"), STATS = process.argv.includes("--stats");
+const PEEK = process.argv.find(a => a.startsWith("--peek="))?.slice(7).split(";").map(q => q.split(",").map(Number));   // x,y,w,h;… local m: crops to PNGs instead of writing
+const DRY = process.argv.includes("--dry") || !!PEEK, STATS = process.argv.includes("--stats");
 const t0 = performance.now(), log = s => console.log(`${((performance.now() - t0) / 1000).toFixed(1)} s  ${s}`);
 const B = JSON.parse(fs.readFileSync(new URL("buildings.json", OUT)));
 const rgb = await photoRGB(), T = photoTools(rgb);
@@ -213,6 +223,168 @@ for (const [, r] of perRoof) {
 }
 log(`shadows lifted on ${lifted} pixels (typical gain ${typical.map(v => v.toFixed(2)).join(", ")})`);
 
+// ---- 5. What each roof's own things shade, plant doubled, and the photo's light softened ----
+// Per roof: its pixels and their bounding box, for local means over the roof alone (integral images).
+const roofs = [];
+for (const [k, r] of perRoof) {
+  const pix = Int32Array.from([...r.lit, ...r.dark]);
+  let i0 = W2, j0 = H2, i1 = 0, j1 = 0;
+  for (const c of pix) { const i = c % W2, j = (c - i) / W2; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+  roofs.push({ k, pix, i0, j0, i1, j1 });
+}
+// The mean colour (and the weight) of a roof's pixels within rpx pixels of each of its pixels, weighted by w(c).
+function localMean(R, w, rpx) {
+  const bw = R.i1 - R.i0 + 2, bh = R.j1 - R.j0 + 2, I = new Float64Array(bw * bh * 4), n = R.pix.length, out = new Float32Array(n * 4);
+  for (const c of R.pix) {
+    const v = w(c); if (!v) continue;
+    const i = c % W2 - R.i0 + 1, j = (c - c % W2) / W2 - R.j0 + 1, o = (j * bw + i) * 4;
+    I[o] += col[c * 3] * v; I[o + 1] += col[c * 3 + 1] * v; I[o + 2] += col[c * 3 + 2] * v; I[o + 3] += v;
+  }
+  for (let j = 1; j < bh; j++) for (let i = 1; i < bw; i++) for (let ch = 0; ch < 4; ch++) {
+    const o = (j * bw + i) * 4 + ch; I[o] += I[o - 4] + I[o - bw * 4] - I[o - bw * 4 - 4];
+  }
+  for (let p = 0; p < n; p++) {
+    const c = R.pix[p], i = c % W2 - R.i0 + 1, j = (c - c % W2) / W2 - R.j0 + 1;
+    const a = Math.max(0, i - rpx - 1), b = Math.max(0, j - rpx - 1), e = Math.min(bw - 1, i + rpx), f = Math.min(bh - 1, j + rpx);
+    for (let ch = 0; ch < 4; ch++) out[p * 4 + ch] = I[(f * bw + e) * 4 + ch] - I[(b * bw + e) * 4 + ch] - I[(f * bw + a) * 4 + ch] + I[(b * bw + a) * 4 + ch];
+  }
+  return out;
+}
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// a. The roof's own shadows: plant, lift overruns, parapets, masts. The LiDAR's surface (the highest building point
+// per metre, 2019) is the shadow casters' heights: a point is in shade where, looking toward the sun, something stands
+// above the line rising at the sun's angle (taken 15% lower, since the photo is a mosaic of frames taken at different
+// times), or within a metre the roof ends (a parapet). That is where a shadow may lie, widened a metre for the LiDAR's
+// and the photo's placing; there, pixels much darker than the roof round them are shadow, filled with the mean colour
+// of the lit roof within 4 m times their own brightness against the shadow's (so the texture under it stays), easing
+// in from 0.92 to 0.65 of the roof's brightness.
+const dsmBuf = fs.readFileSync(new URL("roofs-1m.bin", RAW)), dsm = new Float32Array(dsmBuf.buffer.slice(dsmBuf.byteOffset, dsmBuf.byteOffset + W1 * H1 * 4));
+const tanS = best.tanE * 0.85, geo = new Uint8Array(N2);
+for (const R of roofs) for (const c of R.pix) {
+  const i = c % W2, j = (c - i) / W2, x = (i + 0.5) / 2, y = (j + 0.5) / 2;
+  const z = dsm[Math.floor(y) * W1 + Math.floor(x)], z0 = z === z ? Math.min(z, ownTop[c]) : ownTop[c];
+  for (let t = 0.5; t <= 100; t += t < 10 ? 0.5 : 1) {
+    const qx = x - sx * t, qy = y - sy * t, qi = Math.floor(qx), qj = Math.floor(qy);
+    if (qi < 0 || qj < 0 || qi >= W1 || qj >= H1) break;
+    if (t <= 1 && own[Math.floor(qy * 2) * W2 + Math.floor(qx * 2)] !== R.k) { geo[c] = 1; break; }
+    const h = dsm[qj * W1 + qi];
+    if (h > z0 + 0.3 + t * tanS) { geo[c] = 1; break; }
+  }
+}
+const maybe = new Uint8Array(N2);
+for (let c = 0; c < N2; c++) if (geo[c]) {
+  const i = c % W2, j = (c - i) / W2;
+  for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const ii = i + a, jj = j + b; if (ii >= 0 && jj >= 0 && ii < W2 && jj < H2) maybe[jj * W2 + ii] = 1; }
+}
+let selfLifted = 0, blobs = 0;
+const Lof = c => 0.3 * col[c * 3] + 0.59 * col[c * 3 + 1] + 0.11 * col[c * 3 + 2];
+// Fill a roof's pixels weighted w (0–1) with the lit roof's colour round them (within 4 m, else 12 m, else the roof's
+// mean) times their brightness against the shadow's within 2 m, raised to 0.8; never darker than they were.
+function fillShade(R, ws, ref) {
+  const lit = localMean(R, c => (ws.get(c) ? 0 : 1), 8), litWide = localMean(R, c => (ws.get(c) ? 0 : 1), 24);
+  const dark = localMean(R, c => ((ws.get(c) || 0) > 0.5 ? 1 : 0), 4);
+  const roofMean = [0, 1, 2].map(ch => { let s = 0, n = 0; for (const c of R.pix) if (!ws.get(c)) { s += col[c * 3 + ch]; n++; } return n ? s / n : ref; });
+  R.pix.forEach((c, p) => {
+    const w = ws.get(c); if (!w) return;
+    const m = lit[p * 4 + 3] >= 12 ? lit.subarray(p * 4, p * 4 + 4) : litWide[p * 4 + 3] >= 12 ? litWide.subarray(p * 4, p * 4 + 4) : null;
+    const fill = m ? [m[0] / m[3], m[1] / m[3], m[2] / m[3]] : roofMean;
+    const dL = dark[p * 4 + 3] > 0 ? (0.3 * dark[p * 4] + 0.59 * dark[p * 4 + 1] + 0.11 * dark[p * 4 + 2]) / dark[p * 4 + 3] : Lof(c);
+    const tex = Math.max(0.7, Math.min(1.4, Lof(c) / Math.max(4, dL))) ** 0.8;
+    for (let ch = 0; ch < 3; ch++) { const v = col[c * 3 + ch], f = Math.min(255, fill[ch] * tex); if (f > v) col[c * 3 + ch] = v + (f - v) * w; }
+  });
+}
+const pct = (list, q) => list[Math.floor(q * (list.length - 1))];
+for (const R of roofs) {
+  if (R.pix.length < 16) continue;
+  const free = Array.from(R.pix).filter(c => !maybe[c]).map(Lof).sort((a, b) => a - b);
+  // A roof lying wholly in a taller neighbour's shadow has no lit part to borrow from: its shaded pixels take the
+  // photo's typical lit-to-shaded ratio, easing out from 50 to 100 of 255.
+  if (free.length < 0.15 * R.pix.length && free.length < 200) {
+    for (const c of R.pix) if (maybe[c]) {
+      const w = 1 - smooth(50, 100, Lof(c));
+      for (let ch = 0; ch < 3; ch++) col[c * 3 + ch] = Math.min(255, col[c * 3 + ch] * (1 + (typical[ch] - 1) * w));
+    }
+    continue;
+  }
+  const ref = pct(free.length >= 40 ? free : Array.from(R.pix).map(Lof).sort((a, b) => a - b), 0.65);
+  const ws = new Map();
+  for (const c of R.pix) if (maybe[c]) { const w = 1 - smooth(0.65 * ref, 0.92 * ref, Lof(c)); if (w > 0) ws.set(c, w); }
+  if (ws.size) { fillShade(R, ws, ref); selfLifted += ws.size; }
+  // What the LiDAR can't explain (plant put up since 2019, a shadow cast across from a roof the LiDAR saw lower): on a
+  // pale roof, small patches much darker than it (under 0.45 of its brightness, 30 m² or less, joined 4-way) with a
+  // half-metre rim, filled the same way. Larger dark areas are left: dark membranes, solar arrays, glass.
+  if (ref < 120) continue;
+  const darkSet = new Set(Array.from(R.pix).filter(c => Lof(c) < 0.45 * ref)), seenB = new Set(), ws2 = new Map();
+  for (const c0 of darkSet) {
+    if (seenB.has(c0)) continue;
+    const comp = [c0]; seenB.add(c0);
+    for (let q = 0; q < comp.length && comp.length <= 121; q++) for (const o of [-1, 1, -W2, W2]) { const d = comp[q] + o; if (darkSet.has(d) && !seenB.has(d)) { seenB.add(d); comp.push(d); } }
+    if (comp.length > 120) continue;
+    blobs++;
+    for (const c of comp) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const d = c + b * W2 + a; if (own[d] !== R.k || !valid[d]) continue;
+      const w = 1 - smooth(0.5 * ref, 0.8 * ref, Lof(d)); if (w > (ws2.get(d) || 0)) ws2.set(d, w);
+    }
+  }
+  if (ws2.size) { fillShade(R, ws2, ref); selfLifted += ws2.size; }
+}
+log(`roofs' own shadows: ${(geo.reduce((a, v) => a + v, 0) / 4e4).toFixed(1)} ha could be shaded, ${selfLifted} pixels filled, ${blobs} small dark patches`);
+
+// b. Plant doubled: where the page stands a measured plant box (roofplant.json), the photo's own picture of that plant
+// reaches past the box's sides (the LiDAR's box is squared off, and the plant leans in the photo). A ring 1.2 m wide
+// round each box takes the roof's colour round it, keeping a little of the texture.
+const plantRoofs = JSON.parse(fs.readFileSync(new URL("roofplant.json", OUT))).roofs;
+const ring = new Uint8Array(N2), boxIn = new Uint8Array(N2);
+let boxes = 0;
+for (const R of roofs) {
+  const lp = plantRoofs[R.k]; if (!lp) continue;
+  for (const [bx, by, hu, hv, ang, h] of lp[1]) {
+    if (h < 1) continue;
+    boxes++;
+    const ca = Math.cos(ang), sa = Math.sin(ang), E = Math.hypot(hu, hv) + 1.5;
+    for (let j = Math.max(0, Math.floor((by - E) * 2)); j <= Math.min(H2 - 1, Math.ceil((by + E) * 2)); j++)
+      for (let i = Math.max(0, Math.floor((bx - E) * 2)); i <= Math.min(W2 - 1, Math.ceil((bx + E) * 2)); i++) {
+        const c = j * W2 + i; if (own[c] !== R.k) continue;
+        const dx = (i + 0.5) / 2 - bx, dy = (j + 0.5) / 2 - by, u = Math.abs(dx * ca + dy * sa), v = Math.abs(-dx * sa + dy * ca);
+        if (u <= hu - 0.2 && v <= hv - 0.2) boxIn[c] = 1;
+        else if (u <= hu + 1.2 && v <= hv + 1.2) ring[c] = 1;
+      }
+  }
+}
+let ringFilled = 0;
+for (const R of roofs) {
+  if (!R.pix.some(c => ring[c] && !boxIn[c])) continue;
+  const bg = localMean(R, c => (ring[c] || boxIn[c] || maybe[c] ? 0 : 1), 10), bgWide = localMean(R, c => (ring[c] || boxIn[c] ? 0 : 1), 30);
+  const near = localMean(R, () => 1, 4);
+  R.pix.forEach((c, p) => {
+    if (!ring[c] || boxIn[c]) return;
+    const m = bg[p * 4 + 3] >= 12 ? bg.subarray(p * 4, p * 4 + 4) : bgWide[p * 4 + 3] >= 12 ? bgWide.subarray(p * 4, p * 4 + 4) : null;
+    if (!m) return;
+    const nL = (0.3 * near[p * 4] + 0.59 * near[p * 4 + 1] + 0.11 * near[p * 4 + 2]) / near[p * 4 + 3];
+    const tex = Math.max(0.8, Math.min(1.25, Lof(c) / Math.max(4, nL))) ** 0.35;
+    for (let ch = 0; ch < 3; ch++) col[c * 3 + ch] = Math.min(255, m[ch] / m[3] * tex);
+    ringFilled++;
+  });
+}
+log(`plant: ${boxes} measured boxes, ${ringFilled} pixels round them take the roof's colour`);
+
+// c. The photo's light, softened: it was taken in the morning sun, and what stands on a roof shows a lit and a shaded
+// side and soft shading a few metres across. The brightness at 1.5–10 m scales is pulled 35% toward the roof's broad
+// tone (the ratio of a 10 m mean to a 1.5 m mean, to the power 0.35), so the scene's own light carries the roof; the
+// fine pattern (seams, panels, gravel) stays.
+for (const R of roofs) {
+  if (R.pix.length < 16) continue;
+  const fine = localMean(R, () => 1, 3), broad = localMean(R, () => 1, 20);
+  const f = Float32Array.from(R.pix, (c, p) => {
+    const a = (0.3 * fine[p * 4] + 0.59 * fine[p * 4 + 1] + 0.11 * fine[p * 4 + 2]) / fine[p * 4 + 3];
+    const b = (0.3 * broad[p * 4] + 0.59 * broad[p * 4 + 1] + 0.11 * broad[p * 4 + 2]) / broad[p * 4 + 3];
+    return Math.max(0.7, Math.min(1.5, (Math.max(4, b) / Math.max(4, a)) ** 0.35));
+  });
+  R.pix.forEach((c, p) => { for (let ch = 0; ch < 3; ch++) col[c * 3 + ch] = Math.min(255, col[c * 3 + ch] * f[p]); });
+}
+log("the photo's light softened");
+
 // Edges: the outermost half metre of each roof (gutter, wall top, the ground beside where the outline and the photo
 // differ) takes the colour of the roof just inside it, as do gaps where something leans over a roof in the photo, up to
 // 4 m across; colours spread 4 m past every roof too (for the mipmaps), and alpha marks roofs.
@@ -246,10 +418,19 @@ for (let c = 0; c < N2; c++) {
 }
 log(`${(onRoofs / 4e4).toFixed(1)} ha of roof in the image`);
 
+if (PEEK) for (const [n, [x0, y0, w, h]] of PEEK.entries()) {
+  const pw = w * 2, ph = h * 2, buf = Buffer.alloc(pw * ph * 3);
+  for (let j = 0; j < ph; j++) for (let i = 0; i < pw; i++) {
+    const c = (y0 * 2 + j) * W2 + x0 * 2 + i, o = (j * pw + i) * 3;
+    if (out[c * 4 + 3]) { buf[o] = out[c * 4]; buf[o + 1] = out[c * 4 + 1]; buf[o + 2] = out[c * 4 + 2]; } else { buf[o] = 32; buf[o + 1] = 48; buf[o + 2] = 64; }
+  }
+  await sharp(buf, { raw: { width: pw, height: ph, channels: 3 } }).resize(w > 150 ? pw : pw * 2, w > 150 ? ph : ph * 2, { kernel: "nearest" }).png().toFile((process.env.PEEK_OUT || "peek") + n + ".png");
+  log("peek written");
+}
 if (STATS) B.forEach((b, k) => drawn[k] && console.log(k, (b.name || "").slice(0, 28).padEnd(28), b.h.toFixed(1).padStart(6), D[k] ? `${D[k].how} ${D[k].dx.toFixed(1)} ${D[k].dy.toFixed(1)}` : "blank"));
 if (!DRY) {
   const raw = { raw: { width: W2, height: H2, channels: 4 }, limitInputPixels: false };
-  for (const [name, w, q] of [["roofphoto.webp", W2, 80], ["roofphoto-low.webp", AREA.W, 76]]) {
+  for (const [name, w, q] of [["roofphoto.webp", W2, 70], ["roofphoto-low.webp", AREA.W, 70]]) {
     let img = sharp(Buffer.from(out.buffer), raw);
     if (w !== W2) img = sharp(await img.resize(w, Math.round(w * H2 / W2), { kernel: "linear" }).raw().toBuffer(), { raw: { width: w, height: Math.round(w * H2 / W2), channels: 4 }, limitInputPixels: false });
     const buf = await img.webp({ quality: q, alphaQuality: 100, effort: 6, smartSubsample: true }).toBuffer();
