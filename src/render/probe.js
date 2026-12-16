@@ -16,7 +16,7 @@
 // Not on the low tier, and not in the map view, where the sky's reflection reads as glass from above.
 import * as THREE from "three/webgpu";
 import { uniform, pmremTexture, positionWorld, vec3, float, dot, sqrt, max, mix, smoothstep, length } from "three/tsl";
-import { scene, renderer, quality, params, afterRender, FAR_LAYER } from "./engine.js";
+import { scene, renderer, quality, params, afterRender, FAR_LAYER, isLite } from "./engine.js";
 import { uNight } from "./sky.js";
 
 const SIZE = 128, R = 70;                 // face size; radius of the parallax sphere (m), about a street block
@@ -79,6 +79,7 @@ export function reflectGlass(material, share) {
 // Each frame, from main.js: where the walker's eyes are, or null when not walking.
 export function updateProbe(at, dt) {
   if (!rt) return;
+  if (isLite()) at = null;                         // the lite level: the glass keeps the sky (fades out as on leaving)
   if (scene.environment && skyNode.value !== scene.environment) {
     skyNode.value = scene.environment;
     for (const n of skyNodes) n.value = scene.environment;

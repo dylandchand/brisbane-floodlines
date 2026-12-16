@@ -13,7 +13,7 @@ import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { positionWorld, vec3, float, varying, mx_noise_float, texture, uniform, uv, smoothstep, mix, distance } from "three/tsl";
 import { rng } from "./layout.js";
-import { FAR_LAYER } from "../render/engine.js";
+import { FAR_LAYER, isLite } from "../render/engine.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -513,7 +513,8 @@ export function treeMaker(low) {
   // A camera high over the map moves farther before the bands are looked at again (5% of its height, up to 80 m).
   function update(p, settled = true) {
     uEye.value.copy(p);
-    const move = Math.max(MOVE, Math.min(80, (p.y - 30) * 0.05));
+    const move = Math.max(MOVE, Math.min(80, (p.y - 30) * 0.05)), lite = isLite();
+    if (lod && lod.lite !== lite) { lod.lite = lite; lod.last = null; }   // the lite level: no leaf cards (band 4 drawn as 3)
     if (!lod || (lod.last && lod.last.distanceToSquared(p) < (settled ? move * move : 1e4))) return;
     const t0 = performance.now();
     lod.last = p.clone();
@@ -522,6 +523,7 @@ export function treeMaker(low) {
       const t = trees[i], dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz;
       let nr = d2 < CLOSE * CLOSE ? 4 : d2 < NEAR * NEAR ? 3 : d2 < FAR1 * FAR1 ? 2 : d2 < FAR2 * FAR2 ? 1 : 0;
       if (low) nr = nr >= 2 ? 2 : 0;
+      else if (lite && nr === 4) nr = 3;
       if (nr !== lod.near[i]) { lod.near[i] = nr; changed = true; }
     }
     if (!changed) return;

@@ -9,7 +9,7 @@ import {
   textureLoad, ivec2, vec2, vec3, float, uniform, positionLocal, positionWorld, varying, transformNormalToView,
   normalize, mix, smoothstep, clamp, floor, fract, min, max, abs, length, time, mx_noise_vec3, mx_noise_float,
   hash, select, color, step, cameraPosition, dot, pow, reflector, exp, fwidth,
-  viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView,
+  viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
@@ -17,7 +17,7 @@ import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField, fieldTex } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
-import { params, quality, camera, MIRROR_SKIP } from "../render/engine.js";
+import { params, quality, camera, MIRROR_SKIP, isLite, renderer, scenePass } from "../render/engine.js";
 import { wakeNode } from "./wake.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
@@ -144,6 +144,21 @@ function riverLook(p, lite) {
 
 // refl: walk mode's mirror of the street (a reflector node), or null for the map view and phones.
 // wake: draw the rings and churn round a wading walker (wake.js); walk mode's material only.
+// The walk water's depth read: a copy of the main scene pass's depth, made each frame it is drawn. three r187 keeps a
+// copy per render target, and for a depth texture with no target of its own it decides whether the copy is
+// multisampled from the render target current when it asks. The shader and its bind group layout ask at different
+// moments (a shader is built once, a layout per object, a compile yields between them), so now and then a layout
+// came out single-sampled against a multisampled shader and the pipeline failed ("Binding multisampled flag (1)
+// doesn't match the layout's (0)", about one load in six). Tied to the scene pass's target, the copy is always as
+// multisampled as that pass, whatever is current. WebGPU only: WebGL 2 copies depth its own way.
+function walkDepth() {
+  const rt = scenePass()?.renderTarget;
+  if (!rt || !renderer.backend.isWebGPUBackend) return viewportDepthTexture();
+  const d = new THREE.DepthTexture();
+  d.renderTarget = rt;                    // its sample count is the pass's: read by three, never drawn into
+  return viewportDepthTexture(screenUV, null, d);
+}
+
 function realistic(tex, refl = null, wake = false) {
   const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: 1.333 });
   const nBase = lift(m, F);
@@ -229,7 +244,7 @@ function realistic(tex, refl = null, wake = false) {
   const toEye = cameraPosition.sub(positionWorld).normalize();
   let path = h.div(abs(toEye.y).max(0.04));
   if (refl) {
-    const behind = perspectiveDepthToViewZ(viewportDepthTexture().x, cameraNear, cameraFar);
+    const behind = perspectiveDepthToViewZ(walkDepth().x, cameraNear, cameraFar);
     path = positionView.z.sub(behind).max(0).mul(positionView.length().div(positionView.z.negate().max(0.01)));
     // A scum line where the water meets walls, posts and kerbs: the ray reaches something standing in water a
     // few centimetres under the surface, though the water there is deep. Broken by the flowing foam noise.
@@ -389,6 +404,7 @@ let lastPlane = 0;
 export function placeMirror(x, z, yaw) {
   if (!mirror || !walking) return;
   const t = performance.now(); if (t - lastPlane < 200) return; lastPlane = t;
+  if (isLite()) { if (mirrorOn) { mirrorOn = false; if (mesh) mesh.material = pickMat(); } return; }   // the lite level: no mirror pass
   const d = fieldTex.image.data, cx = x - Math.sin(yaw) * 20, cz = z - Math.cos(yaw) * 20;
   const i0 = Math.round(cx / S.DX + (S.NX - 1) / 2), j0 = Math.round(cz / S.DX + (S.NY - 1) / 2), r = Math.ceil(50 / S.DX);
   // The level that matters most is the water nearest the walker (an error there shifts the reflection most on

@@ -29,7 +29,7 @@ import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, fract, varying, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
-import { camera, controls, quality } from "../render/engine.js";
+import { camera, controls, quality, isLite } from "../render/engine.js";
 import { cellAt } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
@@ -45,6 +45,7 @@ const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m
 const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
 const FINE = 25, FINE_CAP = 160;              // m from the camera: drawn with the finer figure (desktop), at most this many
+const LITE = 0.35;                           // the lite render level keeps this share of the cap
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
 const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, MODES = 9;
@@ -790,7 +791,7 @@ export function updatePeople(dt, walking) {
   pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
   const raining = drawnRain() > 0.2;
   share = targetShare() * (raining ? 0.7 : 1);
-  const want = Math.min(MAXW, Math.round(area.a * FOOT * share));
+  const want = Math.min(Math.round(MAXW * (isLite() ? LITE : 1)), Math.round(area.a * FOOT * share));
   stats.want = want;
   if (jump) {
     for (const p of people) { p.lead = null; p.fol = []; }

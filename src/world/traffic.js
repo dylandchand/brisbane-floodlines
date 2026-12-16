@@ -31,7 +31,7 @@
 // Decorative: the model never sees them.
 import { S } from "../sim/solver.js";
 import { groundAt } from "./layout.js";
-import { camera } from "../render/engine.js";
+import { camera, isLite } from "../render/engine.js";
 import { signalState } from "./streetlife.js";
 import { drawClosures, showClosures } from "./closures.js";
 import { kerbAt } from "./kerb.js";
@@ -493,7 +493,7 @@ function targetShare() {
     if (d.getUTCDay() === 0 || d.getUTCDay() === 6) f *= 0.6;
   }
   const x = Math.max(0, Math.min(1, ((S.stage ?? 0) - 1.8) / 1.6));
-  return Math.max(0.02, Math.min(1, f * (1 - 0.75 * x * x * (3 - 2 * x)))) * DENSITY;
+  return Math.max(0.02, Math.min(1, f * (1 - 0.75 * x * x * (3 - 2 * x)))) * DENSITY * (isLite() ? 0.5 : 1);   // the lite render level: half the cars
 }
 
 // Once a frame: move every car, and return those to redraw (within DRAW of the eye, or just hidden or back).

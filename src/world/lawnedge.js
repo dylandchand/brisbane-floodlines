@@ -12,7 +12,7 @@ import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { W, sampleCells, groundCell } from "./layout.js";
 import { raiseAt } from "./kerb.js";
-import { quality } from "../render/engine.js";
+import { quality, isLite } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
 import { uRainWet } from "../water/field.js";
 import { positionWorld, positionGeometry, vec3, color, mix, smoothstep, mx_noise_float, mx_fractal_noise_float } from "three/tsl";
@@ -144,6 +144,8 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 // (no new build starts then); sync finishes a build at once (the shader warm-up).
 export function updateLawnEdge(focus, settled = true, sync = false) {
   if (!mesh || !field) return;
+  mesh.visible = !isLite();                        // the lite level: no tufts
+  if (!mesh.visible && !sync) return;
   if (job) {
     const t0 = performance.now();
     let r;

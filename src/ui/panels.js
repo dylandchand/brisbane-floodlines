@@ -18,6 +18,7 @@ import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
 import { warmUp, warmed, warming } from "../world/warmup.js";
+import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
@@ -68,7 +69,7 @@ export function leadIn(r) {
 let afterFirst = null;
 function loaded() {
   if (warming() && loading()) stage("Preparing the 3D view");   // the shader warm-up (world/warmup.js) is still going
-  warmed().then(() => {
+  warmed().then(() => benchGpu()).then(() => {   // auto quality's starting level, timed while the card still shows
     finishLoading(); arrivalReady();
     if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
     performance.mark("first-flood");
