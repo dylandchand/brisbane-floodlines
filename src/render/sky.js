@@ -8,7 +8,7 @@
 import * as THREE from "three/webgpu";
 import { uniform, positionWorldDirection, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
-import { scene, renderer, quality, look, params, beforeRender } from "./engine.js";
+import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER } from "./engine.js";
 import { sunDirection } from "./solar.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
@@ -195,10 +195,18 @@ function twoMaps() {
   const mk = () => { const o = new THREE.Object3D(); o.target = new THREE.Object3D(); o.castShadow = true; o.shadow = sun.shadow.clone(); scene.add(o, o.target); return o; };
   maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0 };
   maps.near.shadow.autoUpdate = maps.far.shadow.autoUpdate = false;
+  maps.near.shadow.camera.name = "sun near map"; maps.far.shadow.camera.name = "sun far map";   // for __prof.passes()
   sun.shadow.shadowNode = new TwoMapShadow(sun, maps.near, maps.far, maps.uNear);
   // Once a frame, before it is drawn: the near map (when in use), the far map every third frame or when moved.
   beforeRender.push(() => {
-    if (focus) maps.near.shadow.needsUpdate = true;
+    if (focus) {
+      maps.near.shadow.needsUpdate = true;
+      // Far trees (their own layer: world/trees.js, past FAR1 = 600 m from the camera) can't stand in the square
+      // while all of it lies within 520 m of the camera (80 m for the trees' bands to lag the camera), so the near
+      // map leaves them out then; otherwise it draws what the camera does.
+      const c = camera.position, h = Math.hypot(c.x - focus.x, c.z - focus.z) + focus.half * 1.415, v = c.y + 10;
+      maps.near.shadow.camera.layers.mask = Math.hypot(h, v) < 520 ? camera.layers.mask & ~(1 << FAR_LAYER) : camera.layers.mask;
+    }
     if (maps.farDirty || ++maps.n % 3 === 0) { maps.far.shadow.needsUpdate = true; maps.farDirty = false; }
   });
 }

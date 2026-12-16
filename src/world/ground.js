@@ -18,11 +18,12 @@ import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
+import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
 import { nightLightAt, nightReflect, signalGlowAt } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
-let mesh, kindTex, urbTex, uVex, uHill, uUrban, zRange;
+let mesh, drawn, vxN, kindTex, urbTex, uVex, uHill, uUrban, zRange;   // mesh: the whole grid (picking, the material); drawn: its chunks
 const uPhoto = uniform(0);                    // 1 drapes the aerial photo where one is loaded, 0 the map colours
 const photos = new Map();                     // url -> texture, kept across rebuilds (the CBD reloads often)
 let photoOn = false;
@@ -299,7 +300,7 @@ function swapIn() {
 }
 
 export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl = null, streets: streetsUrl = null } = {}) {
-  if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+  if (mesh) { scene.remove(drawn); drawn.children.forEach(c => c.geometry.dispose()); mesh.geometry.dispose(); mesh.material.dispose(); }
   kindTex?.dispose();
   kindTex = new THREE.DataTexture(kindData(), S.NX, S.NY, THREE.RGBAFormat);
   kindTex.magFilter = kindTex.minFilter = THREE.LinearFilter;
@@ -319,9 +320,12 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
     const p0 = b * vx + a, p1 = p0 + 1, p2 = p0 + vx, p3 = p2 + 1;
     idx.push(p0, p2, p1, p1, p2, p3);
   }
+  for (let o = 0; o < pos.length; o += 3) pos[o + 1] = sampleCells(pos[o], pos[o + 2], groundCell) * W.vex;
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(pos.length), 3));
   g.setIndex(idx);
+  vxN = vx;
 
   let zlo = Infinity, zhi = -Infinity;
   for (const v of S.z) { if (v < zlo) zlo = v; if (v > zhi) zhi = v; }
@@ -331,9 +335,17 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   mesh = new THREE.Mesh(g, material(zlo, zhi, ph || null, ph ? null : sf || null, sl || null));
   mesh.userData.coverUrl = coverUrl; mesh.userData.streetsUrl = streetsUrl;
   if ((coverUrl && !sf) || (streetsUrl && !sl) || (photoOn && photoUrl && !ph)) swapIn();
-  mesh.receiveShadow = true;
-  mesh.castShadow = true;
-  scene.add(mesh);
+  // What the scene draws: the grid in chunks, fine near the camera and coarse beyond (gridlod.js), each reading the
+  // whole mesh's material (swapped when the photo or the textures come in). `mesh` itself isn't in the scene; it
+  // stays for picking (pick() and kerb.js read it) and for the normals over the whole grid.
+  drawn = chunkMeshes(gridChunks(vx, vz, k => pos[3 * k + 1]), vx, { position: g.attributes.position, normal: g.attributes.normal }, null);
+  drawn.name = "ground";
+  for (const c of drawn.children) {
+    Object.defineProperty(c, "material", { get: () => mesh.material, set() {}, configurable: true });
+    c.receiveShadow = c.castShadow = true;
+  }
+  mesh.receiveShadow = mesh.castShadow = true;
+  scene.add(drawn);
   refreshGround();
   return mesh;
 }
@@ -345,7 +357,11 @@ export function refreshGround() {
   p.needsUpdate = true;
   mesh.geometry.computeVertexNormals();
   mesh.geometry.computeBoundingSphere();
+  fitChunks(drawn, vxN);
   kindData();
   kindTex.needsUpdate = true;
   uVex.value = W.vex;
 }
+
+// Each frame, with the camera's position: which chunks of the ground are drawn in full (gridlod.js).
+export const groundLod = (p, fine) => chooseChunks(drawn, p, fine);

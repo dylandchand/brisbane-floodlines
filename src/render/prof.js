@@ -166,6 +166,38 @@ export function profDrawn() {
 }
 
 export const frameNo = () => frameN;
+
+// For console checks (__prof.passes(frames)): triangles and draw calls a frame, averaged over the next few frames
+// (the far shadow map is redrawn every third), by pass (the target each draw went to, and its camera) and by object
+// within each pass, largest first. Objects are named by their own name, else their parent's, else material/geometry.
+const objName = o => o.name || (o.parent?.name ? o.parent.name + (o.isInstancedMesh ? "*" : "") : "") ||
+  `${o.isInstancedMesh ? "inst " : ""}${o.material?.name || o.material?.type || "?"}/${o.geometry?.type || "?"}`;
+export function passes(frames = 3) {
+  return new Promise(done => {
+    const info = renderer.info, upd = info.update, P = new Map();
+    info.update = function (o, count, inst) {
+      const rt = renderer.getRenderTarget(), cam = renderer._currentRenderContext?.camera;
+      const pass = `${cam?.name || cam?.type || "?"} ${rt ? `${rt.width}×${rt.height}${rt.isCubeRenderTarget ? " cube" : ""}${rt.texture?.name ? " " + rt.texture.name : ""}` : "screen"}`;
+      let p = P.get(pass); if (!p) P.set(pass, p = { tris: 0, calls: 0, objs: new Map() });
+      const t = (inst || 1) * count / 3, n = objName(o);
+      p.tris += t; p.calls++;
+      const e = p.objs.get(n) || { tris: 0, calls: 0 }; e.tris += t; e.calls++; p.objs.set(n, e);
+      return upd.call(this, o, count, inst);
+    };
+    let left = frames;
+    const tick = () => {
+      if (--left > 0) return waiters.push(tick);
+      info.update = upd;
+      const M = x => +(x / frames / 1e6).toFixed(3), C = x => +(x / frames).toFixed(1);
+      const out = [...P].filter(([, p]) => p.tris > 0).sort((a, b) => b[1].tris - a[1].tris).map(([k, p]) => ({ pass: k, M: M(p.tris), calls: C(p.calls),
+        top: [...p.objs].sort((a, b) => b[1].tris - a[1].tris).slice(0, 16).map(([n, e]) => `${n} ${M(e.tris)}/${C(e.calls)}`) }));
+      const all = [...P.values()];
+      out.total = { M: M(all.reduce((s, p) => s + p.tris, 0)), calls: C(all.reduce((s, p) => s + p.calls, 0)) };
+      done(out);
+    };
+    waiters.push(tick);
+  });
+}
 export const pipelineCount = () => renderer?._pipelines?.caches?.size ?? 0;
 
 const q = (a, p) => a.length ? a[Math.min(a.length - 1, Math.floor(p * a.length))] : 0;
@@ -205,4 +237,4 @@ export function profReport(log = true) {
 }
 // The builds behind the slowest frames: which objects asked for new shaders (for finding what to warm up).
 export function profBuilds(filter) { return builds.filter(b => !filter || b.what.includes(filter) || b.kind === filter); }
-if (PROF) Object.assign(window, { __prof: { report: profReport, builds: profBuilds, segments, gapStats, slow } });
+if (PROF) Object.assign(window, { __prof: { report: profReport, passes, nextFrame, frameNo, builds: profBuilds, segments, gapStats, slow } });

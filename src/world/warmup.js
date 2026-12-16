@@ -22,6 +22,7 @@ import { setShadowFocus, nightBackground } from "../render/sky.js";
 import { probeParts } from "../render/probe.js";
 import { newFrame } from "../render/prof.js";
 import { waterParts } from "../water/surface.js";
+import { holdFar } from "./farview.js";
 import { S } from "../sim/solver.js";
 import { updatePeople } from "./people.js";
 import { standAt } from "./kerb.js";
@@ -84,10 +85,10 @@ async function run() {
   // 1. Near-only things round the signalised junction on Edward Street, built as if walking there.
   const x = 167, z = -345;
   nearThings(x, z);
-  const { mesh, mats, mirror } = waterParts(), extra = [];
+  const { mesh, mats, mirror, chunk } = waterParts(), extra = [];
   if (mesh) for (const m of Object.values(mats)) {
     if (m === mesh.material) continue;
-    const w = new THREE.Mesh(mesh.geometry, m);
+    const w = new THREE.Mesh((chunk ?? mesh).geometry, m);   // the chunks' geometry: a pipeline is keyed by it
     w.frustumCulled = false; w.receiveShadow = mesh.receiveShadow; w.renderOrder = mesh.renderOrder;
     extra.push(w);
   }
@@ -116,6 +117,7 @@ async function run() {
   await raf();
   nearThings(x, z);
   const restore = exposeAll();
+  holdFar(true);                               // everything shown, the ground and water at full detail (farview.js)
   try {
     setShadowFocus(x, z, 160);                 // the near shadow map is drawn too
     if (pp) pp.rt.texture.needsPMREMUpdate = true;   // and the probe's blur (its PMREM materials), unused until walking
@@ -125,7 +127,13 @@ async function run() {
     try { newFrame(); for (const f of beforeRender) f(); outputPipelines()[0].render(); }
     finally { [scene.background, scene.backgroundNode] = bg; }
     for (const p of outputPipelines()) { newFrame(); for (const f of beforeRender) f(); p.render(); }
-  } finally { restore(); setShadowFocus(null); }
+    // And one with the walk water on the chunks the scene draws: compiling it on a stand-in mesh left a build
+    // for walking in (the chunks' render objects keyed differently).
+    if (mesh && mats.walk && mesh.material !== mats.walk) {
+      const m0 = mesh.material; mesh.material = mats.walk;
+      try { newFrame(); for (const f of beforeRender) f(); outputPipelines()[0].render(); } finally { mesh.material = m0; }
+    }
+  } finally { holdFar(false); restore(); setShadowFocus(null); }
   step("drawn");
   await raf();
   stats.ms = performance.now() - t0;

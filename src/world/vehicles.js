@@ -19,13 +19,14 @@ import { vec3, uv, float, vec2, smoothstep } from "three/tsl";
 import { quality } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { moveTraffic, addMover, resetTraffic } from "./traffic.js";
+import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 
 const DRAFT = [0.55, 0.65, Infinity];          // depth that lifts a car, a ute; buses are never parked here
 const RISE = 0.35, FILL = 0.7, SETTLE = 1.1;   // above DRAFT: fully afloat by RISE, sinks back from FILL to SETTLE
 const CLOSED = 0.05;                           // m of water that closes a road to traffic
 let fleet = [], meshes = [], afloat = [], lastCheck = -Infinity, lastTime = NaN, lastFrame = NaN;
 
-export function resetVehicles() { fleet = []; meshes = []; afloat = []; lastTime = NaN; lastFrame = NaN; resetTraffic(); }
+export function resetVehicles() { fleet = []; meshes = []; afloat = []; lastTime = NaN; lastFrame = NaN; resetTraffic(); forgetFar(o => o.userData.far === "vehicles"); }
 
 // cars: [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked, lane]: lane ([way, direction, lane, arc
 // length], traffic.js) sets it moving. Returns the meshes to add to the scene.
@@ -83,12 +84,14 @@ export function vehicleMeshes(cars) {
     if (coloured) parts[k].forEach((c, i) => m.setColorAt(i, c));
     m.castShadow = m.receiveShadow = !flat && k !== "head" && k !== "tail";
     if (flat) m.renderOrder = 2;
+    // Wheels: under a pixel once the camera is over SMALL from every car (farview.js), so not drawn there.
+    if (k === "wheel" || k === "tyre") { m.userData.far = "vehicles"; m.userData.farLater = true; }
     return [k, m];
   });
   const byKind = Object.fromEntries(out);
   for (let n = first; n < fleet.length; n++) for (const p of fleet[n].parts) p[0] = byKind[p[0]];
   for (let n = first; n < fleet.length; n++) pose(fleet[n], 0, 0);
-  for (const [, m] of out) m.instanceMatrix.needsUpdate = true;
+  for (const [, m] of out) { m.instanceMatrix.needsUpdate = true; if (m.userData.farLater) hideBeyond(m, SMALL); }
   meshes.push(...out.map(([, m]) => m));
   return out.map(([, m]) => m);
 }

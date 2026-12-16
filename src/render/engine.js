@@ -15,6 +15,10 @@ export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
 export const MIRROR_SKIP = 1;          // a layer the main camera sees and the water's reflection pass doesn't
 camera.layers.enable(MIRROR_SKIP);
+// A layer for things drawn only from afar (far trees: world/trees.js), which the sun's sharp near map can leave out
+// (render/sky.js). Every camera that draws the scene sees it (the mirror's is a clone of this one; the probe's set it).
+export const FAR_LAYER = 2;
+camera.layers.enable(FAR_LAYER);
 export let renderer, controls, pipeline, quality;
 // orbit: false while walking or flying the tour, so OrbitControls stops steering the camera.
 // tilt: false while walking (no miniature effect at eye level).
