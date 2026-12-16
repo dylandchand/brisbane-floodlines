@@ -17,7 +17,7 @@ import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField, fieldTex } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
-import { params, quality, camera, MIRROR_SKIP } from "../render/engine.js";
+import { params, quality, camera, MIRROR_SKIP, isLite } from "../render/engine.js";
 import { wakeNode } from "./wake.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
@@ -389,6 +389,7 @@ let lastPlane = 0;
 export function placeMirror(x, z, yaw) {
   if (!mirror || !walking) return;
   const t = performance.now(); if (t - lastPlane < 200) return; lastPlane = t;
+  if (isLite()) { if (mirrorOn) { mirrorOn = false; if (mesh) mesh.material = pickMat(); } return; }   // the lite level: no mirror pass
   const d = fieldTex.image.data, cx = x - Math.sin(yaw) * 20, cz = z - Math.cos(yaw) * 20;
   const i0 = Math.round(cx / S.DX + (S.NX - 1) / 2), j0 = Math.round(cz / S.DX + (S.NY - 1) / 2), r = Math.ceil(50 / S.DX);
   // The level that matters most is the water nearest the walker (an error there shifts the reflection most on

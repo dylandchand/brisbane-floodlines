@@ -1,6 +1,6 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
@@ -117,8 +117,9 @@ function tick(now) {
   updateWalkHud(fdt);
   lap("ui");
   // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead; in the
-  // map view round what the camera looks at, sized by its distance (none from far out).
-  if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
+  // map view round what the camera looks at, sized by its distance (none from far out). The lite level keeps the tile's.
+  if (isLite()) setShadowFocus(null);
+  else if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
   else { const half = walker.active ? 0 : mapShadowHalf(camera.position.distanceTo(controls.target)); half ? setShadowFocus(controls.target.x, controls.target.z, half) : setShadowFocus(null); }
   if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
   updateProbe(walker.active && !walker.flying ? camera.position : null, fdt);

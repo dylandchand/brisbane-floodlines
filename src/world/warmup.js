@@ -17,7 +17,7 @@
 //   4. puts everything back. The next frame rebuilds what is near the real camera.
 // ?nowarm skips it, to compare. `warmed()` resolves when it is done (the loading card waits for it).
 import * as THREE from "three/webgpu";
-import { renderer, scene, camera, controls, scenePass, outputPipelines, beforeRender, NOWARM } from "../render/engine.js";
+import { renderer, scene, camera, controls, scenePass, outputPipelines, beforeRender, NOWARM, pauseAuto } from "../render/engine.js";
 import { setShadowFocus, nightBackground } from "../render/sky.js";
 import { probeParts } from "../render/probe.js";
 import { newFrame } from "../render/prof.js";
@@ -73,7 +73,8 @@ function nearThings(x, z) {
 export function warmUp() {
   if (NOWARM || running || !renderer || S.scene !== "cbd") return done;
   running = true;
-  done = run().catch(e => console.warn("Shader warm-up:", e)).finally(() => { running = false; });
+  pauseAuto(true);                               // its frames say nothing about the machine's speed
+  done = run().catch(e => console.warn("Shader warm-up:", e)).finally(() => { running = false; pauseAuto(false); });
   return done;
 }
 
