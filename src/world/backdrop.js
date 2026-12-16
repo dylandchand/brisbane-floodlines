@@ -3,26 +3,29 @@
 // State's QldDem, LiDAR where there is some: Mt Coot-tha, the ridges of Paddington and Spring Hill, the hills across the river),
 // coloured from the State's aerial imagery; the river on past the tile's ends at the level the model holds at each
 // end; and the suburbs as boxes from OpenStreetMap's footprints (every one 12 m or taller, the rest within 2.6 km
-// of the tile). Built by tools/cbd/backdrop.mjs into backdrop.bin and backdrop.webp. Scenery only: the model ends
+// of the tile). Built by tools/cbd/backdrop.mjs into backdrop.bin, backdrop.webp (and backdrop-near.webp, the 600 m
+// round the tile at 2.5 m). Scenery only: the model ends
 // at the tile's edge, and no floodwater is drawn beyond it (the river is held at its level in the channel).
 //
 // When: it shows as the camera comes down to the ground, fully below 150 m and gone above 350 m (camera height
-// above sea level), dithered in between (alpha hash, so no sorting). Walking it is always there; through the swoop
+// above sea level), thinning into the haze in between (blended, see haze and fadeOut). Walking it is always there; through the swoop
 // down it fades in over the last few hundred metres and out again on the climb; in the map view it comes in only
 // when the camera goes down near the streets. From the map's usual heights the plinth stays as it is.
 //
-// Cheap: one grid (about 95,000 vertices, 20 m beside the tile to 250 m at its edge), one instanced draw of boxes
-// (14 triangles each), no shadows cast or taken, no new shader mid-walk (the meshes are in the scene from the
+// Cheap: one grid (about 95,000 vertices, 20 m beside the tile to 250 m at its edge), the river's triangles of it
+// drawn again as water, one instanced draw of boxes (14 triangles each), no shadows cast or taken, no new shader mid-walk (the meshes are in the scene from the
 // start with stand-in geometry, so the warm-up compiles them; the data arrives after the first flood).
 import * as THREE from "three/webgpu";
 import {
-  attribute, positionGeometry, positionWorld, cameraPosition, texture, uniform, varying, vec3, vec4, float, mix, max,
-  step, abs, smoothstep, fract, floor, sin, cos, exp, dot, fwidth, uv,
+  attribute, positionGeometry, positionWorld, cameraPosition, texture, uniform, varying, vec2, vec3, vec4, float, mix, max,
+  min, step, abs, smoothstep, fract, floor, sin, cos, exp, dot, fwidth, uv, color, time, mx_noise_vec3, normalize,
+  transformNormalToView,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { W, groundCell } from "./layout.js";
 import { uNight } from "../render/sky.js";
-import { uSilt } from "../water/surface.js";
+import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
+import { sendRange } from "../render/upload.js";
 import { quality, scene, params } from "../render/engine.js";
 
 const NEAR = 150, FAR = 350;                       // camera heights (m) between which it fades out
@@ -35,36 +38,82 @@ const uVex = uniform(1);
 const blank = new THREE.DataTexture(new Uint8Array([120, 125, 110, 255]), 1, 1);
 Object.assign(blank, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, flipY: false, needsUpdate: true });
 const colourMap = texture(blank);
+// The 2.5 m ring round the tile (backdrop-near.webp), laid over the coarse colour near the tile; its box in world
+// metres (x0, z0, width, depth) and whether it has arrived.
+const blankN = blank.clone(); blankN.needsUpdate = true;
+const nearMap = texture(blankN);
+const uNearBox = uniform(new THREE.Vector4(-1600, -1650, 3200, 3300)), uNear = uniform(0);
 let fogCol = null;
-let ground = null, houses = null, group = null, data = null, loadP = null;
+let ground = null, houses = null, river = null, group = null, data = null, loadP = null;
 
 // The haze of distance: the far land takes the fog's colour (light it scatters toward you) on top of the scene's
-// own fog, which only starts at 1.6 tile spans; 1 km out loses 6% of its colour, 6 km 30%.
+// own fog, which only starts at 1.6 tile spans; 1 km out loses 6% of its colour, 6 km 30%. Fading out (uShow under
+// 1, the camera climbing), it thins into that haze as it goes: its colour runs to the fog's while it turns
+// transparent, so mid-swoop it reads as a haze lifting, not a sheet coming apart (a dither, alpha hashing, read as
+// speckle there).
 function haze(col) {
   const d = positionWorld.sub(cameraPosition).length();
-  const a = exp(d.div(-14000)).oneMinus().mul(0.85);
+  const a = exp(d.div(-14000)).oneMinus().mul(0.85).oneMinus().mul(uShow).oneMinus();
   return { color: col.mul(a.oneMinus()), emissive: vec3(fogCol).mul(a) };
+}
+// Faded by blending, drawn before the tile's own see-through things (the water, rain, glass), writing depth.
+function fadeOut(m, alpha = uShow) {
+  m.transparent = true; m.depthWrite = true;
+  m.opacityNode = alpha;
 }
 
 function groundMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  const wet = attribute("wet", "float");
-  // River vertices (joined to a crossing) stand at that crossing's level, or on their own ground where that is higher
-  // (creeks running in above the tide).
-  const hot = step(abs(vec4(1, 2, 3, 4).sub(wet)), vec4(0.5));
-  const lvl = dot(uLev, hot), river = dot(hot, vec4(1));
-  const p = positionGeometry;
-  m.positionNode = vec3(p.x, mix(p.y, max(p.y, lvl), river), p.z);
-  const water = smoothstep(0.35, 0.65, varying(step(0.5, wet)));
-  // The river's colour as the tile's own at a distance: blue from the map, silty brown close up (plinth.js's section).
-  const wcol = mix(vec3(0.025, 0.11, 0.24), vec3(0.16, 0.115, 0.05), uSilt);
-  const land = colourMap.sample(uv()).rgb;
-  const h = haze(mix(land, wcol, water));
+  // Water not joined to the river (ponds, lakes, creeks above the tide) is coloured on the ground; the river has a
+  // mesh of its own (riverMaterial).
+  const pond = smoothstep(0.35, 0.65, varying(step(8.5, attribute("wet", "float"))));
+  const wcol = mix(color(PAL.deep), color(MUD.deep), uSilt);
+  // Near the tile the 2.5 m photo; the coarse one (6 m a pixel beside the tile, 80 m at the edge) elsewhere, the two
+  // blended over the last 80 m of the ring.
+  const q = positionWorld.xz.sub(uNearBox.xy), e = min(min(q.x, q.y), min(uNearBox.z.sub(q.x), uNearBox.w.sub(q.y)));
+  const nearW = smoothstep(0, 80, e).mul(uNear);
+  const land = mix(colourMap.sample(uv()).rgb, nearMap.sample(q.div(uNearBox.zw)).rgb, nearW);
+  const h = haze(mix(land, wcol, pond));
   m.colorNode = h.color;
   m.emissiveNode = h.emissive;
-  m.roughnessNode = mix(float(0.95), float(0.62), water);
-  m.alphaHash = true;
-  m.opacityNode = uShow;
+  m.roughnessNode = mix(float(0.95), float(0.62), pond);
+  fadeOut(m);
+  return m;
+}
+
+// The river past the tile's ends, drawn as the tile's own floodwater is in its deep channel (surface.js,
+// realistic(): the same colours by distance, blue on the map and silty brown close up, the bank's paler tint, the
+// same roughness, mirror and opacity), so where it meets the tile's water no line shows. Its level: at the tile's
+// edge cells exactly the model's water there (lv, updated with each water update), easing over the skirt's 22 m
+// to the crossing's level (uLev), which it keeps out to the edge of the backdrop. Ripples are a cheaper version
+// of the tile's, without the current's drift.
+function riverMaterial() {
+  const m = new THREE.MeshPhysicalNodeMaterial({ metalness: 0, ior: 1.333 });
+  const lk = attribute("lk", "float"), lv = attribute("lv", "float");
+  const hot = step(abs(vec4(1, 2, 3, 4).sub(lk)), vec4(0.5));
+  const p = positionGeometry;
+  m.positionNode = vec3(p.x, mix(dot(uLev, hot), lv, step(-500, lv)), p.z);
+  const dist = positionWorld.sub(cameraPosition).length(), far = smoothstep(220, 900, dist);
+  const blue = mix(mix(color(PAL.deep), color(PAL.far), far.mul(0.6)), color("#1a3a4a"), far.oneMinus().mul(0.85));
+  const mud = mix(color(MUD.deep), color(MUD.far), far.mul(0.6));
+  const tint = varying(attribute("bank", "float"));
+  const col = mix(mix(blue, mud, uSilt), mix(color("#6d9aa3"), color("#a08a5e"), uSilt), tint);
+  // As strong as the tile's ripple on a running river (2.2 m and 1.25 m waves), each gone before a wave is a pixel or
+  // two across (left in further, the finer one glittered brighter than the tile's water beside it).
+  const w = positionWorld.xz, fw = fwidth(w.x).add(fwidth(w.y)), t = time.mul(0.12);
+  // Past that the ripples are under a pixel: the water is drawn rougher instead, as a surface of small waves seen
+  // from afar is (left glassy, it mirrored the pale sky in one sheet beside the tile's rippled water).
+  const gone = f => smoothstep(0.45, 1.1, fw.mul(f));
+  const octave = (f, a, seed) => mx_noise_vec3(vec3(w.mul(f), t.add(seed))).xy.mul(a).mul(gone(f).oneMinus());
+  const pert = octave(0.45, 0.15, 0).add(octave(0.8, 0.08, 3));
+  m.normalNode = transformNormalToView(normalize(vec3(pert.x, 1, pert.y)));
+  const h = haze(col);
+  m.colorNode = h.color;
+  m.emissiveNode = h.emissive.add(col.mul(0.11).mul(uNight));
+  m.roughnessNode = mix(float(0.07), float(0.3), far).add(gone(0.45).mul(0.12));
+  m.specularIntensityNode = mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
+  m.envMapIntensity = 1.1;
+  fadeOut(m, uShow.mul(0.95));
   return m;
 }
 // colourMap.value is replaced when the texture arrives: the node keeps its own reference.
@@ -100,8 +149,7 @@ function houseMaterial() {
   const fadeW = smoothstep(0.3, 1.0, fwidth(along).div(1.6));
   const lit = mix(mix(winHouse, step(kind.y, 0.33).mul(0.12), fadeW), mix(floorLit.mul(winTower), float(0.1), fadeW), tower).mul(roof.oneMinus());
   m.emissiveNode = h.emissive.add(vec3(1.0, 0.78, 0.5).mul(lit).mul(uNight).mul(0.4));
-  m.alphaHash = true;
-  m.opacityNode = uShow;
+  fadeOut(m);
   return m;
 }
 
@@ -148,6 +196,15 @@ function groundStandIn() {
   geo.setAttribute("wet", new THREE.Float32BufferAttribute([0, 1, 9], 1));
   return geo;
 }
+function riverStandIn() {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute([0, -500, 0, 1, -500, 0, 0, -500, 1], 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  geo.setAttribute("lk", new THREE.Float32BufferAttribute([1, 2, 3], 1));
+  geo.setAttribute("lv", new THREE.Float32BufferAttribute([-999, -999, -500], 1));
+  geo.setAttribute("bank", new THREE.Float32BufferAttribute([0, 0.5, 1], 1));
+  return geo;
+}
 
 export function buildBackdrop(scn = scene) {
   if (!group) {
@@ -156,9 +213,13 @@ export function buildBackdrop(scn = scene) {
     group.name = "backdrop";
     ground = new THREE.Mesh(groundStandIn(), groundMaterial());
     houses = new THREE.Mesh(houseGeometry(1), houseMaterial());
-    for (const o of [ground, houses]) { o.frustumCulled = false; o.castShadow = o.receiveShadow = false; }
-    ground.name = "backdrop ground"; houses.name = "backdrop buildings";
-    group.add(ground, houses);
+    river = new THREE.Mesh(riverStandIn(), riverMaterial());
+    for (const o of [ground, houses, river]) { o.frustumCulled = false; o.castShadow = o.receiveShadow = false; }
+    ground.name = "backdrop ground"; houses.name = "backdrop buildings"; river.name = "backdrop river";
+    // Blended (see fadeOut): the land first, then the buildings, both before every see-through thing of the tile's;
+    // the river with the tile's water (renderOrder 2), over its own bed.
+    ground.renderOrder = -2; houses.renderOrder = -1; river.renderOrder = 2;
+    group.add(ground, houses, river);
     scn.add(group);
   }
   group.visible = S.scene === "cbd";
@@ -169,9 +230,11 @@ export function buildBackdrop(scn = scene) {
 // ---- the data
 export function loadBackdrop(dir) {
   loadP ||= (async () => {
-    const [bin, img] = await Promise.all([
+    const low = quality === "low", blob = r => { if (!r.ok) throw new Error(r.status); return r.blob(); };
+    const [bin, img, near] = await Promise.all([
       fetch(dir + "backdrop.bin").then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }),
-      fetch(dir + (quality === "low" ? "backdrop-low.webp" : "backdrop.webp")).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }),
+      fetch(dir + (low ? "backdrop-low.webp" : "backdrop.webp")).then(blob),
+      low ? null : fetch(dir + "backdrop-near.webp").then(blob).catch(() => null),   // phones: the coarse colour only
     ]);
     const u = new Uint8Array(bin);
     if (String.fromCharCode(...u.subarray(0, 4)) !== "FLBD") throw new Error("not a backdrop file");
@@ -186,6 +249,13 @@ export function loadBackdrop(dir) {
     const tex = new THREE.Texture(bmp);
     Object.assign(tex, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, flipY: false, anisotropy: 16, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, needsUpdate: true });
     setColourTexture(tex);
+    if (near && header.near) {
+      const nt = new THREE.Texture(await createImageBitmap(near, { colorSpaceConversion: "none" }));
+      Object.assign(nt, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, flipY: false, anisotropy: 16, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, needsUpdate: true });
+      nearMap.value = nt;
+      uNearBox.value.set(...header.near);
+      uNear.value = 1;
+    }
     if (group && S.scene === "cbd") fill();
   })().catch(e => { loadP = null; console.warn("backdrop not loaded:", e); });
   return loadP;
@@ -235,8 +305,10 @@ function fill() {
   const { NX, NY, DX } = S, xe = (NX - 1) / 2 * DX, ze = (NY - 1) / 2 * DX;
   const crossing = new Map();
   H.crossings.forEach((cells, k) => { for (const c of cells) crossing.set(c, k + 1); });
+  const edgeCells = new Map();   // skirt vertex → the tile's edge cell it stands on (river cells only)
   const inner = (c, x, z) => {
     const v = pos.length / 3;
+    if (crossing.has(c)) edgeCells.set(v, c);
     pos.push(x, groundCell(c) * vex, z);
     uvs.push(lineFrac(xs, x), lineFrac(zs, z));
     wet.push(crossing.get(c) || 0);
@@ -272,9 +344,10 @@ function fill() {
   geo.setIndex(idx);
   geo.computeVertexNormals();
   const n = geo.attributes.normal;
-  for (let v = 0; v < wet.length; v++) if (wet[v]) n.setXYZ(v, 0, 1, 0);   // water lies level
+  for (let v = 0; v < wet.length; v++) if (wet[v] === 9) n.setXYZ(v, 0, 1, 0);   // ponds lie level
   ground.geometry.dispose(); ground.geometry = geo;
   data.triangles = idx.length / 3;
+  river.geometry.dispose(); river.geometry = riverGeometry(geo, idx, wet, edgeCells);
 
   // the buildings
   const nb = b.x.length;
@@ -297,16 +370,61 @@ function fill() {
 }
 const fract1 = v => v - Math.floor(v);
 
+// The river's own mesh: every triangle of the ground's with a river vertex (so the shoreline is where its level
+// meets the ground), sharing the ground's positions. Per vertex: lk, the crossing it belongs to (a bank vertex
+// takes its triangle's); lv, the level where the model gives it (the tile's edge cells), else −999; bank, the
+// tile's paler water toward the banks (surface.js riverLook: 0.6 at the bank, none from about 50 m out).
+let edgeList = null;
+function riverGeometry(geo, idx, wet, edgeCells) {
+  const nv = wet.length, lk = new Float32Array(nv), lv = new Float32Array(nv).fill(-999), bank = new Float32Array(nv), widx = [];
+  const isRiver = v => wet[v] >= 1 && wet[v] <= 3;
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t], b = idx[t + 1], c = idx[t + 2], r = isRiver(a) ? a : isRiver(b) ? b : isRiver(c) ? c : -1;
+    if (r < 0) continue;
+    widx.push(a, b, c);
+    for (const v of [a, b, c]) if (!lk[v]) lk[v] = isRiver(v) ? wet[v] : wet[r];
+  }
+  // distance to the nearest land vertex, from a 40 m bucket grid of land vertices that touch the river
+  const P = geo.attributes.position.array, B = new Map(), key = (x, z) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
+  for (let v = 0; v < nv; v++) if (lk[v] && !isRiver(v)) { const k = key(P[v * 3], P[v * 3 + 2]); (B.get(k) || B.set(k, []).get(k)).push(v); }
+  for (let v = 0; v < nv; v++) if (isRiver(v)) {
+    const x = P[v * 3], z = P[v * 3 + 2];
+    let d = 120;
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) for (const u of B.get(key(x + dx * 40, z + dz * 40)) || []) d = Math.min(d, Math.hypot(P[u * 3] - x, P[u * 3 + 2] - z));
+    const k = 0.15 + 0.85 * Math.min(1, d / 60), s = Math.min(1, Math.max(0, (k - 0.3) / 0.65));
+    bank[v] = 0.6 * (1 - s * s * (3 - 2 * s));
+  } else if (lk[v]) bank[v] = 0.6;
+  edgeList = [...edgeCells].filter(([v]) => lk[v]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", geo.attributes.position);
+  g.setAttribute("normal", geo.attributes.normal);
+  g.setAttribute("lk", new THREE.Float32BufferAttribute(lk, 1));
+  g.setAttribute("lv", new THREE.Float32BufferAttribute(lv, 1));
+  g.setAttribute("bank", new THREE.Float32BufferAttribute(bank, 1));
+  g.setIndex(widx);
+  return g;
+}
+
 // The river's level at each crossing: the water surface the model has in that crossing's edge cells (their middle
 // value). Called with each water update.
 export function updateBackdropWater() {
   if (!data || S.scene !== "cbd") return;
   const lv = [1, 1, 1, 1];
   data.header.crossings.slice(0, 4).forEach((cells, k) => {
-    const s = cells.map(c => S.z[c] + S.h[c]).sort((a, b) => a - b);
+    const s = cells.map(c => groundCell(c) + S.h[c]).sort((a, b) => a - b);
     lv[k] = s[s.length >> 1] * W.vex;
   });
   uLev.value.set(...lv);
+  // the skirt's inner ring on river cells: the model's own surface there, as the tile's water draws it (field.js:
+  // ground + depth), so the two meet with no step; sent only when it moves
+  const a = river?.geometry.attributes.lv;
+  if (!a || !edgeList?.length) return;
+  let lo = Infinity, hi = -1;
+  for (const [v, c] of edgeList) {
+    const y = (groundCell(c) + S.h[c]) * W.vex;
+    if (Math.abs(a.array[v] - y) > 0.002) { a.array[v] = y; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  if (hi >= 0) sendRange(a, lo, hi);
 }
 
 // Each frame: how much of it shows, from the camera's height.

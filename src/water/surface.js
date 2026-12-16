@@ -31,8 +31,8 @@ import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "../world/gridl
 // together, easing over half a second as you zoom or walk in (setSiltView), so no view shows both at once.
 // ?silt keeps it brown and ?blue keeps it blue.
 export const SILT = params.has("silt"), BLUE = !SILT && params.has("blue");
-const PAL = { shallow: "#a3c8d4", mid: "#5f98b3", deep: "#356b90", far: "#3f80b4" };
-const MUD = { shallow: "#b4a179", mid: "#907e56", deep: "#736440", far: "#8f6a2c" };
+export const PAL = { shallow: "#a3c8d4", mid: "#5f98b3", deep: "#356b90", far: "#3f80b4" };
+export const MUD = { shallow: "#b4a179", mid: "#907e56", deep: "#736440", far: "#8f6a2c" };
 export const uSilt = uniform(SILT ? 1 : 0);   // 0 blue … 1 silty brown
 let siltNow = SILT ? 1 : 0;
 document.body.classList.toggle("silt", SILT);   // the legend's ramp follows
