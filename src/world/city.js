@@ -6,7 +6,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, atan } from "three/tsl";
+import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, cos, atan } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
@@ -158,11 +158,15 @@ export function facadeMaterial({ names = null } = {}) {
   // `street` is a float on landmarks; on the city (names) a vec4 that also carries the shop-sign wall (shopAttrs),
   // since WebGPU allows only eight vertex buffers.
   const streetA = names ? attribute("street", "vec4") : null;
-  const wall = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4"), street = names ? streetA.x : attribute("street", "float");
+  const wallA = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4"), street = names ? streetA.x : attribute("street", "float");
   const fc = attribute("facade3", "vec4");
-  const base = fa.x, top = fa.y, style = fa.z, storey = fb.x, doorU = fb.y, doorW = fb.z, flags = fb.w;
+  const base = fa.x, top = fa.y, style = fa.z, storey = fb.x, doorU = fb.y, flags = fb.w;
+  const doorW = fb.z.mul(step(-0.5, style));                         // plant boxes carry their half sizes there (roofLook)
   const gs = fc.x, bayW = fc.y, winW = fc.z, winH = fc.w;               // glass share and window rhythm (styleFor, rhythm)
   const p = positionWorld, n = normalWorld, v3 = c => vec3(c.r, c.g, c.b);
+  // The city's roofs (roofLook): the aerial photo where it shows the roof, else a roof's own texture by rule; louvres
+  // on plant, fans on cooling towers. Landmarks keep their colours.
+  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : wallA).toVar();
   // A band from lo to hi of a repeating coordinate x = fract(X), its edges softened by at least e and by one
   // pixel (dX = fwidth of the unwrapped X; fwidth of x itself jumps at the wrap), so window edges don't stair-step
   // or crawl at middle distance.
@@ -411,6 +415,85 @@ export function facadeMaterial({ names = null } = {}) {
   const glassShare = winR.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).mul(mix(float(1), float(0.3), seeIn)).toVar();
   m.userData.glassShare = glassShare;
   return reflectGlass(m, glassShare);
+}
+
+// ---- Roofs ----
+// The 2022 aerial photo on the roofs (tools/cbd/roofphoto.mjs: roofphoto.webp, 0.5 m over the whole tile, alpha on
+// roofs only; 1 m on the low tier), sampled at a roof fragment's own position, so no per-building attribute is
+// needed. Loaded after the first flood (loadRoofPhoto); until then a blank stands in with the same type and filters,
+// so swapping it in builds no new shader. CC BY-NC 4.0, © State of Queensland, like the ground photo.
+const blankRoof = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+Object.assign(blankRoof, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, flipY: false, needsUpdate: true });
+const roofPhoto = texture(blankRoof);
+const uRoofTile = uniform(new THREE.Vector4(1000, 1050, 1 / 2000, 1 / 2100));   // ox, oz, 1/width, 1/height (m)
+const uRoofOn = uniform(0);
+let roofLoad = null;
+export function loadRoofPhoto(dir) {
+  roofLoad ||= (async () => {
+    const r = await fetch(dir + (quality === "low" ? "roofphoto-low.webp" : "roofphoto.webp"));
+    if (!r.ok) throw new Error(r.status);
+    // Not premultiplied: the colours under alpha 0 spread past each roof, so mipmaps don't fade roofs into black.
+    const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+    const tex = new THREE.Texture(bmp);
+    Object.assign(tex, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, flipY: false, anisotropy: 4, needsUpdate: true });
+    roofPhoto.value = tex;
+    uRoofOn.value = 1;
+  })().catch(e => { roofLoad = null; console.warn("roof photo not loaded:", e); });
+  return roofLoad;
+}
+// facade3 on roof faces (buildCity): x −2 on a roof cap or a shaped roof's upper faces (y: the building's main wall
+// direction, rad), −1 on a parapet's coping; on plant boxes (style −2 measured, −3 made up) the box's centre (x, z,
+// world m), its angle and 1 where it is a cooling tower with fans, with its half length and width in facade2.y, z.
+const ROOF_CAP = -2, COPING = -1, PLANT = { measured: -2, made: -3 };
+function roofLook({ p, n, wall, fa, fb, fc, style }) {
+  const up = smoothstep(0.3, 0.55, n.y), side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
+  const plant = step(style, -1.5), madeUp = step(style, -2.5), cap = step(fc.x, -1.5).mul(plant.oneMinus());
+  const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
+  // Roofs turned magenta (paintCity: water at the door) stay magenta.
+  const wet = step(wall.g, 0.03).mul(step(0.3, wall.r));
+  const ph = roofPhoto.sample(vec2(p.x.add(uRoofTile.x).mul(uRoofTile.z), p.z.add(uRoofTile.y).mul(uRoofTile.w)));
+  // Pale membranes picked up the sky in the photo: take the blue cast out, as roofColour does for the survey colours.
+  const pl = dot(ph.rgb, vec3(0.3, 0.59, 0.11)), cool = clamp(ph.b.sub(ph.r.add(ph.g).mul(0.5)).mul(8), 0, 0.7);
+  const photo = mix(ph.rgb, vec3(pl), cool);
+  const share = smoothstep(0.3, 0.7, ph.a).mul(up).mul(max(cap, plant.mul(madeUp.oneMinus()))).mul(wet.oneMinus()).mul(uRoofOn);
+  // A roof the photo can't serve: sheets of membrane with lapped seams every 1.8 m, or ribbed metal decking (one roof
+  // in three), along the building's main wall, and a broad patchy tone (weathering, repairs). Each fades to its
+  // average before it is a few pixels across.
+  const dist = cameraPosition.sub(p).length();
+  const ang = fc.y, ca = cos(ang), sa = sin(ang);
+  const ra = p.x.mul(ca).add(p.z.mul(sa)), rb = p.z.mul(ca).sub(p.x.mul(sa));
+  const bid = floor(fa.x.mul(10).add(0.5)).mul(13).add(floor(fa.y.mul(10).add(0.5)).mul(7));
+  const metal = step(0.67, hash(bid.add(41.3)));
+  const sq = rb.div(1.8), seam = smoothstep(0.03, 0.07, fract(sq)).oneMinus().mul(smoothstep(0.08, 0.2, fwidth(sq)).oneMinus());
+  const rq = ra.div(0.32), rib = smoothstep(0.35, 0.5, abs(fract(rq).sub(0.5))).mul(smoothstep(0.12, 0.3, fwidth(rq)).oneMinus());
+  const cellV = (s, o) => { const q = p.xz.div(s).add(o), i = floor(q), f = fract(q), u = f.mul(f).mul(f.mul(-2).add(3));
+    const h = (dx, dy) => hash(i.x.add(dx).mul(127.1).add(i.y.add(dy).mul(311.7)).add(bid));
+    return mix(mix(h(0, 0), h(1, 0), u.x), mix(h(0, 1), h(1, 1), u.x), u.y); };
+  const patch = cellV(7, 0.37).mul(0.7).add(cellV(2.3, 5.1).mul(0.3)).sub(0.5).mul(0.16).add(1);
+  const rule = mix(float(1).sub(seam.mul(0.06)).add(seam.mul(0.05).mul(step(0.5, fract(sq.mul(0.5))))), float(1).sub(rib.mul(0.14)), metal).mul(patch);
+  const ruleOn = cap.mul(up).mul(share.oneMinus()).mul(wet.oneMinus()).mul(smoothstep(500, 900, dist).oneMinus());
+  let c = mix(wall, photo, share).mul(mix(float(1), rule, ruleOn));
+  // Plant: louvred sides (slats every 0.14 m, a frame post every 1.8 m, a pale capping), and on cooling towers' tops a
+  // grid of fans about 3 m apart: a dark opening behind a guard with blades and a hub, in a pale rim.
+  const sl = p.y.div(0.14), dSl = fwidth(sl), slat = smoothstep(0.55, 0.7, fract(sl)).mul(smoothstep(0.2, 0.45, dSl).oneMinus());
+  const uu = dot(p.xz, vec2(n.z.negate(), n.x)).div(1.8), post = smoothstep(0.03, 0.06, abs(fract(uu).sub(0.5)).mul(-1).add(0.5)).oneMinus().mul(smoothstep(0.1, 0.3, fwidth(uu)).oneMinus());
+  const capBand = smoothstep(0.12, 0.16, fa.y.sub(p.y)).oneMinus();
+  const louvre = float(1).sub(slat.mul(0.32)).sub(smoothstep(0.2, 0.45, dSl).mul(0.1)).sub(post.mul(0.25)).add(capBand.mul(0.18));
+  c = c.mul(mix(float(1), louvre, plant.mul(side)));
+  const hu = fb.y, hv = fb.z, dx = p.x.sub(fc.x), dz = p.z.sub(fc.y), fa_ = fc.z, cf = cos(fa_), sf = sin(fa_);
+  const lx = dx.mul(cf).add(dz.mul(sf)), lz = dz.mul(cf).sub(dx.mul(sf));
+  const nxF = max(floor(hu.mul(2).div(3)), 1), nzF = max(floor(hv.mul(2).div(3)), 1), cw = hu.mul(2).div(nxF), cd = hv.mul(2).div(nzF);
+  const ix = clamp(floor(lx.add(hu).div(cw)), 0, nxF.sub(1)), iz = clamp(floor(lz.add(hv).div(cd)), 0, nzF.sub(1));
+  const fx = lx.add(hu).sub(ix.add(0.5).mul(cw)), fz = lz.add(hv).sub(iz.add(0.5).mul(cd)), r = vec2(fx, fz).length();
+  const R = min(cw, cd).mul(0.4), dR = max(fwidth(r), 0.005);
+  const hole = smoothstep(R.sub(dR), R, r).oneMinus(), rim = smoothstep(R.add(0.12), R.add(0.12).add(dR), r).oneMinus().sub(hole);
+  const hub = smoothstep(R.mul(0.22).sub(dR), R.mul(0.22), r).oneMinus();
+  const blades = sin(atan(fz, fx).mul(5).add(hash(ix.add(iz.mul(7)).add(bid)).mul(6.28))).mul(0.5).add(0.5).mul(smoothstep(0.02, 0.06, dR).oneMinus());
+  const fan = vec3(0.1, 0.105, 0.11).add(vec3(0.12).mul(blades)).mul(max(hole.sub(hub), 0)).add(vec3(0.42).mul(hub));
+  const fanOn = plant.mul(step(0.5, fc.w)).mul(up).mul(share.oneMinus()).mul(smoothstep(0.03, 0.12, dR).oneMinus());
+  c = mix(c, fan, hole.mul(fanOn));
+  c = c.mul(rim.mul(0.18).mul(fanOn).add(1));
+  return c;
 }
 
 // The light's direction (toward the sun, or the moon after dark), from the scene's shadow-casting directional
@@ -957,7 +1040,7 @@ function articulate(b, k, st) {
 // whole multiples of the bay along the wall (u = dot(xz, (−nz, nx)), as the shader measures it). Not on the ground
 // storey, and only above whatever stands within 2 m of the wall (a party wall, a podium), as balconies.
 const MAX_RELIEF = 60000;
-function relief(b, k, st, a, ref, ground, top, shaped, feet, out) {
+function relief(b, k, st, a, ref, ground, top, shaped, feet, out, deck = top) {
   if (!a.fin && !a.band && !a.screen) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, S_ = st.storey, L0 = ref + groundStorey(st.style, S_), lid = top - parapetOf(st.style);
   const head = HEAD[st.style], foot = ground + (b.mh || 0) + 0.3;
@@ -1011,7 +1094,7 @@ function relief(b, k, st, a, ref, ground, top, shaped, feet, out) {
       const ux = (x1 - x0) / len, uy = (y1 - y0) / len, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
       let nx = uy, ny = -ux;
       if (inFlat(mx + nx * 0.3, my + ny * 0.3, inner)) { nx = -nx; ny = -ny; }
-      out.screens.push([mx - ox, my - oz, ux, uy, nx, ny, len + 0.16, top, top + h, c.r, c.g, c.b, a.lit ? 1 : 0]);
+      out.screens.push([mx - ox, my - oz, ux, uy, nx, ny, len + 0.16, deck, top + h, c.r, c.g, c.b, a.lit ? 1 : 0]);
     }
   }
 }
@@ -1100,7 +1183,11 @@ function measuredPlant(b, [lid, boxes], ox, oz, top, wall, st, art, rel) {
     g.rotateY(-ang);
     g.translate(x - ox, top + hh / 2, y - oz);
     const area = 4 * hu * hv, styled = area >= 150 && hh >= 3 && st.style !== FACADE.plain;
-    out.push({ g, top: t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1, col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled });
+    // A box of plant 1.2–6 m tall and 6–150 m² is a cooling tower about half the time (fans on its top where the
+    // photo doesn't show it; see roofLook).
+    const fan = area >= 6 && area <= 150 && hh >= 1.2 && hh <= 6 && fract1(x * 12.9898 + y * 78.233) < 0.5 ? 1 : 0;
+    out.push({ g, top: t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1, col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled,
+      style: PLANT.measured, frame: [x, y, ang, hu, hv, fan] });
     if (art.screen && hh >= 2.5 && !styled) {
       const c = art.screen.col, cs = Math.cos(ang), sn = Math.sin(ang);
       for (const [su, sv, L] of [[1, 0, hv], [-1, 0, hv], [0, 1, hu], [0, -1, hu]]) {
@@ -1110,6 +1197,73 @@ function measuredPlant(b, [lid, boxes], ox, oz, top, wall, st, art, rel) {
     }
   }
   return out;
+}
+
+const fract1 = v => { const s = Math.sin(v) * 43758.5453; return s - Math.floor(s); };
+// A plant box's frame for the shader (roofLook): its centre in world metres, angle and fans in facade3, its half
+// length and width in facade2.y and z.
+function plantFrame(g, [x, y, ang, hu, hv, fan], ox, oz) {
+  const n = g.attributes.position.count, f2 = g.attributes.facade2.array, f3 = g.attributes.facade3.array;
+  for (let v = 0; v < n; v++) { f2[v * 4 + 1] = hu; f2[v * 4 + 2] = hv; f3[v * 4] = x - ox; f3[v * 4 + 1] = y - oz; f3[v * 4 + 2] = ang; f3[v * 4 + 3] = fan; }
+}
+// Roof faces marked for roofLook: facade3 = (kind, the building's main wall direction, 0, 0).
+function roofMark(g, start, count, kind, ang, upOnly = false) {
+  const f3 = g.attributes.facade3.array, N = g.attributes.normal.array;
+  for (let v = start; v < start + count; v++) if (!upOnly || N[v * 3 + 1] > 0.9) { f3[v * 4] = kind; f3[v * 4 + 1] = ang; f3[v * 4 + 2] = 0; f3[v * 4 + 3] = 0; }
+}
+// The direction of a building's longest wall, as an angle in the ground plane (world x toward world z).
+function mainAngle(b) {
+  const r = b.rings[0]; let best = 0, ang = 0;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const dx = r[i] - r[j], dy = r[i + 1] - r[j + 1], L = dx * dx + dy * dy;
+    if (L > best) { best = L; ang = Math.atan2(dy, dx); }
+  }
+  return ang;
+}
+// A parapet round a flat roof: each outer ring and the same ring moved in by the coping's width w (insetRing). Null
+// when any ring can't be moved in cleanly (a thin wing, a sharp notch, over 80 corners): that roof stays flush.
+function parapetRing(b, w) {
+  const out = [];
+  for (const ring of b.rings.slice(0, b.n || 1)) {
+    const inner = insetRing(ring, w, inFlat);
+    if (!inner) return null;
+    out.push([ring, inner]);
+  }
+  return out;
+}
+// The parapet as triangles: its outer face from the roof up to the walls' top (it carries on the facade), a coping
+// on top, darker than the wall (the dark rim the photo shows round nearly every roof), and its inner face down to
+// the roof. userData.coping: [first vertex, count] of the coping.
+function parapetGeometry(rings, ox, oz, y0, y1, wall) {
+  const pos = [], nor = [], col = [], inner = wall.clone().multiplyScalar(0.8), cop = wall.clone().multiplyScalar(0.62);
+  const tri = (A, B, C, N, c) => {
+    const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+    const d = (uy * vz - uz * vy) * N[0] + (uz * vx - ux * vz) * N[1] + (ux * vy - uy * vx) * N[2];
+    for (const P of d >= 0 ? [A, B, C] : [A, C, B]) { pos.push(...P); nor.push(...N); col.push(c.r, c.g, c.b); }
+  };
+  const quad = (A, B, C, D, N, c) => { tri(A, B, C, N, c); tri(A, C, D, N, c); };
+  const faces = [], coping = [];
+  for (const [o, i] of rings) {
+    const n = o.length / 2;
+    for (let a = 0; a < n; a++) {
+      const b = (a + 1) % n, ax = o[2 * a], ay = o[2 * a + 1], bx = o[2 * b], by = o[2 * b + 1], L = Math.hypot(bx - ax, by - ay);
+      if (L < 1e-3) continue;
+      let nx = (by - ay) / L, ny = -(bx - ax) / L;                  // outward, local metres
+      if (inFlat((ax + bx) / 2 + nx * 0.05, (ay + by) / 2 + ny * 0.05, o)) { nx = -nx; ny = -ny; }
+      const P = (x, y, h) => [x - ox, h, y - oz];
+      const ix = i[2 * a], iy = i[2 * a + 1], jx = i[2 * b], jy = i[2 * b + 1];
+      faces.push(() => quad(P(ax, ay, y0), P(bx, by, y0), P(bx, by, y1), P(ax, ay, y1), [nx, 0, ny], wall));
+      faces.push(() => quad(P(ix, iy, y0), P(jx, jy, y0), P(jx, jy, y1), P(ix, iy, y1), [-nx, 0, -ny], inner));
+      coping.push(() => quad(P(ax, ay, y1), P(bx, by, y1), P(jx, jy, y1), P(ix, iy, y1), [0, 1, 0], cop));
+    }
+  }
+  faces.forEach(f => f()); const c0 = pos.length / 3; coping.forEach(f => f());
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.userData.coping = [c0, pos.length / 3 - c0];
+  return g;
 }
 
 function roofKit(b, ox, oz, top, r) {
@@ -1127,18 +1281,19 @@ function roofKit(b, ox, oz, top, r) {
   const fits = (x, y, w, d) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([sx, sy]) => pointIn(new THREE.Vector2(x + sx * (w / 2 + 0.6), y + sy * (d / 2 + 0.6)), pts));
   const out = [], boxes = [];
   const clash = (x, y, w, d) => boxes.some(([bx, by, bw, bd]) => Math.abs(bx - x) < (bw + w) / 2 + 0.5 && Math.abs(by - y) < (bd + d) / 2 + 0.5);
-  const box = (x, y, w, d, hh, tone, col) => {
+  const box = (x, y, w, d, hh, tone, col, fan = -1) => {
     const g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
     g.translate(x - ox, top + hh / 2, y - oz);
     boxes.push([x, y, w, d]);
-    out.push({ g, top: top + hh, tone, col });
+    // fan −1: a plain block (a lift overrun); else louvred plant, with fans on top when 1.
+    out.push({ g, top: top + hh, tone, col, ...(fan >= 0 ? { style: PLANT.made, frame: [x, y, 0, w / 2, d / 2, fan] } : {}) });
   };
   if (b.h >= 24 && r() < 0.8) {
     const s = 0.16 + r() * 0.12;
     let w = Math.min(12, Math.max(3, s * (maxX - minX))), d = Math.min(12, Math.max(3, s * (maxY - minY)));
     if (!fits(cx, cy, w, d)) { w /= 2; d /= 2; }
     if (fits(cx, cy, w, d)) {
-      box(cx, cy, w, d, 2 + r() * 2, 0.86);
+      box(cx, cy, w, d, 2 + r() * 2, 0.86, null, r() < 0.5 ? 1 : 0);
       // Lift overrun: a taller, narrower block beside it.
       const lx = cx + (w / 2 + 2.2) * (r() < 0.5 ? -1 : 1), lw = 3 + r() * 1.5, ld = 3 + r() * 2;
       if (fits(lx, cy, lw, ld) && !clash(lx, cy, lw, ld)) box(lx, cy, lw, ld, 3.5 + r() * 2, 0.8);
@@ -1149,7 +1304,7 @@ function roofKit(b, ox, oz, top, r) {
   for (let k = 0, made = 0; k < n * 3 && made < n; k++) {
     const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), w = 1.2 + r() * 1.6, d = 1 + r() * 1.2;
     if (!fits(x, y, w, d) || clash(x, y, w, d)) continue;
-    box(x, y, w, d, 0.9 + r() * 0.6, 1, UNIT); made++;
+    box(x, y, w, d, 0.9 + r() * 0.6, 1, UNIT, 1); made++;
   }
   if (b.h < 30 && r() < 0.12) {
     const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), rad = 1.4 + r() * 0.8;
@@ -1182,6 +1337,7 @@ export function buildCity(scene) {
   buildFacadeParts(scene, { fins: [], bands: [], screens: [] });
   if (S.scene !== "cbd" || !data) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, parts = [];
+  uRoofTile.value.set(ox, oz, 1 / data.meta.width, 1 / data.meta.height);
   roofs = new Map(); shown = new Map(); frontage = [];
   const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map(), rel = { fins: [], bands: [], screens: [] };
   const shops = placeShops(ox, oz, feet);
@@ -1199,13 +1355,18 @@ export function buildCity(scene) {
     const lp = !shape && data.roofPlant?.[k];
     let wallTop = shape ? shape.eave : b.h;
     if (lp && lp[1].length && lp[0] + Math.max(...lp[1].map(x => x[5])) >= b.h - 0.6) wallTop = Math.min(b.h, lp[0] + 0.9);
-    const depth = wallTop - bottom + (grounded ? SINK : 0);
+    // A flat roof lies a parapet's height under the walls' top (parapetRing): the roof plant stands on it. A piece
+    // standing on another reaches 1.5 m down into it, so no slit shows under it over the lowered roof below.
+    const ang = mainAngle(b), par = !shape && !b.open && wallTop - bottom >= 3 && parapetRing(b, wallTop >= 15 ? 0.35 : 0.25);
+    const pd = !par ? 0 : lp && lp[0] < wallTop - 0.3 ? Math.min(1.4, Math.max(0.4, wallTop - lp[0])) : wallTop >= 15 ? 0.95 : wallTop >= 7 ? 0.7 : 0.45;
+    const under = grounded || b.open ? 0 : Math.min(1.5, bottom);
+    const depth = wallTop - pd - bottom + under + (grounded ? SINK : 0);
     if (depth <= 0.2) return;
     let g;
     try { g = new THREE.ExtrudeGeometry(shapesOf(b, ox, oz), { depth, bevelEnabled: false, curveSegments: 1 }); }
     catch { return; }                               // a degenerate footprint: skip it rather than stop the build
     g.rotateX(-Math.PI / 2);
-    g.translate(0, b.base * W.vex + bottom - (grounded ? SINK : 0), 0);
+    g.translate(0, b.base * W.vex + bottom - under - (grounded ? SINK : 0), 0);
     if (shape) g = withoutTopCap(g, b.base * W.vex + wallTop);
     // Colour: caps (group 0) as roof, sides (group 1) as wall.
     const n = g.attributes.position.count, col = new Float32Array(n * 3);
@@ -1227,10 +1388,11 @@ export function buildCity(scene) {
     g.setAttribute("facade", facadeAttr(n, ref, top, st.style));
     g.setAttribute("facade2", facade2Attr(g, st, grounded ? doors : null));
     g.setAttribute("facade3", facade3Attr(n, st));
+    for (const grp of g.groups) if (grp.materialIndex === 0) roofMark(g, grp.start, grp.count, ROOF_CAP, ang);
     g.setAttribute("street", beside ? beside.attr : flatAttr(n, ref));
     shopAttrs(g, grounded ? shops.runs.get(k) : null, wallSpans(b, ox, oz));
     if ((st.style === FACADE.flats && st.bal !== 0) || st.bal > 0) balconies(b, k, st, ref, top, r, feet, slabs);
-    relief(b, k, st, art, ref, ground, top, !!shape || !!lp, feet, rel);
+    relief(b, k, st, art, ref, ground, top, !!shape || !!lp, feet, rel, top - pd);
     if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz);
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap && !shape) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
@@ -1238,26 +1400,40 @@ export function buildCity(scene) {
     g.clearGroups();
     delete g.attributes.uv;
     parts.push(g);
+    if (par) {
+      const pg = parapetGeometry(par, ox, oz, top - pd, top, wall);
+      const pn = pg.attributes.position.count;
+      pg.setAttribute("facade", facadeAttr(pn, ref, top, st.style));
+      pg.setAttribute("facade2", facade2Attr(pg, { storey: st.storey, flags: st.flags & ~FLAG.shop }, null));
+      pg.setAttribute("facade3", facade3Attr(pn, st));
+      roofMark(pg, pg.userData.coping[0], pg.userData.coping[1], COPING, ang);
+      pg.setAttribute("street", flatAttr(pn, ref));
+      parts.push(pg); offset += pn;
+    }
     if (shape) {
       const rg = shapedRoof(shape, ground, ox, oz, roof, wall);
       rg.setAttribute("facade", facadeAttr(rg.attributes.position.count, ref, top, FACADE.plain));
       rg.setAttribute("facade2", facade2Attr(rg, { storey: STOREY[FACADE.plain], flags: 0 }, null));
       rg.setAttribute("street", flatAttr(rg.attributes.position.count, ref));
       rg.setAttribute("facade3", facade3Attr(rg.attributes.position.count, rhythm(FACADE.plain, {})));
+      roofMark(rg, 0, rg.userData.up, ROOF_CAP, ang);
       roofs.set(k, { start: offset, count: rg.userData.up, col: roof });
       offset += rg.attributes.position.count;
       parts.push(rg);
     }
-    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top, wall, st, art, rel) : roofKit(b, ox, oz, top, r)) {
+    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top - pd, wall, st, art, rel) : roofKit(b, ox, oz, top - pd, r)) {
       const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = (plant.col || roof).clone().multiplyScalar(plant.tone);
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
       // A block big enough to be a setback storey takes the building's own facade; plant is plain.
-      const ps = plant.styled ? st : { ...rhythm(FACADE.plain, {}), style: FACADE.plain, storey: STOREY[FACADE.plain], flags: 0 };
+      // Plant: louvred, with its box's frame for the fans on a cooling tower's top (roofLook).
+      const ps = plant.styled ? st : { ...rhythm(FACADE.plain, {}), style: plant.style ?? FACADE.plain, storey: STOREY[FACADE.plain], flags: 0 };
       pg.setAttribute("facade", facadeAttr(pn, plant.styled ? ref : ground, plant.top, ps.style));
       pg.setAttribute("street", flatAttr(pn, plant.styled ? ref : ground));
       pg.setAttribute("facade2", facade2Attr(pg, { storey: ps.storey, flags: ps.flags & ~FLAG.shop }, null));
       pg.setAttribute("facade3", facade3Attr(pn, ps));
+      if (plant.frame && !plant.styled) plantFrame(pg, plant.frame, ox, oz);
+      else if (plant.styled) roofMark(pg, 0, pn, ROOF_CAP, ang, true);   // a setback storey's roof takes the photo too
       pg.clearGroups(); delete pg.attributes.uv;
       parts.push(pg); offset += pn;
     }
