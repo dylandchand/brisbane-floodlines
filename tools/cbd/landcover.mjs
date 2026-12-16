@@ -6,7 +6,9 @@
 //                                   premultiply it, which would wreck the other channels):
 //     R  signed distance to the lawn's edge, −2 … +2 m (inside the lawn negative), (d + 2) / 4 × 255
 //     G  soil under the grass: mulch, leaf litter and bare earth under trees, garden beds and woods, worn lawn;
-//        0 … 1 in 16 steps (on the lawn and 2 m round it; 0 elsewhere)
+//        0 … 1 in 16 steps (on the lawn and 2 m round it; 0 elsewhere). Off the lawn (1.6 m or more), the place
+//        the paving belongs to, for its pattern: 64 · style + bearing (1 mall, 2 square, 3 park paving; see below);
+//        8 on park paving 0.3–1.6 m off the lawn (paths)
 //     B  the bank: 128 none; above 128 rock (seawalls, revetments, cliffs), (128 + 127 · rock); below 128 mud
 //        (the intertidal bank, mangroves), (128 − 128 · mud)
 //   data-raw/cbd/landcover-preview.png  the classes over the tile, to check by eye
@@ -320,6 +322,95 @@ for (let q = 0; q < W1 * H1; q++) soil1[q] = PH.read[q] > 0.2 ? Math.min(1, PH.c
 blur(soil1, 3, W1, H1);
 for (let p = 0; p < N; p++) if (soil[p]) soil1[at1(p)] = Math.max(soil1[at1(p)], 0.9);
 
+// ---- Places, for the paving's pattern (grounddetail.js): G off the lawn ----
+// Malls (pedestrian areas shaped like a street: the Queen Street Mall, Albert Street's blocks) take style 1, other
+// pedestrian areas and squares style 2, paving inside parks (South Bank's promenade and plazas, the Gardens' paths)
+// style 3; each with the direction its paving runs. Written only 1.6 m or more off the lawn, so the soil the ground
+// reads on the lawn (bilinear, from texels within about 1.4 m) never takes a place's code.
+//   G = 64 · style + a, a = 0 … 59 the paving's bearing in 3° steps (atan2 of local y over x, mod 180°); 254 a path
+//   through a park (paving under 6 m wide, which has no one direction: concrete with exposed aggregate); and nearer
+//   the lawn (0.3–1.6 m), park paving is 8 (read as a path).
+const place1 = new Uint8Array(W1 * H1), pk1 = new Uint8Array(W1 * H1), ANG = 60, PATH = 64 * 3 + 62, PATH_NEAR = 8;
+const angCode = a => ((Math.round(((a % Math.PI) + Math.PI) % Math.PI / (Math.PI / ANG))) % ANG);
+const kerb1 = q => st.data[q * sc] / 255 * 16 - 4;
+const placeStats = { mall: 0, square: 0, park: 0, path: 0, places: [] };
+{
+  const PED = t => (t.highway === "pedestrian" && (t.area === "yes" || t.type === "multipolygon")) || t["area:highway"] === "pedestrian" || t.place === "square";
+  const list = [];
+  for (const a of areas(osm, PED)) {
+    const outer = a.outer.map(local), inner = a.inner.map(local);
+    const px = []; fillRings([...outer, ...inner], W1, H1, 1, (i, j) => px.push(j * W1 + i));
+    if (px.length < 300) continue;
+    // Its walls' main bearing (mod 90°): the outline's edges as a histogram in 1° bins, weighted by length, smoothed
+    // over ±3°, its peak. Its shape from the spread of its squares (their covariance): long and narrow is a mall,
+    // whose paving runs along its long axis (the bearing or the one at right angles to it, whichever is nearer).
+    const hist = new Float64Array(90);
+    for (const r of outer) for (let k = 0; k + 3 < r.length; k += 2) {
+      const dx = r[k + 2] - r[k], dy = r[k + 3] - r[k + 1], L = Math.hypot(dx, dy);
+      if (L > 0.01) hist[Math.floor(((Math.atan2(dy, dx) * 180 / Math.PI) % 90 + 90) % 90) % 90] += L;
+    }
+    let bd = 0, bv = -1;
+    for (let d = 0; d < 90; d++) { let s = 0; for (let e = -3; e <= 3; e++) s += hist[(d + e + 90) % 90]; if (s > bv) { bv = s; bd = d; } }
+    let mx = 0, my = 0, sxx = 0, syy = 0, sxy = 0;
+    for (const q of px) { mx += q % W1; my += Math.floor(q / W1); } mx /= px.length; my /= px.length;
+    for (const q of px) { const x = q % W1 - mx, y = Math.floor(q / W1) - my; sxx += x * x; syy += y * y; sxy += x * y; }
+    const tr = (sxx + syy) / 2, det = Math.sqrt(((sxx - syy) / 2) ** 2 + sxy * sxy), l1 = tr + det, l2 = Math.max(1e-6, tr - det);
+    const axis = 0.5 * Math.atan2(2 * sxy, sxx - syy), aspect = Math.sqrt(l1 / l2);
+    const t0 = (bd + 0.5) * Math.PI / 180, diff = t => Math.abs(Math.atan2(Math.sin(2 * (t - axis)), Math.cos(2 * (t - axis))));
+    const along = diff(t0) <= diff(t0 + Math.PI / 2) ? t0 : t0 + Math.PI / 2;
+    const mall = a.tags.place !== "square" && (a.tags.name === "Queen Street Mall" || (aspect > 2.5 && px.length > 500));
+    list.push({ px, style: mall ? 1 : 2, a: along, name: a.tags.name || a.id, area: px.length });
+  }
+  // Larger places first, so a small square inside a mall keeps the mall's paving only where it isn't its own.
+  list.sort((p, q) => q.area - p.area);
+  for (const p of list) {
+    const c = 64 * p.style + angCode(p.a);
+    for (const q of p.px) place1[q] = c;
+    placeStats[p.style === 1 ? "mall" : "square"] += p.px.length; placeStats.places.push(`${p.name} (${p.style === 1 ? "mall" : "square"} ${p.px.length} m²)`);
+  }
+  // Paving inside parks: not lawn, 3 m or more behind any kerb, not built, rail or river, not a place already.
+  const pk = new Uint8Array(W1 * H1);
+  for (let q = 0; q < W1 * H1; q++) {
+    const i = q % W1, j = Math.floor(q / W1), p = 2 * j * W + 2 * i;
+    if (place1[q] || !park[p] || lawn[p] || blocked[p] || rail[p] || river[p] || water1[q] || kerb1(q) < 3) continue;
+    pk[q] = 1; pk1[q] = 1;
+  }
+  // Each connected patch (4-way) runs along its own boundary's main direction: the direction of the mask's edges
+  // (a 2 m blur of it, its gradient), as a histogram of bearings mod 90° in 1° bins, smoothed over ±3°, its peak.
+  const sm = new Float32Array(W1 * H1); for (let q = 0; q < W1 * H1; q++) sm[q] = pk[q];
+  blur(sm, 2, W1, H1);
+  // Paths: where no square 4 m round holds paving 3 m from its edge (the paving there is under 6 m wide).
+  const notPk = new Uint8Array(W1 * H1); for (let q = 0; q < W1 * H1; q++) notPk[q] = pk[q] ? 0 : 1;
+  const inset = distTo(notPk, W1, H1, 1), wide = new Uint8Array(W1 * H1);
+  for (let q = 0; q < W1 * H1; q++) wide[q] = inset[q] >= 3 ? 1 : 0;
+  const toWide = distTo(wide, W1, H1, 1), narrow = new Uint8Array(W1 * H1);
+  for (let q = 0; q < W1 * H1; q++) narrow[q] = pk[q] && toWide[q] > 2.5 ? 1 : 0;
+  const seen = new Uint8Array(W1 * H1), stack = [];
+  for (let q0 = 0; q0 < W1 * H1; q0++) {
+    if (!pk[q0] || seen[q0]) continue;
+    const comp = [q0]; seen[q0] = 1; stack.push(q0);
+    while (stack.length) {
+      const q = stack.pop(), i = q % W1;
+      for (const r of [q - 1, q + 1, q - W1, q + W1]) {
+        if (r < 0 || r >= W1 * H1 || (r === q - 1 && i === 0) || (r === q + 1 && i === W1 - 1)) continue;
+        if (pk[r] && !seen[r]) { seen[r] = 1; comp.push(r); stack.push(r); }
+      }
+    }
+    if (comp.length < 40) continue;
+    const hist = new Float64Array(90);
+    for (const q of comp) {
+      const i = q % W1, j = Math.floor(q / W1); if (i < 1 || j < 1 || i >= W1 - 1 || j >= H1 - 1) continue;
+      const gx = sm[q + 1] - sm[q - 1], gy = sm[q + W1] - sm[q - W1], g = Math.hypot(gx, gy); if (g < 0.02) continue;
+      const deg = ((Math.atan2(gy, gx) * 180 / Math.PI) % 90 + 90) % 90; hist[Math.floor(deg) % 90] += g;
+    }
+    let bd = 0, bv = -1;
+    for (let d = 0; d < 90; d++) { let s = 0; for (let e = -3; e <= 3; e++) s += hist[(d + e + 90) % 90]; if (s > bv) { bv = s; bd = d; } }
+    const c = 64 * 3 + angCode((bd + 0.5) * Math.PI / 180);
+    for (const q of comp) place1[q] = narrow[q] ? PATH : c;
+    placeStats.park += comp.length; for (const q of comp) if (narrow[q]) placeStats.path++;
+  }
+}
+
 // ---- Output at 1 m ----
 const out = Buffer.alloc(W1 * H1 * 3);
 const qz = (v, lo, hi) => Math.max(0, Math.min(255, Math.round((v - lo) / (hi - lo) * 255)));
@@ -329,7 +420,10 @@ for (let j = 0; j < H1; j++) for (let i = 0; i < W1; i++) {
   const m = a => (a[ps[0]] + a[ps[1]] + a[ps[2]] + a[ps[3]]) / 4, q = j * W1 + i, o = q * 3;
   const dl = m(dLawn);
   out[o] = qz(dl, -2, 2);
-  out[o + 1] = dl < 2 ? 17 * Math.round(15 * Math.max(0, Math.min(1, soil1[q]))) : 0;    // only matters on the lawn
+  // Soil only matters on the lawn; a place's code only 1.6 m or more off it (see above). Nearer the lawn, park paving
+  // (a path 2–3 m wide is all within 1.6 m of it) carries PATH_NEAR instead of soil: 8, which no soil value is, and
+  // low enough (under 0.1 of full) that where the lawn's soil read takes some of it, the soil hardly moves.
+  out[o + 1] = dl >= 1.6 && place1[q] ? place1[q] : dl >= 0.3 && dl < 1.6 && pk1[q] ? PATH_NEAR : dl < 2 ? 17 * Math.round(15 * Math.max(0, Math.min(1, soil1[q]))) : 0;
   const r = rock1[q], u = mud1[q];
   out[o + 2] = Math.max(0, Math.min(255, Math.round(128 + 127 * r - 128 * u * (1 - r))));
   if (r > 0.5 && !water1[q]) nRock++; if (u > 0.5 && !water1[q]) nMud++;
@@ -350,4 +444,5 @@ await sharp(pv, { raw: { width: W1, height: H1, channels: 3 } }).png().toFile(ne
 
 console.log(`${nGreen} green areas; lawn ${ha(lawn)} ha (of which bank grass ${ha(bankGrass)} ha), photo plazas in parks ${(plazas * P * P / 1e4).toFixed(1)} ha, photo green outside mapped areas ${(photoLawn * P * P / 1e4).toFixed(1)} ha, hard areas ${ha(hard)} ha`);
 console.log(`bank: rock ${(nRock / 1e4).toFixed(2)} ha, mud ${(nMud / 1e4).toFixed(2)} ha (land only)`);
+console.log(`places: malls ${(placeStats.mall / 1e4).toFixed(2)} ha, squares ${(placeStats.square / 1e4).toFixed(2)} ha, park paving ${(placeStats.park / 1e4).toFixed(2)} ha, of it paths ${(placeStats.path / 1e4).toFixed(2)} ha (${placeStats.places.join(", ")})`);
 console.log(`landcover.webp: ${(fs.statSync(new URL("landcover.webp", OUT)).size / 1024).toFixed(0)} KB`);

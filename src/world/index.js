@@ -17,6 +17,7 @@ import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath, plazaLamps } from "./footpath.js";
+import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
@@ -96,6 +97,7 @@ export function buildWorld(probe) {
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
+  buildLawnEdge(scene);
   buildStreetLife(scene);
   buildClosures(scene);
   buildPeople(scene);
@@ -137,6 +139,7 @@ export function setVex(v, probe) {
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
+  buildLawnEdge(scene);
   buildStreetLife(scene);
   buildClosures(scene);
   buildPeople(scene);
@@ -179,6 +182,9 @@ export function updateKerbView(walking, sync = false) {
   lap("kerb skin");
   updateTrees(camera.position, settled);
   lap("trees");
+  // Grass at the lawns' edges: round the viewer walking, or under a map camera within 40 m of the ground.
+  updateLawnEdge(walking || camera.position.y - controls.target.y < 40 ? { x: camera.position.x, z: camera.position.z } : null, settled, sync);
+  lap("lawn edges");
   updateStreetLife(camera, controls.target, walking);
   lap("street life");
   if (walking) updateSignalGlow(camera.position.x, camera.position.z);   // signals' coloured light round the viewer

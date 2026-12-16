@@ -12,7 +12,7 @@
 // Every feature fades to its average (a multiplier of 1) before it is a few pixels across, measured with fwidth
 // of the world position, so nothing shimmers at middle distance; fwidth and texture reads stay outside the branch
 // that skips the work far from the camera (WGSL allows derivatives only in uniform control flow).
-import { Fn, If, vec2, vec3, float, floor, fract, abs, min, max, dot, length, smoothstep, mix, cos, sin, atan, round, select, cameraPosition, mx_noise_float } from "three/tsl";
+import { Fn, If, vec2, vec3, float, floor, fract, abs, min, max, dot, length, smoothstep, mix, cos, sin, atan, round, select, cameraPosition, mx_noise_float, texture } from "three/tsl";
 
 const NEAR = 36;                          // m: no detail past this
 const GRID = 48.5 * Math.PI / 180;         // the CBD street grid's bearing (OSM roads, 48–49° and 58° in local axes)
@@ -39,10 +39,28 @@ export function kerbAngle(r0, rx, rz) {
   return select(length(vec2(gx, gz)).greaterThan(1e-4), k.mul(STEP).add(GRID), float(GRID));
 }
 
+// The paving of a place (the land cover map's G off the lawn: tools/cbd/landcover.mjs), out to MID m: the Queen Street
+// Mall's and other malls' granite with dark bands across and a border along the shopfronts, squares' large pale
+// slabs, the parks' warm slabs with strips of exposed aggregate (South Bank's promenade), each laid along its place;
+// and a concrete mowing strip where any paving meets a lawn. Plausible by rule, not surveyed: OSM says where the
+// places are, not how they are paved.
+const MID = 110;
+// One texel of the map, its own value (no filtering), at world xz: the place's code, or 0. A place's texel has R (the
+// lawn distance) at 1.6 m or more; nearer the lawn, G holds the soil under the grass, or 8 on a park's paths.
+function placeTexel(tex, xz, span, tw, th) {
+  const uv = xz.div(vec2(span[0], span[1])).add(0.5);
+  const q = floor(uv.mul(vec2(tw, th))).add(0.5).div(vec2(tw, th));
+  const t = texture(tex, q).level(0), g = t.g.mul(255).round();
+  // Park paving near a lawn (a path between lawns) carries 8 where the soil would be: read as a path (254).
+  return t.r.greaterThan(229.75 / 255).select(g, g.equal(8).select(254, 0));
+}
+
 // p: world position; w: { pave, tar, grass, under } weights (0–1); d: kerb distance in m (or null); ang: kerbAngle
 // (or null); patch: { n, fw } the asphalt patch field and its fwidth (or null); fw: metres per pixel; low: phones;
 // lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud.
-export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low = false, lawn = null }) {
+// place: { tex, span: [x m, z m], size: [w, h] texels } the land cover map, for the places' paving (or null);
+// fp: distance to the footpath's edge (streets.webp G, negative inside: a mall's or square's edge), or null.
+export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low = false, lawn = null, place = null, fp = null }) {
   return Fn(() => {
     const m = vec3(1).toVar();
     const dist = p.sub(cameraPosition).length();
@@ -51,13 +69,93 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
     const angV = (ang ?? float(GRID)).toVar();
     const pn = patch ? patch.n.toVar() : null, pfw = patch ? max(patch.fw, 1e-6).toVar() : null;
     const ln = lawn ? lawn.toVar() : null;
+    const fpv = fp ? fp.toVar() : null;
     const near = smoothstep(NEAR - 10, NEAR, dist).oneMinus().toVar();
+    // 1 once a feature of `size` m spans 2·px pixels or more, 0 by the time it spans px.
+    const show = (size, px = 4) => smoothstep(size / (2 * px), size / px, fwv).oneMinus();
+    // A line `hw` m either side of dist 0, box-filtered: thinner than a pixel, it draws a pixel at lower contrast.
+    const line = (dd, hw) => smoothstep(float(hw).sub(fwv.mul(0.6)), float(hw).add(fwv.mul(0.6)), dd).oneMinus().mul(min(float(1), float(2 * hw).div(fwv)));
+    const edge = (t, size) => float(0.5).sub(abs(fract(t).sub(0.5))).mul(size);     // m to the nearest joint
+
+    // ---- the place's paving (out to MID m): pm multiplies the paving, pw 1 where it replaces the street paving ----
+    const pm = vec3(1).toVar(), pw = float(0).toVar();
+    if (place) If(dist.lessThan(MID).and(w.pave.greaterThan(0.002)), () => {
+      const { tex, span, size: [tw, th] } = place, xz = p.xz;
+      // The place here: the highest code at the point and 1.6 m round it (which also reaches past the band near a
+      // lawn that carries no code). Inside it where the filtered map passes half that code, so the boundary between
+      // two places runs smoothly between texels rather than in 1 m steps; near a lawn, inside whenever one is near.
+      const tx = (o) => placeTexel(tex, xz.add(o), span, tw, th);
+      const c = max(max(tx(vec2(0, 0)), max(tx(vec2(1.6, 0)), tx(vec2(-1.6, 0)))), max(tx(vec2(0, 1.6)), tx(vec2(0, -1.6)))).toVar();
+      const here = texture(tex, xz.div(vec2(span[0], span[1])).add(0.5)).level(0);
+      const nearLawn = here.r.lessThan(229.75 / 255);
+      const inside = c.greaterThanEqual(64).and(nearLawn.or(here.g.mul(255).greaterThanEqual(c.mul(0.5))));
+      If(inside, () => {
+        const style = floor(c.div(64)), ai = c.sub(style.mul(64)), a = ai.mul(Math.PI / 60);
+        const ca = cos(a), sa = sin(a);
+        const u = p.x.mul(ca).add(p.z.mul(sa)), v = p.z.mul(ca).sub(p.x.mul(sa));
+        const tone = (cell, amt, seed) => h12(cell.add(seed)).sub(0.5).mul(amt);
+        const joint = (dd, hw, k, size, px) => float(1).sub(line(dd, hw).mul(k).mul(show(size, px)));
+        const toEdge = fpv ?? float(-4);
+        const fade = smoothstep(MID - 30, MID, dist).oneMinus();
+        const res = vec3(1).toVar();
+        If(style.equal(1), () => {
+          // A mall: granite setts 0.6 m across the mall by 0.3 m along it in running courses, pale grey with
+          // speckle; a band of charcoal granite 0.9 m wide across it every 7.2 m; a dark border course along the
+          // shopfronts (0.75 m) with a steel slot drain inside it.
+          const row = floor(u.div(0.3)), pv = v.div(0.6).add(row.mul(0.5));
+          const field = float(1).add(tone(vec2(floor(pv), row), 0.06, 3).mul(show(0.3, 3)))
+            .mul(joint(min(edge(pv, 0.6), edge(u.div(0.3), 0.3)), 0.002, 0.35, 0.3, 5));
+          const um = fract(u.div(7.2)).mul(7.2), bandK = smoothstep(0.0, fwv.mul(1.2), um).mul(smoothstep(0.9, float(0.9).add(fwv.mul(1.2)), um).oneMinus());
+          const bv = v.div(0.45);
+          const band = float(0.52).add(tone(vec2(floor(bv), floor(u.div(7.2))), 0.06, 7).mul(show(0.45, 3)))
+            .mul(joint(min(edge(bv, 0.45), min(um, float(0.9).sub(um)).abs()), 0.002, 0.4, 0.45, 5));
+          let g = mix(field, band, bandK.mul(show(0.9, 1.5).mul(0.85).add(0.15)));
+          const bord = smoothstep(-0.78, -0.72, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus());
+          const bu = u.div(0.6);
+          g = mix(g, float(0.62).add(tone(vec2(floor(bu), 0), 0.06, 11).mul(show(0.6, 3))).mul(joint(edge(bu, 0.6), 0.002, 0.4, 0.6, 5)), bord);
+          g = g.mul(float(1).sub(line(toEdge.add(0.98).abs(), 0.025).mul(0.6).mul(show(0.05, 1.5))));   // slot drain
+          const spk = h12(floor(xz.div(0.012)).add(19)).sub(0.5).mul(0.14).mul(show(0.012, 1.5)).add(1);
+          res.assign(vec3(g.mul(spk)).mul(vec3(1.02, 1.0, 0.97)));
+        }).ElseIf(style.equal(2), () => {
+          // A square: pale granite slabs 0.9 m square, a darker course every 6.3 m, a dark border 0.6 m wide.
+          const su = u.div(0.9), sv = v.div(0.9);
+          const field = float(1).add(tone(floor(vec2(su, sv)), 0.06, 23).mul(show(0.9, 3)))
+            .mul(joint(min(edge(su, 0.9), edge(sv, 0.9)), 0.003, 0.3, 0.9, 6));
+          const um = fract(u.div(6.3)).mul(6.3), bandK = smoothstep(0.0, fwv.mul(1.2), um).mul(smoothstep(0.9, float(0.9).add(fwv.mul(1.2)), um).oneMinus());
+          let g = mix(field, field.mul(0.74), bandK.mul(show(0.9, 1.5).mul(0.8).add(0.2)));
+          const bord = smoothstep(-0.63, -0.57, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus());
+          g = mix(g, float(0.66).add(tone(vec2(floor(u.div(0.6)), 1), 0.06, 29).mul(show(0.6, 3))).mul(joint(edge(u.div(0.6), 0.6), 0.002, 0.4, 0.6, 5)), bord);
+          const spk = h12(floor(xz.div(0.015)).add(37)).sub(0.5).mul(0.1).mul(show(0.015, 1.5)).add(1);
+          res.assign(vec3(g.mul(spk)).mul(vec3(1.05, 1.04, 1.02)));
+        }).ElseIf(ai.greaterThanEqual(60), () => {
+          // A path through a park (under 6 m wide, no one direction): concrete with exposed aggregate, warm grey,
+          // pebbles at two sizes and a soft mottle.
+          const agg = h12(floor(xz.div(0.022)).add(47)).sub(0.5).mul(0.22).mul(show(0.022, 1.5))
+            .add(h12(floor(xz.div(0.009)).add(53)).sub(0.5).mul(0.16).mul(show(0.009, 1.5))).add(1);
+          const mot = low ? float(1) : mx_noise_float(xz.mul(0.7)).mul(0.05).mul(show(0.7, 3)).add(1);
+          res.assign(vec3(agg.mul(mot)).mul(vec3(1.03, 1.0, 0.93)));
+        }).Else(() => {
+          // Park paving: warm sandstone-toned slabs 1.2 × 0.6 m in running bond along the way, and a strip of
+          // exposed aggregate 0.45 m wide across it every 9.6 m.
+          const row = floor(v.div(0.6)), pu = u.div(1.2).add(row.mul(0.5));
+          const field = float(1).add(tone(vec2(floor(pu), row), 0.08, 41).mul(show(0.6, 3)))
+            .mul(joint(min(edge(pu, 1.2), edge(v.div(0.6), 0.6)), 0.003, 0.32, 0.6, 6));
+          const um = fract(u.div(9.6)).mul(9.6), stripK = smoothstep(0.0, fwv.mul(1.2), um).mul(smoothstep(0.45, float(0.45).add(fwv.mul(1.2)), um).oneMinus());
+          const agg = float(0.8).mul(h12(floor(xz.div(0.018)).add(43)).sub(0.5).mul(0.45).mul(show(0.018, 1.5)).add(1));
+          res.assign(vec3(mix(field, agg, stripK.mul(show(0.45, 1.5).mul(0.8).add(0.2)))).mul(vec3(1.07, 1.0, 0.88)));
+        });
+        pm.assign(mix(vec3(1), res, fade));
+        pw.assign(fade);
+      });
+      // A concrete mowing strip, 0.25 m wide, where paving meets a lawn: paler, its joint with the paving dark.
+      if (ln) {
+        const ms = smoothstep(0.0, 0.02, ln).mul(smoothstep(0.25, float(0.25).add(fwv), ln).oneMinus());
+        pm.assign(pm.mul(mix(float(1), float(1.12), ms.mul(show(0.25, 1.5)))).mul(float(1).sub(line(ln.sub(0.25).abs(), 0.004).mul(0.35).mul(show(0.25, 4)))));
+      }
+    });
+
     If(near.greaterThan(0.002), () => {
       const xz = p.xz;
-      // 1 once a feature of `size` m spans 2·px pixels or more, 0 by the time it spans px.
-      const show = (size, px = 4) => smoothstep(size / (2 * px), size / px, fwv).oneMinus();
-      // A line `hw` m either side of dist 0, box-filtered: thinner than a pixel, it draws a pixel at lower contrast.
-      const line = (dd, hw) => smoothstep(float(hw).sub(fwv.mul(0.6)), float(hw).add(fwv.mul(0.6)), dd).oneMinus().mul(min(float(1), float(2 * hw).div(fwv)));
       const disc = (v, r) => smoothstep(r.sub(fwv.mul(0.6)), r.add(fwv.mul(0.6)), length(v)).oneMinus();
       const stip = (size, seed) => h12(floor(xz.div(size)).add(seed));
       let f = vec3(1);
@@ -65,7 +163,6 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
       // ---- paving ----
       const ca = cos(angV), sa = sin(angV);
       const u = p.x.mul(ca).add(p.z.mul(sa)), v = p.z.mul(ca).sub(p.x.mul(sa));
-      const edge = (t, size) => float(0.5).sub(abs(fract(t).sub(0.5))).mul(size);     // m to the nearest joint
       // Slabs, 1.2 m, saw cuts 1 cm wide.
       const su = u.div(1.2), sv = v.div(1.2);
       const slab = float(1).add(h12(floor(vec2(su, sv))).sub(0.5).mul(0.07).mul(show(1.2, 3)))
@@ -75,7 +172,8 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
       const paver = float(1).add(h12(vec2(floor(pu), row).add(71)).sub(0.5).mul(0.1).mul(show(0.2, 3)))
         .mul(float(1).sub(line(min(edge(pu, 0.4), edge(v.div(0.2), 0.2)), 0.003).mul(0.35).mul(show(0.2, 5))));
       const plaza = d ? smoothstep(4.5, 5.5, d) : float(0);
-      let pave = mix(slab, paver, plaza);
+      // (A place's own paving, above, replaces these.)
+      let pave = mix(mix(slab, paver, plaza), float(1), pw);
       // Sand and cement grain, and the odd dark gum spot.
       pave = pave.mul(stip(0.025, 13).sub(0.5).mul(0.07).mul(show(0.025, 2)).add(1));
       const gc = floor(xz.div(0.35)), gp = gc.add(h22(gc).mul(0.6).add(0.2)).mul(0.35);
@@ -155,6 +253,6 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
       });
       m.assign(mix(vec3(1), fv, near));
     });
-    return m;
+    return m.mul(mix(vec3(1), pm, w.pave));
   })();
 }
