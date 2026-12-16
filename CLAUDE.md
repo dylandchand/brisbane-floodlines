@@ -475,14 +475,14 @@ Measured on the dev server (WebGPU, desktop, the pane shown, about 1558 × 1309,
 
 Order:
 
-1. **A measuring harness first.** A permanent `?prof`:
+1. **A measuring harness first.** Done 16 Dec 2026 (see "Stutter-free flights"). A permanent `?prof`:
    - frame gaps (median, p99, max, frames over 33 ms);
    - pipelines compiled per second;
    - per-section times in the frame loop;
    - triangles and draw calls.
 
    Plus a scripted benchmark that flies the story's stops and a walk, and prints those numbers. Every later step, and every scenery session, reports them. Cheap, and it makes the rest measurable.
-2. **Build every shader before it's needed.** While the loading card shows, or in idle frames after the first flood is ready:
+2. **Build every shader before it's needed.** Done 16 Dec 2026 (see "Stutter-free flights"); 3 builds left in a full run (the Depth map pipes, walking in). While the loading card shows, or in idle frames after the first flood is ready:
    - make each near-only object visible off-screen, in each state that changes its pipeline (shadow passes, the walk water with its mirror, the probe, night and day branches if they change code), and `renderer.compileAsync(scene, camera)`;
    - find why flying to a new area needs new pipelines at all (per-block materials or clones, different attribute sets, `castShadow` toggled), and share them;
    - precompile both tilt-shift outputs, or keep one graph with the strength at 0.

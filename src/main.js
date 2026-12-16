@@ -88,7 +88,7 @@ sim.onFrame(done => {
 let last = performance.now(), frames = 0, rateClock = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  if (!rafSeen()) tick(now);       // ?prof in a background page drives tick() itself (render/prof.js)
+  if (rafSeen()) tick(now);        // ?prof in a background page drives tick() itself (render/prof.js)
 }
 function tick(now) {
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
