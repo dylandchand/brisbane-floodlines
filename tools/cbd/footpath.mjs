@@ -27,7 +27,7 @@ import { fillRings } from "./raster.mjs";
 import { readOsm } from "./osm.mjs";
 import { toLocal } from "./area.mjs";
 import { streetLife } from "./streetlife.mjs";
-import { plazas } from "./plazas.mjs";
+import { plazas, treePits } from "./plazas.mjs";
 
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 const st = await sharp(new URL("streets.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });
@@ -150,9 +150,17 @@ const life = streetLife({ osm, features: JSON.parse(fs.readFileSync(new URL("fea
   kerbXY, toRoad, settle, built, inTile });
 const surveyTrees = fs.existsSync(new URL("survey.json", OUT)) ? JSON.parse(fs.readFileSync(new URL("survey.json", OUT))).trees : [];
 const { plaza, beds } = plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, signals: life.signals, trees: surveyTrees });
+// Tree pits (plazas.mjs): grates and raised beds where a trunk stands in paving, by the place it stands in (the land
+// cover map, so run cbd:landcover first).
+const lc = await sharp(new URL("landcover.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });
+const cover = { r: new Uint8Array(W1 * H1), g: new Uint8Array(W1 * H1) };
+for (let q = 0; q < W1 * H1; q++) { cover.r[q] = lc.data[q * lc.info.channels]; cover.g[q] = lc.data[q * lc.info.channels + 1]; }
+const gridBin = fs.readFileSync(new URL("grid.bin", OUT)), GX = W1 / 5, GY = H1 / 5, water = new Uint8Array(W1 * H1);
+for (let q = 0; q < W1 * H1; q++) water[q] = gridBin[GX * GY * 2 + Math.floor(Math.floor(q / W1) / 5) * GX + Math.floor((q % W1) / 5)] === 1 ? 1 : 0;
+const grates = treePits({ trees: surveyTrees, osmTrees: JSON.parse(fs.readFileSync(new URL("features.json", OUT))).trees, cover, W1, H1, built, kerbXY, toRoad, water, inTile });
 fs.writeFileSync(new URL("footpath.json", OUT), JSON.stringify({
   sources: "State of Queensland LiDAR, Brisbane 2019 (CC BY 4.0); © OpenStreetMap contributors (ODbL 1.0); parking signs © Brisbane City Council (CC BY 4.0)",
-  awnings, stops, ramps, furniture, ...life, plaza, beds,
+  awnings, stops, ramps, furniture, ...life, plaza, beds, grates,
 }));
 const hs = awnings.map(a => a[0]).sort((a, b) => a - b);
 console.log(`awnings: ${awnings.length} strips, ${(length / 1e3).toFixed(1)} km of wall, ${(area / 1e4).toFixed(1)} ha, height median ${hs[hs.length >> 1]} m, depth median ${med(awnings.map(a => a[7]))} m (squares seen ${aw.reduce((a, v) => a + v, 0)} m², gaps closed ${gap.length} m²)`);

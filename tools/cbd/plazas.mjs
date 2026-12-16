@@ -265,3 +265,65 @@ export function plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, s
   console.log(`plazas: ${places.length} places (${places.map(p => p.name || p.id).join(", ")}); kiosks ${stats.kioskOsm} from OSM + ${stats.kiosk} placed, light poles ${stats.light}, planter groups ${stats.planter} (${benches.length} benches), café tables ${stats.table}, other mapped ${stats.other}, garden beds ${stats.beds}`);
   return { plaza, beds };
 }
+
+// Tree pits: where a tree's trunk stands in paving (not lawn, not the carriageway), something at its foot, by the
+// place it stands in (the land cover map's places, as the ground's paving reads them: tools/cbd/landcover.mjs):
+//   a street's footpath   a cast-iron grate 1.2 m square, squared to the kerb (narrower where the footpath is);
+//   a square              a grate 1.8 m square, squared to the square's paving;
+//   a mall                a raised bed 2.2–3.2 m square (wider under bigger crowns) with a granite edge you can
+//                         sit on, squared to the mall;
+//   park paving           a round raised bed with a sandstone edge, wider under bigger crowns; on a path, a round
+//                         grate.
+// The trees are the ones the page draws (props.js): the photo survey's crowns at their trunks, and OSM's trees
+// where no crown was found within about 5 m. Placed by rule, not surveyed.
+// grates: [kind, x, y, bearing, size, crown radius] in local metres; kind 1 square grate, 2 square raised bed,
+// 3 round raised bed, 4 round grate; bearing the pit's axis in whole degrees (atan2 of y over x); size its side or
+// diameter.
+export function treePits({ trees, osmTrees, cover, W1, H1, built, kerbXY, toRoad, water, inTile }) {
+  const at = (x, y) => { const i = Math.floor(x), j = Math.floor(y); return i < 0 || j < 0 || i >= W1 || j >= H1 ? -1 : j * W1 + i; };
+  const lawnD = (x, y) => { const q = at(x, y); return q < 0 ? -2 : cover.r[q] / 255 * 4 - 2; };
+  const code = (x, y) => { const q = at(x, y); return q < 0 ? 0 : cover.r[q] >= 230 ? cover.g[q] : cover.g[q] === 8 ? 254 : 0; };
+  const placeAt = (x, y) => Math.max(code(x, y), code(x + 1.6, y), code(x - 1.6, y), code(x, y + 1.6), code(x, y - 1.6));
+  const bad = (x, y) => { const q = at(x, y); return q < 0 || built[q] || water[q] || !(kerbXY(x, y) >= 0.15); };
+  const list = [];
+  // The page's trees: survey crowns at their trunks, OSM's where no crown is in the 5 m squares round them.
+  const near = new Set(trees.map(t => `${Math.round(t[0] / 5)},${Math.round(t[1] / 5)}`));
+  const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
+  const trunks = trees.map(t => [t[7] ?? t[0], t[8] ?? t[1], t[2]]).concat(osmTrees.filter(([x, y]) => !covered(x, y)).map(([x, y]) => [x, y, 3]));
+  const stats = { 1: 0, 2: 0, 3: 0, 4: 0, lawn: 0, road: 0, squeezed: 0 };
+  // Pits already laid, in 6 m buckets.
+  const P = new Map(), pk = (x, y) => `${Math.floor(x / 6)},${Math.floor(y / 6)}`;
+  const nearPits = (x, y) => { const out = []; const bi = Math.floor(x / 6), bj = Math.floor(y / 6); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) out.push(...(P.get(`${bi + a},${bj + b}`) || [])); return out; };
+  for (const [x, y, R] of trunks) {
+    if (!inTile(x, y) || bad(x, y)) { stats.road++; continue; }
+    if (lawnD(x, y) < 0.8) { stats.lawn++; continue; }
+    const c = placeAt(x, y), style = c >> 6, path = style === 3 && (c & 63) >= 60;
+    let kind, size, ux = 1, uy = 0;
+    if (style === 1) { kind = 2; size = Math.max(2.2, Math.min(3.2, 0.2 * R + 1.6)); }
+    else if (style === 2) { kind = 1; size = 1.8; }
+    else if (style === 3) { kind = path ? 4 : 3; size = path ? 1.4 : Math.max(2.4, Math.min(4.4, 0.6 * R + 1.6)); }
+    else { kind = 1; size = kerbXY(x, y) < 12 ? 1.2 : 1.5; }
+    if (style) { const a = (c & 63) * Math.PI / 60; ux = Math.cos(a); uy = Math.sin(a); }
+    else { const u = toRoad(x, y); if (u) { ux = -u[1]; uy = u[0]; } }
+    // Fit: every corner (or point round the rim) on open paving; shrink to 0.8 m, else none.
+    const fits = s => { const h = s / 2; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, r = kind >= 3 ? h : h * (k % 2 ? Math.SQRT2 : 1); const cx = Math.cos(a), cy = Math.sin(a); const px = x + (cx * ux - cy * uy) * r, py = y + (cx * uy + cy * ux) * r; if (bad(px, py) || lawnD(px, py) < -0.3) return false; } return true; };
+    let s = size; while (s >= 0.8 && !fits(s)) s *= 0.88;
+    if (s < 0.8) { stats.road++; continue; }
+    // Not over another pit: a trunk inside one shares it; one close by takes a smaller pit, if it can.
+    let ok = true;
+    for (const o of nearPits(x, y)) {
+      const d = Math.hypot(o[1] - x, o[2] - y);
+      if (d < o[4] / 2) { ok = false; break; }
+      if (d < (o[4] + s) / 2) { s = 2 * d - o[4]; if (s < 0.8) { ok = false; break; } }
+    }
+    if (!ok) continue;
+    if (s < size) stats.squeezed++;
+    if (kind === 2 && s < 1.6) kind = 1;              // too tight for a bed: a grate
+    if (kind === 3 && s < 1.6) kind = 4;
+    const g = [kind, r1(x), r1(y), Math.round(((Math.atan2(uy, ux) * 180 / Math.PI) % 180 + 180) % 180), r1(s), r1(R)];
+    list.push(g); stats[kind]++;
+    (P.get(pk(x, y)) || P.set(pk(x, y), []).get(pk(x, y))).push(g);
+  }
+  console.log(`tree pits: ${list.length} (square grates ${stats[1]}, mall beds ${stats[2]}, round beds ${stats[3]}, round grates ${stats[4]}; ${stats.squeezed} narrowed to fit), ${stats.lawn} trunks on lawn, ${stats.road} with no room`);
+  return list;
+}

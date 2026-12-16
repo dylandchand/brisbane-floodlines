@@ -151,7 +151,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // (0 on railway corridors, which keep the colours above).
   let rough = mix(float(0.96), float(0.82), smoothstep(0.68, 0.71, rd));
   if (cover) rough = mix(mix(rough, float(0.9), wRock), float(0.5), wMud);       // mud is wet and smooth
-  let kerbD = null, ang = null, seams = null;
+  let kerbD = null, ang = null, seams = null, footD = null;
   if (streets) {
     const st = texture(streets, puv);
     const d = st.r.mul(16).sub(4), f = st.g.mul(8).sub(4);
@@ -169,7 +169,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     // The kerb's direction, for the paving joints: the kerb distance one texel east and south.
     const tx = 1 / (streets.image?.width || S.NX * S.DX), tz = 1 / (streets.image?.height || S.NY * S.DX);
     ang = kerbAngle(st.r, texture(streets, puv.add(vec2(tx, 0))).r, texture(streets, puv.add(vec2(0, tz))).r);
-    kerbD = d;
+    kerbD = d; footD = f;
     // Kerb and channel: kerb top (0 … 0.2 m outside the line), a dark hairline for the kerb face's shadow,
     // and a concrete channel 0.45 m wide on the road side.
     const kerbTop = color("#cdc8bc"), channel = color("#a4a097"), faceShadow = color("#5f5c57");
@@ -193,7 +193,9 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // Detail by surface within about 35 m of the camera (not over the photo, whose own grain is the detail).
   const wk = photo ? uPhoto.oneMinus() : float(1);
   col = col.mul(groundDetail({
-    p, d: kerbD, ang, patch: seams, fw: max(fwidth(p.x), fwidth(p.z)), low: quality === "low", lawn: lawnD,
+    p, d: kerbD, ang, patch: seams, fw: max(fwidth(p.x), fwidth(p.z)), low: quality === "low", lawn: lawnD, fp: footD,
+    // The places' paving (malls, squares, parks) from the land cover map's G off the lawn: no new texture.
+    place: cover ? { tex: cover, span: [S.NX * S.DX, S.NY * S.DX], size: [cover.image?.width || S.NX * S.DX, cover.image?.height || S.NY * S.DX] } : null,
     w: { grass: wGrass.mul(wk), pave: wPave.mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, mud: cover ? wMud.mul(wk) : null },
   }));
   // House pads and user-built levees (contour brown).

@@ -7,7 +7,9 @@ import { standAt as groundAt } from "./kerb.js";
 import { city } from "./city.js";
 import { awningLit } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
-import { vec3 } from "three/tsl";
+import { quality } from "../render/engine.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
 
 let group = null;
 // Light pole heads in the malls and squares, [x, head height, z, ground, strength] like props.js's lamps (strength 0.5), for the night light map.
@@ -36,7 +38,8 @@ export function buildFootpath(scene) {
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const parts = { roof: [], glass: [], post: [], seat: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [], prop: [], rod: [],
     kiosk: [], kglass: [], kroof: [], kband: [], mpole: [], mhead: [], planter: [], rplanter: [], soil: [], shrub: [], ttop: [], chair: [], upole: [], canopy: [],
-    plinth: [], bronze: [], steel: [], phone: [], stage: [] };
+    plinth: [], bronze: [], steel: [], phone: [], stage: [],
+    kint: [], kshelf: [], counter: [], khouse: [], shutter: [], awning: [], ksign: [], grate: [], rgrate: [], bedwall: [], ring: [], mulch: [], rmulch: [], groundcover: [] };
   // ---------- awnings: level slabs off the wall, stepping with the street every 10 m or so ----------
   F.awnings.forEach(([h, x0, y0, x1, y1, nx, ny, depth], a) => {
     const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 10)), hd = Math.atan2(nx, ny), lit = awningLit(a);
@@ -95,6 +98,7 @@ export function buildFootpath(scene) {
     else at(parts.bin, x, z, h, 0, 0, 0, 0.55, 0.95, 0.55);
   }
   plazaFurniture(F.plaza || [], parts, at, ox, oz);
+  treePits(F.grates || [], parts, ox, oz);
   const make = (list, mat, shadow = true, geo = box) => {
     if (!list.length) return null;
     const m = new THREE.InstancedMesh(geo, mat, list.length), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4();
@@ -139,8 +143,8 @@ export function buildFootpath(scene) {
   make(parts.rplanter, std({ color: 0xb7b2a6, roughness: 0.9 }), true, cyl(16));
   make(parts.soil, std({ color: 0x3d3226, roughness: 1 }), false);
   make(parts.shrub, std({ color: 0xffffff, roughness: 0.85 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
-  make(parts.ttop, std({ color: 0xd9d6cf, roughness: 0.5, metalness: 0.3 }), false, cyl(14));
-  make(parts.chair, std({ color: 0x8e9498, roughness: 0.4, metalness: 0.6 }), false);
+  make(parts.ttop, std({ color: 0xd9d6cf, roughness: 0.5, metalness: 0.3 }), false, cyl(20));
+  make(parts.chair, std({ color: 0xffffff, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }), false, chairGeometry());
   make(parts.upole, std({ color: 0xcfcac0, roughness: 0.5, metalness: 0.4 }), false, cyl(6));
   make(parts.canopy, std({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), true, new THREE.ConeGeometry(1, 1, 8, 1, true).translate(0, 0.5, 0));
   make(parts.plinth, std({ color: 0xa9a294, roughness: 0.9 }));
@@ -148,6 +152,8 @@ export function buildFootpath(scene) {
   make(parts.steel, std({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.8 }));
   make(parts.phone, std({ color: 0xffffff, roughness: 0.5, metalness: 0.2 }));
   make(parts.stage, std({ color: 0xffffff, roughness: 0.7 }));
+  kioskMeshes(parts, make, std);
+  pitMeshes(parts, make, std);
   // Garden beds (OSM, inside squares): planting in a concrete kerb, its top level 0.4 m over the highest ground
   // inside it (sampled every 1.5 m: the squares slope, and a bed set at the ground under its middle sank into the
   // uphill side), its walls down past the lowest. A bed whose ground spans over 1.5 m crosses something else
@@ -186,14 +192,25 @@ function plazaFurniture(list, parts, at, ox, oz) {
   const col = (lst, c) => { lst[lst.length - 1][3] = c; };
   for (const [kind, lx, ly, fx, fy, a, b] of list) {
     const x = lx - ox, z = ly - oz, h = Math.atan2(fx, fy), hs = hashOf(lx * 13.7 + ly * 7.1);
-    if (kind === 1) {                       // a kiosk: a panelled base, a glazed upper half, a sign band, a flat roof
-      const L = Math.max(2.4, a), D = Math.max(1.8, b), c = KIOSK[Math.floor(hs * KIOSK.length)];
-      at(parts.kiosk, x, z, h, 0, 0, 0, L, 1.05, D); col(parts.kiosk, c);
-      at(parts.kglass, x, z, h, 0, 0, 1.05, L - 0.12, 1.35, D - 0.12);
-      for (const [cx, cz, sx, sz] of [[-L / 2 + 0.06, 0, 0.12, D], [L / 2 - 0.06, 0, 0.12, D], [0, -D / 2 + 0.06, L, 0.12], [0, D / 2 - 0.06, L, 0.12]])
-        at(parts.kiosk, x, z, h, cx, cz, 1.05, sx, 1.35, sz), col(parts.kiosk, c);
-      at(parts.kband, x, z, h, 0, 0, 2.4, L + 0.08, 0.42, D + 0.08); col(parts.kband, c);
-      at(parts.kroof, x, z, h, 0, 0, 2.82, L + 0.9, 0.14, D + 0.9);
+    if (kind === 1) {
+      // A kiosk: a panelled base under a stone counter on its front (the side it faces), the serving opening above
+      // it with a lit interior and a shelf of goods behind, a roller shutter that comes down after dark under its
+      // housing, a striped awning over the counter, glass sides, a sign band with what it sells, a flat roof.
+      const L = Math.max(2.4, a), D = Math.max(1.8, b), c = KIOSK[Math.floor(hs * KIOSK.length)], f = D / 2;
+      at(parts.kiosk, x, z, h, 0, 0, 0, L, 1.0, D); col(parts.kiosk, c);
+      at(parts.kiosk, x, z, h, 0, 0, 0, L + 0.02, 0.12, D + 0.02); col(parts.kiosk, KIOSK[1]);             // kickplate
+      at(parts.counter, x, z, h, 0, f + 0.12, 1.0, L + 0.1, 0.05, 0.42);
+      at(parts.kint, x, z, h, 0, 0, 1.0, L - 0.16, 1.3, D - 0.16);
+      at(parts.kshelf, x, z, h, 0, -f + 0.3, 1.0, L - 0.4, 1.15, 0.3);
+      for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { at(parts.kiosk, x, z, h, cx * (L / 2 - 0.05), cz * (f - 0.05), 1.0, 0.1, 1.3, 0.1); col(parts.kiosk, c); }
+      at(parts.kiosk, x, z, h, 0, -f + 0.03, 1.0, L, 1.3, 0.06); col(parts.kiosk, c);                         // back wall
+      for (const s of [-1, 1]) at(parts.kglass, x, z, h, s * (L / 2 - 0.03), 0, 1.0, 0.04, 1.3, D - 0.2);     // glass sides
+      at(parts.khouse, x, z, h, 0, f - 0.12, 2.3, L, 0.2, 0.26);
+      at(parts.shutter, x, z, h, 0, f - 0.04, 2.3, L - 0.2, 1.3, 0.03);
+      at(parts.awning, x, z, h, 0, f, 2.08, L + 0.06, 0.32, 0.85); col(parts.awning, c);
+      at(parts.ksign, x, z, h, 0, 0, 2.5, L + 0.08, 0.38, D + 0.08); col(parts.ksign, c);
+      parts.ksign[parts.ksign.length - 1][4] = Math.abs(a - 4.6) < 0.05 && Math.abs(b - 3.2) < 0.05 ? INFO : Math.floor(hashOf(lx * 3.1 + ly) * (WORDS.length - 1));
+      at(parts.kroof, x, z, h, 0, 0, 2.88, L + 0.5, 0.12, D + 0.5);
     } else if (kind === 2) {                // a tall light pole with a cylindrical lantern
       const H = a || 7;
       at(parts.mpole, x, z, 0, 0, 0, 0, 0.075, H, 0.075);
@@ -211,12 +228,11 @@ function plazaFurniture(list, parts, at, ox, oz) {
       at(parts.upole, x, z, h, 0, 0, 0, 0.03, 2.45, 0.03);
       at(parts.canopy, x, z, h, 0, 0, 2.05, 1.25, 0.45, 1.25); col(parts.canopy, UMBRELLA[Math.round(a) % UMBRELLA.length]);
       const n = b || 3;
+      // Bistro chairs (chairGeometry), each turned a little off true, all of one kind per table.
+      const cc = CHAIR[Math.floor(hashOf(lx * 5.3 + ly * 1.7) * CHAIR.length)];
       for (let k = 0; k < n; k++) {
-        const t = h + Math.PI * 0.25 + k * Math.PI * 2 / n, cx = Math.sin(t) * 0.62, cz = Math.cos(t) * 0.62;
-        at(parts.chair, x + cx, z + cz, t, 0, 0, 0.44, 0.42, 0.035, 0.42);           // seat
-        at(parts.chair, x + cx, z + cz, t, 0, 0.2, 0.62, 0.42, 0.3, 0.025);          // back
-        for (const [u, v] of [[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.19], [0.18, 0.19]])
-          at(parts.chair, x + cx, z + cz, t, u, v, 0, 0.03, v > 0 ? 0.92 : 0.44, 0.03);   // legs, the back ones up to the backrest
+        const t = h + Math.PI * 0.25 + k * Math.PI * 2 / n, cx = Math.sin(t) * 0.66, cz = Math.cos(t) * 0.66;
+        at(parts.chair, x + cx, z + cz, t + (hashOf(k * 7.7 + lx) - 0.5) * 0.5, 0, 0, 0, 1, 1, 1); col(parts.chair, cc);
       }
     } else if (kind === 5) {                // an artwork on a plinth (its form a stand-in: OSM gives no shape)
       const S = a || 1.2;
@@ -239,6 +255,181 @@ function plazaFurniture(list, parts, at, ox, oz) {
   }
 }
 
+// ---------- kiosks ----------
+// What a kiosk sells, on its sign band (front and back); the visitor information office in the mall says so.
+const WORDS = ["COFFEE", "NEWSAGENCY", "GELATO", "FLOWERS", "JUICE BAR", "KEYS CUT", "INFORMATION"], INFO = WORDS.length - 1;
+let signTex = null;
+function signAtlas() {
+  if (signTex) return signTex;
+  const cw = 512, ch = 64, cv = document.createElement("canvas"); cv.width = cw; cv.height = ch * WORDS.length;
+  const x = cv.getContext("2d");
+  x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle";
+  WORDS.forEach((w, k) => {
+    x.font = 'bold 44px "Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
+    const m = x.measureText(w).width, sc = Math.min(1, (cw * 0.84) / Math.max(1, m));
+    x.save(); x.translate(cw / 2, k * ch + ch / 2 + 2); x.scale(sc, 1); x.fillText(w, 0, 0); x.restore();
+  });
+  signTex = new THREE.CanvasTexture(cv);
+  signTex.colorSpace = THREE.SRGBColorSpace; signTex.anisotropy = 8; signTex.flipY = false;
+  return signTex;
+}
+// A sheet sloping from the wall (z 0, y 1) out to its edge (z 1, y 0.3), with a valance hanging 0.3 below that
+// edge, in a unit box: scaled to the awning's length, drop and reach.
+function awningGeometry() {
+  const g = new THREE.BufferGeometry(), P = [], N = [], U = [];
+  const quad = (a, b, c, d, n, v0, v1) => { P.push(...a, ...b, ...c, ...a, ...c, ...d); for (let k = 0; k < 6; k++) N.push(...n); U.push(0, v0, 1, v0, 1, v1, 0, v0, 1, v1, 0, v1); };
+  const sl = new THREE.Vector3(0, 1, 0.7).normalize().toArray();
+  quad([-0.5, 1, 0], [0.5, 1, 0], [0.5, 0.3, 1], [-0.5, 0.3, 1], sl, 0, 0.8);
+  quad([-0.5, 0.3, 1], [0.5, 0.3, 1], [0.5, 0, 1], [-0.5, 0, 1], [0, 0, 1], 0.8, 1);
+  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(U, 2));
+  return g;
+}
+function kioskMeshes(parts, make, std) {
+  const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  make(parts.counter, std({ color: 0xd8d3c8, roughness: 0.35 }));
+  // Inside: warm walls lit a little by day, brighter after dark (shutters down by then, so it glows round them).
+  // (Drawn from inside: its back faces, so from the counter you see its far walls, floor and ceiling.)
+  const inner = std({ color: 0x8a7560, roughness: 0.9, side: THREE.BackSide });
+  inner.emissiveNode = vec3(1, 0.85, 0.62).mul(float(0.08).add(uNight.mul(0.1)));
+  make(parts.kint, inner, false);
+  // A shelf of goods: rows of packets in muted colours.
+  const shelf = std({ color: 0xffffff, roughness: 0.8 });
+  shelf.colorNode = Fn(() => {
+    const q = positionGeometry, row = floor(q.y.mul(4)), slot = floor(q.x.mul(26).add(row.mul(0.37)));
+    const h = fract(slot.mul(0.1031).add(row.mul(0.7)).mul(43.7).fract().mul(17.3));
+    const raw = mix(mix(vec3(0.55, 0.22, 0.18), vec3(0.2, 0.32, 0.45), h), vec3(0.75, 0.66, 0.42), fract(h.mul(3.1)));
+    const goods = mix(raw, vec3(raw.dot(vec3(0.3, 0.55, 0.15))), 0.35).mul(0.72);   // muted: a quilt of bright packets read as a toy
+    const plank = smoothstep(0.0, 0.06, fract(q.y.mul(4))).oneMinus();
+    return mix(goods, vec3(0.3, 0.24, 0.18), plank.max(abs(normalLocal.z).lessThan(0.5).select(1, 0)));
+  })();
+  make(parts.kshelf, shelf, false);
+  make(parts.khouse, std({ color: 0x9a9fa2, roughness: 0.4, metalness: 0.6 }));
+  // The roller shutter: ribbed steel hanging from its housing, rolled up by day (a few slats showing), down after
+  // dark. Its box hangs from its top (y 0 at the housing), so it shortens upward.
+  const sg = box.clone().translate(0, -1, 0);
+  const shut = std({ color: 0xb4b8b9, roughness: 0.5, metalness: 0.55 });
+  const drop = mix(float(0.06), float(1), smoothstep(0.4, 0.6, uNight));
+  // positionNode comes after instancing (three r187), so the drop is taken off in the box's own units (1.3 m tall).
+  shut.positionNode = vec3(positionLocal.x, positionLocal.y.sub(positionGeometry.y.mul(1.3).mul(drop.oneMinus())), positionLocal.z);
+  shut.colorNode = vec3(0.71, 0.72, 0.73).mul(smoothstep(0.0, 0.2, abs(fract(positionWorld.y.div(0.075)).sub(0.5))).mul(0.25).add(0.75));
+  make(parts.shutter, shut, true, sg);
+  // Each kiosk's own colour goes in an attribute of its own (`kcol`), not the instance colour, which three multiplies
+  // into the whole colour: the white stripes and letters must stay white.
+  const own = (list, geo, mat, extra) => {
+    if (!list.length) return;
+    const g = geo.clone(), m = new THREE.InstancedMesh(g, mat, list.length), kc = new Float32Array(list.length * 3);
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4();
+    list.forEach(([p, h, sc, c], k) => { m.setMatrixAt(k, M.compose(p, q.setFromAxisAngle(up, h), sc)); c.toArray(kc, k * 3); });
+    g.setAttribute("kcol", new THREE.InstancedBufferAttribute(kc, 3));
+    extra?.(g);
+    m.castShadow = true; m.receiveShadow = true;
+    group.add(m);
+  };
+  // Striped canvas: the kiosk's colour and white, eleven stripes along it (0.4–0.6 m).
+  const aw = std({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide });
+  aw.colorNode = mix(attribute("kcol", "vec3"), vec3(0.93, 0.91, 0.86), fract(uv().x.mul(11)).lessThan(0.5).select(1, 0));
+  own(parts.awning, awningGeometry(), aw);
+  // Sign bands, lettered on the front and back from the atlas (white on the kiosk's colour); a word per kiosk.
+  const tex = signAtlas(), sm = std({ color: 0xffffff, roughness: 0.6 });
+  const ink = Fn(() => {
+    const t = uv(), w = attribute("word", "float");
+    const inside = abs(normalLocal.z).greaterThan(0.5).and(t.x.greaterThan(0.04)).and(t.x.lessThan(0.96)).and(t.y.greaterThan(0.1)).and(t.y.lessThan(0.9));
+    const a = texture(tex, vec2(t.x.sub(0.04).div(0.92), float(1).sub(t.y.sub(0.1).div(0.8)).add(w).div(WORDS.length))).a;
+    return inside.select(a, float(0));
+  })();
+  sm.colorNode = mix(attribute("kcol", "vec3"), vec3(0.96, 0.95, 0.9), ink);
+  sm.emissiveNode = vec3(1, 0.95, 0.85).mul(ink.mul(uNight.mul(0.9)));
+  own(parts.ksign, box, sm, g => g.setAttribute("word", new THREE.InstancedBufferAttribute(new Float32Array(parts.ksign.map(it => it[4] ?? 0)), 1)));
+}
+const CHAIR = [0xa9adb0, 0x2c2e30, 0x7d5a3c, 0xc9c2b4, 0x355345].map(c => new THREE.Color(c));
+// A bistro chair, 1 m units: a round seat on four thin legs, the back two running up to a curved backrest (on +z,
+// away from the table).
+let chairGeo = null;
+function chairGeometry() {
+  if (chairGeo) return chairGeo;
+  const parts = [new THREE.CylinderGeometry(0.21, 0.2, 0.035, 20).translate(0, 0.46, 0)];
+  for (const [x, z, top] of [[-0.15, -0.14, 0.45], [0.15, -0.14, 0.45], [-0.15, 0.15, 0.86], [0.15, 0.15, 0.86]])
+    parts.push(new THREE.CylinderGeometry(0.013, 0.013, top, 6).translate(x, top / 2, z));
+  parts.push(new THREE.CylinderGeometry(0.22, 0.22, 0.13, 16, 1, true, -1.05, 2.1).translate(0, 0.76, -0.04));
+  parts.push(new THREE.CylinderGeometry(0.22, 0.22, 0.02, 16, 1, true, -1.05, 2.1).translate(0, 0.6, -0.04));
+  for (const p of parts) { p.deleteAttribute("uv"); }
+  return (chairGeo = mergeGeometries(parts.map(p => p.toNonIndexed())));
+}
+
+// ---------- tree pits (footpath.json grates, tools/cbd/plazas.mjs) ----------
+// [kind, x, y, bearing°, size, crown radius]: 1 a square grate, 2 a raised square bed (the mall), 3 a raised round bed
+// (park paving), 4 a round grate. On phones the smallest crowns are thinned (props.js), so their pits are left out.
+const SHRUBS = [0x51713a, 0x3f5f30, 0x6a7f3c, 0x5c6e46, 0x7a8a4a].map(c => new THREE.Color(c));
+function treePits(list, parts, ox, oz) {
+  const low = quality === "low";
+  const put = (lst, x, z, h, a, c, y, sx, sy, sz) => { const cs = Math.cos(h), sn = Math.sin(h); lst.push([new THREE.Vector3(x + a * cs + c * sn, y, z - a * sn + c * cs), h, new THREE.Vector3(sx, sy, sz)]); };
+  for (const [kind, lx, ly, deg, size, R] of list) {
+    if (low && R < 3) continue;
+    const x = lx - ox, z = ly - oz, h = -deg * Math.PI / 180, hs = hashOf(lx * 7.3 + ly * 3.1);
+    if (kind === 1 || kind === 4) {
+      // Flush with the paving: its top 2 cm up, its body sunk so a slope doesn't lift an edge.
+      const g = groundAt(x, z);
+      put(kind === 1 ? parts.grate : parts.rgrate, x, z, h, 0, 0, g - 0.06, size, 0.08, size);
+      continue;
+    }
+    // A raised bed: its top level 0.45 m over the highest paving round it, its walls down past the lowest.
+    const r = size / 2;
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, d = k === 8 ? 0 : r; const g = groundAt(x + Math.cos(a) * d, z + Math.sin(a) * d); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+    const top = hi + 0.45, y0 = lo - 0.1, H = top - y0;
+    if (kind === 2) {
+      const t = 0.32;
+      for (const s of [-1, 1]) { put(parts.bedwall, x, z, h, s * (r - t / 2), 0, y0, t, H, size); put(parts.bedwall, x, z, h, 0, s * (r - t / 2), y0, size - 2 * t, H, t); }
+      put(parts.mulch, x, z, h, 0, 0, y0, size - 2 * t + 0.02, H - 0.08, size - 2 * t + 0.02);
+    } else {
+      put(parts.ring, x, z, h, 0, 0, y0, r, H, r);
+      put(parts.rmulch, x, z, h, 0, 0, y0, r * 0.9, H - 0.08, r * 0.9);
+    }
+    // Low planting round the trunk: three to five clumps, kept off the trunk.
+    const n = 3 + Math.floor(hs * 3), inner = kind === 2 ? r - 0.32 : r * 0.86;
+    for (let k = 0; k < n; k++) {
+      const a = (k + hashOf(k * 3.3 + lx)) * Math.PI * 2 / n, d = inner * (0.55 + 0.25 * hashOf(k + ly)), cr = Math.min(0.42, inner * 0.38) * (0.75 + 0.4 * hashOf(k * 1.9 + lx));
+      parts.groundcover.push([new THREE.Vector3(x + Math.cos(a) * d, top - 0.12, z + Math.sin(a) * d), a, new THREE.Vector3(cr, cr * (0.45 + 0.35 * hashOf(k + lx * 0.3)), cr), SHRUBS[Math.floor(hashOf(k * 5 + ly) * SHRUBS.length)]]);
+    }
+  }
+}
+// The grate's own pattern on its top face (positionGeometry: a unit box, x and z −½ … ½): a frame, a ring of radial
+// slots, bars between, and the soil and mulch round the trunk in the middle. Fades to its average before it would
+// shimmer.
+function grateMaterial(std, round) {
+  // Weathered cast iron (rough, little metal: at 0.45 it mirrored the dull sky and the slots vanished in it).
+  const m = std({ color: 0xffffff, roughness: 0.7, metalness: 0.15 });
+  m.colorNode = Fn(() => {
+    const q = positionGeometry.xz, r = round ? length(q).mul(2) : max(abs(q.x), abs(q.y)).mul(2), rr = length(q).mul(2);
+    const fw = max(fwidth(rr), 1e-4), fine = smoothstep(0.02, 0.06, fw).oneMinus();
+    const iron = vec3(0.13, 0.12, 0.105), gap = vec3(0.04, 0.032, 0.026), soil = vec3(0.21, 0.16, 0.11);
+    const a = atan(q.y, q.x).div(Math.PI * 2).add(0.5);
+    const slot = smoothstep(0.32, 0.38, abs(fract(a.mul(round ? 28 : 32)).sub(0.5)).mul(2)).oneMinus();
+    const ringBar = smoothstep(0.02, 0.035, abs(rr.sub(0.62))).oneMinus();
+    const inField = smoothstep(0.36, 0.38, rr).mul(smoothstep(0.86, 0.88, r).oneMinus());
+    let c = mix(iron, gap, slot.mul(inField).mul(ringBar.oneMinus()));
+    c = mix(c, soil, smoothstep(0.36, 0.33, rr));
+    c = mix(mix(iron, soil, 0.35), c, fine);
+    return abs(normalLocal.y).greaterThan(0.5).select(c, iron);
+  })();
+  return m;
+}
+function pitMeshes(parts, make, std) {
+  make(parts.grate, grateMaterial(std, false), false);
+  make(parts.rgrate, grateMaterial(std, true), false, new THREE.CylinderGeometry(0.5, 0.5, 1, 28).translate(0, 0.5, 0));
+  // Granite for the mall's beds, warm sandstone for the parks'.
+  make(parts.bedwall, std({ color: 0x9c9890, roughness: 0.6 }));
+  const ring = new THREE.LatheGeometry([new THREE.Vector2(0.86, 0), new THREE.Vector2(1, 0), new THREE.Vector2(1, 0.97), new THREE.Vector2(0.98, 1), new THREE.Vector2(0.88, 1), new THREE.Vector2(0.86, 0.97), new THREE.Vector2(0.86, 0)], 40);
+  make(parts.ring, std({ color: 0xc2ab86, roughness: 0.8 }), true, ring);
+  const mulch = std({ color: 0x4a3828, roughness: 1 });
+  mulch.colorNode = vec3(0.29, 0.21, 0.15).mul(fract(floor(positionWorld.x.div(0.05)).mul(0.71).add(floor(positionWorld.z.div(0.05)).mul(0.37)).mul(13.7)).mul(0.35).add(0.8));
+  make(parts.mulch, mulch, false);
+  make(parts.rmulch, mulch, false, new THREE.CylinderGeometry(1, 1, 1, 28).translate(0, 0.5, 0));
+  make(parts.groundcover, std({ color: 0xffffff, roughness: 0.85 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 0.5, 0));
+}
+
 // Footprints that walkers keep clear of (people.js), as rings in local metres: kiosks, the stage, planters, café
 // tables with their chairs, artworks' plinths, payphones, garden beds. Light poles and bubblers are too thin to
 // matter; benches are sat on.
@@ -258,5 +449,10 @@ export function plazaSolids(F) {
     else if (kind === 7) disc(x, y, 0.45);
   }
   for (const r of bedsDrawn || F?.beds || []) out.push(r);
+  // Raised tree beds (grates are walked over).
+  for (const [kind, x, y, deg, size] of F?.grates || []) {
+    if (kind === 3) disc(x, y, size / 2 + 0.15);
+    else if (kind === 2) { const a = deg * Math.PI / 180; rect(x, y, -Math.sin(a), Math.cos(a), size + 0.2, size + 0.2); }
+  }
   return out;
 }
