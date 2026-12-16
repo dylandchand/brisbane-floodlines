@@ -14,6 +14,7 @@ import { vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
+const LEAN = 0.14;                                    // the most a moved trunk leans: 8°
 let group, trees = null;
 // Each frame, with the camera's position: near trees get their leaf clumps (trees.js).
 export const updateTrees = (p, settled) => trees?.update(p, settled);
@@ -188,17 +189,23 @@ export function buildProps(scene, density = 1) {
     const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2;
     const form = FORMS[fm] || "round", F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
     const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
-    // A trunk moved off the road leans toward its crown, up to 12°; the crown stays where the photo saw it
-    // unless that is beyond the trunk's top and 60% of its radius, when it comes back toward the trunk.
-    const dx = cx - tx, dz = cz - tz, off = Math.hypot(dx, dz), Ht = H * 0.62;
-    let q = rot;
-    if (off > 0.05) {
-      const tilt = Math.min(0.21, Math.atan2(off, Ht)), reach = Math.min(off, Ht * Math.sin(tilt) + 0.6 * R);
+    // A trunk moved off the road leans a little toward its crown, as street trees lean toward the light over the
+    // road: up to LEAN, half that for figs (palms and conifers stand straight). The photo's crown centre is passed on
+    // as it was seen: trees.js sets the crown over the trunk's top and spreads it out on that side, toward where the
+    // photo saw it, with limbs reaching into it. (Before, a 12° lean and a crown up to 0.6 of its radius beyond the
+    // trunk's top made whole trees lean 15–38° over the road.)
+    const dx = cx - tx, dz = cz - tz, off = Math.hypot(dx, dz);
+    let q = rot, mx = tx, mz = tz;
+    if (off > 0.05 && form !== "palm" && form !== "conifer") {
+      const tilt = Math.min(form === "fig" ? LEAN / 2 : LEAN, Math.atan2(off, H * 0.62));   // a fig's massive trunk hardly leans
       q = lean.setFromAxisAngle(axis.set(dz / off, 0, -dx / off), tilt).clone().multiply(spin.setFromAxisAngle(UP, rot));
-      cx = tx + dx / off * reach; cz = tz + dz / off * reach;
+      const m = Math.min(off, H * 0.62 * Math.tan(tilt) + 0.15 * R);             // about where the crown's middle is drawn
+      mx = tx + dx / off * m; mz = tz + dz / off * m;
     }
     if (R > 3.5) r();
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase: crownClear(cx, cz, drawnRadius(form, H, R)) });
+    // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
+    const Rd = drawnRadius(form, H, R), minBase = Math.max(crownClear(cx, cz, Rd), off > 0.05 ? crownClear(mx, mz, Rd) : 0);
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase });
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));
