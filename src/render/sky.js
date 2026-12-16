@@ -201,18 +201,22 @@ function twoMaps() {
 }
 
 // Environment lighting from the sky itself, so materials pick up its colour. Rebuilt when the mood changes.
+// One sky and one target, reused: a new environment texture changes every material's cache key, and three then
+// rebuilt every material's shader in that frame (about 280 ms; nine times in one stop of the flood story as the
+// sun moved). Baked into the same target, the materials keep their shaders and see the new light.
+let envScene = null, envSky = null;
 function bakeEnvironment() {
-  const envScene = new THREE.Scene();
-  const s = new SkyMesh();
-  s.scale.setScalar(1000);
-  for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) s[k].value = sky[k].value;
-  s.sunPosition.value.copy(sunDir);
-  dress(s);
-  envScene.add(s);
-  const rt = pmrem.fromScene(envScene, 0, 1, 2000);
-  envRT?.dispose();
-  envRT = rt;
-  scene.environment = rt.texture;
+  if (!envScene) {
+    envScene = new THREE.Scene();
+    envSky = new SkyMesh();
+    envSky.scale.setScalar(1000);
+    dress(envSky);
+    envScene.add(envSky);
+  }
+  for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) envSky[k].value = sky[k].value;
+  envSky.sunPosition.value.copy(sunDir);
+  envRT = pmrem.fromScene(envScene, 0, 1, 2000, envRT ? { renderTarget: envRT } : {});
+  scene.environment = envRT.texture;
   scene.environmentIntensity = envLevel;
 }
 

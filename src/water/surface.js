@@ -350,6 +350,8 @@ export function buildWater(scene) {
 }
 
 export function updateWater() { uVex.value = W.vex; updateField(); }
+// The water mesh, its three materials and the walk mirror, for the shader warm-up (world/warmup.js).
+export const waterParts = () => ({ mesh, mats, mirror });
 
 // Walking, the walk material (the mirror where there is one, and the wake); phones have no mirror and use it always.
 const pickMat = () => mats[walking && (mirrorOn || !mirror) && mode === "real" ? "walk" : mode];
