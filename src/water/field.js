@@ -49,31 +49,37 @@ export function surfaceAt(p) {
 }
 
 // ---------- wet ground ----------
-// Ground that has been under water stays wet for a few hours after it leaves, and a flood leaves silt behind. Per
-// cell, in a second texture (RG8, read with linear filtering, so wet ground fades out over a cell or so):
+// Ground that has been under water stays wet for a few hours after it leaves, and a flood leaves mud behind. Per
+// cell, in a second texture (RGBA8, read with linear filtering, so wet ground fades out over a cell or so):
 //   R  wetness: 1 while water stands on the cell, then falling to 0 over DRY seconds of the flood's own clock
-//   G  silt: how deep the water stood at its deepest so far (0 at 5 cm … 1 at 0.6 m), drawn as dried mud once dry
+//   G  silt: how deep the water stood at its deepest so far (0 at 5 cm … 1 at 0.6 m): how thick the mud lies
+//   B  the mud's age: 0 while water stands, rising to 1 over MUD seconds after it leaves (dark wet mud, drying paler
+//      over days)
+//   A  the deepest water so far, signed like the field's depth (on a dry cell beside reached ones, minus how far its
+//      ground stands above the highest surface they reached), ±PEAK, 128 = 0: its zero is the highest edge the water
+//      reached, where the ground shader draws the tide line
 // Rain wets all ground, the live model's or the weather record's (world/weather.js) (uRainWet: up over ten simulated minutes of rain, dry again over two hours).
 // Drawn for the look: the model knows where and how deep the water stood, not how fast paving dries or how much
-// mud a flood leaves. After a scrub, ground that was flooded before the new moment and is dry now is taken to
-// have dried half an hour before it (the frames between weren't seen); a recording's running peak (the
-// player's) gives the silt exactly.
-const DRY = 4 * 3600, JUMP = 1800;
+// mud a flood leaves. After a scrub, ground that was flooded before the new moment and is dry now is taken to have
+// dried when the river beside it last fell below its ground (the recording's gauge levels along the river's slope;
+// half an hour before the new moment when the river never stood that high, as for pockets filled by the drains); a
+// recording's running peak (the player's) gives the deepest water exactly.
+const DRY = 4 * 3600, JUMP = 1800, MUD = 48 * 3600, PEAK = 0.4;
 export let wetTex = null;
 export const uRainWet = uniform(0);
-let lastWet = new Float32Array(0), deepest = new Float32Array(0), wetT = NaN, wxOn = false;
+let lastWet = new Float32Array(0), deepest = new Float32Array(0), pkUsed = new Float32Array(0), wetT = NaN, wxOn = false;
 function wetTexture() {
   if (wetTex?.image.width === S.NX && wetTex.image.height === S.NY) return wetTex;
   wetTex?.dispose();
-  wetTex = new THREE.DataTexture(new Uint8Array(S.NX * S.NY * 2), S.NX, S.NY, THREE.RGFormat, THREE.UnsignedByteType);
+  wetTex = new THREE.DataTexture(new Uint8Array(S.NX * S.NY * 4), S.NX, S.NY, THREE.RGBAFormat, THREE.UnsignedByteType);
   wetTex.magFilter = wetTex.minFilter = THREE.LinearFilter;
   wetTex.needsUpdate = true;
   return wetTex;
 }
-// TSL: { wet, silt } at world position p (0 … 1 each); wet includes the rain's. Read as a cubic B-spline over the
-// cells (four bilinear reads of the one texture, so no texture is added): read bilinearly, the edge of ground the
-// flood had wet (and the puddles and gloss on it) followed the 5 m cells in steps. warp (metres, optional) moves the
-// read point, to rag the edge.
+// TSL: { wet, silt, age, peak } at world position p (wet, silt and age 0 … 1; peak the signed deepest water in metres,
+// ±0.4); wet includes the rain's. Read as a cubic B-spline over the cells (four bilinear reads of the one texture, so no
+// texture is added): read bilinearly, the edge of ground the flood had wet (and the puddles and gloss on it) followed
+// the 5 m cells in steps. warp (metres, optional) moves the read point, to rag the edge.
 export function wetAt(p, warp = null) {
   const tex = wetTexture(), N = vec2(S.NX, S.NY), q = warp ? p.xz.add(warp) : p.xz;
   const c = vec2(q.x.div(S.DX).add((S.NX - 1) / 2), q.y.div(S.DX).add((S.NY - 1) / 2)), i = floor(c), f = c.sub(i);
@@ -83,11 +89,66 @@ export function wetAt(p, warp = null) {
   const o0 = i.sub(0.5).add(w1.div(s0)).div(N), o1 = i.add(1.5).add(w3.div(s1)).div(N);
   const T = (x, y) => texture(tex, vec2(x, y));
   const t = T(o0.x, o0.y).mul(s0.x).add(T(o1.x, o0.y).mul(s1.x)).mul(s0.y).add(T(o0.x, o1.y).mul(s0.x).add(T(o1.x, o1.y).mul(s1.x)).mul(s1.y));
-  return { wet: t.r.max(uRainWet), silt: t.g };
+  return { wet: t.r.max(uRainWet), silt: t.g, age: t.b, peak: t.a.mul(255).sub(128).div(127).mul(PEAK) };
 }
+// After a jump, when the river beside each cell last stood above its ground (s, recording time) or null: from the
+// recording's gauge levels and the river's slope (as solver.js riverLevel), by cells grouped in quarter kilometres
+// along the river. Per group the running maximum of the level from each frame to now falls with the frame, so the
+// last frame with the river at or above a ground is found by bisection.
+function dryGuess(t) {
+  const H = sim.recording?.header;
+  if (!H?.stage?.length) return null;
+  const step = H.step, kNow = Math.min(H.stage.length - 1, Math.floor(t / step)), km = S.riverKm, prof = S.profile;
+  const groups = new Map();
+  const levels = b => {
+    let m = groups.get(b);
+    if (m) return m;
+    m = new Float32Array(kNow + 1);
+    const d = b / 4;
+    for (let k = 0; k <= kNow; k++) {
+      const st = H.stage[k];
+      let lv = st;
+      if (km && prof) { const [up, down] = prof(st - S.rise); lv = st + d * (d > 0 ? up : down); }
+      m[k] = lv;
+    }
+    for (let k = kNow - 1; k >= 0; k--) m[k] = Math.max(m[k], m[k + 1]);
+    groups.set(b, m);
+    return m;
+  };
+  return c => {
+    const m = levels(km && prof ? Math.round(km[c] * 4) : 0), g = groundCell(c) + 0.02;
+    if (m[0] < g || m[kNow] >= g) return null;               // never that high (the drains, rain), or still is
+    let lo = 0, hi = kNow;                                   // m[lo] ≥ g > m[hi]
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (m[mid] >= g) lo = mid; else hi = mid; }
+    return Math.min(t, (lo + 1) * step);
+  };
+}
+// The signed deepest-water byte for cell c (channel A).
+function peakByte(c) {
+  const { NX, NY } = S, i = c % NX, j = (c - i) / NX;
+  let v;
+  if (deepest[c] > 0.02) v = Math.min(PEAK, deepest[c]);
+  else {
+    let best = -Infinity;
+    for (let dj = -1; dj <= 1; dj++) {
+      const jj = j + dj; if (jj < 0 || jj >= NY) continue;
+      for (let di = -1; di <= 1; di++) {
+        const ii = i + di; if (ii < 0 || ii >= NX) continue;
+        const n = jj * NX + ii;
+        if (deepest[n] > 0.02) { const s = groundCell(n) + deepest[n]; if (s > best) best = s; }
+      }
+    }
+    v = best > -Infinity ? -Math.min(PEAK, Math.max(0.02, groundCell(c) - best)) : -PEAK;
+  }
+  return Math.round(128 + v / PEAK * 127);
+}
+let marks = new Int32Array(0), stamp = new Int32Array(0), stampN = 0;
 function updateWet() {
   const { NX, NY, h } = S, n = NX * NY, t = S.time, d = wetTexture().image.data;
-  if (lastWet.length !== n) { lastWet = new Float32Array(n).fill(-1e9); deepest = new Float32Array(n); wetT = NaN; }
+  if (lastWet.length !== n) {
+    lastWet = new Float32Array(n).fill(-1e9); deepest = new Float32Array(n); pkUsed = new Float32Array(n).fill(-1);
+    marks = new Int32Array(n); stamp = new Int32Array(n); wetT = NaN;
+  }
   const back = t < wetT - 1, jump = back || !(Math.abs(t - wetT) < JUMP);
   if (back) { lastWet.fill(-1e9); deepest.fill(0); }
   const rp = sim.recording ? sim.recordedPeak() : null;
@@ -98,14 +159,30 @@ function updateWet() {
   // the record's last hours, while one shows; also when the weather switch turns on or off
   if (jump || drawn.on !== wxOn) uRainWet.value = rainWetAt(t) ?? (rain > 0 ? 1 : 0);
   wxOn = drawn.on;
+  const guess = jump ? dryGuess(t) : null;
+  let nm = 0;
   for (let c = 0; c < n; c++) {
     const hc = h[c];
     if (hc > deepest[c]) deepest[c] = hc;
     if (hc > 0.01) lastWet[c] = t;
-    else if (jump && deepest[c] > 0.03 && lastWet[c] < t - JUMP) lastWet[c] = t - JUMP;
+    else if (jump && deepest[c] > 0.03 && lastWet[c] < t - JUMP) lastWet[c] = Math.max(lastWet[c], guess?.(c) ?? t - JUMP);
     const x = Math.min(1, Math.max(0, (t - lastWet[c]) / DRY));
-    d[c * 2] = Math.round(255 * (1 - x) * (1 - x));
-    d[c * 2 + 1] = Math.round(255 * Math.min(1, Math.max(0, (deepest[c] - 0.05) / 0.55)));
+    d[c * 4] = Math.round(255 * (1 - x) * (1 - x));
+    d[c * 4 + 1] = Math.round(255 * Math.min(1, Math.max(0, (deepest[c] - 0.05) / 0.55)));
+    d[c * 4 + 2] = Math.round(255 * Math.min(1, Math.max(0, (t - lastWet[c]) / MUD)));
+    if (Math.abs(deepest[c] - pkUsed[c]) > 0.003) { pkUsed[c] = deepest[c]; marks[nm++] = c; }
+  }
+  // The tide line's channel, again round the cells whose deepest water changed.
+  if (nm > n / 4) for (let c = 0; c < n; c++) d[c * 4 + 3] = peakByte(c);
+  else if (nm) {
+    if (++stampN > 2e9) { stamp.fill(0); stampN = 1; }
+    for (let k = 0; k < nm; k++) {
+      const c = marks[k], i = c % NX, j = (c - i) / NX;
+      for (let jj = Math.max(0, j - 1); jj <= Math.min(NY - 1, j + 1); jj++) for (let ii = Math.max(0, i - 1); ii <= Math.min(NX - 1, i + 1); ii++) {
+        const q = jj * NX + ii;
+        if (stamp[q] !== stampN) { stamp[q] = stampN; d[q * 4 + 3] = peakByte(q); }
+      }
+    }
   }
   wetT = t;
   wetTex.needsUpdate = true;

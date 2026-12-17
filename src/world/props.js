@@ -7,13 +7,16 @@ import { standAt, kerbAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
+import { southbankKeepsTree } from "./southbank.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { deckOver } from "./bridges.js";
 import { treeMaker, drawnRadius } from "./trees.js";
+import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
+const LEAN = 0.14;                                    // the most a moved trunk leans: 8°
 let group, trees = null;
 // Each frame, with the camera's position: near trees get their leaf clumps (trees.js).
 export const updateTrees = (p, settled) => trees?.update(p, settled);
@@ -21,6 +24,7 @@ export const updateTrees = (p, settled) => trees?.update(p, settled);
 export const treeForms = { counts: null };
 // For console checks: crowns lifted over streets, the clump and card counts near the camera (trees.js).
 export const treeState = () => trees?.state?.();
+export const treesNear = (x, z, r) => trees?.near?.(x, z, r);
 
 // How far a crown centred at (cx, cz), radius R, must clear the ground: 4.65 m over the trunk's foot where any of it
 // hangs over a carriageway (4.5 m for trucks, plus the kerb), 3 m over a footpath (within 6 m behind a kerb), else
@@ -34,6 +38,26 @@ function crownClear(cx, cz, R) {
     if (d < 6) foot = true;
   }
   return foot ? 3 : 0;
+}
+
+// Crowns in foliage colours. A crown's colour comes from the photo where it was surveyed, and the photo sees what lies
+// under a thin crown (a red roof, a blue pool) or a flowering tree; nothing names the species, so none is drawn in
+// flower: a hue outside yellow-green to blue-green (58–108°) moves to the nearest end of that range, loses most of its
+// saturation and is pulled toward the form's own leaf colour, the farther out the more. Every crown keeps its
+// saturation between 0.2 and 0.36 and its lightness between 0.2 and 0.42 (sRGB), so none is lime or near black, and
+// none so grey that the blue sky's light turns it teal.
+const HUE = [0.16, 0.3], hsl = {};
+function foliageColour(c, leaf) {
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  let { h, s, l } = hsl, t = 0;
+  if (h < HUE[0] || h > HUE[1]) {
+    const toLo = (HUE[0] - h + 1) % 1, toHi = (h - HUE[1] + 1) % 1;   // round the colour wheel to either end
+    t = Math.min(1, Math.min(toLo, toHi) / 0.08);
+    h = toLo < toHi ? HUE[0] : HUE[1];
+  }
+  c.setHSL(h, Math.min(0.36, Math.max(0.2, s * (1 - 0.6 * t))), Math.min(0.42, Math.max(0.2, l)), THREE.SRGBColorSpace);
+  if (t > 0) c.lerp(leaf, 0.7 * t);
+  return c;
 }
 
 // type: height range, canopy radius, vertical squash, canopy colours, blob count
@@ -106,6 +130,7 @@ function instanced(geometry, material, items, coloured = true) {
 }
 
 export function buildProps(scene, density = 1) {
+  forgetFar(o => o.userData.far === "props");
   if (group) { scene.remove(group); group.traverse(o => o.geometry?.dispose()); }
   group = new THREE.Group();
   const v = (x, y, z) => new THREE.Vector3(x, y, z), r = rng(424242);
@@ -131,12 +156,13 @@ export function buildProps(scene, density = 1) {
       tx ??= x; ty ??= y;
       near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
       if (density < 1 && rad < 3 && r() > density) continue;
+      if (!southbankKeepsTree(x, y, tx, ty, rad, [cr, cg, cb])) continue;   // South Bank's lagoon, Arbour and Wheel (southbank.js)
       if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th, tx - width / 2, ty - height / 2, fm]);
     }
     const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
     // Not on the river: OSM maps trees on the Queen's Wharf riverwalk, which the ground doesn't carry (the LiDAR saw
     // water there), so they stood on the river bed with only their crowns, often jacaranda purple, above the water.
-    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1) && kindAt(x - width / 2, y - height / 2, KIND.CHANNEL) < 0.5) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1) && kindAt(x - width / 2, y - height / 2, KIND.CHANNEL) < 0.5 && southbankKeepsTree(x, y)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
     // OSM maps few of the CBD's street trees, so plant the footpaths along streets every 10–18 m, keeping
     // clear of mapped trees, buildings, the carriageway and the river. Lights go every 30 m on the kerb side.
     const mapped = new Set(city.data.features.trees.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
@@ -160,6 +186,9 @@ export function buildProps(scene, density = 1) {
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
+    // On the CBD these are OSM's trees, whose species isn't mapped: foliage, not a made-up jacaranda in flower. (The
+    // sample suburb is made up, flowering trees and all.)
+    if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
     trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R)) });
@@ -187,18 +216,24 @@ export function buildProps(scene, density = 1) {
   for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) {
     const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2;
     const form = FORMS[fm] || "round", F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
-    const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
-    // A trunk moved off the road leans toward its crown, up to 12°; the crown stays where the photo saw it
-    // unless that is beyond the trunk's top and 60% of its radius, when it comes back toward the trunk.
-    const dx = cx - tx, dz = cz - tz, off = Math.hypot(dx, dz), Ht = H * 0.62;
-    let q = rot;
-    if (off > 0.05) {
-      const tilt = Math.min(0.21, Math.atan2(off, Ht)), reach = Math.min(off, Ht * Math.sin(tilt) + 0.6 * R);
+    const tint = foliageColour(new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08), F.leaf);
+    // A trunk moved off the road leans a little toward its crown, as street trees lean toward the light over the
+    // road: up to LEAN, half that for figs (palms and conifers stand straight). The photo's crown centre is passed on
+    // as it was seen: trees.js sets the crown over the trunk's top and spreads it out on that side, toward where the
+    // photo saw it, with limbs reaching into it. (Before, a 12° lean and a crown up to 0.6 of its radius beyond the
+    // trunk's top made whole trees lean 15–38° over the road.)
+    const dx = cx - tx, dz = cz - tz, off = Math.hypot(dx, dz);
+    let q = rot, mx = tx, mz = tz;
+    if (off > 0.05 && form !== "palm" && form !== "conifer") {
+      const tilt = Math.min(form === "fig" ? LEAN / 2 : LEAN, Math.atan2(off, H * 0.62));   // a fig's massive trunk hardly leans
       q = lean.setFromAxisAngle(axis.set(dz / off, 0, -dx / off), tilt).clone().multiply(spin.setFromAxisAngle(UP, rot));
-      cx = tx + dx / off * reach; cz = tz + dz / off * reach;
+      const m = Math.min(off, H * 0.62 * Math.tan(tilt) + 0.15 * R);             // about where the crown's middle is drawn
+      mx = tx + dx / off * m; mz = tz + dz / off * m;
     }
     if (R > 3.5) r();
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase: crownClear(cx, cz, drawnRadius(form, H, R)) });
+    // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
+    const Rd = drawnRadius(form, H, R), minBase = Math.max(crownClear(cx, cz, Rd), off > 0.05 ? crownClear(mx, mz, Rd) : 0);
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase });
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));
@@ -229,8 +264,11 @@ export function buildProps(scene, density = 1) {
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);
   }
   const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), centred = new THREE.BoxGeometry(1, 1, 1);
-  group.add(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false));
-  group.add(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false));
+  // Poles and arms: a fraction of a pixel across once the camera is over SMALL from all of them (farview.js), so not
+  // drawn there; the heads, which glow after dark, stay.
+  const thin = m => { m.userData.far = "props"; hideBeyond(m, SMALL); return m; };
+  group.add(thin(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false)));
+  group.add(thin(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false)));
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
   lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).add(0.2));   // a faint glow by day, lit after dark
   group.add(instanced(centred, lamp, heads, false));

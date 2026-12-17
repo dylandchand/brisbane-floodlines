@@ -23,3 +23,13 @@ export function bboxLonLat(pad = 0) {
   const a = inv([AREA.E0 - pad, AREA.N0 - pad]), b = inv([AREA.E0 + AREA.W + pad, AREA.N0 + AREA.H + pad]);
   return { west: a[0], south: a[1], east: b[0], north: b[1] };
 }
+
+// The backdrop beyond the tile (tools/cbd/backdrop.mjs, drawn at eye level by src/world/backdrop.js): a square 24 km
+// across centred on the tile, out to Mt Coot-tha in the west (about 6.5 km), drawn only outside the tile.
+export const BACK = { HALF: 12000, CE: AREA.E0 + AREA.W / 2, CN: AREA.N0 + AREA.H / 2 };
+BACK.E0 = BACK.CE - BACK.HALF; BACK.N0 = BACK.CN - BACK.HALF;
+// The backdrop's box in degrees, with `pad` metres to spare.
+export function backLonLat(pad = 0) {
+  const a = fwd.inverse([BACK.E0 - pad, BACK.N0 - pad]), b = fwd.inverse([BACK.E0 + 2 * BACK.HALF + pad, BACK.N0 + 2 * BACK.HALF + pad]);
+  return { west: a[0], south: a[1], east: b[0], north: b[1] };
+}

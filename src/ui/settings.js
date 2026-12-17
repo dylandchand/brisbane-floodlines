@@ -42,7 +42,7 @@ function open(show) {
 
 export function initSettings() {
   const saved = load();
-  if (["auto", "high", "medium", "low"].includes(saved.quality)) setQuality(saved.quality);
+  if (["auto", "high", "medium", "low", "lite"].includes(saved.quality)) setQuality(saved.quality);
   if (typeof saved.tilt === "boolean") settings.tilt = saved.tilt;
   if (typeof saved.drape === "boolean") setPhoto(saved.drape);
   if (typeof saved.clock === "boolean") settings.clock = saved.clock;

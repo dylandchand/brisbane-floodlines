@@ -1,22 +1,26 @@
 // World facade: builds and refreshes everything drawn from the model (ground, houses, props, water, probe)
 // and frames the camera. The UI talks to this, not to the individual modules.
+import { bootTime } from "../render/boot.js";
 import { lap } from "../render/prof.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { scene, camera, controls, quality, pick, pointerRay, bounds } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
-import { buildGround, refreshGround, setGroundPhoto } from "./ground.js";
+import { buildGround, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
+import { onFar } from "./farview.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps, updateTrees, lamps } from "./props.js";
 import { buildNightLight, updateSignalGlow } from "./nightlight.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
+import { buildSouthBank, setSouthBankData, southbankLamps } from "./southbank.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath, plazaLamps } from "./footpath.js";
+import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
@@ -27,7 +31,9 @@ import { settings } from "../render/engine.js";
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildPlinth, updatePlinth } from "./plinth.js";
-import { buildWater, updateWater as paintWater, setWaterMode as waterMode } from "../water/surface.js";
+import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
+import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
+import { buildRiver } from "../water/river.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
 import { buildStand, showStand, updateStand } from "./stand.js";
@@ -83,28 +89,48 @@ export function framePose() {
 
 // Fires "before" each rebuild (a DEM dropped, back to the sample) so walk mode can step out first, and "after".
 export const rebuilds = new EventTarget();
+// The ground and water draw in full only near the camera (gridlod.js), chosen once a frame (farview.js).
+onFar((p, fine) => { groundLod(p, fine); waterLod(p, fine); });
 
-export function buildWorld(probe) {
+// The world is built in steps (worldSteps); buildWorld runs them at once, buildWorldPaced hands back between them
+// (the first load: each step is a long task, so the page can draw the loading card and take input in between).
+// `building` is true meanwhile, and main.js leaves the world's per-frame updates alone until it is done.
+export let building = false;
+export function buildWorld(probe) { for (const _ of worldSteps(probe)); }
+export async function buildWorldPaced(probe, between) {
+  building = true;
+  try { for (const name of worldSteps(probe)) await between(name); } finally { building = false; }
+}
+function* worldSteps(probe) {
   rebuilds.dispatchEvent(new Event("before"));
   resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
-  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/landcover.webp" : null,
-    streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
-  buildHouses(scene);
-  buildCity(scene);
-  buildLandmarks(scene);
-  buildBridges(scene);
-  buildStreets(scene);
-  buildFootpath(scene);
-  buildStreetLife(scene);
-  buildClosures(scene);
-  buildPeople(scene);
-  setPhoto(settings.photo);
-  buildProps(scene, quality === "low" ? 0.45 : 1);
-  nightLight();
-  buildWater(scene);
-  buildPlinth(scene);
-  buildPipes(scene);
+  const step = (name, f) => bootTime(name, f);
+  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/landcover.webp" : null,
+    streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
+  yield "ground";
+  step("houses", () => buildHouses(scene));
+  step("buildings", () => buildCity(scene));
+  yield "buildings";
+  step("landmarks", () => buildLandmarks(scene));
+  yield "landmarks";
+  step("South Bank", () => buildSouthBank(scene));
+  yield "South Bank";
+  step("bridges", () => buildBridges(scene));
+  yield "bridges";
+  step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
+  yield "streets";
+  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildPeople(scene); setPhoto(settings.photo); });
+  yield "street life";
+  step("trees", () => buildProps(scene, quality === "low" ? 0.45 : 1));
+  yield "trees";
+  step("night light", () => nightLight());
+  yield "night light";
+  step("river", () => buildRiver());       // the river's drawn current: its own step, it takes a few hundred ms
+  yield "river";
+  step("water", () => buildWater(scene, true));
+  yield "water";
+  step("plinth, backdrop, pipes", () => { buildPlinth(scene); buildBackdrop(scene); buildPipes(scene); });
   // Keep the city in reach: the orbit target stays over the tile (plus a tenth), the camera within 2.6 spans.
   bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
   controls.maxDistance = tileSpan() * 2.6;
@@ -121,7 +147,7 @@ export function buildWorld(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -134,9 +160,11 @@ export function setVex(v, probe) {
   buildHouses(scene);
   buildCity(scene);
   buildLandmarks(scene);
+  buildSouthBank(scene);
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
+  buildLawnEdge(scene);
   buildStreetLife(scene);
   buildClosures(scene);
   buildPeople(scene);
@@ -144,20 +172,21 @@ export function setVex(v, probe) {
   buildProps(scene, quality === "low" ? 0.45 : 1);
   nightLight();
   buildPlinth(scene);
+  buildBackdrop(scene);
   paintWater();
   placePin(probe);
   paintRoofs(roofFlags);
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { paintWater(); updatePlinth(); }
+export function updateWater() { if (building) return; paintWater(); updatePlinth(); updateBackdropWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
-export function setCityData(d) { setCity(d); setLandmarkData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
+export function setCityData(d) { setCity(d); setLandmarkData(d); setSouthBankData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
 export { updateVehicles, updatePeople };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.
@@ -182,6 +211,9 @@ export function updateKerbView(walking, sync = filmSync) {
   lap("kerb skin");
   updateTrees(camera.position, settled);
   lap("trees");
+  // Grass at the lawns' edges: round the viewer walking, or under a map camera within 40 m of the ground.
+  updateLawnEdge(walking || camera.position.y - controls.target.y < 40 ? { x: camera.position.x, z: camera.position.z } : null, settled, sync);
+  lap("lawn edges");
   updateStreetLife(camera, controls.target, walking);
   lap("street life");
   if (walking) updateSignalGlow(camera.position.x, camera.position.z);   // signals' coloured light round the viewer

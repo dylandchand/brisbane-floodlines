@@ -129,9 +129,13 @@ export function buildRiver() {
   const line = smoothLine(meta.river.pts), L = line.length;
   // candidates per 20 m block: points within the nearest's distance + the block's diagonal
   const BK = 8, BW = Math.ceil(TW / BK), BH = Math.ceil(TH / BK), cand = new Array(BW * BH);
+  const used = new Uint8Array(BW * BH);              // only blocks holding texels near the river
+  for (let c = 0; c < N; c++) if (near[c]) used[Math.floor(Math.floor(c / TW) / BK) * BW + Math.floor((c % TW) / BK)] = 1;
+  const ds = new Float32Array(L);
   for (let bj = 0; bj < BH; bj++) for (let bi = 0; bi < BW; bi++) {
+    if (!used[bj * BW + bi]) continue;
     const cx = (bi + 0.5) * BK * RES, cy = (bj + 0.5) * BK * RES;
-    let best = Infinity; const ds = new Float32Array(L);
+    let best = Infinity;
     for (let k = 0; k < L; k++) { ds[k] = Math.hypot(line[k].x - cx, line[k].y - cy); if (ds[k] < best) best = ds[k]; }
     const lim = best + BK * RES * 1.5 + 6, list = [];
     for (let k = 0; k < L; k++) if (ds[k] <= lim) list.push(k);
@@ -145,7 +149,7 @@ export function buildRiver() {
     const x = (a + 0.5) * RES, y = (b + 0.5) * RES;
     // onto the nearest segment of the line: n (the distance) is then continuous, s nearly so
     let best = Infinity, bs = 0, bn = 0;
-    for (const k1 of cand[Math.floor(b / BK) * BW + Math.floor(a / BK)]) for (const k of [k1 - 1, k1]) {
+    for (const k1 of cand[Math.floor(b / BK) * BW + Math.floor(a / BK)]) for (let k = k1 - 1; k <= k1; k++) {
       if (k < 0 || k >= L - 1) continue;
       const P = line[k], Q = line[k + 1], sx = Q.x - P.x, sy = Q.y - P.y, l2 = sx * sx + sy * sy || 1;
       const t = Math.max(0, Math.min(1, ((x - P.x) * sx + (y - P.y) * sy) / l2)), ex = x - P.x - sx * t, ey = y - P.y - sy * t, e = ex * ex + ey * ey;

@@ -15,11 +15,15 @@ export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
 export const MIRROR_SKIP = 1;          // a layer the main camera sees and the water's reflection pass doesn't
 camera.layers.enable(MIRROR_SKIP);
+// A layer for things drawn only from afar (far trees: world/trees.js), which the sun's sharp near map can leave out
+// (render/sky.js). Every camera that draws the scene sees it (the mirror's is a clone of this one; the probe's set it).
+export const FAR_LAYER = 2;
+camera.layers.enable(FAR_LAYER);
 export let renderer, controls, pipeline, quality;
 // orbit: false while walking or flying the tour, so OrbitControls stops steering the camera.
 // tilt: false while walking (no miniature effect at eye level).
 export const view = { orbit: true, tilt: true };
-// The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low", tilt-shift.
+// The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low" | "lite", tilt-shift.
 export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true, silt: false };   // clock: daylight follows a recording's time; weather: its sky and rain from the record; silt: brown floodwater on the map in flood
 // The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
 // brightness it starts at) and a grade after tone mapping (saturation, an S-curve's share, vignette).
@@ -28,7 +32,15 @@ const uAspect = uniform(1);
 
 // Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
 // what is built (shadow map size, props density, whether the scene pass has an AO pipeline at all). Within it,
-// the render level (high / medium / low) can change at any time: pixel ratio, ambient occlusion, tilt-shift.
+// the render level can change at any time, from the best to the cheapest:
+//   high, medium  ambient occlusion, bloom and tilt-shift; pixel ratio up to 2 or 1.25
+//   low           no ambient occlusion or tilt-shift; pixel ratio 1
+//   lite          also no bloom; and the scene sheds what costs most near the camera: the fine shadow map
+//                 (sky.js), the glass's reflection probe (probe.js), the water's mirror (surface.js), leaf cards
+//                 (trees.js), grass tufts (lawnedge.js), and most people and moving cars (people.js, traffic.js).
+//                 Those modules ask isLite() each frame, so it switches without a reload.
+// The low tier (phones) builds the cheap versions of all of that whatever the level, and auto starts it at medium.
+export const LEVELS = ["high", "medium", "low", "lite"];
 function pickQuality() {
   const q = params.get("quality");
   if (q === "low" || q === "high") return q;
@@ -38,7 +50,10 @@ function pickQuality() {
 
 export async function initEngine(container) {
   quality = pickQuality();
-  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has("webgl"), trackTimestamp: params.has("gputime") });   // ?gputime: GPU time per frame (renderer.resolveTimestampsAsync), for checking costs
+  // Timestamp queries are asked for so the load-time benchmark (render/gpubench.js) can time the GPU where the
+  // device has them; they are switched off again after init and on only while it measures, or always with
+  // ?gputime (GPU time per frame from renderer.resolveTimestampsAsync, for checking costs).
+  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has("webgl"), trackTimestamp: true });
   level = quality === "low" ? "medium" : "high";
   renderer.setPixelRatio(pixelRatioFor(level));
   // Khronos PBR Neutral keeps the diorama's colours true; AgX greyed them out.
@@ -47,6 +62,8 @@ export async function initEngine(container) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // soft filtering comes from shadow.radius
   await renderer.init();
+  canTime = renderer.backend.isWebGPUBackend && renderer.backend.trackTimestamp === true;
+  if (!params.has("gputime")) renderer.backend.trackTimestamp = false;
   container.prepend(renderer.domElement);
 
   controls = new OrbitControls(camera, renderer.domElement);
@@ -110,7 +127,9 @@ function pipelineFor(key) {
   return pipes[key];
 }
 // The output pipelines this level can switch between (the warm-up draws each once).
-export const outputPipelines = () => quality === "low" ? [pipes.plain] : [level === "low" ? "plain" : "ao"].flatMap(k => [k, k + "Tilt"]).map(pipelineFor);
+// All of them, so a level picked later (auto, the benchmark, Settings) doesn't build one while it is drawn.
+export const outputPipelines = () => quality === "low" ? [pipes.plain] : ["ao", "aoTilt", "plain", "plainTilt", "lite"].map(pipelineFor);
+const outputFor = (l, tilt) => quality === "low" ? "plain" : l === "lite" ? "lite" : (l === "low" ? "plain" : "ao") + (tilt ? "Tilt" : "");
 
 function buildPipeline() {
   const scenePass = scenePassNode = pass(scene, camera);
@@ -131,12 +150,13 @@ function buildPipeline() {
   outputs.plain = grade(plain);
   outputs.aoTilt = grade(tiltShift(lit));
   outputs.plainTilt = grade(tiltShift(plain));
+  outputs.lite = grade(color);                     // lite: no ambient occlusion, bloom or tilt-shift
   chooseOutput(false);
 }
 
 function chooseOutput(tilt) {
   if (quality === "low") return;
-  const key = (level === "low" ? "plain" : "ao") + (tilt ? "Tilt" : "");
+  const key = outputFor(level, tilt);
   if (key === outKey) return;
   outKey = key;
   if (!NOWARM) { pipeline = pipelineFor(key); return; }
@@ -146,7 +166,7 @@ function chooseOutput(tilt) {
 }
 
 function pixelRatioFor(l) {
-  const cap = quality === "low" ? { high: 1.5, medium: 1.5, low: 1 }[l] : { high: 2, medium: 1.25, low: 1 }[l];
+  const cap = quality === "low" ? { high: 1.5, medium: 1.5, low: 1, lite: 1 }[l] : { high: 2, medium: 1.25, low: 1, lite: 1 }[l];
   return Math.min(cap, devicePixelRatio);
 }
 
@@ -154,38 +174,77 @@ function applyLevel(l) {
   level = l;
   renderer.setPixelRatio(pixelRatioFor(l));
   outKey = ""; chooseOutput(uTilt.value > 0.01);
-  settle = 0;
+  resetJudge();
 }
+export const isLite = () => level === "lite";
+// The best level auto may use on this device tier (phones: medium).
+const best = () => quality === "low" ? "medium" : "high";
+const rank = l => LEVELS.indexOf(l);
 
-// "auto" starts at the device tier's best level and steps down while frames stay slow; a level picks it outright.
+// "auto" starts at the level the load-time benchmark picked (render/gpubench.js; the tier's best until it has run)
+// and moves from there as frames go; a level picks it outright.
 export function setQuality(q) {
   settings.quality = q;
-  applyLevel(q === "auto" ? (quality === "low" ? "medium" : "high") : q);
+  applyLevel(q === "auto" ? (picked && rank(picked) >= rank(best()) ? picked : best()) : q);
 }
 export const renderLevel = () => level;
+// The benchmark's pick: applied if the visitor is on auto.
+let picked = null;
+export function startLevel(l) {
+  picked = l;
+  if (settings.quality === "auto") applyLevel(rank(l) < rank(best()) ? best() : l);
+}
+// The benchmark draws frames of its own at each level it tries (without the auto judge, which it pauses).
+export function benchLevel(l) { level = l; renderer.setPixelRatio(pixelRatioFor(l)); outKey = ""; chooseOutput(false); }
+export function benchFrame() { for (const f of beforeRender) f(); pipeline.render(); for (const f of afterRender) f(); }
+export let canTime = false;                        // timestamp queries on this device (WebGPU with the feature)
 
-// Auto quality: after a settling period, judge 2-second windows of real frame time. Windows with a long
-// stall (tab in the background, a breakpoint, a hitch while loading) or a hidden page don't count. Two slow
-// windows in a row (under 40 fps) drop one level. It never steps back up by itself, so it can't oscillate.
-let settle = 0, winT = 0, winN = 0, winStall = false, slow = 0, lastNow = 0;
+// Auto quality: judge 2-second windows of real frame time. Nothing counts while the page is hidden, while the
+// shader warm-up or the benchmark runs (pauseAuto), for 4 s after the page is shown or any level change, or in a
+// window with a long stall (over 0.25 s: a background tab, a breakpoint, a hitch while loading).
+//   Down: two windows in a row under 40 fps drop one level.
+//   Up: a minute of windows all at 55 fps or more (most screens show 60) lifts one level. A level that is left
+//       for being slow within two minutes of being reached needs twice as long the next time (up to 16 minutes),
+//       so a machine on the edge between two levels settles instead of flipping between them.
+//   Hold: after any change, 20 s pass before the next window is judged.
+const HOLD = 20, UP = 60, UP_FPS = 55, DOWN_FPS = 40;
+let settle = 0, settleFor = 4, winT = 0, winN = 0, winStall = false, slow = 0, good = 0, lastNow = 0, paused = 0;
+let upAt = -1e9, upTo = null;
+const upNeed = {};                                 // seconds of headroom needed to step up to a level
+export const autoState = () => ({ level, settle: +settle.toFixed(1), settleFor, slow, good: +good.toFixed(1), need: { ...upNeed }, paused: paused > 0, picked });
+export function pauseAuto(on) { paused = Math.max(0, paused + (on ? 1 : -1)); resetJudge(); }
+function resetJudge(hold = HOLD) { settle = 0; settleFor = hold; winT = winN = 0; winStall = false; slow = 0; good = 0; }
 function judgeFrame(now) {
   const real = lastNow ? (now - lastNow) / 1000 : 0;
   lastNow = now;
-  if (settings.quality !== "auto" || level === "low" || document.hidden) { winT = winN = 0; return; }
-  if ((settle += real) < 4) return;
+  if (document.hidden) { if (settle > 0 || winN) resetJudge(4); return; }
+  if (settings.quality !== "auto" || paused) { winT = winN = 0; return; }
+  if ((settle += real) < settleFor) return;
   if (real > 0.25) winStall = true;
   winT += real; winN++;
   if (winT < 2) return;
-  const fpsW = winN / winT, stalled = winStall;
+  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000;
   winT = winN = 0; winStall = false;
-  if (stalled) return;
-  slow = fpsW < 40 ? slow + 1 : 0;
-  if (slow >= 2) { slow = 0; applyLevel(level === "high" ? "medium" : "low"); }
+  if (stalled) { good = 0; return; }
+  const r = rank(level);
+  slow = fpsW < DOWN_FPS ? slow + 1 : 0;
+  if (slow >= 2 && r < LEVELS.length - 1) {
+    if (upTo === level && t - upAt < 120) upNeed[level] = Math.min(960, (upNeed[level] || UP) * 2);   // reached, then too slow
+    upTo = null;
+    applyLevel(LEVELS[r + 1]);
+    return;
+  }
+  good = fpsW >= UP_FPS ? good + span : 0;
+  const up = LEVELS[r - 1];
+  if (up && rank(up) >= rank(best()) && good >= (upNeed[up] || UP)) {
+    upAt = t; upTo = up;
+    applyLevel(up);
+  }
 }
 
 // Tilt-shift strength: fades in as the camera pulls back past street-block distances.
 function updateTilt(dt) {
-  const on = settings.tilt && view.tilt && level !== "low";
+  const on = settings.tilt && view.tilt && level !== "low" && level !== "lite";
   const want = on ? THREE.MathUtils.smoothstep(camera.position.distanceTo(controls.target), 260, 720) * 0.9 : 0;
   uTilt.value += (want - uTilt.value) * Math.min(1, dt * 3);
   if (want === 0 && uTilt.value < 0.01) uTilt.value = 0;
@@ -204,7 +263,11 @@ export const beforeRender = [];
 // Called once a frame just after it is drawn (the glass's reflection probe draws a face).
 export const afterRender = [];
 const shift = new THREE.Vector3();
+// While set nothing is drawn (world/warmup.js, before the first view): a first frame of the whole city compiled every
+// shader at once and froze the page for 11–16 s; the warm-up compiles them first, one at a time.
+export const drawHold = { on: false };
 export function render(dt) {
+  if (drawHold.on) return;
   if (view.orbit) {
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
     const t = controls.target;

@@ -145,6 +145,7 @@ export const nightLightInfo = (x, z) => ({ ...stats, at: x == null ? null : (k =
 // a metre or so of lit glass): a smear of light at the shop's foot; read everywhere, the spill across a mall of lit
 // shops mirrored as a pale haze over the whole floor. Gone from higher up than 30 m (the map view). Not on phones.
 const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260, LAMP_CAP = 0.45, REFL_R = [18, 12], REFL_W = [1.1, 0.85];   // reach of a glint (m, at r's landing) along and across the view, smooth … rough
+const FAR = [10, 45, 0.6, 0.15, 0.6];   // glints of lamps FAR[0] to FAR[1] m from the eye shrink to FAR[2] along the view and FAR[4] across it, and dim to FAR[3]
 // Offsets stored 1 … 255 (128 = none away); 0 in B means no lamp within reach.
 function lampMap(lamps) {
   const best = new Float32Array(NX * NZ).fill(Infinity), x0 = uMap.value.x, z0 = uMap.value.y;
@@ -192,15 +193,20 @@ export function nightReflect(a, n = normalWorld) {
   // 6 m apart along the view, keeping the brightest: from one point alone a streak was cut off in a hard, stepped
   // line where the next lamp became the nearest (the map's 1 m texels), so streaks had to be kept to round blobs.
   const tL = along(p, r, LAMP_H), dh = normalize(r.xz.add(vec2(1e-5, 0))), rough = smoothstep(0.04, 0.14, a);
-  const RA = mix(float(REFL_R[0]), float(REFL_R[1]), rough), RC = mix(float(REFL_W[0]), float(REFL_W[1]), rough);
+  const RA0 = mix(float(REFL_R[0]), float(REFL_R[1]), rough), RC0 = mix(float(REFL_W[0]), float(REFL_W[1]), rough);
   const lampAt = (k) => {
     const cellI = floor(tL.add(dh.mul(k)).sub(uMap.xy).div(res)).add(0.5), cell = cellI.mul(res).add(uMap.xy);
     const lt = texture(tex, cellI.mul(res).mul(uMap.zw));
     const lxz = cell.add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH)), o = tL.sub(lxz);
+    // A lamp far from the eye leaves a shorter, dimmer glint (`FAR`). Seen from eye height, a glint 8–12 m off is
+    // the mirror image of a lamp 45–70 m away; the glint's cap made every one as bright as a near lamp's, and they
+    // stood on the paving as floating white drops, brighter than the lamps' own pools.
+    const far = smoothstep(FAR[0], FAR[1], lxz.sub(cameraPosition.xz).length());
+    const RA = RA0.mul(mix(float(1), float(FAR[2]), far)), RC = RC0.mul(mix(float(1), float(FAR[4]), far));
     const qa = dot(o, dh).div(RA), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(RC);
     const q = qa.mul(qa).add(qc.mul(qc));   // (pow of a negative base is undefined in WGSL)
     const reach = smoothstep(0, 1, q).oneMinus().mul(lt.b.greaterThan(0.002).select(float(1), float(0)));
-    return min(glint(p, n, v, lxz, float(LAMP_H), a).mul(LAMP_I), LAMP_CAP).mul(reach);
+    return min(glint(p, n, v, lxz, float(LAMP_H), a).mul(LAMP_I), LAMP_CAP).mul(reach).mul(mix(float(1), float(FAR[3]), far));
   };
   // Rougher ground: a dimmer, shorter streak.
   const lamp = max(lampAt(0), max(lampAt(-6), lampAt(6))).mul(mix(float(1), float(0.7), rough));

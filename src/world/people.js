@@ -29,7 +29,7 @@ import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, fract, varying, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
-import { camera, controls, quality } from "../render/engine.js";
+import { camera, controls, quality, isLite } from "../render/engine.js";
 import { cellAt } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
@@ -37,6 +37,7 @@ import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
 import { deckOver } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
+import { southbankSolids } from "./southbank.js";
 import { drawnRain } from "./weather.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
@@ -44,8 +45,9 @@ const STRIDE = 24;                           // floats per instance in the pose 
 const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m figure
 const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
-let FINE = 25; const FINE_CAP = 160;
-export function setFinePeople(m) { FINE = m; }   // film mode: the finer figure farther out              // m from the camera: drawn with the finer figure (desktop), at most this many
+let FINE = 25; const FINE_CAP = 160;              // m from the camera: drawn with the finer figure (desktop), at most this many
+const LITE = 0.35;                           // the lite render level keeps this share of the cap
+export function setFinePeople(m) { FINE = m; }   // film mode: the finer figure farther out
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
 const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, MODES = 9;
@@ -306,7 +308,7 @@ export function buildPeople(scene) {
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
   // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds).
-  if (clFor !== d.buildings) { CL = clearance([...(d.buildings || []), ...plazaSolids(d.footpath).map(r => ({ rings: [r] }))]); clFor = d.buildings; lowDecks = new Map(); }
+  if (clFor !== d.buildings) { CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids()].map(r => ({ rings: [r] }))]); clFor = d.buildings; lowDecks = new Map(); }
   const low = quality === "low";
   MAXW = low ? 180 : 700;
   // Where people can be put: footpath texels every 2 m, at least half a metre in, off the rails and the river.
@@ -791,7 +793,7 @@ export function updatePeople(dt, walking) {
   pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
   const raining = drawnRain() > 0.2;
   share = targetShare() * (raining ? 0.7 : 1);
-  const want = Math.min(MAXW, Math.round(area.a * FOOT * share));
+  const want = Math.min(Math.round(MAXW * (isLite() ? LITE : 1)), Math.round(area.a * FOOT * share));
   stats.want = want;
   if (jump) {
     for (const p of people) { p.lead = null; p.fol = []; }

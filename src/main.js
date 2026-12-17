@@ -1,11 +1,13 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene } from "./render/engine.js";
+import { bootStep, bootTime } from "./render/boot.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
 import { updateRiver } from "./water/river.js";
+import { updateBackdrop } from "./world/backdrop.js";
 import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
@@ -28,7 +30,9 @@ import { initExplain, updateExplain } from "./ui/explain.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
-import { startLoading, stage, finishLoading, loading } from "./ui/loader.js";
+import { startLoading, stage, finishLoading, loading, showDetail } from "./ui/loader.js";
+import { warmStreet, facadeReady, restRunning } from "./world/warmup.js";
+import { setFacadeDetail, facadeDetail } from "./world/city.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
 import { profFrame, lap, profDrawn, profLoop, rafSeen } from "./render/prof.js";
 import "./ui/bench.js";              // ?prof or ?bench: __bench() runs the stutter benchmark (?bench runs it at once)
@@ -38,18 +42,21 @@ const view = document.getElementById("view"), perf = document.getElementById("pe
 const film = import.meta.env.DEV && new URLSearchParams(location.search).has("film") ? await import("./film/film.js") : null;
 film?.prepare();
 
+bootStep("modules loaded");
 readShare();         // a shared link: which flood, when and from where
 applyStoredMode();   // simple or full view, before the panel fills in
-startLoading("Starting the 3D view");
+startLoading();
 prefetchCbd();       // the CBD's files download while the 3D view starts
 
 try {
   await initEngine(view);
+  bootStep("engine started: " + backendName());
   initArrival();
   initShare();
   stage("Fetching the ground, buildings and drains", "engine");
   initSky();
   await initUI();
+  bootStep("UI ready");
   initHud();
   initWalkHud();
   initTour();
@@ -84,6 +91,7 @@ sim.onFrame(done => {
   simDone += done;
   trackFrame();
   sampleProbe();
+  if (world.building) return;
   world.updateWater();
   world.placePin(app.probe);
 });
@@ -119,33 +127,43 @@ function tick(now) {
   updateArrival(fdt);
   updateWalkHud(fdt);
   lap("ui");
-  // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead; in the
-  // map view round what the camera looks at, sized by its distance (none from far out).
-  if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
-  else { const half = walker.active ? 0 : mapShadowHalf(camera.position.distanceTo(controls.target)); half ? setShadowFocus(controls.target.x, controls.target.z, half) : setShadowFocus(null); }
-  if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
-  updateProbe(walker.active && !walker.flying ? camera.position : null, fdt);
-  updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
-  lap("shadow, mirror, probe");
-  // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
-  // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the
-  // water, so the band is narrow and the view rarely rests in it.
-  // Walking, and through the swoop down and the climb back out, the camera's height stands in for the distance.
-  // Settings "Silty river in flood": brown everywhere once the river passes minor flood level (1.7 m at the City gauge).
-  { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
-    setSiltView(settings.silt && S.scene === "cbd" && S.stage > 1.7 ? 1 : 1 - t * t * (3 - 2 * t), fdt); }
-  updateRiver(fdt);                      // the river's drawn current and what floats on it
-  lap("water");
-  world.updateKerbView(walker.active && !walker.flying);
-  lap("traffic view");
-  world.updateVehicles();
-  lap("traffic");
-  world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths
-  lap("people");
+  // The world's own updates wait while the first load builds it a step at a time (world/index.js buildWorldPaced).
+  if (!world.building) {
+    // Crisp shadows round the walker once landed (the swoop in and out keeps the tile's), centred 60 m ahead; in the
+    // map view round what the camera looks at, sized by its distance (none from far out). The lite level keeps the tile's.
+    if (isLite()) setShadowFocus(null);
+    else if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
+    else { const half = walker.active ? 0 : mapShadowHalf(camera.position.distanceTo(controls.target)); half ? setShadowFocus(controls.target.x, controls.target.z, half) : setShadowFocus(null); }
+    if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
+    updateProbe(walker.active && !walker.flying ? camera.position : null, fdt);
+    updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
+    lap("shadow, mirror, probe");
+    // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
+    // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the
+    // water, so the band is narrow and the view rarely rests in it.
+    // Walking, and through the swoop down and the climb back out, the camera's height stands in for the distance.
+    // Settings "Silty river in flood": brown everywhere once the river passes minor flood level (1.7 m at the City gauge).
+    { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
+      setSiltView(settings.silt && S.scene === "cbd" && S.stage > 1.7 ? 1 : 1 - t * t * (3 - 2 * t), fdt); }
+    updateRiver(fdt);                      // the river's drawn current and what floats on it
+    updateBackdrop(camera);                // the land beyond the tile, as the camera comes down to the ground
+    lap("water");
+    world.updateKerbView(walker.active && !walker.flying);
+    lap("traffic view");
+    world.updateVehicles();
+    lap("traffic");
+    world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths
+    lap("people");
+    // Near the ground the full facade (rooms behind the glass, window reveals, wall grain), once its shader has been
+    // compiled after the first view (world/warmup.js); from the map the lite one (world/city.js). Coming near before
+    // that starts it now.
+    const near = walker.active || swooping() || camera.position.distanceTo(controls.target) < (facadeDetail() ? 650 : 480);
+    if (near && !facadeReady() && !restRunning() && !loading()) warmStreet(showDetail).then(() => showDetail(1));
+    setFacadeDetail(near && facadeReady());
+  }
   updateTour(fdt);
   updateSettings(fdt);
-  world.updateRain();
-  world.updatePipes();
+  if (!world.building) { world.updateRain(); world.updatePipes(); }
   lap("tour, rain, pipes");
   render(fdt);
   lap("render");

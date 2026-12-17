@@ -21,9 +21,12 @@
 //            and daily rainfall to 9 am at Brisbane (040913) and Brisbane Regional Office (040214) from NCEI's
 //            GHCN-Daily, both from the Bureau of Meteorology's own records. The Bureau's Climate Data Online
 //            refuses automated requests, so it isn't used here.
+//   backdrop the land round the tile, out 12 km each way from its middle, drawn at eye level only (backdrop.mjs): the
+//            State's QldDem (its latest LiDAR, SRTM and bathymetry) at 20 m; the State's latest aerial imagery at 8 m;
+//            and BBBike's OpenStreetMap extract for Brisbane (land use, water, buildings), about 110 MB
 // Name parts to fetch only those (node tools/cbd/fetch.mjs drains); with none, everything is fetched.
 import fs from "fs";
-import { AREA, bboxLonLat } from "./area.mjs";
+import { AREA, BACK, bboxLonLat } from "./area.mjs";
 
 const OUT = new URL("../../data-raw/cbd/", import.meta.url);
 fs.mkdirSync(OUT, { recursive: true });
@@ -268,4 +271,34 @@ if (part("weather")) {
     await get(`${NCEI}?dataset=global-hourly&stations=94578099999&startDate=${from}T00:00:00&endDate=${to}T23:59:59&dataTypes=${ISD}&format=csv`, `weather/isd-ybbn-${year}.csv`);
     await get(`${NCEI}?dataset=daily-summaries&stations=ASN00040913,ASN00040214,ASN00040842&startDate=${from}&endDate=${to}&dataTypes=PRCP&format=csv`, `weather/ghcn-${year}.csv`);
   }
+}
+
+// The backdrop beyond the tile (backdrop.mjs). Ground: the State's QldDem, the latest public LiDAR DEM where there is one,
+// else SRTM, with bathymetry under the river (CC BY 4.0), at 20 m (1200 × 1200, one call). Colour: the State's latest
+// aerial imagery basemap at 8 m (3000 × 3000, two halves under the 2048-row cap; CC BY-NC 4.0 like the CBD photo). And
+// BBBike's weekly OpenStreetMap extract for Brisbane (ODbL), since the main API's map call is limited to small boxes
+// and the Overpass servers were refusing work (17 Dec 2026).
+if (part("backdrop")) {
+  fs.mkdirSync(new URL("backdrop/", OUT), { recursive: true });
+  const S2 = 2 * BACK.HALF, E1 = BACK.E0 + S2, N1 = BACK.N0 + S2;
+  const q = new URLSearchParams({
+    bbox: `${BACK.E0},${BACK.N0},${E1},${N1}`, bboxSR: 7856, imageSR: 7856, size: "1200,1200",
+    format: "bsq", pixelType: "F32", interpolation: "RSP_BilinearInterpolation", f: "image",
+  });
+  await get(`https://spatial-img.information.qld.gov.au/arcgis/rest/services/Elevation/QldDem/ImageServer/exportImage?${q}`, "backdrop/qlddem-20m.bsq");
+  for (const [k, n0] of [["north", BACK.N0 + S2 / 2], ["south", BACK.N0]]) {
+    const p = new URLSearchParams({
+      bbox: `${BACK.E0},${n0},${E1},${n0 + S2 / 2}`, bboxSR: 7856, imageSR: 7856, size: "3000,1500",
+      format: "jpg", compressionQuality: 90, interpolation: "RSP_BilinearInterpolation", f: "image",
+    });
+    await get(`${PHOTO}?${p}`, `backdrop/photo-8m-${k}.jpg`);
+  }
+  // Near the tile the 8 m colour reads as a smear from mid heights: a ring 600 m wide round it at 2 m.
+  const R = 600, e0 = AREA.E0 - R, n0 = AREA.N0 - R, w = AREA.W + 2 * R, h = AREA.H + 2 * R;
+  const pn = new URLSearchParams({
+    bbox: `${e0},${n0},${e0 + w},${n0 + h}`, bboxSR: 7856, imageSR: 7856, size: `${w / 2},${h / 2}`,
+    format: "jpg", compressionQuality: 90, interpolation: "RSP_BilinearInterpolation", f: "image",
+  });
+  await get(`${PHOTO}?${pn}`, "backdrop/photo-2m-near.jpg");
+  await get("https://download.bbbike.org/osm/bbbike/Brisbane/Brisbane.osm.gz", "backdrop/Brisbane.osm.gz");
 }

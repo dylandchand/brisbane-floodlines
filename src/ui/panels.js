@@ -7,21 +7,24 @@ import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
-import { controls, renderer } from "../render/engine.js";
+import { controls, renderer, backendName, drawHold } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
-import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
+import { fetchTracked, stage, finishLoading, loading, partProgress, showDetail, loadingFlood } from "./loader.js";
+import { bootStep, bootTime, bootDone } from "../render/boot.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
-import { warmUp, warmed, warming } from "../world/warmup.js";
+import { warmFirst, warmedFirst, warmRest } from "../world/warmup.js";
+import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
 import { parseRoofShapes, loadRoofPhoto } from "../world/city.js";
+import { loadBackdrop } from "../world/backdrop.js";
 import { drawBeside } from "./beside.js";
 import { DEPTH } from "../sim/replay.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
@@ -67,11 +70,14 @@ export function leadIn(r) {
 // Files the first view doesn't need wait until it is ready, so they don't share the line with the first flood.
 let afterFirst = null;
 function loaded() {
-  if (warming() && loading()) stage("Preparing the 3D view");   // the shader warm-up (world/warmup.js) is still going
-  warmed().then(() => {
-    finishLoading(); arrivalReady();
+  warmedFirst().then(() => { bootStep("GPU benchmark"); return benchGpu(); }).then(() => {   // auto quality's starting level, timed while the card still shows
+    finishLoading(); arrivalReady(); bootDone();
     if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
     performance.mark("first-flood");
+    // Street level's shaders after the first view (world/warmup.js), once the still has faded into the live view.
+    // Not on WebGL 2: there each large shader stops the page while it links (8 s at a time in Chrome), so it waits
+    // until the visitor comes near the ground or walks in (main.js, ui/walkhud.js).
+    if (backendName() === "WebGPU") setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
   });
 }
 
@@ -540,7 +546,7 @@ export function showSample() {
 const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // Files whose format this code depends on carry a version in their address, so a browser holding an older copy
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
-const DATA_V = { "milestones.json": 3, "features.json": 3, "footpath.json": 3, "roofshapes.bin": 2, "buildings.json": 4 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. footpath 2: road signs and turn arrows; 3: plates on shared posts (`mounts`) and mall and square furniture (`plaza`, `beds`). buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies); 3: shop names (`sn`); 4: their kinds (`sn` [x, y, name, kind])
+const DATA_V = { "milestones.json": 3, "features.json": 3, "footpath.json": 4, "roofshapes.bin": 2, "buildings.json": 4 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. footpath 2: road signs and turn arrows; 3: plates on shared posts (`mounts`) and mall and square furniture (`plaza`, `beds`); 4: tree pits (`grates`). buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies); 3: shop names (`sn`); 4: their kinds (`sn` [x, y, name, kind])
 let cbdFiles = null;
 // streets.webp decoded on the CPU: the kerb distance (R) and railway corridors (B = 0) per 1 m, for the kerb step
 // (world/kerb.js). The ground's GPU copy is loaded separately as a texture.
@@ -560,7 +566,7 @@ let cbdLoad = null;
 const fetchCbd = () => (cbdLoad ||= fetchCbdFiles().catch(e => { cbdLoad = null; throw e; }));
 export function prefetchCbd() { fetchCbd().catch(() => {}); }
 async function fetchCbdFiles() {
-  const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
+  const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? bootTime("parse " + f, () => JSON.parse(new TextDecoder().decode(b))) : b; };
   const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
   // grid.bin is binary, which Cloudflare doesn't compress, so it is sent gzipped (grid.bin.gz, written by the gzip-data
   // plugin in vite.config.js; 672 → 221 KB). A host that inflates it on the way (Content-Encoding) hands back the plain
@@ -568,12 +574,12 @@ async function fetchCbdFiles() {
   const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
   // Roof shapes from the LiDAR (drawing only), gzipped like grid.bin.
   const roofShapes = () => get("roofshapes.bin", "arrayBuffer").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u) : u; }).then(parseRoofShapes).catch(e => { console.warn("roof shapes not loaded:", e); return null; });
-  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather, southbank] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
-    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record")]);
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record"), optional("southbank.json", "South Bank's parklands")]);
   app.milestones = milestones;
   setWeatherRecord(weather);
-  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs, decks, roofPlant: plant?.roofs || null });
+  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs, decks, roofPlant: plant?.roofs || null, southbank });
 }
 
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.
@@ -587,6 +593,7 @@ function loadExtras(meta) {
     ]);
     setAddresses(addr);
     loadRoofPhoto(DATA);   // the aerial photo on the roofs (city.js), drawing only
+    loadBackdrop(DATA);    // the land beyond the tile, seen at eye level (world/backdrop.js)
     await setSpots(spots, meta.NX, meta.NY).catch(e => console.warn("spots not loaded:", e));
     await setRanges(ranges, meta.NX, meta.NY).catch(e => console.warn("ranges not loaded:", e));
     setDoubt(allRanges(), code => DEPTH[code]);
@@ -597,7 +604,13 @@ export async function showCbd() {
   try {
     if (loading()) stage("Fetching the ground, buildings and drains"); else status("Loading the Brisbane CBD…");
     const first = loading();
+    if (first) {
+      const y = sharedLink()?.year || 2022;
+      loadingFlood(EVENTS.find(e => e.year === y)?.preset || String(y), y);
+      if (sharedLink()?.view) $("still")?.remove();   // the still is of the opening view; a link opens on its own
+    }
     const d = await fetchCbd();
+    bootStep("city files in");
     if (first) {
       // Start the first flood's recording now, so it downloads while the city is being built instead of after
       // (applyRecord picks up the same promise). Not beside the city's files: on a slow line they would only share it.
@@ -605,9 +618,10 @@ export async function showCbd() {
       if (l?.whatif) app.whatif = SCENARIOS.find(s => s.key === l.whatif)?.kind || "";
       loadRecording(recKey(y)).catch(() => {});
     }
-    if (loading()) { stage("Building the city"); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }   // let the label paint first
+    if (loading()) { stage("Building the streets", "files"); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }   // let the label paint first
+    bootStep("building the city");
     showScene("cbd");
-    world.setCityData(d);
+    bootTime("setCityData", () => world.setCityData(d));
     setPlaces(d.places, d.meta);
     if (loading()) afterFirst = () => loadExtras(d.meta); else loadExtras(d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
@@ -616,12 +630,26 @@ export async function showCbd() {
     if (link?.whatif) app.whatif = SCENARIOS.find(s => s.key === link.whatif)?.kind || "";
     const k0 = Math.max(0, CBD_PRESETS.findIndex(p => p.n === ev.preset));
     app.preset = k0;
-    sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains);
+    sim.stopPlay(); bootTime("sim.loadCbd", () => sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains));
     app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false;
     setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && !link.council ? 0 : ev.year);
-    findProbe(); resetSamples(); world.buildWorld(app.probe);
-    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[k0].n} flood`, "build"); warmUp(); }   // shaders build while the flood downloads
-    applyRecord(); readouts(); legendText(); drawDrains();
+    findProbe(); resetSamples();
+    if (first) {
+      // The first load builds the city a step at a time, with a frame between, so the card keeps moving; then the
+      // map view's shaders, one at a time, while nothing of the city is drawn (world/warmup.js). The flood's recording
+      // is meanwhile downloading.
+      let k = 0;
+      drawHold.on = true;                        // nothing drawn until its shaders are in (warmFirst lets go)
+      try { await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); return new Promise(r => setTimeout(r, 0)); }); }
+      catch (e) { drawHold.on = false; throw e; }
+      bootStep("warm-up"); liftOff();
+      stage("Preparing the 3D view", "build");
+      applyRecord(); readouts(); legendText(); drawDrains();
+      warmFirst(f => partProgress("shaders", f * 0.85));   // the GPU benchmark (loaded) is the rest
+    } else {
+      world.buildWorld(app.probe);
+      applyRecord(); readouts(); legendText(); drawDrains();
+    }
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground and aerial photo © State of Queensland (LiDAR 2019, photo 2022), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;

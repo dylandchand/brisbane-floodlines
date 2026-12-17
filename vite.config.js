@@ -38,7 +38,7 @@ function sitePreview(url) {
 <meta property="og:image" content="${base}/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A 3D model of Brisbane's CBD at the 2022 flood peak, the river high and buildings with water at the door marked pink">
+<meta property="og:image:alt" content="Brisbane's CBD skyline in 3D at the 2022 flood peak, seen across the river from South Bank">
 <meta name="twitter:image" content="${base}/og.jpg">`;
       return html.replace("<!-- site-preview -->", tags);
     },

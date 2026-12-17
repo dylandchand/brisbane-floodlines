@@ -16,7 +16,7 @@ import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
 import { W } from "./layout.js";
-import { facadeMaterial, addRoof, rhythm } from "./city.js";
+import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
 export const LANDMARKS = new Set();
@@ -557,7 +557,12 @@ export function buildLandmarks(scene) {
   if (!geoms.length) return;
   const merged = mergeGeometries(geoms);
   for (const g of geoms) g.dispose();
-  mesh = new THREE.Mesh(merged, facadeMaterial());
+  // The city's own facade shaders (a vec4 `street` and empty `shopn`, as the city's roofs carry), so the big facade
+  // shader is compiled once, not a second time for the landmarks' attribute layout.
+  let mat = null;
+  if (facadeMats.map) shopAttrs(merged, null); else mat = facadeMaterial();
+  mesh = new THREE.Mesh(merged, mat || facadeMats.map);
+  if (!mat) useFacade(mesh);
   mesh.name = "landmarks";
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
