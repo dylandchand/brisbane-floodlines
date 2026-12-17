@@ -41,6 +41,9 @@ let glide = { k: -1, at: 0 };   // the level's current transition: the step it h
 const file = new Map();    // city file → bytes received, and expected
 
 export const loading = () => active;
+// The stage is still over the map (fading counts): the weather of the day waits for it to go (main.js), since the
+// flight and the opening view behind it are clear skies, and rolls in over the live map after.
+export const stageShowing = () => !!$("ldStage");
 
 // A first visit asks how to look while the city loads: the question sits under the gauge. Called again when it is
 // answered (ui/mode.js), which lets a finished load fade in.
@@ -114,15 +117,17 @@ export function finishLoading() {
   placeLoader();
 }
 
-// Fade out. The flight's last seconds hold on the opening view, the view the live map opens on: inside them the
-// fade starts at once; a little before them it waits for them; otherwise it fades from wherever the flight is.
-const HOLD = 2;        // seconds of the opening view at the flight's end
+// Fade out. The flight's first and last seconds hold on the opening view, the view the live map opens on (the
+// film-mode films loaderLoop and loaderLoopPortrait, branch claude/film-mode: 14.4 s, held 0–0.8 s and 12.4–14.4 s):
+// inside a hold the fade starts at once; up to four seconds before the last one it waits for it; otherwise it fades
+// from wherever the flight is. A shared link opens on its own view, so it doesn't wait.
+const HOLD = 2, WAIT = 4;   // seconds of the opening view at the flight's end; the longest it waits for them
 function leave() {
   if (gone) return;
   const v = $("ldVideo");
   if (v.classList.contains("on") && !v.paused && v.duration) {
     const rest = v.duration - v.currentTime;
-    if (rest > HOLD && rest < HOLD + 2.5) { gone = true; setTimeout(() => { gone = false; fade(); }, (rest - HOLD + 0.15) * 1000); return; }
+    if (rest > HOLD && rest < HOLD + WAIT && !location.hash.includes("view=")) { gone = true; setTimeout(() => { gone = false; fade(); }, (rest - HOLD + 0.15) * 1000); return; }
   }
   fade();
 }

@@ -30,7 +30,7 @@ import { initExplain, updateExplain } from "./ui/explain.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
-import { startLoading, stage, finishLoading, loading, showDetail } from "./ui/loader.js";
+import { startLoading, stage, finishLoading, loading, showDetail, stageShowing } from "./ui/loader.js";
 import { warmStreet, facadeReady, restRunning } from "./world/warmup.js";
 import { setFacadeDetail, facadeDetail } from "./world/city.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
@@ -112,8 +112,10 @@ function tick(now) {
   setClock(settings.clock && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
   // The weather of that hour from the record (cloud, rain, haze; drawn only), clear while the first flood loads, as
   // the sun is; otherwise the live model's own rain (the sample suburb), as before.
-  { const on = settings.weather && S.scene === "cbd" && app.replay && app.replayYear && !loading();
-    updateWeather(on ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, on ? app.replay.clock0 : null);
+  // It waits for the loading stage to go (its flight and the opening view behind it are clear), then rolls in: the
+  // clock is passed on meanwhile so the change eases instead of jumping.
+  { const on = settings.weather && S.scene === "cbd" && app.replay && app.replayYear && !loading(), sky = on && !stageShowing();
+    updateWeather(sky ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, sky ? app.replay.clock0 : null);
     setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze); }
   lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
