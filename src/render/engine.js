@@ -263,7 +263,11 @@ export const beforeRender = [];
 // Called once a frame just after it is drawn (the glass's reflection probe draws a face).
 export const afterRender = [];
 const shift = new THREE.Vector3();
+// While set nothing is drawn (world/warmup.js, before the first view): a first frame of the whole city compiled every
+// shader at once and froze the page for 11–16 s; the warm-up compiles them first, one at a time.
+export const drawHold = { on: false };
 export function render(dt) {
+  if (drawHold.on) return;
   if (view.orbit) {
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
     const t = controls.target;

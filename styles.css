@@ -393,14 +393,35 @@ body.walking .maptip,body.walking .roofnote{display:none}
 .in-note a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:2px}
 body.walking .inspect,body.touring .inspect,body.walking .places,body.touring .places{display:none}
 /* loading (ui/loader.js): on the map where the tools sit, or inside the welcome card on a first visit */
-.loader{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(320px,calc(100vw - var(--side) - var(--gap) * 4));padding:10px 14px 12px;display:grid;gap:7px;font-size:13px;color:var(--mute);transition:opacity .5s}
-.loader i{display:block;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
-.loader i b{display:block;height:100%;background:var(--ink);transform-origin:left;transform:scaleX(0)}
-.loader.done{opacity:0}
+/* the loading card: named steps, one bar, time left, a line about the flood (ui/loader.js) */
+.loader,.detail{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(380px,calc(100vw - var(--side) - var(--gap) * 4));padding:14px 16px 12px;display:grid;gap:9px;font-size:13.5px;color:var(--mute);transition:opacity .5s}
+.ld-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ld-top b{font-size:15.5px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+.ld-top span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.loader i,.detail i{display:block;height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
+.loader i b,.detail i b{display:block;height:100%;background:var(--ink);border-radius:3px;transform-origin:left;transform:scaleX(0)}
+.ld-steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.ld-steps li{display:flex;gap:8px;align-items:center}
+.ld-steps li::before{content:"";width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;flex:none;box-sizing:border-box}
+.ld-steps li.ok{color:var(--ink)}
+.ld-steps li.ok::before{background:var(--ink);border-color:var(--ink)}
+.ld-steps li.now{color:var(--ink);font-weight:600}
+.ld-steps li.now::before{border-color:var(--mag);background:radial-gradient(var(--mag) 38%,transparent 45%)}
+.ld-steps small{margin-left:auto;font-weight:400;color:var(--mute);font-size:12px}
+.ld-fact{margin:0;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.4;min-height:2.8em}
+.loader.done,.detail.done{opacity:0}
+.detail{bottom:calc(var(--gap) + 70px);width:min(300px,calc(100vw - var(--side) - var(--gap) * 4));padding:9px 14px 10px;gap:6px;font-size:12.5px}   /* above the hint pill */
+.detail .ld-top b{font-size:13.5px}
+/* a still of the opening view while the first view loads, fading into the live one (ui/loader.js, ui/arrival.js) */
+.still{position:absolute;inset:0;z-index:1;transition:opacity 1s ease}
+.still img{width:100%;height:100%;object-fit:cover;display:block}
+.still.gone{opacity:0;pointer-events:none}
 .panel,.scen{transition:opacity .4s}
 body.loading .panel,body.loading .scen{opacity:.45;pointer-events:none}
 body.loading .dock{visibility:hidden}   /* the loading card takes the tools' place */
-.welcome .loader{position:static;transform:none;width:auto;padding:4px 0 0;background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.welcome .loader{position:static;transform:none;width:auto;padding:4px 0 0;background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;gap:7px}
+.welcome .ld-steps,.welcome .ld-fact{display:none}
+.welcome .ld-top b{font-size:14px;font-weight:600}
 .welcome-q{margin:-4px 0 0;font-weight:600}
 /* the first-visit choice */
 .welcome{position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:16px;background:rgb(5 15 20/.3)}
@@ -532,7 +553,8 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .compass .mlab{display:none}
   .mlab{font-size:12.5px;padding:3px 9px}
   .navhelp{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
-  .loader{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
+  .loader,.detail{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
+  .ld-fact{display:none}
   .inspect{top:calc(var(--gap) + 56px);left:var(--gap);right:var(--gap);width:auto;transform:none!important;padding:9px 12px;gap:6px;font-size:13px}
   .inspect .in-hd span{display:none}
   .in-note{font-size:11.5px}

@@ -147,18 +147,18 @@ export const probeParts = () => rt && { rt, cameras: cube.children };
 
 // After the main frame: one face. The main frame has drawn the shadow maps and the water's mirror this frame
 // (both are drawn once a frame, so the cube's cameras don't redraw them).
-let hide = null;
-export function onProbeDraw(f) { hide = f; }
+const hides = [];
+export function onProbeDraw(f) { hides.push(f); }
 function drawFace() {
   if (!want || face < 0) return;
   if (cube.coordinateSystem !== renderer.coordinateSystem) { cube.coordinateSystem = renderer.coordinateSystem; cube.updateCoordinateSystem(); }
   const prev = renderer.getRenderTarget();
-  hide?.(true);
+  for (const h of hides) h(true);
   rt.texture.mipmapsAutoUpdate = face === 5;
   renderer.setRenderTarget(rt, face);
   renderer.render(scene, cube.children[face]);
   renderer.setRenderTarget(prev);
-  hide?.(false);
+  for (const h of hides) h(false);
   if (++face === 6) {
     face = -1; want = false;
     uCentre.value.copy(cube.position);

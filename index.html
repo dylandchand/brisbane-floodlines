@@ -18,7 +18,7 @@
 </head>
 <body>
 
-<main class="map" id="view" aria-label="3D flood map"></main>
+<main class="map" id="view" aria-label="3D flood map"><picture class="still" id="still" aria-hidden="true"><source media="(max-width: 720px)" srcset="still-phone.jpg"><img src="still.jpg" alt="" fetchpriority="high" decoding="async"></picture></main>
 
 <div class="hud">
   <header class="card brand">
@@ -347,7 +347,13 @@
     </div>
   </section>
 
-  <div class="card loader" id="loader" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" hidden><span id="loadT">Loading</span><i><b id="loadBar"></b></i></div>
+  <div class="card loader" id="loader" role="progressbar" aria-label="Getting the city ready" aria-valuemin="0" aria-valuemax="100" hidden>
+    <div class="ld-top"><b id="loadT">Getting the city ready</b><span id="loadLeft"></span></div>
+    <i><b id="loadBar"></b></i>
+    <ol class="ld-steps" id="loadSteps"></ol>
+    <p class="ld-fact" id="loadFact"></p>
+  </div>
+  <div class="card detail" id="detail" role="status" hidden><div class="ld-top"><b>Adding street-level detail</b><span id="detailN"></span></div><i><b id="detailBar"></b></i></div>
   <div class="pill status" id="status" aria-live="polite"></div>
   <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button></footer>
 </div>

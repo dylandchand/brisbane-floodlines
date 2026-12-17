@@ -24,6 +24,7 @@ import { riseNode } from "../world/kerb.js";
 import { nightLightAt, signalGlowAt } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver, showDebris } from "./river.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "../world/gridlod.js";
+import { reflectLite } from "../world/city.js";
 
 // Floodwater colour depends on how you look at it. On the map it is blue, as maps draw water: from above,
 // brown water read as dirt. At street level (walking, or the camera within about 130 m) it is the silty brown real
@@ -339,16 +340,16 @@ function depthMap(tex) {
   return m;
 }
 
-export function buildWater(scene) {
+export function buildWater(scene, riverBuilt = false) {
   if (mesh) { scene.remove(drawn); drawn.children.forEach(c => c.geometry.dispose()); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); }
   const tex = buildField();
-  buildRiver();                          // before the materials, which read its textures
-  const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1, pos = new Float32Array(vx * vz * 3), idx = [];
+  if (!riverBuilt) buildRiver();         // before the materials, which read its textures
+  const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1, pos = new Float32Array(vx * vz * 3), idx = new Uint32Array((vx - 1) * (vz - 1) * 6);
   for (let b = 0; b < vz; b++) for (let a = 0; a < vx; a++) { const o = (b * vx + a) * 3; pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB); }
-  for (let b = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++) { const p0 = b * vx + a, p2 = p0 + vx; idx.push(p0, p2, p0 + 1, p0 + 1, p2, p2 + 1); }
+  for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) { const p0 = b * vx + a, p2 = p0 + vx; idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p0 + 1; idx[k + 3] = p0 + 1; idx[k + 4] = p2; idx[k + 5] = p2 + 1; }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setIndex(idx);
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
   // Walk mode's water mirrors the street: a reflection pass from a level plane at the water near the walker,
   // run only while that material is drawn. Phones keep the sky's reflection.
   if (mirror) { scene.remove(mirror.target); mirror = null; }
@@ -356,6 +357,8 @@ export function buildWater(scene) {
     mirror = reflector({ resolutionScale: 0.5, bounces: false });
     mirror.target.rotateX(-Math.PI / 2);
     mirror.reflector.getVirtualCamera(camera).layers.disable(MIRROR_SKIP);
+    const ub = mirror.reflector.updateBefore.bind(mirror.reflector);   // the lite facade in the mirror (world/city.js)
+    mirror.reflector.updateBefore = frame => { reflectLite(true); try { return ub(frame); } finally { reflectLite(false); } };
     scene.add(mirror.target);
   }
   mats = { real: realistic(tex), depth: depthMap(tex), walk: realistic(tex, mirror, true) };

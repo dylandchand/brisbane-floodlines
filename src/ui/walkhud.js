@@ -12,6 +12,8 @@ import { uWalk, setWaterWalk } from "../water/surface.js";
 import { uMarks } from "../world/extent.js";
 import { app, togglePlay, setPlaying, readouts, setHint, mapHint } from "./panels.js";
 import { stopFlights } from "./arrival.js";
+import { warmStreet, streetReady } from "../world/warmup.js";
+import { showDetail } from "./loader.js";
 import { rampCells } from "../world/bridges.js";
 import { walkSound, toggleSound } from "./settings.js";
 import { soundOn } from "../audio/sound.js";
@@ -263,6 +265,10 @@ function setVexSlider(v) {
 function start(x, z, yaw, fly = true) {
   setPlacing(false);
   if (walker.active) { teleport(x, z); return; }
+  // Street level's shaders (people, the kerb, leafy trees, the walk water, the full facades) are compiled after the
+  // first view (world/warmup.js); walking in before they are done waits for them, with the card saying so, rather
+  // than freezing mid-swoop as each is first drawn.
+  if (!streetReady()) { warmStreet(showDetail).then(() => { showDetail(1); start(x, z, yaw, fly); }); showDetail(0.01); return; }
   stopFlights();                                     // a landing or a flight to a place gives way
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale

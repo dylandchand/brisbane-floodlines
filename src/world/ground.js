@@ -354,20 +354,20 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   urbTex.needsUpdate = true;
 
   const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1;
-  const pos = new Float32Array(vx * vz * 3), idx = [];
+  const pos = new Float32Array(vx * vz * 3), idx = new Uint32Array((vx - 1) * (vz - 1) * 6);
   for (let b = 0; b < vz; b++) for (let a = 0; a < vx; a++) {
     const o = (b * vx + a) * 3;
     pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB);
   }
-  for (let b = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++) {
+  for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) {
     const p0 = b * vx + a, p1 = p0 + 1, p2 = p0 + vx, p3 = p2 + 1;
-    idx.push(p0, p2, p1, p1, p2, p3);
+    idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p1; idx[k + 3] = p1; idx[k + 4] = p2; idx[k + 5] = p3;
   }
   for (let o = 0; o < pos.length; o += 3) pos[o + 1] = sampleCells(pos[o], pos[o + 2], groundCell) * W.vex;
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(pos.length), 3));
-  g.setIndex(idx);
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
   vxN = vx;
 
   let zlo = Infinity, zhi = -Infinity;

@@ -64,7 +64,7 @@ function hook() {
 }
 let upB = 0, upMs = 0;
 function note(kind, ms, ro, label) {
-  const b = { f: frameN, kind, ms, what: label || (ro ? what(ro) : "") };
+  const b = { f: frameN, t: performance.now(), kind, ms, what: label || (ro ? what(ro) : "") };
   // Why a material was built again: its render object's keys (material and geometry; lights, environment, fog).
   if (ro && kind === "nodes") try { b.key = [ro.getMaterialCacheKey().length, ro.getDynamicCacheKey(), ro.lightsNode?.getCacheKey(true), ro.context?.id, ro.camera?.id]; } catch {}
   if (builds.length < 20000) builds.push(b);

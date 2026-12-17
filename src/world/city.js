@@ -12,7 +12,7 @@ import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
 import { quality, scene } from "../render/engine.js";
-import { reflectGlass } from "../render/probe.js";
+import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
 import { surfaceAt } from "../water/field.js";
 import { LANDMARKS } from "./landmarks.js";
@@ -153,8 +153,12 @@ const TRIM = C("#ece3cd"), FRAME = C("#3b4045"), TIMBER = C("#5a3a26");
 // Shop fascias, mostly dark or neutral (a street of saturated panels read as toy blocks), and lettering accents.
 const SIGNS = ["#1c1f22", "#1c1f22", "#26282c", "#2a2420", "#e8e3d6", "#e8e3d6", "#24324a", "#5e1e22", "#22392b"].map(C);
 const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262e", "#3a8fd0"].map(C);
-export function facadeMaterial({ names = null } = {}) {
+export function facadeMaterial({ names = null, lite = false } = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
+  // lite: the map view's version, without what only shows close up (rooms behind the glass, window reveals, wall grain,
+  // shop glass seen into; all gone by 75–120 m), as the low tier draws it. Its shader is far smaller and compiles in a
+  // fraction of the time, so the first view comes up sooner; the full one takes over near the ground (setFacadeDetail).
+  const plain = lite || quality === "low";
   // `street` is a float on landmarks; on the city (names) a vec4 that also carries the shop-sign wall (shopAttrs),
   // since WebGPU allows only eight vertex buffers.
   const streetA = names ? attribute("street", "vec4") : null;
@@ -340,7 +344,7 @@ export function facadeMaterial({ names = null } = {}) {
   // Window depth: the glass stands back from the wall's face (windowDepth), so close up each opening shows its
   // sides and the sun's shadows in it. Faded out by 75 m, where a reveal is a pixel or two across. Not on the low tier.
   const depthOn = smoothstep(30, 75, dist).oneMinus().mul(side).mul(step(-0.5, style));
-  const dep = quality === "low" ? vec4(1, 1, 1, 0) : windowDepth({ p, n, fy, ym, sH, upper, ground, shop, isGlass, isPunch, isBrick, isHer, isFlats, isPark,
+  const dep = plain ? vec4(1, 1, 1, 0) : windowDepth({ p, n, fy, ym, sH, upper, ground, shop, isGlass, isPunch, isBrick, isHer, isFlats, isPark,
     gU, dGU: fwidth(gU), bayW, winW, winTop, winH, e, hU, hb, hw, dH, sill, head, dY, sU, dS, bU, dBU: fwidth(bU), dF,
     doorCol: band(0.1, 0.32, su, dS), band, span, show: depthOn }).toVar();
   // The front door: on the wall facing the street (tools/cbd/build.mjs), 2.7 m high (old buildings 3.3 m), in a frame,
@@ -408,7 +412,7 @@ export function facadeMaterial({ names = null } = {}) {
   // Wall grain by material close up (wallGrain): stone blocks and bricks each their own tone, render patched,
   // concrete in panels with board marks and stains under the sills, cladding panels on curtain walls, and soot
   // streaks down from the parapet. Not on the low tier.
-  const grain = quality === "low" ? float(1) : wallGrain({ p, u, yb, ym, fy, sH, row, yt, bid, gU, bayW, winTop, winH, winW, upper, ground, shop,
+  const grain = plain ? float(1) : wallGrain({ p, u, yb, ym, fy, sH, row, yt, bid, gU, bayW, winTop, winH, winW, upper, ground, shop,
     isGlass, isPunch, isBrick, isHer, isFlats, isPark, ashlar, coursing, ac, jx, bc, dist, px: max(fwidth(u), fwidth(p.y)), hash, band });
   let col = wall.mul(grain).mul(joints.mul(0.12).add(bricks.mul(0.16)).mul(side).oneMinus())
     .mul(pilaster.mul(her).mul(0.05).add(1)).mul(groove.mul(ground).mul(shop.oneMinus()).mul(her).mul(0.2).oneMinus());
@@ -445,7 +449,7 @@ export function facadeMaterial({ names = null } = {}) {
   // the emissive), so the pane itself goes nearly black and mirrors little (glassShare, metalness below), fading
   // back to the painted pane by 35 m, where the far average tone takes over as before. Front doors other than old
   // timber ones are glass too, into the same room. Not on the low tier, which draws no rooms.
-  const seeIn = quality === "low" ? float(0) : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).toVar();
+  const seeIn = plain ? float(0) : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).toVar();
   const glassDoor = (quality === "low" ? float(0) : door.mul(isHer.oneMinus()).mul(ground).mul(fade).mul(side)).toVar(), winR = max(win, glassDoor).toVar();
   const paneSeen = pane.mul(mix(float(1), float(0.22), seeIn));
   col = mix(col, paneSeen.mul(dep.z), win);
@@ -489,7 +493,7 @@ export function facadeMaterial({ names = null } = {}) {
   // Close up, a lit window shows a room behind it (interior mapping, roomsBehind), fading to the even glow by 120 m
   // or once a pixel spans 20 cm up the wall, before its edges could crawl. (Along the wall a pixel grows huge at a
   // slant, where the room's side wall is what shows, so that isn't the test.)
-  const roomOn = quality === "low" ? float(0) : smoothstep(0.08, 0.2, dY).oneMinus().mul(near);
+  const roomOn = plain ? float(0) : smoothstep(0.08, 0.2, dY).oneMinus().mul(near);
   // By day the shops are open (nine in ten, by shop): the room behind the shopfront glass shows, lit by its own
   // lights under the street's reflection, so a shopping street doesn't read as shut; office and apartment lobbies
   // too, dimmer. Far off, an even warm tone.
@@ -504,7 +508,7 @@ export function facadeMaterial({ names = null } = {}) {
   const f1 = float(1).sub(abs(dot(cameraPosition.sub(p).normalize(), n))), f2 = f1.mul(f1);
   const dayUp = upper.mul(max(step(0.3, tenant).mul(blind.oneMinus()).mul(isFlats.oneMinus()).mul(isPark.oneMinus()).mul(louv.oneMinus()), opened))
     .mul(float(1).sub(f2.mul(f2).mul(f1))).mul(uNight.oneMinus()).mul(fade).toVar();
-  const room = quality === "low" ? vec3(1)
+  const room = plain ? vec3(1)
     : roomsBehind({ p, n, kind: kindAll, depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, max(openDay, dayUp.mul(smoothstep(45, 70, dist).oneMinus()))))).toVar() });
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
   // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
@@ -1589,7 +1593,15 @@ export function buildCity(scene) {
   for (const g of parts) g.dispose();
   if (atlas) atlas.tex.dispose();
   atlas = nameAtlas(shops.names, quality === "low" ? 0.5 : 1);
-  mesh = new THREE.Mesh(merged, facadeMaterial({ names: atlas }));
+  // Two versions of the facade shader, shared by the city and the landmarks: the map view's (lite: nothing that only
+  // shows within ~120 m) and the full one, which takes over near the ground once it has been compiled (setFacadeDetail).
+  // The full shader is about four times the size and took ~4 s to compile on its own (Chrome, Dec 2026), so the first
+  // view waits only for the lite one. The low tier draws the lite one always (it was already its version).
+  facadeMats.map = facadeMaterial({ names: atlas, lite: true });
+  facadeMats.full = quality === "low" ? facadeMats.map : facadeMaterial({ names: atlas });
+  facadeUsers.clear();
+  mesh = new THREE.Mesh(merged, facadeMats.map);
+  useFacade(mesh);
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   linkParts();
@@ -2074,6 +2086,28 @@ function balconyMeshes(slabs) {
 // (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'.
 let drawnFor = new Map();
 // A landmark (landmarks.js, its own mesh) registers its roof run here; `attr` is that mesh's colour attribute.
+// The facade shaders in use (buildCity) and the meshes that draw with them (the city, the landmarks).
+export const facadeMats = { map: null, full: null };
+const facadeUsers = new Set();
+let facadeFull = false;
+export function useFacade(m) { facadeUsers.add(m); m.material = (facadeFull && facadeMats.full) || facadeMats.map; }
+// Near the ground the full facade (rooms behind the glass, window reveals, wall grain); from the map the lite one.
+export function setFacadeDetail(full) {
+  if (full === facadeFull || !facadeMats.map) return;
+  facadeFull = full;
+  for (const m of facadeUsers) m.material = (full && facadeMats.full) || facadeMats.map;
+}
+export const facadeDetail = () => facadeFull;
+// Reflections (the glass's probe, the walk water's mirror) draw the lite facade: its shader is a third the size, its
+// detail (rooms, reveals, grain) is lost in a blurred reflection anyway, and the full one then compiles for the main
+// pass only (world/warmup.js; each further target was another 4–5 s in Chrome).
+let held = null;
+export function reflectLite(on) {
+  if (on) { if (held === null) { held = facadeFull; setFacadeDetail(false); } }
+  else if (held !== null) { const h = held; held = null; setFacadeDetail(h); }
+}
+onProbeDraw(reflectLite);
+export { shopAttrs };
 export function addRoof(k, r) { roofs.set(k, r); drawnFor.set(k, [k]); shown.delete(k); }
 function linkParts() {
   drawnFor = new Map();

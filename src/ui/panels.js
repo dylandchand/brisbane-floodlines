@@ -7,17 +7,18 @@ import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
-import { controls, renderer } from "../render/engine.js";
+import { controls, renderer, backendName } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
-import { fetchTracked, stage, finishLoading, loading } from "./loader.js";
+import { fetchTracked, stage, finishLoading, loading, partProgress, showDetail, loadingFlood } from "./loader.js";
+import { bootStep, bootTime, bootDone } from "../render/boot.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
-import { warmUp, warmed, warming } from "../world/warmup.js";
+import { warmFirst, warmedFirst, warmRest } from "../world/warmup.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
@@ -69,11 +70,14 @@ export function leadIn(r) {
 // Files the first view doesn't need wait until it is ready, so they don't share the line with the first flood.
 let afterFirst = null;
 function loaded() {
-  if (warming() && loading()) stage("Preparing the 3D view");   // the shader warm-up (world/warmup.js) is still going
-  warmed().then(() => benchGpu()).then(() => {   // auto quality's starting level, timed while the card still shows
-    finishLoading(); arrivalReady();
+  warmedFirst().then(() => { bootStep("GPU benchmark"); return benchGpu(); }).then(() => {   // auto quality's starting level, timed while the card still shows
+    finishLoading(); arrivalReady(); bootDone();
     if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
     performance.mark("first-flood");
+    // Street level's shaders after the first view (world/warmup.js), once the still has faded into the live view.
+    // Not on WebGL 2: there each large shader stops the page while it links (8 s at a time in Chrome), so it waits
+    // until the visitor comes near the ground or walks in (main.js, ui/walkhud.js).
+    if (backendName() === "WebGPU") setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
   });
 }
 
@@ -562,7 +566,7 @@ let cbdLoad = null;
 const fetchCbd = () => (cbdLoad ||= fetchCbdFiles().catch(e => { cbdLoad = null; throw e; }));
 export function prefetchCbd() { fetchCbd().catch(() => {}); }
 async function fetchCbdFiles() {
-  const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? JSON.parse(new TextDecoder().decode(b)) : b; };
+  const get = async (f, as) => { const b = await fetchTracked(DATA + f + (DATA_V[f] ? `?v=${DATA_V[f]}` : ""), f); return as === "json" ? bootTime("parse " + f, () => JSON.parse(new TextDecoder().decode(b))) : b; };
   const optional = (f, what) => get(f, "json").catch(e => { console.warn(what + " not loaded:", e); return null; });   // drawing only
   // grid.bin is binary, which Cloudflare doesn't compress, so it is sent gzipped (grid.bin.gz, written by the gzip-data
   // plugin in vite.config.js; 672 → 221 KB). A host that inflates it on the way (Content-Encoding) hands back the plain
@@ -600,7 +604,13 @@ export async function showCbd() {
   try {
     if (loading()) stage("Fetching the ground, buildings and drains"); else status("Loading the Brisbane CBD…");
     const first = loading();
+    if (first) {
+      const y = sharedLink()?.year || 2022;
+      loadingFlood(EVENTS.find(e => e.year === y)?.preset || String(y), y);
+      if (sharedLink()?.view) $("still")?.remove();   // the still is of the opening view; a link opens on its own
+    }
     const d = await fetchCbd();
+    bootStep("city files in");
     if (first) {
       // Start the first flood's recording now, so it downloads while the city is being built instead of after
       // (applyRecord picks up the same promise). Not beside the city's files: on a slow line they would only share it.
@@ -608,9 +618,10 @@ export async function showCbd() {
       if (l?.whatif) app.whatif = SCENARIOS.find(s => s.key === l.whatif)?.kind || "";
       loadRecording(recKey(y)).catch(() => {});
     }
-    if (loading()) { stage("Building the city"); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }   // let the label paint first
+    if (loading()) { stage("Building the streets", "files"); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); }   // let the label paint first
+    bootStep("building the city");
     showScene("cbd");
-    world.setCityData(d);
+    bootTime("setCityData", () => world.setCityData(d));
     setPlaces(d.places, d.meta);
     if (loading()) afterFirst = () => loadExtras(d.meta); else loadExtras(d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
@@ -619,12 +630,24 @@ export async function showCbd() {
     if (link?.whatif) app.whatif = SCENARIOS.find(s => s.key === link.whatif)?.kind || "";
     const k0 = Math.max(0, CBD_PRESETS.findIndex(p => p.n === ev.preset));
     app.preset = k0;
-    sim.stopPlay(); sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains);
+    sim.stopPlay(); bootTime("sim.loadCbd", () => sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains));
     app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false;
     setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && !link.council ? 0 : ev.year);
-    findProbe(); resetSamples(); world.buildWorld(app.probe);
-    if (loading()) { liftOff(); stage(`Loading the ${CBD_PRESETS[k0].n} flood`, "build"); warmUp(); }   // shaders build while the flood downloads
-    applyRecord(); readouts(); legendText(); drawDrains();
+    findProbe(); resetSamples();
+    if (first) {
+      // The first load builds the city a step at a time, with a frame between, so the card keeps moving; then the
+      // map view's shaders, one at a time, while nothing of the city is drawn (world/warmup.js). The flood's recording
+      // is meanwhile downloading.
+      let k = 0;
+      await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); return new Promise(r => setTimeout(r, 0)); });
+      bootStep("warm-up"); liftOff();
+      stage("Preparing the 3D view", "build");
+      applyRecord(); readouts(); legendText(); drawDrains();
+      warmFirst(f => partProgress("shaders", f * 0.85));   // the GPU benchmark (loaded) is the rest
+    } else {
+      world.buildWorld(app.probe);
+      applyRecord(); readouts(); legendText(); drawDrains();
+    }
     $("terrainNote").textContent = `Brisbane CBD, ${d.meta.width / 1000} × ${d.meta.height / 1000} km at ${d.meta.DX} m cells. Ground and aerial photo © State of Queensland (LiDAR 2019, photo 2022), buildings © OpenStreetMap contributors, flood maps © Brisbane City Council.`;
     status("");
     return true;

@@ -1,5 +1,6 @@
 // World facade: builds and refreshes everything drawn from the model (ground, houses, props, water, probe)
 // and frames the camera. The UI talks to this, not to the individual modules.
+import { bootTime } from "../render/boot.js";
 import { lap } from "../render/prof.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
@@ -32,6 +33,7 @@ const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "lo
 import { buildPlinth, updatePlinth } from "./plinth.js";
 import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
+import { buildRiver } from "../water/river.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
 import { buildStand, showStand, updateStand } from "./stand.js";
@@ -90,30 +92,45 @@ export const rebuilds = new EventTarget();
 // The ground and water draw in full only near the camera (gridlod.js), chosen once a frame (farview.js).
 onFar((p, fine) => { groundLod(p, fine); waterLod(p, fine); });
 
-export function buildWorld(probe) {
+// The world is built in steps (worldSteps); buildWorld runs them at once, buildWorldPaced hands back between them
+// (the first load: each step is a long task, so the page can draw the loading card and take input in between).
+// `building` is true meanwhile, and main.js leaves the world's per-frame updates alone until it is done.
+export let building = false;
+export function buildWorld(probe) { for (const _ of worldSteps(probe)); }
+export async function buildWorldPaced(probe, between) {
+  building = true;
+  try { for (const name of worldSteps(probe)) await between(name); } finally { building = false; }
+}
+function* worldSteps(probe) {
   rebuilds.dispatchEvent(new Event("before"));
   resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
-  ground = buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/landcover.webp" : null,
-    streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null });
-  buildHouses(scene);
-  buildCity(scene);
-  buildLandmarks(scene);
-  buildSouthBank(scene);
-  buildBridges(scene);
-  buildStreets(scene);
-  buildFootpath(scene);
-  buildLawnEdge(scene);
-  buildStreetLife(scene);
-  buildClosures(scene);
-  buildPeople(scene);
-  setPhoto(settings.photo);
-  buildProps(scene, quality === "low" ? 0.45 : 1);
-  nightLight();
-  buildWater(scene);
-  buildPlinth(scene);
-  buildBackdrop(scene);
-  buildPipes(scene);
+  const step = (name, f) => bootTime(name, f);
+  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/landcover.webp" : null,
+    streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
+  yield "ground";
+  step("houses", () => buildHouses(scene));
+  step("buildings", () => buildCity(scene));
+  yield "buildings";
+  step("landmarks", () => buildLandmarks(scene));
+  yield "landmarks";
+  step("South Bank", () => buildSouthBank(scene));
+  yield "South Bank";
+  step("bridges", () => buildBridges(scene));
+  yield "bridges";
+  step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
+  yield "streets";
+  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildPeople(scene); setPhoto(settings.photo); });
+  yield "street life";
+  step("trees", () => buildProps(scene, quality === "low" ? 0.45 : 1));
+  yield "trees";
+  step("night light", () => nightLight());
+  yield "night light";
+  step("river", () => buildRiver());       // the river's drawn current: its own step, it takes a few hundred ms
+  yield "river";
+  step("water", () => buildWater(scene, true));
+  yield "water";
+  step("plinth, backdrop, pipes", () => { buildPlinth(scene); buildBackdrop(scene); buildPipes(scene); });
   // Keep the city in reach: the orbit target stays over the tile (plus a tenth), the camera within 2.6 spans.
   bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
   controls.maxDistance = tileSpan() * 2.6;
@@ -162,7 +179,7 @@ export function setVex(v, probe) {
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { paintWater(); updatePlinth(); updateBackdropWater(); }
+export function updateWater() { if (building) return; paintWater(); updatePlinth(); updateBackdropWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;

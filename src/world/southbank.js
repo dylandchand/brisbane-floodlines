@@ -184,7 +184,17 @@ export function buildSouthBank(scene) {
   const R = mulberry(9241);
   group = new THREE.Group(); group.name = "southbank";
   const P = pieces(), roofsFrom = {};                    // solid pieces; roof runs for the wet paint
-  const inBuilding = (x, y) => (bs || []).some((b, k) => !b.part && !mine.all?.has(k) && b.bb && x > b.bb[0] && x < b.bb[2] && y > b.bb[1] && y < b.bb[3] && inRing(x, y, b.rings[0]));
+  // Buildings by 50 m square, so the many edge searches below don't test every outline on the tile.
+  const grid = new Map(), cellOf = (x, y) => Math.floor(x / 50) + "," + Math.floor(y / 50);
+  const inBuilding = (x, y) => {
+    if (!grid.size) (bs || []).forEach((b, k) => {
+      if (b.part || mine.all?.has(k) || !b.bb) return;
+      for (let i = Math.floor(b.bb[0] / 50); i <= Math.floor(b.bb[2] / 50); i++) for (let j = Math.floor(b.bb[1] / 50); j <= Math.floor(b.bb[3] / 50); j++) {
+        const c = i + "," + j; if (!grid.has(c)) grid.set(c, []); grid.get(c).push(b);
+      }
+    });
+    return (grid.get(cellOf(x, y)) || []).some(b => x > b.bb[0] && x < b.bb[2] && y > b.bb[1] && y < b.bb[3] && inRing(x, y, b.rings[0]));
+  };
   const onRoad = (x, y) => { const k = kerbAt(x - ox, y - oz); return k != null && k < 0.3; };
   mine.all = new Set([mine.pagoda, mine.piazza, ...(mine.pavilions || [])]);
   for (const b of bs || []) if (!b.bb) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); y0 = Math.min(y0, r[i + 1]); y1 = Math.max(y1, r[i + 1]); } b.bb = [x0, y0, x1, y1]; }
