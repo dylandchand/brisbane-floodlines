@@ -19,3 +19,6 @@ desktop.ini
 
 # Build output
 dist/
+
+# Film mode output (dev server, ?film)
+/film/

@@ -296,7 +296,9 @@ function rootGeometry() {
 
 // Trees within NEAR of the camera get the clumps and limbs; farther ones keep one or two blobs, as before (all 44k
 // clumps in the shadow pass cost about a millisecond a frame). Rebuilt when the camera moves MOVE.
-const NEAR = 230, CLOSE = 90, MOVE = 12;
+const NEAR = 230, MOVE = 12;
+let CLOSE = 90;
+export function setCloseTrees(m) { CLOSE = m; }   // film mode: leafy crowns farther out (no frame budget)
 // Farther still, the blobs lose corners: the near blob (180 triangles) to FAR1, 80 to FAR2, 20 beyond (phones: their
 // 80 to FAR1, 20 beyond), and past FAR1 the trunk has four sides. Those far parts are drawn on FAR_LAYER, which the
 // sun's sharp near map leaves out while its square lies within FAR1 of the camera (sky.js).

@@ -45,11 +45,34 @@ function sitePreview(url) {
   };
 }
 
+// Film mode (?film, dev server only): the page POSTs each finished video or still to /__film/save?file=<name>,
+// written under film/ in the project (gitignored).
+function filmSave() {
+  return {
+    name: "film-save",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/__film/save", (req, res) => {
+        const file = new URL(req.url, "http://x").searchParams.get("file") || "";
+        if (req.method !== "POST" || !/^[\w-]+(\/[\w.-]+)?\.(mp4|png)$/.test(file)) { res.statusCode = 400; res.end("bad request"); return; }
+        const dest = path.resolve(server.config.root, "film", file), parts = [];
+        req.on("data", d => parts.push(d));
+        req.on("end", () => {
+          fs.mkdirSync(path.dirname(dest), { recursive: true });
+          fs.writeFileSync(dest, Buffer.concat(parts));
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ path: path.relative(server.config.root, dest) }));
+        });
+      });
+    },
+  };
+}
+
 // Static site: relative asset paths so dist/ works from any host or sub-folder.
 export default defineConfig(({ mode }) => ({
   base: "./",
   build: { target: "esnext", chunkSizeWarningLimit: 2000 },
   worker: { format: "es" },
   server: { port: 5173, strictPort: true },
-  plugins: [sitePreview(loadEnv(mode, process.cwd(), "").SITE_URL), gzipData()],
+  plugins: [sitePreview(loadEnv(mode, process.cwd(), "").SITE_URL), gzipData(), filmSave()],
 }));

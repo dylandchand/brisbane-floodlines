@@ -38,6 +38,9 @@ import { profFrame, lap, profDrawn, profLoop, rafSeen } from "./render/prof.js";
 import "./ui/bench.js";              // ?prof or ?bench: __bench() runs the stutter benchmark (?bench runs it at once)
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
+// ?film=<name> on the dev server: a scripted film rendered frame by frame (film/film.js); left out of builds.
+const film = import.meta.env.DEV && new URLSearchParams(location.search).has("film") ? await import("./film/film.js") : null;
+film?.prepare();
 
 bootStep("modules loaded");
 readShare();         // a shared link: which flood, when and from where
@@ -96,7 +99,7 @@ sim.onFrame(done => {
 let last = performance.now(), frames = 0, rateClock = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  if (rafSeen()) tick(now);        // ?prof in a background page drives tick() itself (render/prof.js)
+  if (rafSeen() && !film?.film.driving) tick(now);   // ?prof in a background page, or a film, drives tick() itself
 }
 function tick(now) {
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
@@ -181,3 +184,4 @@ function tick(now) {
 }
 requestAnimationFrame(frame);
 profLoop(tick);
+film?.startFilm(tick);

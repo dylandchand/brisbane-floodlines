@@ -8,6 +8,12 @@
       "port": 5173
     },
     {
+      "name": "film",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "--", "--port", "5280"],
+      "port": 5280
+    },
+    {
       "name": "preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "preview"],
