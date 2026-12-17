@@ -34,6 +34,7 @@ import { loading } from "../ui/loader.js";
 import { toggleSound } from "../ui/settings.js";
 import { soundOn } from "../audio/sound.js";
 import { FILMS } from "./films.js";
+import { clearance } from "./clearance.js";
 import { setCloseTrees } from "../world/trees.js";
 import { setFinePeople } from "../world/people.js";
 
@@ -43,9 +44,10 @@ const SS = Math.max(1, Math.min(3, +params.get("ss") || 1));
 let STILLS = params.has("stills");
 const CAPTIONS = !params.has("nocaptions");
 const ONLY = params.has("shot") ? +params.get("shot") : 0;
+const CHECK = params.has("check");                // check every shot against the city (clearance.js); render nothing
 const BLUR = params.has("noblur") ? 1 : Math.max(1, Math.min(32, +params.get("blur") || FILM?.blur || 1));
 const BNE = 10 * 3600e3;
-const status = window.__film = { state: "waiting", shot: 0, frame: 0, frames: 0, file: "" };
+const status = window.__film = { state: "waiting", shot: 0, frame: 0, frames: 0, file: "", checks: [] };
 
 // Before the page reads its link (main.js): a film opens like a shared link, so a first visit skips the welcome
 // card and the first flood loads paused.
@@ -306,29 +308,85 @@ function title(t, a, pop) {
 
 // ---------- the drone ----------
 // A flight along a smooth path through points [x, z, h]: world metres, h above the ground or the water (whichever is
-// higher), looking ahead along the path (or at shot.look), banking into turns. The camera is the walker's, flying, so
-// the water has its street mirror and night reflections; with shot.map the map view's look instead (pink roofs).
+// higher). The camera is the walker's, flying, so the water has its street mirror and night reflections; with
+// shot.map the map view's look instead (pink roofs).
+// Smoothness: the path is a centripetal Catmull-Rom curve (no overshoot or loops), sampled densely so the camera moves
+// at an even pace along its true length (the curve's own arc-length table is coarse and its speed stepped). Where it
+// looks and how it banks are worked out for the whole shot first and smoothed over time: it looks `ahead` m along the
+// path (so it looks into a turn before it makes it) or at shot.look, and banks as a drone does in a coordinated turn,
+// roll = atan(v² κ / g) for its speed v and the path's curvature κ (times shot.bank, default 1), smoothed over
+// 0.3 s, so the roll is steady instead of twitching with every bend in the curve.
 const easeOf = { linear: u => u, in: u => u * u, out: u => 1 - (1 - u) ** 2, ramp: u => 1 - (1 - u) ** 3, inout: u => smoother(u) };
 function base(x, z) { return Math.max(groundAt(x, z), S.stage || 0); }
+const TABLE = 720;
+function gauss(a, sigma) {                           // smooth an array in place (clamped at its ends)
+  if (sigma < 0.5) return a;
+  const r = Math.ceil(sigma * 3), w = [];
+  for (let k = -r; k <= r; k++) w.push(Math.exp(-k * k / (2 * sigma * sigma)));
+  const out = new Float64Array(a.length);
+  for (let i = 0; i < a.length; i++) {
+    let s = 0, ws = 0;
+    for (let k = -r; k <= r; k++) { const j = Math.min(a.length - 1, Math.max(0, i + k)); s += a[j] * w[k + r]; ws += w[k + r]; }
+    out[i] = s / ws;
+  }
+  a.set(out); return a;
+}
 function flightOf(shot) {
   const pts = shot.path.map(([x, z, h]) => new THREE.Vector3(x, base(x, z) + h, z));
   const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
-  return { curve, len: curve.getLength() };
+  // Dense samples and their running length: a point at any distance along the path.
+  const M = Math.max(600, Math.ceil(curve.getLength() / 0.2)), P = [], L = new Float64Array(M + 1);
+  for (let i = 0; i <= M; i++) { P.push(curve.getPoint(i / M)); if (i) L[i] = L[i - 1] + P[i].distanceTo(P[i - 1]); }
+  const len = L[M];
+  const at = (s, v = new THREE.Vector3()) => {
+    if (s <= 0) { const d = P[1].clone().sub(P[0]).normalize(); return v.copy(P[0]).addScaledVector(d, s); }
+    if (s >= len) { const d = P[M].clone().sub(P[M - 1]).normalize(); return v.copy(P[M]).addScaledVector(d, s - len); }
+    let lo = 0, hi = M;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L[m] <= s) lo = m; else hi = m; }
+    return v.copy(P[lo]).lerp(P[hi], (s - L[lo]) / (L[hi] - L[lo] || 1));
+  };
+  const dur = Math.max(0.1, shot.dur || 1), ease = easeOf[shot.ease] || easeOf.linear, K = TABLE;
+  const px = new Float64Array(K + 1), py = new Float64Array(K + 1), pz = new Float64Array(K + 1);
+  const dx = new Float64Array(K + 1), dy = new Float64Array(K + 1), dz = new Float64Array(K + 1), roll = new Float64Array(K + 1);
+  const p = new THREE.Vector3(), q = new THREE.Vector3(), a0 = new THREE.Vector3(), a1 = new THREE.Vector3(), b0 = new THREE.Vector3(), b1 = new THREE.Vector3();
+  // Heading over a stretch, and how far it moves across the ground (a near-vertical climb or drop has no heading
+  // to speak of, and its curvature would be noise).
+  let flat = 0;
+  const heading = (s0, s1) => { at(s0, a0); at(s1, a1); flat = Math.hypot(a1.x - a0.x, a1.z - a0.z) / Math.max(1e-6, s1 - s0); return Math.atan2(a1.x - a0.x, a1.z - a0.z); };
+  for (let i = 0; i <= K; i++) {
+    const u = i / K, s = ease(u) * len;
+    at(s, p); px[i] = p.x; py[i] = p.y; pz[i] = p.z;
+    const du = 1 / K, v = Math.abs(ease(Math.min(1, u + du)) - ease(Math.max(0, u - du))) / (Math.min(1, u + du) - Math.max(0, u - du)) * len / dur;
+    // Where it looks.
+    if (shot.look) { const [x, z, h] = shot.look; q.set(x, base(x, z) + h, z); }
+    else at(s + Math.max(shot.ahead ?? 30, v * 0.5), q);
+    q.y -= Math.tan(THREE.MathUtils.degToRad(shot.tilt ?? 8)) * p.distanceTo(q);
+    q.sub(p).normalize(); dx[i] = q.x; dy[i] = q.y; dz[i] = q.z;
+    // Curvature over ±8 m (turning left positive), and the roll of a coordinated turn at this speed.
+    const span = Math.min(8, len / 4);
+    const h1 = heading(s, s + span), f1 = flat, h0 = heading(s - span, s), f0 = flat;
+    let dh = h1 - h0;
+    while (dh > Math.PI) dh -= 2 * Math.PI; while (dh < -Math.PI) dh += 2 * Math.PI;
+    const kappa = dh / Math.max(1, span * 2) * Math.min(1, Math.max(0, (Math.min(f0, f1) - 0.3) / 0.4));
+    roll[i] = Math.max(-0.6, Math.min(0.6, Math.atan(v * v * kappa / 9.8) * (shot.bank ?? 1)));
+  }
+  const perSec = K / dur;
+  gauss(roll, 0.3 * perSec);
+  if (!shot.look) { gauss(dx, 0.12 * perSec); gauss(dy, 0.12 * perSec); gauss(dz, 0.12 * perSec); }
+  return { curve, len, px, py, pz, dx, dy, dz, roll };
 }
-const fv = new THREE.Vector3(), fa = new THREE.Vector3(), fb = new THREE.Vector3(), fl = new THREE.Vector3();
+const fv = new THREE.Vector3(), fa = new THREE.Vector3(), fl = new THREE.Vector3();
+function flyPose(fl0, u) {
+  const K = TABLE, f = Math.min(K, Math.max(0, u * K)), i = Math.min(K - 1, Math.floor(f)), k = f - i;
+  const m = (a) => a[i] + (a[i + 1] - a[i]) * k;
+  return { x: m(fl0.px), y: m(fl0.py), z: m(fl0.pz), dx: m(fl0.dx), dy: m(fl0.dy), dz: m(fl0.dz), roll: m(fl0.roll) };
+}
 function placeFly(shot, fl0, u) {
-  const { curve, len } = fl0, k = (easeOf[shot.ease] || easeOf.linear)(u), s = Math.min(1, Math.max(0, k));
-  curve.getPointAt(s, fv);
-  const ahead = (shot.ahead ?? 30) / len;
-  curve.getPointAt(Math.min(1, s + ahead), fa);
-  if (s + ahead > 1) { curve.getTangentAt(1, fb); fa.addScaledVector(fb, (s + ahead - 1) * len); }
-  if (shot.look) { const [x, z, h] = shot.look; fa.set(x, base(x, z) + h, z); }
-  fa.y -= Math.tan(THREE.MathUtils.degToRad(shot.tilt ?? 8)) * fv.distanceTo(fa);
-  // Bank: how fast the heading turns per metre, a little ahead and behind.
-  const d = 4 / len, t0 = curve.getTangentAt(Math.max(0, s - d)), t1 = curve.getTangentAt(Math.min(1, s + d));
-  const turn = Math.atan2(t0.x * t1.z - t0.z * t1.x, t0.x * t1.x + t0.z * t1.z) / (8 + 1e-6);
-  const roll = Math.max(-0.45, Math.min(0.45, turn * (shot.bank ?? 30)));
-  camera.position.copy(fv); camera.up.set(0, 1, 0); camera.lookAt(fa); camera.rotateZ(roll);
+  const c = flyPose(fl0, u);
+  fv.set(c.x, c.y, c.z); fa.set(c.dx, c.dy, c.dz).normalize().multiplyScalar(100).add(fv);
+  // Heading counts from south toward east, so a rising heading is a left turn; rotateZ by a positive roll tips the
+  // camera's up to its left, banking into it.
+  camera.position.copy(fv); camera.up.set(0, 1, 0); camera.lookAt(fa); camera.rotateZ(c.roll);
   const fov = shot.fov ?? 70;
   if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
   // What the near detail and shadows follow: where the view meets the ground, else a point ahead.
@@ -336,6 +394,27 @@ function placeFly(shot, fl0, u) {
   const gy = base(fv.x, fv.z), dist = fl.y < -0.02 ? Math.min(400, (fv.y - gy) / -fl.y) : 60;
   controls.target.set(fv.x + fl.x * dist, gy, fv.z + fl.z * dist);
   if (walker.active) { walker.x = fv.x; walker.z = fv.z; walker.yaw = Math.atan2(-fl.x, -fl.z); }
+}
+
+// How close a shot's camera comes to the city (clearance.js): the least clearance over the shot and where.
+function checkShot(shot, fly, from, to) {
+  let min = Infinity, where = null, badFrom = -1, bad = [];
+  const n = 240;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n;
+    let p;
+    if (fly) { const c = flyPose(fly, u); p = { x: c.x, y: c.y, z: c.z }; }
+    else if (from) {
+      const k = shot.ease === "linear" ? u : smoother(u), pose = mixPose(from, to, k);
+      const target = new THREE.Vector3(pose.at[0], groundAt(pose.at[0], pose.at[1]) + (pose.lift || 0), pose.at[1]);
+      p = orbitPose(target, pose.az, pose.el, pose.dist).pos;
+    } else return null;
+    const c = clearance(p, shot.side, shot.up);
+    if (c < min) { min = c; where = [Math.round(p.x), Math.round(p.z), Math.round(p.y)]; }
+    if (c < 0 && badFrom < 0) badFrom = u;
+    if ((c >= 0 || i === n) && badFrom >= 0) { bad.push([+badFrom.toFixed(2), +u.toFixed(2)]); badFrom = -1; }
+  }
+  return { min: +min.toFixed(1), where, bad };
 }
 
 // The shots, each { kind, dur, ... } (films.js says what each takes). Fills in the derived timing.
@@ -366,6 +445,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     view.orbit = shot.kind !== "fly"; view.tilt = true;
   }
   const fly = shot.kind === "fly" ? flightOf(shot) : null;
+  world.showStand(null);                            // walking in shows where you'd stand; a film never does
   if (fly && !shot.map) {
     const p = fly.curve.getPointAt(0);
     if (!walker.active) walkAt(p.x, p.z, 0, false);
@@ -381,6 +461,11 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     walker.yaw = shot.yaw ?? walker.yaw; walker.pitch = shot.pitch ?? -0.05;
   }
   await showTime(timeAt(0));
+  if (shot.kind === "fly" || shot.kind === "orbit") {
+    const rep = checkShot(shot, fly, from, to);
+    if (rep) { status.checks.push({ shot: n, ...rep }); if (rep.bad.length) console.warn(`Film ${NAME} shot ${n}: within the clearance at u ${JSON.stringify(rep.bad)}, worst ${rep.min} m at ${rep.where}`); }
+  }
+  if (CHECK) return;
   // After a cut, run the scene a while unrecorded so what eases in (the kerb, close trees, people, the water's
   // colour, the walker's eye height, weather) has settled.
   if (cut || shot.pre) {
@@ -399,6 +484,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
   // Where everything stands at u (0–1 through the shot; past 1 only inside the last frame's shutter).
   const place = async uf => {
     const u = Math.min(1, uf), k = shot.ease === "linear" ? u : smoother(u);
+    world.showStand(null); world.showPin(false);
     await showTime(swoop ? sim.playTime : timeAt(u));
     if (from) placeOrbit(mixPose(from, to, k));
     if (fly) placeFly(shot, fly, u);
@@ -470,7 +556,7 @@ export async function startFilm(tick) {
       say(`shot ${n}`, { shot: n });
       await runShot(shot, n, !ONLY || n === ONLY);
     }
-    if (!STILLS) {
+    if (!STILLS && !CHECK) {
       say("encoding");
       await openVideo();
       await encodeKept();
@@ -487,5 +573,21 @@ export async function startFilm(tick) {
   readouts();
   // Scouting from the console once the film is done: __film.scout(shot, "name") renders that shot (a films.js
   // shot object; keep dur short) and saves its middle frame to film/scout/name.png.
+  // __film.check(shot): how close a films.js fly or orbit shot comes to the city, without rendering it.
+  status.check = shot => checkShot(shot, shot.kind === "fly" ? flightOf(shot) : null, shot.from, shot.to ?? shot.from);
+  // __film.map(x, z, h, R, step): a plan of the clearance round (x, z) at h m over the ground or water, rows north to
+  // south, columns west to east: "." clear by a metre, ":" clear, "#" too close; "@" the middle.
+  status.map = (cx, cz, h, R = 30, step = 2) => {
+    const rows = [];
+    for (let z = cz - R; z <= cz + R; z += step) {
+      let r = "";
+      for (let x = cx - R; x <= cx + R; x += step) {
+        const c = clearance({ x, y: base(x, z) + h, z });
+        r += Math.abs(x - cx) < step / 2 && Math.abs(z - cz) < step / 2 ? "@" : c >= 1 ? "." : c >= 0 ? ":" : "#";
+      }
+      rows.push(r);
+    }
+    return rows.join("\n");
+  };
   status.scout = async (shot, name) => { STILLS = true; await runShot({ cut: true, ...shot }, 1, true, `scout/${name}.png`); return status.file; };
 }

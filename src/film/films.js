@@ -48,30 +48,31 @@ export const FILMS = {
     width: 1080, height: 1350, fps: 30, year: 2022, clock: false,
     blur: 8, shutter: 0.5, vignette: 0.22, grain: 2.5,
     shots: [
-      // Skimming the flooded street at the peak, then pulling up over the blocks.
-      { kind: "fly", year: 2022, t: "peak", dur: 1.3, cut: true, fov: 72, tilt: 0, look: [-951, 112, 0],
-        path: [[-862.5, 242.5, 1.3], [-872, 229, 1.4], [-880, 217, 1.6]],
+      // Skimming the flooded street at the peak in a long, gentle curve, then climbing out in a banking turn to
+      // look across at the city.
+      { kind: "fly", year: 2022, t: "peak", dur: 1.4, cut: true, fov: 72, tilt: 2, ahead: 40,
+        path: [[-856, 252, 1.6], [-858, 242, 1.5], [-862, 236, 1.5], [-868, 228, 1.5], [-871, 221, 1.6], [-875, 214, 1.7], [-879, 210, 1.8]],
         title: ["Brisbane", "28 February 2022"] },
-      { kind: "fly", t: "peak", dur: 1.7, ease: "inout", fov: 72, tilt: 0, look: [-935, 95, 0],
-        path: [[-880, 217, 1.6], [-884, 208, 12], [-878, 190, 80], [-868, 168, 170]],
+      { kind: "fly", t: "peak", dur: 1.9, ease: "inout", fov: 72, tilt: 0, look: [-260, -160, 60],
+        path: [[-879, 210, 1.8], [-881, 214, 1.9], [-885, 217, 2.5], [-890, 216, 4.5], [-893, 212, 8], [-893, 206, 14], [-894, 198, 30], [-894, 188, 60], [-891, 174, 110], [-878, 160, 170]],
         title: ["The real flood,", "replayed in 3D"] },
-      // Round the Sky Deck.
-      { kind: "fly", t: "peak", dur: 1.5, cut: true, fov: 55, tilt: 0, look: [-88.5, 217.5, 92],
-        path: [[-368.6, 142.4, 130], [-378.5, 217.5, 126], [-368.6, 292.6, 122]] },
-      // Low along Queen Street Mall, the day before.
-      { kind: "fly", t: "2022-02-27T11:00", dur: 1.4, cut: true, fov: 70, tilt: 10,
-        path: [[-108, -252, 7], [-62, -290, 6.5], [-20, -325, 6]],
+      // A wide banking arc round the Sky Deck, looking in at it.
+      { kind: "fly", t: "peak", dur: 1.6, cut: true, fov: 55, tilt: 0, look: [-88.5, 217.5, 92],
+        path: [[-352, 112, 134], [-376, 170, 128], [-382, 230, 124], [-370, 290, 120], [-344, 340, 118]] },
+      // Gliding along Queen Street Mall just over its trees, the day before (under them, trees and awnings close it).
+      { kind: "fly", t: "2022-02-27T11:00", dur: 1.4, cut: true, fov: 72, tilt: 6, ahead: 35,
+        path: [[-116, -247, 27], [-87, -274, 25], [-58, -301, 25], [-28, -328, 27]],
         title: "Every street. Every building." },
-      // Over the river toward the Story Bridge.
-      { kind: "fly", t: "peak", dur: 1.6, cut: true, fov: 64, tilt: 2, ease: "out",
-        path: [[653, -695, 14], [740, -745, 12], [830, -797, 14]] },
+      // Over the river in a sweeping turn toward the Story Bridge, low enough for the land beyond it.
+      { kind: "fly", t: "peak", dur: 1.7, cut: true, fov: 64, tilt: 3, ease: "out", ahead: 120,
+        path: [[600, -640, 22], [660, -695, 18], [725, -732, 15], [790, -758, 14]] },
       // Twenty hours of water over South Brisbane in two seconds.
       { kind: "orbit", t: ["2022-02-27T13:00", "peak"], dur: 2.0, cut: true, council: 0,
         from: { at: [-780, 255], dist: 640, el: 44, az: -58, fov: 35 }, to: { at: [-800, 255], dist: 520, el: 40, az: -40, fov: 35 },
         title: ["20 hours", "in 2 seconds"] },
-      // Night: low over the water past lit shopfronts.
-      { kind: "fly", t: "2022-02-28T02:00", dur: 1.4, cut: true, fov: 66, tilt: 4,
-        path: [[-654, 131, 1.7], [-643, 131, 1.6], [-632, 131, 1.7]],
+      // Night: low over the water past lit shopfronts, curving with the street.
+      { kind: "fly", t: "2022-02-28T02:00", dur: 1.5, cut: true, fov: 66, tilt: 4, ahead: 30,
+        path: [[-666, 122, 1.8], [-656, 120, 1.6], [-644, 116, 1.6], [-634, 118, 1.7], [-626, 122, 1.8], [-618, 124, 1.8]],
         title: "It rose all night." },
       // The same city at three peaks.
       { kind: "orbit", year: 2022, t: "peak", dur: 0.8, cut: true,
@@ -80,9 +81,10 @@ export const FILMS = {
         from: { at: [250, -60], dist: 860, el: 42, az: -26, fov: 35 }, to: { at: [250, -60], dist: 820, el: 42, az: -24, fov: 35 }, title: "2011" },
       { kind: "orbit", year: 1974, t: "peak", dur: 1.0, cut: true,
         from: { at: [250, -60], dist: 820, el: 42, az: -24, fov: 35 }, to: { at: [250, -60], dist: 770, el: 42, az: -22, fov: 35 }, title: "1974" },
-      // Drop straight down into the opening street, landing on the film's first frame (so it loops).
-      { kind: "fly", year: 2022, t: "peak", dur: 1.6, cut: true, ease: "ramp", fov: 72, tilt: 0, look: [-951, 112, 0],
-        path: [[-871, 227, 260], [-868, 232, 120], [-866, 236, 30], [-864, 240, 6], [-862.5, 242.5, 1.3]],
+      // Down toward the opening street, stopping just over its tree canopy (no drone gets through it), looking
+      // along it.
+      { kind: "fly", year: 2022, t: "peak", dur: 1.8, cut: true, ease: "out", fov: 72, tilt: 0, look: [-866, 232, 1.6],
+        path: [[-880, 228, 200], [-872, 230, 130], [-866, 232, 80], [-863, 234, 45], [-862, 235, 30]],
         title: "Walk it yourself." },
       // The card, over the city.
       { kind: "orbit", t: "peak", dur: 2.2, cut: true,
