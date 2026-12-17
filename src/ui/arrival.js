@@ -1,4 +1,4 @@
-// Arriving. While the first flood loads, a still of the opening view shows behind the loading card (#still, the
+// Arriving. While the first flood loads, a still of the opening view (then a drone flight) shows under the loading stage (#still, the
 // view as it is drawn: index.html, ui/loader.js), and the camera waits on that same view; when the flood is ready and
 // nobody is reading the welcome card, the still fades into the live view and the flood's clock starts (main.js
 // checks arriving()). There is no flight in: the visitor can move at once, and a flight would only delay that. A

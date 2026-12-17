@@ -1,6 +1,14 @@
-// The loading card: what the first view waits for, as four named steps that tick off, one bar, roughly how long is
-// left, and a line about the flood being loaded. Behind it a still of the opening view (#still) shows at once, and
-// fades into the live 3D view when it is ready (ui/arrival.js lands the camera on the same view).
+// The first load (#ldStage, index.html): the whole window while the city gets ready. A still of the opening view
+// shows from the first paint; once the city's files are in, a drone flight over the city fades in over it (the
+// network is idle by then: the rest of the wait is the graphics card compiling shaders). In the middle the title,
+// a gauge that fills with water, the step under way and roughly how long is left, the four steps, and a line about
+// the flood that changes every seven seconds. When the city is ready (and a first visitor has said how to look) it
+// fades into the live view, which ui/arrival.js has on the same opening view.
+//
+// The page can be busy for seconds at a time while shaders compile, and anything script draws stops then (the
+// percentage, the time left). So the water level is a CSS transition gliding toward the end of the step under way
+// over the time that step should take, never past it; the browser keeps playing that, the waves, the ripples and
+// the video on its own. The percentage follows the level as drawn.
 //
 // The bar is weighted by time, not bytes: each step counts for about how long it takes (seconds, measured on a
 // desktop in Chrome, December 2026), and moves within itself by what it can measure (bytes as they stream in,
@@ -28,17 +36,21 @@ const STEPS = [
   { id: "flood", label: "Loading the flood", w: 1 },
 ];
 const parts = new Map();   // part → fraction done
-let active = false, shown = 0, t0 = 0, facts = [], factAt = 0, factI = 0, leftShown = 0;
+let active = false, shown = 0, t0 = 0, facts = [], factAt = 0, factI = 0, leftShown = 0, ended = false, gone = false;
+let glide = { k: -1, at: 0 };   // the level's current transition: the step it heads for, and when it was set
 const file = new Map();    // city file → bytes received, and expected
 
 export const loading = () => active;
 
-// The card sits in the welcome card while that is up (a first visit), otherwise on the map.
+// A first visit asks how to look while the city loads: the question sits under the gauge. Called again when it is
+// answered (ui/mode.js), which lets a finished load fade in.
 export function placeLoader() {
-  const w = $("welcome");
-  (w.hidden ? document.querySelector(".hud") : w.querySelector(".welcome-card")).append($("loader"));
+  const w = $("welcome"), st = $("ldStage");
+  if (!st) return;
+  if (!w.hidden && w.parentElement !== $("ldSlot")) { $("ldSlot").append(w); w.querySelector(".choice.main")?.focus({ preventScroll: true }); }
+  st.classList.toggle("asking", !w.hidden);
+  if (ended && w.hidden) leave();
 }
-
 // The flood the first view will show, for the last step's name and the line under the bar.
 export function loadingFlood(name, year) {
   STEPS[3].label = `Loading the ${name} flood`;
@@ -61,15 +73,14 @@ const FACTS = {
 export function startLoading() {
   active = true; t0 = performance.now(); leftShown = 0;
   placeLoader();
-  document.body.classList.add("loading");   // the panel waits, dimmed, until there is something to show
+  document.body.classList.add("loading");   // the panel waits under the stage until there is something to show
   for (const s of STEPS) parts.set(s.id, 0);
   parts.set("engine", 0);
   if (!facts.length) facts = FACTS[2022];
   drawSteps();
-  $("loader").hidden = false;
+  $("ldPause").addEventListener("click", togglePause);
   requestAnimationFrame(draw);
 }
-
 // Mark parts done (the old interface: a label is no longer needed, the steps name themselves).
 export function stage(_text, done) {
   if (!active || !done) return;
@@ -78,6 +89,7 @@ export function stage(_text, done) {
 export function partProgress(id, f) {
   if (!active) return;
   parts.set(id, Math.max(parts.get(id) || 0, Math.min(1, f)));
+  if (id === "files" && f >= 1) startFlight();   // the city's files are in: the network is free for the video
 }
 
 // Share done, by time weights; the engine counts as a sixth of the files' step.
@@ -90,17 +102,85 @@ function done() {
   return w ? d / w : 0;
 }
 
-// The whole first load is ready: fill the bar, fade the card and the still out.
+// The whole first load is ready: fill the gauge, then fade into the live view (once a first visitor has answered).
 export function finishLoading() {
   if (!active) return;
   for (const k of parts.keys()) parts.set(k, 1);
-  active = false;
+  active = false; ended = true;
   document.body.classList.remove("loading");
+  $("ldStage").setAttribute("aria-busy", "false");
+  setLevel(1, 0.5);
   draw();
-  $("loader").classList.add("done");
-  setTimeout(() => { $("loader").hidden = true; }, 600);
-  $("still")?.classList.add("gone");
-  setTimeout(() => $("still")?.remove(), 1200);
+  placeLoader();
+}
+
+// Fade out. The flight's last seconds hold on the opening view, the view the live map opens on: inside them the
+// fade starts at once; a little before them it waits for them; otherwise it fades from wherever the flight is.
+const HOLD = 2;        // seconds of the opening view at the flight's end
+function leave() {
+  if (gone) return;
+  const v = $("ldVideo");
+  if (v.classList.contains("on") && !v.paused && v.duration) {
+    const rest = v.duration - v.currentTime;
+    if (rest > HOLD && rest < HOLD + 2.5) { gone = true; setTimeout(() => { gone = false; fade(); }, (rest - HOLD + 0.15) * 1000); return; }
+  }
+  fade();
+}
+function fade() {
+  if (gone) return;
+  gone = true;
+  const st = $("ldStage");
+  st.classList.add("gone");
+  setTimeout(() => {
+    const v = $("ldVideo");
+    v.pause(); v.removeAttribute("src"); v.load();
+    if (flightUrl) URL.revokeObjectURL(flightUrl);
+    st.remove();
+  }, 1500);
+}
+
+// The drone flight: fetched whole once the city's files are in, and played from memory (the site's host doesn't
+// answer the byte-range requests Safari needs to play a video straight from a URL). Not with reduced motion, a data
+// saver or a slow line, nor with ?novideo; if the browser won't play it (iPhones in Low Power Mode), the still stays.
+let flightUrl = null, flightAsked = false;
+const FLIGHT = { wide: "loader/flight-wide.mp4", tall: "loader/flight-tall.mp4" };
+async function startFlight() {
+  if (flightAsked || gone) return;
+  flightAsked = true;
+  const c = navigator.connection;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || c?.saveData || /2g/.test(c?.effectiveType || "")
+    || new URLSearchParams(location.search).has("novideo")) return;
+  try {
+    const tall = innerHeight > innerWidth * 1.1;
+    const r = await fetch(tall ? FLIGHT.tall : FLIGHT.wide, { priority: "low" });
+    if (!r.ok || !/video/.test(r.headers.get("content-type") || "")) return;
+    const blob = await r.blob();
+    if (gone) return;
+    bootFile("flight", blob.size);
+    flightUrl = URL.createObjectURL(blob);
+    const v = $("ldVideo");
+    v.addEventListener("playing", () => { v.classList.add("on"); $("ldPause").hidden = false; }, { once: true });
+    v.src = flightUrl;
+    await v.play();
+  } catch { /* no video: the still stays */ }
+}
+function togglePause() {
+  const v = $("ldVideo"), b = $("ldPause");
+  if (v.paused) { v.play().catch(() => {}); b.textContent = "Pause the video"; }
+  else { v.pause(); b.textContent = "Play the video"; }
+}
+
+// The water level: a CSS transition toward a share done, over secs (the browser plays it even while the page is busy).
+function setLevel(f, secs) {
+  const el = $("loadLevel");
+  el.style.transition = `transform ${Math.max(0, secs).toFixed(2)}s linear`;
+  el.style.transform = `translateY(${((1 - f) * 104).toFixed(2)}%)`;
+}
+// The level as drawn now, 0–1.
+function levelNow() {
+  const el = $("loadLevel"), m = getComputedStyle(el).transform, h = el.offsetHeight || 1;
+  const ty = m && m !== "none" ? parseFloat(m.split(",")[5]) : h * 1.04;
+  return Math.min(1, Math.max(0, 1 - ty / h / 1.04));
 }
 
 function drawSteps() {
@@ -116,17 +196,28 @@ function drawSteps() {
 }
 
 function draw(t) {
-  const want = done();
-  shown += (want - shown) * 0.2;                       // ease, so parts arriving in bursts still read as motion
-  if (!active) shown = 1;
-  $("loadBar").style.transform = `scaleX(${shown.toFixed(3)})`;
+  const want = done(), el = (performance.now() - t0) / 1000;
+  // The level glides toward the end of the step under way (a hair short of it), over the time that step should
+  // still take at the pace so far; set again when the step changes, or every second.
+  const ends = []; let acc = 0; const total = STEPS.reduce((a, s) => a + s.w, 0);
+  for (const s of STEPS) { acc += s.w; ends.push(acc / total); }
+  const k = Math.max(0, ends.findIndex(e => want < e - 1e-6));
+  if (active && (k !== glide.k || el - glide.at > 1)) {
+    const pace = want > 0.03 && el > 1 ? el / want : 25;               // seconds for the whole load
+    const goal = ends[k] - 0.015;
+    if (goal > levelNow()) setLevel(goal, Math.max(0.4, (goal - want) * pace * 1.15));
+    glide = { k, at: el };
+  }
+  const drawn = active ? Math.max(shown, Math.min(levelNow(), want + 0.12)) : 1;   // never far ahead of the work
+  shown = drawn;
+  $("loadPct").textContent = `${Math.round(shown * 100)}%`;
   $("loader").setAttribute("aria-valuenow", String(Math.round(shown * 100)));
   // Steps: redrawn when one changes state.
   const key = STEPS.map(s => (parts.get(s.id) >= 1 ? "1" : "0")).join("");
   if (key !== draw.key) { draw.key = key; drawSteps(); }
   // Time left: the time so far scaled by the share done, once there is something to go on; eased, and counting
   // down by itself between updates, so it reads as a clock rather than a jumpy guess.
-  const el = (performance.now() - t0) / 1000, dt = Math.min(0.1, ((t || 0) - (draw.t || t || 0)) / 1000);
+  const dt = Math.min(0.1, ((t || 0) - (draw.t || t || 0)) / 1000);
   draw.t = t;
   let left = "";
   if (active && want > 0.05 && el > 2) {
@@ -134,14 +225,16 @@ function draw(t) {
     leftShown = leftShown ? Math.max(0, leftShown - dt) + (est - leftShown) * Math.min(1, dt * 0.8) : est;
     const s = leftShown;
     left = s < 2.5 ? "almost ready" : `about ${s < 12 ? Math.round(s) : Math.round(s / 5) * 5} s left`;
-  }
+  } else if (!active) left = $("welcome").hidden ? "" : "The city is ready: pick how to look";
   $("loadLeft").textContent = left;
-  // The line under the bar changes every seven seconds.
+  // The line at the foot changes every seven seconds, fading out and in.
   if (facts.length && (!factAt || (t || 0) - factAt > 7000)) {
     factAt = t || 1;
-    $("loadFact").textContent = facts[factI++ % facts.length];
+    const p = $("loadFact");
+    if (!p.textContent) p.textContent = facts[factI++ % facts.length];
+    else { p.classList.add("out"); setTimeout(() => { p.textContent = facts[factI++ % facts.length]; p.classList.remove("out"); }, 600); }
   }
-  if (active) requestAnimationFrame(draw);
+  if (active || !gone) requestAnimationFrame(draw);
 }
 
 // After the first view, street level's shaders compile (world/warmup.js); a small card says so while it runs,

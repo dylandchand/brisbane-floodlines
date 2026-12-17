@@ -393,35 +393,73 @@ body.walking .maptip,body.walking .roofnote{display:none}
 .in-note a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:2px}
 body.walking .inspect,body.touring .inspect,body.walking .places,body.touring .places{display:none}
 /* loading (ui/loader.js): on the map where the tools sit, or inside the welcome card on a first visit */
-/* the loading card: named steps, one bar, time left, a line about the flood (ui/loader.js) */
-.loader,.detail{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(380px,calc(100vw - var(--side) - var(--gap) * 4));padding:14px 16px 12px;display:grid;gap:9px;font-size:13.5px;color:var(--mute);transition:opacity .5s}
+/* After the first view, the small card while street level's shaders compile (ui/loader.js showDetail) */
+.detail{position:absolute;bottom:calc(var(--gap) + 70px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(300px,calc(100vw - var(--side) - var(--gap) * 4));padding:9px 14px 10px;display:grid;gap:6px;font-size:12.5px;color:var(--mute);transition:opacity .5s}   /* above the hint pill */
 .ld-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.ld-top b{font-size:15.5px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
+.ld-top b{font-size:13.5px;font-weight:800;color:var(--ink);letter-spacing:-.01em}
 .ld-top span{white-space:nowrap;font-variant-numeric:tabular-nums}
-.loader i,.detail i{display:block;height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
-.loader i b,.detail i b{display:block;height:100%;background:var(--ink);border-radius:3px;transform-origin:left;transform:scaleX(0)}
-.ld-steps{list-style:none;margin:0;padding:0;display:grid;gap:2px}
-.ld-steps li{display:flex;gap:8px;align-items:center}
-.ld-steps li::before{content:"";width:9px;height:9px;border-radius:50%;border:1.5px solid currentColor;flex:none;box-sizing:border-box}
-.ld-steps li.ok{color:var(--ink)}
-.ld-steps li.ok::before{background:var(--ink);border-color:var(--ink)}
-.ld-steps li.now{color:var(--ink);font-weight:600}
-.ld-steps li.now::before{border-color:var(--mag);background:radial-gradient(var(--mag) 38%,transparent 45%)}
-.ld-steps small{margin-left:auto;font-weight:400;color:var(--mute);font-size:12px}
-.ld-fact{margin:0;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.4;min-height:2.8em}
-.loader.done,.detail.done{opacity:0}
-.detail{bottom:calc(var(--gap) + 70px);width:min(300px,calc(100vw - var(--side) - var(--gap) * 4));padding:9px 14px 10px;gap:6px;font-size:12.5px}   /* above the hint pill */
-.detail .ld-top b{font-size:13.5px}
-/* a still of the opening view while the first view loads, fading into the live one (ui/loader.js, ui/arrival.js) */
-.still{position:absolute;inset:0;z-index:1;transition:opacity 1s ease}
+.detail i{display:block;height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
+.detail i b{display:block;height:100%;background:var(--ink);border-radius:3px;transform-origin:left;transform:scaleX(0)}
+.detail.done{opacity:0}
+/* The first load (ui/loader.js): the whole window, over the map until the city is ready. A still of the opening view
+   shows from the first paint; a drone flight over the city fades in over it once the city's files are in. In the
+   middle the title and a gauge that fills with water. Only video and CSS animations of transform and opacity move
+   here: the browser plays those itself while the page is busy compiling shaders (canvas and script would stop). */
+.ldstage{position:fixed;inset:0;z-index:5;overflow:hidden;background:#0d1c24;color:#e9f2f4;transition:opacity 1.4s ease}
+.ldstage.gone{opacity:0;pointer-events:none}
+.still,.ld-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .still img{width:100%;height:100%;object-fit:cover;display:block}
-.still.gone{opacity:0;pointer-events:none}
+.ld-video{opacity:0;transform:scale(1.04);transition:opacity 1.2s ease,transform 1.4s ease}
+.ld-video.on{opacity:1}
+.ldstage.gone .ld-video,.ldstage.gone .still{transform:scale(1)}
+.ldstage .still{transition:transform 1.4s ease}
+.ld-shade{position:absolute;inset:0;background:radial-gradient(ellipse 62% 58% at 50% 50%,rgb(8 18 24/.66),rgb(8 18 24/.3) 70%,rgb(8 18 24/.12)),linear-gradient(to top,rgb(8 18 24/.72),transparent 34%)}
+.ld-center{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:20px;padding:24px;overflow:auto}
+.ld-center>*{animation:ldRise .9s ease both}
+.ld-over{margin:0;font-size:13px;letter-spacing:.32em;text-transform:uppercase;color:#a9bcc4;animation-delay:.15s}
+.ld-title{font-weight:800;font-size:clamp(34px,6vw,72px);line-height:1;letter-spacing:-.01em;text-shadow:0 2px 24px rgb(0 0 0/.35);animation-delay:.25s}
+.ld-gauge{position:relative;width:clamp(150px,22vmin,210px);aspect-ratio:1;animation-delay:.4s}
+.ld-ripple{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgb(233 242 244/.5);opacity:0;animation:ldRipple 3.6s cubic-bezier(.2,.6,.3,1) infinite;will-change:transform,opacity}
+.ld-ripple:nth-child(2){animation-delay:1.2s}.ld-ripple:nth-child(3){animation-delay:2.4s}
+.ld-disc{position:absolute;inset:0;border-radius:50%;overflow:hidden;isolation:isolate;background:rgb(13 28 36/.55);border:2px solid rgb(233 242 244/.85);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.ld-level{position:absolute;left:-50%;right:-50%;top:0;bottom:0;transform:translateY(104%);will-change:transform}
+.ld-wave{position:absolute;left:0;top:-14px;width:200%;height:calc(100% + 14px);will-change:transform}
+.ld-wave svg{display:block;width:100%;height:16px;fill:#5f98b3}
+.ld-wave i{display:block;height:100%;background:linear-gradient(#5f98b3,#356b90)}
+.ld-wave.a{animation:ldDrift 3.2s linear infinite}
+.ld-wave.b{top:-10px;opacity:.55;animation:ldDrift 5.4s linear infinite reverse}
+.ld-pct{position:absolute;inset:0;display:grid;place-content:center;line-height:1.1}
+.ld-pct b{font-weight:800;font-size:clamp(28px,4.6vmin,44px);letter-spacing:-.02em;font-variant-numeric:tabular-nums;text-shadow:0 1px 8px rgb(0 0 0/.35)}
+.ld-pct small{font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
+.ld-now{display:grid;gap:2px;min-height:50px;animation-delay:.55s}
+.ld-now b{font-weight:600;font-size:18px}
+.ld-now span{font-size:14px;color:#a9bcc4;font-variant-numeric:tabular-nums}
+.ld-steps{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;list-style:none;margin:0;padding:0;font-size:13px;color:#a9bcc4;animation-delay:.7s}
+.ld-steps li{display:flex;align-items:center;gap:7px;transition:color .4s}
+.ld-steps li::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor;box-sizing:border-box;transition:background .4s}
+.ld-steps li.now,.ld-steps li.ok{color:#e9f2f4}
+.ld-steps li.now::before{animation:ldPulse 1.2s ease-in-out infinite}
+.ld-steps li.ok::before{background:#e9f2f4;border-color:#e9f2f4}
+.ld-steps small{display:none}
+.ld-fact{position:absolute;left:50%;bottom:30px;width:min(640px,86vw);transform:translateX(-50%);margin:0;text-align:center;font-size:15px;line-height:1.45;opacity:.9;transition:opacity .6s}
+.ld-fact.out{opacity:0}
+.ld-pause{position:absolute;left:18px;bottom:22px;border:1px solid rgb(233 242 244/.5);background:rgb(13 28 36/.45);color:inherit;border-radius:999px;font:13px/1 inherit;font-family:inherit;padding:8px 14px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.ld-pause:hover{border-color:#e9f2f4}
+/* A first visit asks how to look while the city loads: the question sits under the gauge. */
+.ldstage .welcome{position:static;inset:auto;display:block;padding:0;background:none;width:min(560px,92vw);animation:ldRise .9s .8s ease both}
+.ldstage .welcome h2{display:none}
+.ldstage .welcome-card{width:auto;text-align:left;box-shadow:0 8px 40px rgb(0 0 0/.35)}
+.ldstage.asking .ld-gauge{width:clamp(110px,15vmin,150px)}
+.ldstage.asking .ld-center{gap:14px}
+.ldstage.asking .ld-fact{display:none}
+@keyframes ldRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes ldRipple{from{transform:scale(1);opacity:.7}to{transform:scale(1.9);opacity:0}}
+@keyframes ldDrift{to{transform:translateX(-50%)}}
+@keyframes ldPulse{50%{transform:scale(1.5)}}
+@media (prefers-reduced-motion:reduce){.ld-ripple{display:none}.ld-wave.a,.ld-wave.b,.ld-steps li.now::before,.ld-center>*,.ldstage .welcome{animation:none}}
 .panel,.scen{transition:opacity .4s}
 body.loading .panel,body.loading .scen{opacity:.45;pointer-events:none}
-body.loading .dock{visibility:hidden}   /* the loading card takes the tools' place */
-.welcome .loader{position:static;transform:none;width:auto;padding:4px 0 0;background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;gap:7px}
-.welcome .ld-steps,.welcome .ld-fact{display:none}
-.welcome .ld-top b{font-size:14px;font-weight:600}
+body.loading .dock{visibility:hidden}
 .welcome-q{margin:-4px 0 0;font-weight:600}
 /* the first-visit choice */
 .welcome{position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:16px;background:rgb(5 15 20/.3)}
@@ -553,8 +591,13 @@ body.loading .dock{visibility:hidden}   /* the loading card takes the tools' pla
   .compass .mlab{display:none}
   .mlab{font-size:12.5px;padding:3px 9px}
   .navhelp{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
-  .loader,.detail{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
-  .ld-fact{display:none}
+  .detail{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
+  .ld-over{font-size:11px;letter-spacing:.24em}
+  .ld-center{gap:16px}
+  .ld-steps{font-size:12px;gap:4px 12px}
+  .ld-fact{bottom:74px;font-size:13.5px}
+  .ld-pause{left:50%;transform:translateX(-50%);bottom:24px}
+  .ldstage.asking .ld-over,.ldstage.asking .ld-steps{display:none}
   .inspect{top:calc(var(--gap) + 56px);left:var(--gap);right:var(--gap);width:auto;transform:none!important;padding:9px 12px;gap:6px;font-size:13px}
   .inspect .in-hd span{display:none}
   .in-note{font-size:11.5px}

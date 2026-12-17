@@ -18,7 +18,35 @@
 </head>
 <body>
 
-<main class="map" id="view" aria-label="3D flood map"><picture class="still" id="still" aria-hidden="true"><source media="(max-width: 720px)" srcset="still-phone.jpg"><img src="still.jpg" alt="" fetchpriority="high" decoding="async"></picture></main>
+<main class="map" id="view" aria-label="3D flood map"></main>
+
+<!-- The first load: a still of the opening view at once, then a drone flight over the city (ui/loader.js), under the
+     title and a gauge that fills with water as the city gets ready. Everything that moves here is video or a CSS
+     animation of transform or opacity, which the browser keeps playing while the page is busy compiling shaders. -->
+<div class="ldstage" id="ldStage" aria-busy="true">
+  <picture class="still" id="still" aria-hidden="true"><source media="(max-width: 720px)" srcset="still-phone.jpg"><img src="still.jpg" alt="" fetchpriority="high" decoding="async"></picture>
+  <video class="ld-video" id="ldVideo" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>
+  <div class="ld-shade" aria-hidden="true"></div>
+  <div class="ld-center">
+    <p class="ld-over" aria-hidden="true">Brisbane · 1974 · 2011 · 2022</p>
+    <div class="ld-title">Brisbane Floodlines</div>
+    <div class="ld-gauge" id="loader" role="progressbar" aria-label="Getting the city ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <span class="ld-ripple"></span><span class="ld-ripple"></span><span class="ld-ripple"></span>
+      <div class="ld-disc">
+        <div class="ld-level" id="loadLevel">
+          <div class="ld-wave b"><svg viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8Q50 0 100 8T200 8T300 8T400 8V16H0Z"/></svg><i></i></div>
+          <div class="ld-wave a"><svg viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8Q50 16 100 8T200 8T300 8T400 8V16H0Z"/></svg><i></i></div>
+        </div>
+        <div class="ld-pct" aria-hidden="true"><b id="loadPct">0%</b><small>ready</small></div>
+      </div>
+    </div>
+    <div class="ld-now"><b id="loadT" aria-live="polite">Getting the city ready</b><span id="loadLeft"></span></div>
+    <ol class="ld-steps" id="loadSteps" aria-hidden="true"></ol>
+    <div class="ld-slot" id="ldSlot"></div>
+  </div>
+  <p class="ld-fact" id="loadFact"></p>
+  <button class="ld-pause" id="ldPause" type="button" hidden>Pause the video</button>
+</div>
 
 <div class="hud">
   <header class="card brand">
@@ -347,12 +375,6 @@
     </div>
   </section>
 
-  <div class="card loader" id="loader" role="progressbar" aria-label="Getting the city ready" aria-valuemin="0" aria-valuemax="100" hidden>
-    <div class="ld-top"><b id="loadT">Getting the city ready</b><span id="loadLeft"></span></div>
-    <i><b id="loadBar"></b></i>
-    <ol class="ld-steps" id="loadSteps"></ol>
-    <p class="ld-fact" id="loadFact"></p>
-  </div>
   <div class="card detail" id="detail" role="status" hidden><div class="ld-top"><b>Adding street-level detail</b><span id="detailN"></span></div><i><b id="detailBar"></b></i></div>
   <div class="pill status" id="status" aria-live="polite"></div>
   <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button></footer>
