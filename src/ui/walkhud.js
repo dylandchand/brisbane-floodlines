@@ -262,13 +262,15 @@ function setVexSlider(v) {
 }
 
 // fly: swoop down from the map view (false cuts to eye height); while already walking, jump there.
+let pendingWalk = 0;
 function start(x, z, yaw, fly = true) {
   setPlacing(false);
   if (walker.active) { teleport(x, z); return; }
   // Street level's shaders (people, the kerb, leafy trees, the walk water, the full facades) are compiled after the
   // first view (world/warmup.js); walking in before they are done waits for them, with the card saying so, rather
   // than freezing mid-swoop as each is first drawn.
-  if (!streetReady()) { warmStreet(showDetail).then(() => { showDetail(1); start(x, z, yaw, fly); }); showDetail(0.01); return; }
+  // Only the latest request goes ahead, and a new world cancels it.
+  if (!streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly); }); showDetail(0.01); return; }
   stopFlights();                                     // a landing or a flight to a place gives way
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale
@@ -293,7 +295,7 @@ function stop(restoreVex = true) {
 export function initWalkHud() {
   $("walkBtn").addEventListener("click", () => setPlacing(!placing));
   $("walkExit").addEventListener("click", () => stop());
-  world.rebuilds.addEventListener("before", () => { setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
+  world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
     if (e.key !== "Escape" || !$("drawer").hidden) return;   // Esc with the drawer open only closes the drawer
     if (placing) setPlacing(false); else if (walker.active) stop();

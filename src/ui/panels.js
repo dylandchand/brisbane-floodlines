@@ -7,7 +7,7 @@ import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
-import { controls, renderer, backendName } from "../render/engine.js";
+import { controls, renderer, backendName, drawHold } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
@@ -639,7 +639,9 @@ export async function showCbd() {
       // map view's shaders, one at a time, while nothing of the city is drawn (world/warmup.js). The flood's recording
       // is meanwhile downloading.
       let k = 0;
-      await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); return new Promise(r => setTimeout(r, 0)); });
+      drawHold.on = true;                        // nothing drawn until its shaders are in (warmFirst lets go)
+      try { await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); return new Promise(r => setTimeout(r, 0)); }); }
+      catch (e) { drawHold.on = false; throw e; }
       bootStep("warm-up"); liftOff();
       stage("Preparing the 3D view", "build");
       applyRecord(); readouts(); legendText(); drawDrains();

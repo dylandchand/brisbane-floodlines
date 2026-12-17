@@ -1599,7 +1599,7 @@ export function buildCity(scene) {
   // view waits only for the lite one. The low tier draws the lite one always (it was already its version).
   facadeMats.map = facadeMaterial({ names: atlas, lite: true });
   facadeMats.full = quality === "low" ? facadeMats.map : facadeMaterial({ names: atlas });
-  facadeUsers.clear();
+  facadeUsers.clear(); facadeFull = false;   // new shaders: the full one is compiled again before it is drawn
   mesh = new THREE.Mesh(merged, facadeMats.map);
   useFacade(mesh);
   mesh.castShadow = mesh.receiveShadow = true;

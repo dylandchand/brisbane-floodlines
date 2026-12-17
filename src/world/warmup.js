@@ -1,22 +1,20 @@
 // Building the shaders before they are drawn. three's renderer builds a material's shader the first time an object
 // is drawn, in that frame, and the browser compiles it then: drawing the whole city for the first time froze the page
-// for 11–16 s (Chrome and Firefox, 18 Dec 2026), and everything near the ground for another 10–20 s. While a shader
-// compiles the browser draws nothing at all, so the work is done one shader at a time, with a frame between, and in
-// two parts:
+// for 11–20 s (Chrome and Firefox, 18 Dec 2026), and everything near the ground for another 10–20 s. While a shader
+// compiles the browser draws nothing at all (in Firefox and WebGL its JavaScript stops too), so the work is done a
+// couple of pipelines at a time, with a frame between, and in three parts:
 //
-//   warmFirst   before the first view, while the loading card shows and nothing of the city is drawn (engine.js
-//               drawHold): what the map view draws, as it is (the lite facade, no near-only things), compiled object
-//               by object into the scene pass; then one frame through each output, for the shadow maps' and post
-//               passes' shaders. The bar moves between them.
-//   warmRest    after the first view: what only shows near the ground (the full facade, the kerb skin, leafy trees,
-//               people, street furniture, the walk water with its mirror, the glass's reflection probe), built round
-//               a CBD street corner as walking there would, compiled one at a time into the scene pass, the mirror and
-//               the probe, then drawn once (in a frame that is drawn over before it shows). Until it is done the map
-//               view keeps the lite facade, and walking in waits for it (ui/walkhud.js).
-//
-// renderer.compileAsync builds the graphs and the pipelines off the frame; it respects visibility and frustum culling,
-// so objects are shown and unculled for the call. One call at a time: compileAsync keeps its state on the renderer,
-// and two at once trip over each other. ?nowarm skips both, to compare.
+//   warmFirst   before the first view, while the loading card and its still cover the page and nothing of the city is
+//               drawn (engine.js drawHold): real frames of the opening view through each output, the objects coming in
+//               a few at a time, new pipelines made asynchronously (drawAsync). The bar moves with them.
+//   warmRest    after the first view (WebGPU only; on demand under WebGL): the near things (the kerb skin, leafy trees,
+//               people, street furniture) built round a CBD street corner as walking there would, compiled one at a
+//               time into the scene pass, the walk water's mirror and the glass's probe, then their shadow and post
+//               passes drawn once (in a frame drawn over before it shows).
+//   warmFacade  on demand, when the camera first comes near the ground or walking in: the full facade (the map view
+//               draws the lite one meanwhile; world/city.js) and the walk water, the two largest shaders.
+// Walking in waits for warmRest and warmFacade (ui/walkhud.js). Throughout, pipelines are made asynchronously, so an
+// ordinary frame that meets one not ready leaves that object out rather than stopping. ?nowarm skips it all.
 import * as THREE from "three/webgpu";
 import { renderer, scene, camera, controls, scenePass, outputPipelines, beforeRender, NOWARM, pauseAuto, drawHold, render, params } from "../render/engine.js";
 import { setShadowFocus, nightBackground } from "../render/sky.js";
@@ -31,9 +29,17 @@ import { facadeMats } from "./city.js";
 import * as world from "./index.js";
 import { bootStep, boot } from "../render/boot.js";
 
-let first = null, rest = null, restOK = false, restOn = false, facade = null, facadeOK = false;
+let first = null, rest = null, restOK = false, restOn = false, facade = null, facadeOK = false, gen = 0;
 export const restReady = () => restOK || NOWARM || S.scene !== "cbd";
 export const facadeReady = () => facadeOK || NOWARM || S.scene !== "cbd";
+// A new world (the sample suburb and back, a DEM) has new materials: street level is warmed again when next wanted.
+// A warm-up still running for the old one finishes without marking the new one ready, and the next waits for it
+// (two compiles at once trip over each other).
+let stale = Promise.resolve();
+world.rebuilds.addEventListener("before", () => {
+  stale = Promise.all([rest, facade, stale]);
+  gen++; rest = facade = null; restOK = facadeOK = false;
+});
 export const streetReady = () => restReady() && facadeReady();
 export const restRunning = () => restOn;
 // Everything street level needs: walking in waits for it (ui/walkhud.js); coming near in the map view starts it.
@@ -119,6 +125,9 @@ function asyncPipelines(on) {
   if (!P) return;
   if (on) {
     if (asyncDepth++ === 0) P.updateForRender = ro => {
+      // Only the city's own objects and the post passes' quads: the sky's environment bake and the probe's blur
+      // (PMREM, scenes of their own) are drawn once and kept, so one drawn without its sky would stay so.
+      if (ro.scene !== scene && !ro.object?.isQuadMesh) { P.getForRender(ro); return; }
       if (sink && sink.length >= PER_PASS && P.get(ro).pipeline === undefined) return;   // next pass
       P.getForRender(ro, sink || []);
     };
@@ -157,7 +166,7 @@ const drawOutputs = extra => { for (const f of outputFrames(extra)) f(); };
 
 // Before the first view; progress(0–1) as it goes.
 export function warmFirst(progress) {
-  if (NOWARM || !renderer || S.scene !== "cbd") return Promise.resolve();
+  if (NOWARM || !renderer || S.scene !== "cbd") { drawHold.on = false; return Promise.resolve(); }
   first ||= (async () => {
     const t0 = performance.now();
     pauseAuto(true); asyncPipelines(true);
@@ -207,12 +216,13 @@ function nearThings(x, z) {
 // After the first view: everything near the ground; progress(0–1) as it goes.
 export function warmRest(progress) {
   if (restOK || NOWARM || !renderer || S.scene !== "cbd") return Promise.resolve();
+  const g = gen;
   rest ||= (async () => {
     restOn = true;
     const t0 = performance.now();
     pauseAuto(true); asyncPipelines(true);
     try {
-      await first;
+      await first; await stale;
       // 1. Near-only things round the signalised junction on Edward Street, built as if walking there, and stand-ins
       //    for shaders on no mesh yet: the full facade on the city's and the landmarks' geometry, the water's other
       //    materials on the drawn water chunk (a pipeline is keyed by the geometry it draws).
@@ -262,12 +272,12 @@ export function warmRest(progress) {
         newFrame(); render(0);                   // the real frame, over them, in the same task
       }, n => progress?.(0.92 + 0.08 * Math.min(1, (n - m1) / 20)));
       progress?.(1);
-      restOK = true;
+      restOK = g === gen;
     } finally { restOn = false; pauseAuto(false); asyncPipelines(false); }
     stats.rest = performance.now() - t0;
     boot.warmRest = Math.round(stats.rest);
     bootStep("street level ready");
-  })().catch(e => { restOK = true; restOn = false; console.warn("Shader warm-up (street level):", e); });
+  })().catch(e => { restOK = g === gen; restOn = false; console.warn("Shader warm-up (street level):", e); });
   return rest;
 }
 
@@ -276,12 +286,13 @@ export function warmRest(progress) {
 // page draws nothing; so it isn't done after entry but when the camera first comes near the ground, or walking in.
 export function warmFacade(progress) {
   if (facadeReady() || !renderer) return Promise.resolve();
+  const g = gen;
   facade ||= (async () => {
     const t0 = performance.now();
     restOn = true;
     pauseAuto(true); asyncPipelines(true);
     try {
-      await rest;
+      await rest; await stale;
       const full = facadeMats.full !== facadeMats.map ? facadeMats.full : null, users = [];
       if (full) scene.traverse(o => { if (o.isMesh && o.material === facadeMats.map) users.push(o); });
       const pass = scenePass();
@@ -311,11 +322,11 @@ export function warmFacade(progress) {
         } finally { holdFar(false); back(); setShadowFocus(null); }
         newFrame(); render(0);
       }, n => progress?.(0.9 + 0.1 * Math.min(1, (n - m2) / 12)));
-      facadeOK = true;
+      facadeOK = g === gen;
     } finally { restOn = false; pauseAuto(false); asyncPipelines(false); }
     boot.warmFacade = Math.round(performance.now() - t0);
     bootStep("full facade ready");
-  })().catch(e => { facadeOK = true; restOn = false; console.warn("Shader warm-up (facade):", e); });
+  })().catch(e => { facadeOK = g === gen; restOn = false; console.warn("Shader warm-up (facade):", e); });
   return facade;
 }
 if (params.has("bootfacade")) window.__warmFacade = warmFacade;   // render/boot.js times it
