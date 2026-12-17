@@ -159,6 +159,9 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // shop glass seen into; all gone by 75–120 m), as the low tier draws it. Its shader is far smaller and compiles in a
   // fraction of the time, so the first view comes up sooner; the full one takes over near the ground (setFacadeDetail).
   const plain = lite || quality === "low";
+  // Where plain leaves a term out it stands in a variable, not a bare literal: mix(1.0, 0.22, 0.0) of literals
+  // alone is an abstract-typed expression, which Firefox's shader compiler refuses outside a constant (the whole
+  // facade then failed to draw there).
   // `street` is a float on landmarks; on the city (names) a vec4 that also carries the shop-sign wall (shopAttrs),
   // since WebGPU allows only eight vertex buffers.
   const streetA = names ? attribute("street", "vec4") : null;
@@ -412,7 +415,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // Wall grain by material close up (wallGrain): stone blocks and bricks each their own tone, render patched,
   // concrete in panels with board marks and stains under the sills, cladding panels on curtain walls, and soot
   // streaks down from the parapet. Not on the low tier.
-  const grain = plain ? float(1) : wallGrain({ p, u, yb, ym, fy, sH, row, yt, bid, gU, bayW, winTop, winH, winW, upper, ground, shop,
+  const grain = plain ? float(1).toVar() : wallGrain({ p, u, yb, ym, fy, sH, row, yt, bid, gU, bayW, winTop, winH, winW, upper, ground, shop,
     isGlass, isPunch, isBrick, isHer, isFlats, isPark, ashlar, coursing, ac, jx, bc, dist, px: max(fwidth(u), fwidth(p.y)), hash, band });
   let col = wall.mul(grain).mul(joints.mul(0.12).add(bricks.mul(0.16)).mul(side).oneMinus())
     .mul(pilaster.mul(her).mul(0.05).add(1)).mul(groove.mul(ground).mul(shop.oneMinus()).mul(her).mul(0.2).oneMinus());
@@ -449,7 +452,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // the emissive), so the pane itself goes nearly black and mirrors little (glassShare, metalness below), fading
   // back to the painted pane by 35 m, where the far average tone takes over as before. Front doors other than old
   // timber ones are glass too, into the same room. Not on the low tier, which draws no rooms.
-  const seeIn = plain ? float(0) : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).toVar();
+  const seeIn = plain ? float(0).toVar() : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).toVar();
   const glassDoor = (quality === "low" ? float(0) : door.mul(isHer.oneMinus()).mul(ground).mul(fade).mul(side)).toVar(), winR = max(win, glassDoor).toVar();
   const paneSeen = pane.mul(mix(float(1), float(0.22), seeIn));
   col = mix(col, paneSeen.mul(dep.z), win);
@@ -493,7 +496,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // Close up, a lit window shows a room behind it (interior mapping, roomsBehind), fading to the even glow by 120 m
   // or once a pixel spans 20 cm up the wall, before its edges could crawl. (Along the wall a pixel grows huge at a
   // slant, where the room's side wall is what shows, so that isn't the test.)
-  const roomOn = plain ? float(0) : smoothstep(0.08, 0.2, dY).oneMinus().mul(near);
+  const roomOn = plain ? float(0).toVar() : smoothstep(0.08, 0.2, dY).oneMinus().mul(near);
   // By day the shops are open (nine in ten, by shop): the room behind the shopfront glass shows, lit by its own
   // lights under the street's reflection, so a shopping street doesn't read as shut; office and apartment lobbies
   // too, dimmer. Far off, an even warm tone.

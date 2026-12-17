@@ -8,7 +8,15 @@
 // window.__boot holds it in any case.
 const T0 = performance.timeOrigin;
 const params = new URLSearchParams(location.search);
-export const boot = { steps: [], work: [], gaps: [], files: [], done: null, ua: navigator.userAgent };
+export const boot = { steps: [], work: [], gaps: [], files: [], errors: [], done: null, ua: navigator.userAgent };
+// Console errors and warnings go into the report too (three's shader and pipeline errors among them), so a
+// browser that can't be inspected (?bootreport) still says what went wrong.
+for (const k of ["error", "warn"]) {
+  const orig = console[k].bind(console);
+  console[k] = (...a) => { if (boot.errors.length < 40 && !String(a[0]).includes("already non-indexed")) boot.errors.push([k, Math.round(performance.now()), a.map(x => String(x?.message ?? x)).join(" ").slice(0, 4000)]); orig(...a); };
+}
+addEventListener("error", e => boot.errors.length < 40 && boot.errors.push(["uncaught", Math.round(performance.now()), String(e.message).slice(0, 600)]));
+addEventListener("unhandledrejection", e => boot.errors.length < 40 && boot.errors.push(["rejection", Math.round(performance.now()), String(e.reason?.message ?? e.reason).slice(0, 600)]));
 if (typeof window !== "undefined") window.__boot = boot;
 
 let step = "script", last = performance.now(), watching = true;
