@@ -37,6 +37,7 @@ import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
 import { deckOver } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
+import { southbankSolids } from "./southbank.js";
 import { drawnRain } from "./weather.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
@@ -306,7 +307,7 @@ export function buildPeople(scene) {
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
   // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds).
-  if (clFor !== d.buildings) { CL = clearance([...(d.buildings || []), ...plazaSolids(d.footpath).map(r => ({ rings: [r] }))]); clFor = d.buildings; lowDecks = new Map(); }
+  if (clFor !== d.buildings) { CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids()].map(r => ({ rings: [r] }))]); clFor = d.buildings; lowDecks = new Map(); }
   const low = quality === "low";
   MAXW = low ? 180 : 700;
   // Where people can be put: footpath texels every 2 m, at least half a metre in, off the rails and the river.

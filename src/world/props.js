@@ -7,6 +7,7 @@ import { standAt, kerbAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
+import { southbankKeepsTree } from "./southbank.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { deckOver } from "./bridges.js";
 import { treeMaker, drawnRadius } from "./trees.js";
@@ -134,12 +135,13 @@ export function buildProps(scene, density = 1) {
       tx ??= x; ty ??= y;
       near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
       if (density < 1 && rad < 3 && r() > density) continue;
+      if (!southbankKeepsTree(x, y, tx, ty, rad, [cr, cg, cb])) continue;   // South Bank's lagoon, Arbour and Wheel (southbank.js)
       if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th, tx - width / 2, ty - height / 2, fm]);
     }
     const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
     // Not on the river: OSM maps trees on the Queen's Wharf riverwalk, which the ground doesn't carry (the LiDAR saw
     // water there), so they stood on the river bed with only their crowns, often jacaranda purple, above the water.
-    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1) && kindAt(x - width / 2, y - height / 2, KIND.CHANNEL) < 0.5) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1) && kindAt(x - width / 2, y - height / 2, KIND.CHANNEL) < 0.5 && southbankKeepsTree(x, y)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
     // OSM maps few of the CBD's street trees, so plant the footpaths along streets every 10–18 m, keeping
     // clear of mapped trees, buildings, the carriageway and the river. Lights go every 30 m on the kerb side.
     const mapped = new Set(city.data.features.trees.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));

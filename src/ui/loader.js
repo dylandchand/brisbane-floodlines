@@ -9,10 +9,10 @@ const $ = id => document.getElementById(id);
 // uncompressed sizes in public/data/cbd/ (December 2026); the bar only uses them when a response doesn't say.
 const SIZE = {
   "meta.json": 4e3, "grid.bin": 672e3, "buildings.json": 386e3, "features.json": 234e3, "drains.json": 298e3,
-  "gauge.json": 20e3, "survey.json": 287e3, "kerbmarks.json": 72e3, "footpath.json": 181e3, "roofshapes.bin": 272e3, "decks.json": 23e3, "roofplant.json": 43e3, "streets.webp": 1.55e6, "places.json": 13e3, "milestones.json": 14e3, "replay-2022.bin": 1.27e6, "replay-2011.bin": 1.79e6, "replay-1974.bin": 3.28e6,
+  "gauge.json": 20e3, "survey.json": 287e3, "kerbmarks.json": 72e3, "footpath.json": 181e3, "roofshapes.bin": 272e3, "decks.json": 23e3, "roofplant.json": 43e3, "southbank.json": 31e3, "streets.webp": 1.55e6, "places.json": 13e3, "milestones.json": 14e3, "replay-2022.bin": 1.27e6, "replay-2011.bin": 1.79e6, "replay-1974.bin": 3.28e6,
   "replay-2022-sea80.bin": 1.86e6, "replay-2011-sea80.bin": 2.48e6,
 };
-const CITY = ["meta.json", "grid.bin", "buildings.json", "features.json", "drains.json", "gauge.json", "survey.json", "places.json", "milestones.json", "kerbmarks.json", "footpath.json", "roofshapes.bin", "decks.json", "roofplant.json", "streets.webp"];
+const CITY = ["meta.json", "grid.bin", "buildings.json", "features.json", "drains.json", "gauge.json", "survey.json", "places.json", "milestones.json", "kerbmarks.json", "footpath.json", "roofshapes.bin", "decks.json", "roofplant.json", "southbank.json", "streets.webp"];
 const parts = new Map();   // name → { w: weight, f: fraction done }
 let active = false, shown = 0, label = "";
 

@@ -14,6 +14,7 @@ import { buildNightLight, updateSignalGlow } from "./nightlight.js";
 import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
+import { buildSouthBank, setSouthBankData, southbankLamps } from "./southbank.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
@@ -98,6 +99,7 @@ export function buildWorld(probe) {
   buildHouses(scene);
   buildCity(scene);
   buildLandmarks(scene);
+  buildSouthBank(scene);
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
@@ -128,7 +130,7 @@ export function buildWorld(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -141,6 +143,7 @@ export function setVex(v, probe) {
   buildHouses(scene);
   buildCity(scene);
   buildLandmarks(scene);
+  buildSouthBank(scene);
   buildBridges(scene);
   buildStreets(scene);
   buildFootpath(scene);
@@ -166,7 +169,7 @@ let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
-export function setCityData(d) { setCity(d); setLandmarkData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
+export function setCityData(d) { setCity(d); setLandmarkData(d); setSouthBankData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
 export { updateVehicles, updatePeople };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.
