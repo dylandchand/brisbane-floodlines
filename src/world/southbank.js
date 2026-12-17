@@ -192,7 +192,7 @@ export function buildSouthBank(scene) {
   // ======== The Grand Arbour ========
   // 443 curling columns over 1 km: one every 2.26 m, alternating sides of a 4.4 m walk, each rising 4.3 m and curling
   // over the walk to about 6.2 m, under a roof of bougainvillea. The walk's concrete is drawn under it.
-  const HALF = 2.2, posts = [[], []], clumps = [[], [], []], walk = [];
+  const HALF = 2.2, posts = [[], []], clumps = [[], [], []];
   for (const line of data.arbour) {
     const pts = along(line, 2.26);
     pts.forEach(([x, y, tx, ty], k) => {
@@ -216,9 +216,6 @@ export function buildSouthBank(scene) {
         if (!inBuilding(px, py)) clumps[(R() * 3) | 0].push([wx(px), gy(x, y) + 3.9 + R() * 1.3, wz(py), 0.7 + R() * 0.4, 1.4 + R() * 0.6, R() * 6.28]);
       }
     }
-    // the walk under it: a concrete ribbon, 4.4 m
-    const s = along(line, 2);
-    for (let k = 0; k + 1 < s.length; k++) walk.push([s[k], s[k + 1]]);
   }
   // Two column shapes, curling to either side: a tube up the post, over in a crook, ending turned down.
   const crook = side => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0], [0, 3.2], [0.05, 4.3], [0.45, 5.4], [1.25, 6.05], [2.15, 6.2], [2.85, 5.85], [3.05, 5.3], [2.8, 4.95]].map(([v, h]) => new THREE.Vector3(v * side, h, 0))), 20, 0.085, 5, false);
@@ -242,16 +239,75 @@ export function buildSouthBank(scene) {
 
   // ======== Flat things on the ground: the Arbour's walk, Streets Beach's sand ========
   const F = [];
-  const flatPush = (pos, col) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); const n = pos.length / 3, c = new Float32Array(n * 3), cc = new THREE.Color(col); for (let i = 0; i < n; i++) c.set([cc.r, cc.g, cc.b], i * 3); g.setAttribute("color", new THREE.BufferAttribute(c, 3)); F.push(faceUp(g)); };
-  {
-    const pos = [];
-    for (const [[ax, ay, atx, aty], [bx, by, btx, bty]] of walk) {
-      const q = [[ax - aty * HALF, ay + atx * HALF], [ax + aty * HALF, ay - atx * HALF], [bx + bty * HALF, by - btx * HALF], [bx - bty * HALF, by + btx * HALF]];
-      if (q.some(([x, y]) => inBuilding(x, y) || onRoad(x, y))) continue;
-      const v = q.map(([x, y]) => [wx(x), gy(x, y) + 0.03, wz(y)]);
-      pos.push(...v[0], ...v[2], ...v[1], ...v[0], ...v[3], ...v[2]);
+  // A ground vertex: its height from the ground (+ lift), its normal from the ground's slope over a metre.
+  const groundPut = (pos, nor, x, y, lift) => {
+    const h = gy(x, y), hx = gy(x + 0.5, y) - gy(x - 0.5, y), hy = gy(x, y + 0.5) - gy(x, y - 0.5);
+    const n = new THREE.Vector3(-hx, 1, -hy).normalize();
+    pos.push(wx(x), h + lift, wz(y)); nor.push(n.x, n.y, n.z);
+  };
+  const flatGeom = (pos, nor, col) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    const nv = pos.length / 3, c = new Float32Array(nv * 3), cc = new THREE.Color(col); for (let i = 0; i < nv; i++) c.set([cc.r, cc.g, cc.b], i * 3);
+    g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    F.push(faceUpKeep(g));
+  };
+  // The Arbour's walk: one ribbon along the line, a sample every metre, its sides offset along the line's smoothed
+  // normal (so bends don't open or fold), draped on the ground in four strips across. Where a building or a road
+  // comes within the walk's half width, that side stops at it (found to 5 cm along the normal), so the walk runs up
+  // to the wall instead of losing whole pieces; where the line itself enters one, the walk ends square across, the
+  // end found to 2 cm. The line's own ends are square too.
+  for (const line of data.arbour) ribbon(line, HALF, 0.03, "#c9c3b6");
+  function ribbon(line, half, lift, col) {
+    const blocked = (x, y) => inBuilding(x, y) || onRoad(x, y);
+    const pts = along(line, 1).map(([x, y]) => [x, y]);
+    const n_ = line.length;
+    const last = [line[n_ - 2], line[n_ - 1]], tail = pts[pts.length - 1];
+    if (!tail || Math.hypot(last[0] - tail[0], last[1] - tail[1]) > 0.3) pts.push(last); else pts[pts.length - 1] = last;
+    if (pts.length < 2) return;
+    // smoothed tangents: central differences, one-sided at the ends
+    const tan = pts.map((p, k) => {
+      const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    });
+    // how far each side reaches before a building or road: the full half width when its far edge and middle are
+    // clear (walls here are straight), else marched out from the line in 5 cm steps
+    const reach = (x, y, nx, ny) => {
+      if (!blocked(x + nx * half, y + ny * half) && !blocked(x + nx * half / 2, y + ny * half / 2)) return half;
+      let r = 0; while (r + 0.05 <= half && !blocked(x + nx * (r + 0.05), y + ny * (r + 0.05))) r += 0.05;
+      return r;
+    };
+    const sample = ([x, y], [tx, ty]) => { const nx = -ty, ny = tx; return { x, y, nx, ny, hp: reach(x, y, nx, ny), hm: reach(x, y, -nx, -ny) }; };
+    // runs of samples whose middle is clear, each closed by an end found between the last clear sample and the next
+    const runs = []; let run = null;
+    for (let k = 0; k < pts.length; k++) {
+      const clear = !blocked(pts[k][0], pts[k][1]);
+      if (clear) {
+        if (!run) {
+          run = [];
+          if (k > 0) { const e = edge(pts[k - 1], pts[k]); run.push(sample(e, tan[k])); }
+        }
+        run.push(sample(pts[k], tan[k]));
+      } else if (run) { const e = edge(pts[k], pts[k - 1]); run.push(sample(e, tan[k - 1])); runs.push(run); run = null; }
     }
-    if (pos.length) flatPush(pos, "#c9c3b6");
+    if (run) runs.push(run);
+    // the clear end between a blocked point a and a clear point b, to 2 cm
+    function edge(a, b) {
+      let lo = a, hi = b;
+      for (let i = 0; i < 12; i++) { const m = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]; if (blocked(m[0], m[1])) lo = m; else hi = m; }
+      return hi;
+    }
+    const J = 4, pos = [], nor = [];
+    const at = (s, j) => { const o = -s.hm + (s.hp + s.hm) * j / J; return [s.x + s.nx * o, s.y + s.ny * o]; };
+    for (const r of runs) for (let k = 0; k + 1 < r.length; k++) {
+      const a = r[k], b = r[k + 1];
+      for (let j = 0; j < J; j++) {
+        const p0 = at(a, j), p1 = at(a, j + 1), p2 = at(b, j + 1), p3 = at(b, j);
+        for (const p of [p0, p1, p2, p0, p2, p3]) groundPut(pos, nor, p[0], p[1], lift);
+      }
+    }
+    if (pos.length) flatGeom(pos, nor, col);
   }
   // Sand: OSM's beach areas grown to the water (southbank.mjs, its outline smoothed), triangulated on the outline itself
   // (a grid of whole squares stepped along it), the triangles cut to under 1.5 m and draped on the ground, with the
@@ -261,11 +317,7 @@ export function buildSouthBank(scene) {
     const v2 = []; for (let i = 0; i < ring.length; i += 2) v2.push(new THREE.Vector2(ring[i], ring[i + 1]));
     if (THREE.ShapeUtils.area(v2) < 0) v2.reverse();
     const tris = THREE.ShapeUtils.triangulateShape(v2, []), pos = [], nor = [];
-    const put = (x, y) => {
-      const h = gy(x, y), hx = gy(x + 0.5, y) - gy(x - 0.5, y), hy = gy(x, y + 0.5) - gy(x, y - 0.5);
-      const n = new THREE.Vector3(-hx, 1, -hy).normalize();
-      pos.push(wx(x), h + lift, wz(y)); nor.push(n.x, n.y, n.z);
-    };
+    const put = (x, y) => groundPut(pos, nor, x, y, lift);
     for (const [a, b, c] of tris) {
       const A = v2[a], B = v2[b], C = v2[c], n = Math.max(1, Math.ceil(Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A)) / step));
       const P_ = (i, j) => [A.x + (B.x - A.x) * i / n + (C.x - A.x) * j / n, A.y + (B.y - A.y) * i / n + (C.y - A.y) * j / n];
@@ -274,13 +326,7 @@ export function buildSouthBank(scene) {
         if (i + j < n - 1) for (const [p, q] of [[i + 1, j], [i + 1, j + 1], [i, j + 1]]) put(...P_(p, q));
       }
     }
-    if (!pos.length) return;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-    const nv = pos.length / 3, c = new Float32Array(nv * 3), cc = new THREE.Color(col); for (let i = 0; i < nv; i++) c.set([cc.r, cc.g, cc.b], i * 3);
-    g.setAttribute("color", new THREE.BufferAttribute(c, 3));
-    F.push(faceUpKeep(g));
+    if (pos.length) flatGeom(pos, nor, col);
   }
   if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; group.add(m); F.forEach(g => g.dispose()); }
 
