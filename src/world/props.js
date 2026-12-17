@@ -24,6 +24,7 @@ export const updateTrees = (p, settled) => trees?.update(p, settled);
 export const treeForms = { counts: null };
 // For console checks: crowns lifted over streets, the clump and card counts near the camera (trees.js).
 export const treeState = () => trees?.state?.();
+export const treesNear = (x, z, r) => trees?.near?.(x, z, r);
 
 // How far a crown centred at (cx, cz), radius R, must clear the ground: 4.65 m over the trunk's foot where any of it
 // hangs over a carriageway (4.5 m for trucks, plus the kerb), 3 m over a footpath (within 6 m behind a kerb), else
@@ -37,6 +38,26 @@ function crownClear(cx, cz, R) {
     if (d < 6) foot = true;
   }
   return foot ? 3 : 0;
+}
+
+// Crowns in foliage colours. A crown's colour comes from the photo where it was surveyed, and the photo sees what lies
+// under a thin crown (a red roof, a blue pool) or a flowering tree; nothing names the species, so none is drawn in
+// flower: a hue outside yellow-green to blue-green (58–108°) moves to the nearest end of that range, loses most of its
+// saturation and is pulled toward the form's own leaf colour, the farther out the more. Every crown keeps its
+// saturation between 0.2 and 0.36 and its lightness between 0.2 and 0.42 (sRGB), so none is lime or near black, and
+// none so grey that the blue sky's light turns it teal.
+const HUE = [0.16, 0.3], hsl = {};
+function foliageColour(c, leaf) {
+  c.getHSL(hsl, THREE.SRGBColorSpace);
+  let { h, s, l } = hsl, t = 0;
+  if (h < HUE[0] || h > HUE[1]) {
+    const toLo = (HUE[0] - h + 1) % 1, toHi = (h - HUE[1] + 1) % 1;   // round the colour wheel to either end
+    t = Math.min(1, Math.min(toLo, toHi) / 0.08);
+    h = toLo < toHi ? HUE[0] : HUE[1];
+  }
+  c.setHSL(h, Math.min(0.36, Math.max(0.2, s * (1 - 0.6 * t))), Math.min(0.42, Math.max(0.2, l)), THREE.SRGBColorSpace);
+  if (t > 0) c.lerp(leaf, 0.7 * t);
+  return c;
 }
 
 // type: height range, canopy radius, vertical squash, canopy colours, blob count
@@ -165,6 +186,9 @@ export function buildProps(scene, density = 1) {
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
+    // On the CBD these are OSM's trees, whose species isn't mapped: foliage, not a made-up jacaranda in flower. (The
+    // sample suburb is made up, flowering trees and all.)
+    if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
     trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R)) });
@@ -192,7 +216,7 @@ export function buildProps(scene, density = 1) {
   for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) {
     const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2;
     const form = FORMS[fm] || "round", F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
-    const tint = new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08);
+    const tint = foliageColour(new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08), F.leaf);
     // A trunk moved off the road leans a little toward its crown, as street trees lean toward the light over the
     // road: up to LEAN, half that for figs (palms and conifers stand straight). The photo's crown centre is passed on
     // as it was seen: trees.js sets the crown over the trunk's top and spreads it out on that side, toward where the
