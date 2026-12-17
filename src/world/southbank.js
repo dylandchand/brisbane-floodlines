@@ -253,18 +253,34 @@ export function buildSouthBank(scene) {
     }
     if (pos.length) flatPush(pos, "#c9c3b6");
   }
-  // Sand: OSM's beach areas on a half-metre grid, draped on the ground, the edge cells' corners pulled to the ring.
-  for (const ring of data.sand || data.beach) drape(ring, 0.5, 0.04, "#e9dcbc");
+  // Sand: OSM's beach areas grown to the water (southbank.mjs, its outline smoothed), triangulated on the outline itself
+  // (a grid of whole squares stepped along it), the triangles cut to under 1.5 m and draped on the ground, with the
+  // ground's own normals so the cuts don't show as facets.
+  for (const ring of data.sand || data.beach) drape(ring, 1.5, 0.04, "#e9dcbc");
   function drape(ring, step, lift, col) {
-    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-    for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
-    const pos = [];
-    for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
-      if (!inRing(x + step / 2, y + step / 2, ring)) continue;
-      const v = [[x, y], [x + step, y], [x + step, y + step], [x, y + step]].map(([a, b]) => [wx(a), gy(a, b) + lift, wz(b)]);
-      pos.push(...v[0], ...v[2], ...v[1], ...v[0], ...v[3], ...v[2]);
+    const v2 = []; for (let i = 0; i < ring.length; i += 2) v2.push(new THREE.Vector2(ring[i], ring[i + 1]));
+    if (THREE.ShapeUtils.area(v2) < 0) v2.reverse();
+    const tris = THREE.ShapeUtils.triangulateShape(v2, []), pos = [], nor = [];
+    const put = (x, y) => {
+      const h = gy(x, y), hx = gy(x + 0.5, y) - gy(x - 0.5, y), hy = gy(x, y + 0.5) - gy(x, y - 0.5);
+      const n = new THREE.Vector3(-hx, 1, -hy).normalize();
+      pos.push(wx(x), h + lift, wz(y)); nor.push(n.x, n.y, n.z);
+    };
+    for (const [a, b, c] of tris) {
+      const A = v2[a], B = v2[b], C = v2[c], n = Math.max(1, Math.ceil(Math.max(A.distanceTo(B), B.distanceTo(C), C.distanceTo(A)) / step));
+      const P_ = (i, j) => [A.x + (B.x - A.x) * i / n + (C.x - A.x) * j / n, A.y + (B.y - A.y) * i / n + (C.y - A.y) * j / n];
+      for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) {
+        for (const [p, q] of [[i, j], [i + 1, j], [i, j + 1]]) put(...P_(p, q));
+        if (i + j < n - 1) for (const [p, q] of [[i + 1, j], [i + 1, j + 1], [i, j + 1]]) put(...P_(p, q));
+      }
     }
-    if (pos.length) flatPush(pos, col);
+    if (!pos.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    const nv = pos.length / 3, c = new Float32Array(nv * 3), cc = new THREE.Color(col); for (let i = 0; i < nv; i++) c.set([cc.r, cc.g, cc.b], i * 3);
+    g.setAttribute("color", new THREE.BufferAttribute(c, 3));
+    F.push(faceUpKeep(g));
   }
   if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; group.add(m); F.forEach(g => g.dispose()); }
 
@@ -636,6 +652,15 @@ export function southbankKeepsTree(x, y, tx = x, ty = y, rad = 3, col = null) {
 // The turn about y that takes a box's (or a shape's) local x to the world direction (dx, dz).
 const yawFor = (dx, dz) => Math.atan2(-dz, dx);
 // Face every triangle of a non-indexed sheet up (triangulation and ribbons can wind either way).
+// faceUp without recomputing normals (for a mesh that carries the ground's own).
+function faceUpKeep(g) {
+  const a = g.attributes.position.array, n = g.attributes.normal.array;
+  for (let i = 0; i < a.length; i += 9) {
+    const ux = a[i + 3] - a[i], uz = a[i + 5] - a[i + 2], vx = a[i + 6] - a[i], vz = a[i + 8] - a[i + 2];
+    if (uz * vx - ux * vz < 0) for (let k = 0; k < 3; k++) { for (const arr of [a, n]) { const t = arr[i + 3 + k]; arr[i + 3 + k] = arr[i + 6 + k]; arr[i + 6 + k] = t; } }
+  }
+  return g;
+}
 function faceUp(g) {
   const a = g.attributes.position.array;
   for (let i = 0; i < a.length; i += 9) {

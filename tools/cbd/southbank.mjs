@@ -148,7 +148,15 @@ const inPoly = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 1; i
   keep.set(morph(morph(keep, 2, true), 2, false));
 }
 // Trace the kept squares' edges into rings (half-metre squares, so scale), simplified.
-function trace(mask, w, h, scale, ox, oy, tol) {
+function resampleRing(r, st) {
+  const out = [];
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / st));
+    for (let t = 0; t < n; t++) out.push([a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n]);
+  }
+  return out;
+}
+function trace(mask, w, h, scale, ox, oy, tol, smooth = 1.5) {
   const has = c => mask[c] === 1, next = new Map(), key = (x, y) => y * (w + 1) + x;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const c = y * w + x; if (!has(c)) continue;
@@ -162,9 +170,15 @@ function trace(mask, w, h, scale, ox, oy, tol) {
     const [k0, p0] = next.entries().next().value; next.delete(k0);
     const ring = [[k0 % (w + 1), Math.floor(k0 / (w + 1))]]; let p = p0;
     while (true) { ring.push(p); const k = key(p[0], p[1]); const q = next.get(k); if (!q) break; next.delete(k); p = q; }
-    // Chaikin twice, then Douglas–Peucker: smooth curves, not stairs
-    let pts = ring.map(([x, y]) => [ox + x / scale, oy + y / scale]);
-    for (let it = 0; it < 3; it++) { const o = []; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; o.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]); } pts = o; }
+    // Smooth curves, not stairs: the squares' edges resampled every 0.25 m and averaged along the ring over ±smooth
+    // metres (twice), then Douglas–Peucker. Rounding the stairs' corners (Chaikin) left the mask's own steps.
+    let pts = resampleRing(ring.map(([x, y]) => [ox + x / scale, oy + y / scale]), 0.25);
+    const k = Math.max(1, Math.round(smooth / 0.25));
+    for (let it = 0; it < 2 && pts.length > 2 * k + 2; it++) {
+      const n = pts.length, o = [];
+      for (let i = 0; i < n; i++) { let x = 0, y = 0; for (let d = -k; d <= k; d++) { const q = pts[((i + d) % n + n) % n]; x += q[0]; y += q[1]; } o.push([x / (2 * k + 1), y / (2 * k + 1)]); }
+      pts = o;
+    }
     pts = dp(pts, tol);
     let a = 0; for (let i = 0; i < pts.length; i++) { const p1 = pts[i], p2 = pts[(i + 1) % pts.length]; a += (p2[0] - p1[0]) * (p2[1] + p1[1]); }
     if (Math.abs(a / 2) >= 20) rings.push({ pts, area: a / 2 });
@@ -183,10 +197,14 @@ function dp(pts, tol) {
   }
   return pts.filter((_, i) => keepI[i]);
 }
-const lagoon = trace(keep, lw, lh, S2, LB[0], LB[1], 0.25).map(r => flat(r.pts));
+const lagoon = trace(keep, lw, lh, S2, LB[0], LB[1], 0.08, 1.0).map(r => flat(r.pts));
 // The sand: OSM's beach areas, grown up to 10 m over pale, warm, unsaturated squares that aren't water (OSM's
 // outlines stop short of the water's edge, where the beach runs on into the shallows).
 const sandM = new Uint8Array(lw * lh);
+// Squares from the lagoon's water (4-way steps), for keeping the grown sand to the beach that shelves into the water.
+const wd = new Int32Array(lw * lh).fill(1e9);
+{ let f = []; for (let c = 0; c < lw * lh; c++) if (keep[c]) { wd[c] = 0; f.push(c); }
+  while (f.length) { const nf = []; for (const c of f) { const i = c % lw, j = (c / lw) | 0; for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) { if (a < 0 || b < 0 || a >= lw || b >= lh) continue; const n = b * lw + a; if (wd[n] > wd[c] + 1) { wd[n] = wd[c] + 1; nf.push(n); } } } f = nf; } }
 {
   let front = [];
   for (let j = 0; j < lh; j++) for (let i = 0; i < lw; i++) {
@@ -201,7 +219,7 @@ const sandM = new Uint8Array(lw * lh);
         if (a < 0 || b < 0 || a >= lw || b >= lh) continue;
         const n = b * lw + a; if (sandM[n] || keep[n]) continue;
         const r = rgb[n * 3], g = rgb[n * 3 + 1], bl = rgb[n * 3 + 2], mx = Math.max(r, g, bl), mn = Math.min(r, g, bl);
-        if (mx > 160 && r >= bl - 6 && (mx - mn) / mx < 0.3) { sandM[n] = 1; nf.push(n); }
+        if (mx > 160 && r >= bl - 6 && (mx - mn) / mx < 0.3 && wd[n] <= 8 * S2) { sandM[n] = 1; nf.push(n); }
       }
     }
     front = nf;
@@ -212,8 +230,15 @@ const sandM = new Uint8Array(lw * lh);
   for (let c = 0; c < lw * lh; c++) if (!sandM[c] && !keep[c] && near(sandM, c, 2) && near(keep, c, 2)) add.push(c);
   for (const c of add) sandM[c] = 1;
   sandM.set(morph(morph(sandM, 1, true), 1, false));
+  // never on the Arbour's walk (4.4 m wide) or the edge just beside it
+  const segD = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - ax - t * dx, y - ay - t * dy); };
+  for (let j = 0; j < lh; j++) for (let i = 0; i < lw; i++) {
+    const c = j * lw + i; if (!sandM[c]) continue;
+    const x = LB[0] + (i + 0.5) / S2, y = LB[1] + (j + 0.5) / S2;
+    if (arbour.some(l => l.some((p, q) => q > 0 && segD(x, y, l[q - 1][0], l[q - 1][1], p[0], p[1]) < 3))) sandM[c] = 0;
+  }
 }
-const sand = trace(sandM, lw, lh, S2, LB[0], LB[1], 0.3).filter(r => r.area !== 0).map(r => flat(r.pts));
+const sand = trace(sandM, lw, lh, S2, LB[0], LB[1], 0.08, 1.5).filter(r => r.area !== 0).map(r => flat(r.pts));
 // The water's level: the DEM's most common height over the traced water (LiDAR does return off pool water, or it
 // leaves a void there; the paving round it stands a little above).
 const lz = [];
