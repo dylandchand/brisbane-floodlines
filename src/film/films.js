@@ -28,7 +28,8 @@
 //   title    a big centred title, "Line" or ["Line", "smaller line"], over the whole shot (titleAt: [from, to] s);
 //   titles   several: [[title, from, to], ...]
 //
-// Film-wide: width, height, fps, clock (false: no date chip), blur (moments averaged per frame for motion blur;
+// Film-wide: width, height, fps, bitrate (bits/s, default 10e6), qp (constant quality instead), gop (s between key
+// frames, 2), keys (more key frames, at these seconds), weather (false: clear skies), clock (false: no date chip), blur (moments averaged per frame for motion blur;
 // &blur= overrides, &noblur for drafts), shutter (share of a frame the blur spans, 0.5), vignette, grain, and the
 // near-detail radii trees (leafy crowns, m) and people (finer figures, m); detail: false keeps the site's own.
 //
@@ -40,8 +41,46 @@
 //   Melbourne Street, South Brisbane (−862, 242) · Grey Street (−756, 191)
 
 const OPENING = { at: [-60, -40], dist: 1848, el: 34.4, az: -42.4, fov: 35 };
+// The site's opening view exactly as world/index.js framePose sets it (target 15 m AHD; lift = 15 − the ground
+// there), and the phone's (720 px wide and under).
+const HOME = { ...OPENING, lift: 5.97 };
+const HOME_PHONE = { at: [-560, 480], dist: 2100, el: 34.4, az: -42.4, fov: 35, lift: 9.855 };
+const AT = "2022-02-28T07:20";                       // the simple view's opening moment
+
+// The loading screen's background loop (ui/loader.js crossfades it into the live map): starts and ends held on the
+// opening view at its moment, in clear daylight, no text; drone flights between. The phone cut ends on the phone's
+// opening view.
+function loaderLoop(home, width, height) {
+  const FLY_AT = "peak+3h";                           // the sun high in the north: no glare along the river
+  return {
+    // Constant quality with one key frame at the start and another where the last hold begins, so the loop's two
+    // ends are coded alike (with a bit rate the last hold came out soft after the fast flights); about 2 MB.
+    width, height, fps: 30, year: 2022, clock: false, weather: false, qp: 38, gop: 15, keys: [12.4],
+    blur: 8, shutter: 0.5, vignette: 0, grain: 0,
+    shots: [
+      { kind: "orbit", t: AT, dur: 0.8, cut: true, from: home, to: home },
+      // Down from the opening view over the river toward the towers, staying well above them.
+      { kind: "orbit", t: AT, dur: 2.6, from: home, to: { at: [60, -200], dist: 1000, el: 27, az: -52, fov: 42, lift: 0 } },
+      // Along the flooded street in South Brisbane at the peak (by noon it has drained).
+      { kind: "fly", t: "peak", dur: 2.2, cut: true, fov: 72, tilt: 2, ahead: 40,
+        path: [[-854, 248, 1.6], [-858, 242, 1.5], [-862, 236, 1.5], [-868, 228, 1.5], [-871, 221, 1.6]] },
+      // Round the Sky Deck, at a distance.
+      { kind: "fly", t: FLY_AT, dur: 2.2, cut: true, fov: 55, tilt: 0, bank: 12, look: [-88.5, 217.5, 92],
+        path: [[-352, 112, 134], [-376, 170, 128], [-382, 230, 124], [-370, 290, 120], [-344, 340, 118]] },
+      // Low over the river past the Story Bridge, slowing.
+      { kind: "fly", t: FLY_AT, dur: 2.2, cut: true, fov: 64, tilt: 3, bank: 15, ease: "out", ahead: 120,
+        path: [[640, -680, 20], [690, -712, 17], [740, -738, 15], [790, -758, 14]] },
+      // Rising back to the opening view, and holding there.
+      { kind: "orbit", t: AT, dur: 2.4, cut: true, from: { at: [200, -240], dist: 1150, el: 31, az: -24, fov: 40, lift: 0 }, to: home },
+      { kind: "orbit", t: AT, dur: 2.0, from: home, to: home },
+    ],
+  };
+}
+
 
 export const FILMS = {
+  loaderLoop: loaderLoop(HOME, 1280, 720),
+  loaderLoopPortrait: loaderLoop(HOME_PHONE, 720, 1280),
   // The short one: about 15 s for a feed, an FPV drone through the city and the floods, fast cuts, big titles,
   // motion blur. fly shots take path: [[x, z, h above ground or water], ...], ease, ahead, tilt, bank, fov, look.
   teaser: {

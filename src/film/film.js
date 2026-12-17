@@ -34,6 +34,7 @@ import { loading } from "../ui/loader.js";
 import { toggleSound } from "../ui/settings.js";
 import { soundOn } from "../audio/sound.js";
 import { FILMS } from "./films.js";
+import { setPipesShown } from "../world/pipes.js";   // the map's spilling-drain rings, off at street level
 import { clearance } from "./clearance.js";
 import { setCloseTrees } from "../world/trees.js";
 import { setFinePeople } from "../world/people.js";
@@ -175,14 +176,19 @@ function endCard(c, a) {
 }
 
 // ---------- recording ----------
-let enc = null, mux = null, frameN = 0, encCfg = null, fresh = false;
+let enc = null, mux = null, frameN = 0, encCfg = null, fresh = false, encQp = 0;
 async function openVideo() {
-  const fps = FILM.fps, base = { width: W(), height: H(), bitrate: FILM.bitrate || 10e6, framerate: fps, latencyMode: "quality", avc: { format: "avc" } };
+  // FILM.qp (or &qp=): constant quality (a quantizer, 0–51) instead of a bit rate, so identical frames come out
+  // identical wherever they fall (a loop's first and last frames), and a still hold costs next to nothing.
+  const fps = FILM.fps, qp = +params.get("qp") || FILM.qp || 0;
+  const base = { width: W(), height: H(), bitrate: FILM.bitrate || 10e6, framerate: fps, latencyMode: "quality", avc: { format: "avc" }, ...(qp ? { bitrateMode: "quantizer" } : {}) };
   let cfg = null;
   for (const codec of ["avc1.640028", "avc1.4d0028", "avc1.42e028"]) {
     const c = { ...base, codec };
     if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; }
   }
+  if (!cfg && qp) throw new Error("This browser can't encode H.264 at a constant quantizer");
+  encQp = qp;
   if (!cfg) throw new Error("This browser can't encode H.264 (WebCodecs)");
   mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: "avc", width: W(), height: H(), frameRate: fps }, fastStart: "in-memory" });
   encCfg = cfg;
@@ -199,20 +205,20 @@ function newEncoder() {
 // the browser reclaims an encoder that sits idle (while a flood loads, say), losing what it held.
 const kept = [];
 async function addFrame() { kept.push(await out.convertToBlob({ type: "image/jpeg", quality: 0.96 })); }
-async function encodeKept() {
+async function encodeKept(keep = false) {
   const us = 1e6 / FILM.fps;
   for (let i = 0; i < kept.length; i++) {
     if (enc.state === "closed") newEncoder();
     const bmp = await createImageBitmap(kept[i]);
     const vf = new VideoFrame(bmp, { timestamp: Math.round(frameN * us), duration: Math.round(us) });
-    enc.encode(vf, { keyFrame: fresh || frameN % (FILM.fps * 2) === 0 });
+    enc.encode(vf, { keyFrame: fresh || frameN % Math.round(FILM.fps * (FILM.gop || 2)) === 0 || (FILM.keys || []).some(t => Math.round(t * FILM.fps) === frameN), ...(encQp ? { avc: { quantizer: encQp } } : {}) });
     fresh = false;
     vf.close(); bmp.close();
     frameN++;
     while (enc.encodeQueueSize > 6) await wait(2);
     if (i % 30 === 0) say(`encoding ${Math.round(100 * i / kept.length)}%`);
   }
-  kept.length = 0;
+  if (!keep) kept.length = 0;
 }
 async function save(file, blob) {
   const r = await fetch(`/__film/save?file=${encodeURIComponent(file)}`, { method: "POST", body: blob });
@@ -487,7 +493,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     world.showStand(null); world.showPin(false);
     await showTime(swoop ? sim.playTime : timeAt(u));
     if (from) placeOrbit(mixPose(from, to, k));
-    if (fly) placeFly(shot, fly, u);
+    if (fly) { if (!shot.map) { walker.flying = true; view.orbit = false; setPipesShown(false); } placeFly(shot, fly, u); }   // nothing in the page may land the drone mid-shot
     if (shot.kind === "walk") {
       const [x0, z0] = shot.at, [x1, z1] = shot.to || shot.at;
       walker.x = lerp(x0, x1, k); walker.z = lerp(z0, z1, k);
@@ -536,6 +542,7 @@ export async function startFilm(tick) {
   stopFlights();
   if (soundOn()) toggleSound(); else { toggleSound(); toggleSound(); }   // off, and walking won't turn it on
   settings.tilt = false;
+  if (FILM.weather === false) settings.weather = false;   // clear skies (not saved: the page's own setting stays)
   controls.enabled = false; controls.enableDamping = false;
   controls.minDistance = 1; controls.maxPolarAngle = Math.PI / 2 - 0.01; controls.maxDistance = 1e5;
   world.showPin(false);
@@ -559,7 +566,7 @@ export async function startFilm(tick) {
     if (!STILLS && !CHECK) {
       say("encoding");
       await openVideo();
-      await encodeKept();
+      await encodeKept(true);                         // kept for __film.encode
       await enc.flush(); mux.finalize();
       const file = `${NAME}${ONLY ? `-shot${ONLY}` : ""}.mp4`;
       status.file = await save(file, new Blob([mux.target.buffer], { type: "video/mp4" }));
@@ -574,6 +581,12 @@ export async function startFilm(tick) {
   // Scouting from the console once the film is done: __film.scout(shot, "name") renders that shot (a films.js
   // shot object; keep dur short) and saves its middle frame to film/scout/name.png.
   // __film.check(shot): how close a films.js fly or orbit shot comes to the city, without rendering it.
+  // __film.encode({ qp, bitrate, gop, file }): encode the frames just rendered again with other settings (to tune a size).
+  status.encode = async ({ qp = 0, bitrate = FILM.bitrate, gop = FILM.gop, file } = {}) => {
+    FILM.qp = qp; FILM.bitrate = bitrate; FILM.gop = gop;
+    await openVideo(); await encodeKept(true); await enc.flush(); mux.finalize();
+    return save(file || `${NAME}-q${qp || bitrate}.mp4`, new Blob([mux.target.buffer], { type: "video/mp4" }));
+  };
   status.check = shot => checkShot(shot, shot.kind === "fly" ? flightOf(shot) : null, shot.from, shot.to ?? shot.from);
   // __film.map(x, z, h, R, step): a plan of the clearance round (x, z) at h m over the ground or water, rows north to
   // south, columns west to east: "." clear by a metre, ":" clear, "#" too close; "@" the middle.
