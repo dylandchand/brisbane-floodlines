@@ -168,10 +168,11 @@ function liftAt(d, kind) {
 
 // Once a frame: a few times a second (or when the flood's clock jumps) check every vehicle against the water;
 // every frame, bob the ones afloat.
+const TOUCHED = new Set();
 export function updateVehicles() {
   if (!fleet.length || !S.h) return;
   const now = performance.now(), t = now / 1000;
-  const touched = new Set();
+  const touched = TOUCHED; touched.clear();
   if (now - lastCheck > 300 || S.time !== lastTime && Math.abs(S.time - lastTime) > 600) {
     lastCheck = now; lastTime = S.time; afloat = [];
     for (const car of fleet) {

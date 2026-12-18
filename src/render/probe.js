@@ -20,8 +20,9 @@ import { scene, renderer, quality, params, afterRender, FAR_LAYER, isLite } from
 import { uNight } from "./sky.js";
 
 const SIZE = 128, R = 70;                 // face size; radius of the parallax sphere (m), about a street block
-export const PROBE = quality !== "low" && !params.has("noprobe");   // ?noprobe: sky only, for comparison
-const SKYLINE = quality !== "low" && !params.has("noskyline");      // ?noskyline: glass mirrors only the sky beyond the probe
+// Functions, not constants: this module is imported before initEngine sets the tier (constants gave phones both).
+export const PROBE = () => quality !== "low" && !params.has("noprobe");   // ?noprobe: sky only, for comparison
+const SKYLINE = () => quality !== "low" && !params.has("noskyline");      // ?noskyline: glass mirrors only the sky beyond the probe
 
 const uOn = uniform(0);                    // 0 … 1: eases in once the first cube is ready, out when walking ends
 const uCentre = uniform(new THREE.Vector3());
@@ -54,8 +55,8 @@ class ProbeEnv extends THREE.Node {
     const dir = bend ? dir0.add(bend).normalize() : dir0;
     let sky = pmremTexture(skyNode.value, dir, level);
     skyNodes.push(sky);
-    if (city && SKYLINE) { const nb = neighbours(positionWorld, dir, sky, level, seed, ground); sky = mix(sky, nb.rgb, nb.a.mul(city)); }
-    if (!PROBE) return sky;
+    if (city && SKYLINE()) { const nb = neighbours(positionWorld, dir, sky, level, seed, ground); sky = mix(sky, nb.rgb, nb.a.mul(city)); }
+    if (!PROBE()) return sky;
     // Where the ray from this point along dir leaves the sphere round the probe: |o + t d| = R, o from the centre.
     const o = positionWorld.sub(uCentre), b = dot(o, dir), c = dot(o, o).sub(R * R);
     const t = b.negate().add(sqrt(max(b.mul(b).sub(c), 0)));
@@ -77,8 +78,8 @@ const skyNodes = [];   // every material's copy of the sky lookup, pointed at th
 // `city`, a weight (0 … 1) for the skyline drawn by rule where the probe doesn't reach (neighbours), with `seed`
 // (the building's) and `ground` (its street level, world y).
 export function reflectGlass(material, share, opts = {}) {
-  if (!(PROBE || (SKYLINE && opts.city)) || !scene.environment) return material;
-  if (PROBE && !rt) init();
+  if (!(PROBE() || (SKYLINE() && opts.city)) || !scene.environment) return material;
+  if (PROBE() && !rt) init();
   if (!skyNode) skyNode = { value: scene.environment };
   material.envNode = new ProbeEnv(typeof share === "number" ? float(share) : share, opts);
   return material;

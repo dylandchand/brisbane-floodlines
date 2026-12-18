@@ -25,7 +25,7 @@ import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
 import { buildPeople, updatePeople } from "./people.js";
-import { settings } from "../render/engine.js";
+import { settings, params } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
@@ -106,7 +106,7 @@ function* worldSteps(probe) {
   resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
   const step = (name, f) => bootTime(name, f);
-  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/landcover.webp" : null,
+  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" && !params.has("fullmaps") ? "landcover-2m.webp" : "landcover.webp") : null,   // phones: the 2 m copy (tools/cbd/phonemaps.mjs)
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
   yield "ground";
   step("houses", () => buildHouses(scene));
@@ -229,7 +229,13 @@ export function placePin(probe) {
 }
 
 // Ground point under a pointer event (world coordinates), or null.
-export function pointAtPointer(e) { return pick(e, [ground])?.point || null; }
+// Phones (the low tier) don't keep the meshes' triangles on the CPU after upload (render/release.js), so they find
+// the ground and buildings by marching over the height grid (aimAt) instead of raycasting.
+const LOW = () => quality === "low";
+export function pointAtPointer(e) {
+  if (LOW()) { const h = march(e, false); return h ? new THREE.Vector3(h.x, h.y, h.z) : null; }
+  return pick(e, [ground])?.point || null;
+}
 
 // What a tap lands on: the grid cell, the world point, and the building or house there (an entry of S.houses), if
 // any. On the CBD a tower's wall or roof is hit before the ground behind it; the hit is nudged 1.5 m along the
@@ -243,6 +249,7 @@ export function houseAt(c) {
   return owner.get(c) || null;
 }
 export function inspectAt(e) {
+  if (LOW()) return march(e, true);
   const hit = pick(e, [city.mesh, landmarks.mesh, ground].filter(Boolean));
   if (!hit) return null;
   const p = hit.point.clone();
@@ -276,13 +283,15 @@ function roofTops() {
   for (let c = 0; c < N; c++) { const g = groundCell(c) * W.vex; if (g > topMax) topMax = g; }
   return tops;
 }
-export function aimAt(e) {
+export const aimAt = e => march(e, true);
+// The march itself: over the ground with the buildings standing as blocks (tops), or over the ground alone.
+function march(e, withTops) {
   const r = pointerRay(e), o = r.origin, d = r.direction, T = roofTops();
   const half = { x: S.NX * S.DX / 2, z: S.NY * S.DX / 2 };
   const surface = (x, z) => {
     const i = Math.round(gridI(x)), j = Math.round(gridJ(z));
     if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return -Infinity;
-    const top = T[j * S.NX + i];
+    const top = withTops ? T[j * S.NX + i] : -Infinity;
     return top > -Infinity ? top : groundAt(x, z);
   };
   let t = 0;
@@ -307,6 +316,7 @@ export function aimAt(e) {
 
 // Grid cell under a pointer event, or null.
 export function cellAtPointer(e) {
+  if (LOW()) { const h = march(e, false); return h ? { i: h.i, j: h.j } : null; }
   const hit = pick(e, [ground]);
   if (!hit) return null;
   const i = Math.round(gridI(hit.point.x)), j = Math.round(gridJ(hit.point.z));

@@ -84,7 +84,7 @@ export function initSky() {
   sun.shadow.normalBias = 0.5;
   sun.shadow.radius = 2;
   scene.add(sun, sun.target);
-  if (TWO) twoMaps();
+  if (TWO()) twoMaps(); else oneMap();
 
   hemi = new THREE.HemisphereLight(0xcfe3f5, 0x5d5a44, 0.55);
   scene.add(hemi);
@@ -118,7 +118,9 @@ export function fitSky(tileSpan, at = new THREE.Vector3()) {
 // it is redrawn every third frame, and at once when the sun moves; the near map every frame,
 // but only once a frame: three redraws a shadow map for every camera that renders the scene (the water's mirror
 // pass, the glass's reflection probe), which they don't need. Phones keep the single map.
-const FOCUS = 160, TWO = quality !== "low" && !params.has("onemap");   // ?onemap: the single map, for comparison
+// A function, not a constant: this module is imported before initEngine sets the tier, so a constant read `quality`
+// as undefined and gave phones both maps (found 18 Dec 2026).
+const FOCUS = 160, TWO = () => quality !== "low" && !params.has("onemap");   // ?onemap: the single map, for comparison
 let focus = null;
 // x, z: the centre of the sharp square; half: its half-width in metres (default FOCUS); null: the tile's map only.
 export function setShadowFocus(x, z, half = FOCUS) {
@@ -129,7 +131,7 @@ export function setShadowFocus(x, z, half = FOCUS) {
 // The map view's sharp square for a camera d metres from its target: about 0.8 d across each way, in steps of
 // ×1.25 from FOCUS; 0 (the tile's map alone) once that passes 0.4 of the tile, or on phones.
 export function mapShadowHalf(d) {
-  if (!TWO) return 0;
+  if (!TWO()) return 0;
   const half = FOCUS * 1.25 ** Math.max(0, Math.ceil(Math.log(d * 0.8 / FOCUS) / Math.log(1.25)));
   return half > span * 0.4 ? 0 : half;
 }
@@ -158,8 +160,9 @@ function aim(light, shadow, c, half, snap) {
 }
 const _at = new THREE.Vector3();
 function placeSun() {
-  if (!TWO) {
+  if (!TWO()) {
     aim(sun, sun.shadow, focus ? _at.set(focus.x, centre.y, focus.z) : centre, focus ? focus.half : span * 0.72, !!focus);
+    one.dirty = true;
     return;
   }
   aim(sun, sun.shadow, centre, span * 0.72, false);                 // the light itself (its direction) and nothing else
@@ -168,6 +171,16 @@ function placeSun() {
   if (focus) aim(maps.near, maps.near.shadow, _at.set(focus.x, centre.y, focus.z), focus.half, true);
   maps.farDirty = true;
 }
+
+// The sun's shadow maps are depth maps, but three gives each one a colour texture too (RGBA8, the map's size), read
+// only by its VSM shadows, which aren't used here. One byte a texel instead of four: 2 × 50 MB less on desktop (two
+// 4096² maps), 12.6 MB less on phones (one 2048² map).
+const setupShadowRT = THREE.ShadowNode.prototype.setupRenderTarget;
+THREE.ShadowNode.prototype.setupRenderTarget = function (shadow, builder) {
+  const r = setupShadowRT.call(this, shadow, builder);
+  if (shadow.isDirectionalLightShadow) r.shadowMap.texture.format = THREE.RedFormat;
+  return r;
+};
 
 // The sun's two maps and the node that picks between them per pixel.
 class TwoMapShadow extends THREE.ShadowBaseNode {
@@ -189,6 +202,16 @@ class TwoMapShadow extends THREE.ShadowBaseNode {
       return mix(farS, nearS, smoothstep(0, 0.06, edge).mul(uNear));
     })();
   }
+}
+// Phones' single map, paced as the far map is: redrawn every frame while it follows the walker (people and cars move
+// in it), else every third frame and at once when the sun or the square moves. Redrawn every frame it cost the
+// low tier a second full shadow pass (2 M triangles at the opening view) for casters that barely move.
+const one = { dirty: true, n: 0 };
+function oneMap() {
+  sun.shadow.autoUpdate = false;
+  beforeRender.push(() => {
+    if (focus || one.dirty || ++one.n % 3 === 0) { sun.shadow.needsUpdate = true; one.dirty = false; }
+  });
 }
 let maps = null;
 function twoMaps() {
@@ -226,7 +249,15 @@ function bakeEnvironment() {
   }
   for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) envSky[k].value = sky[k].value;
   envSky.sunPosition.value.copy(sunDir);
-  envRT = pmrem.fromScene(envScene, 0, 1, 2000, envRT ? { renderTarget: envRT } : {});
+  // From a clean state, as engine.js's render() draws: the shader warm-up (world/warmup.js) leaves the target and MRT
+  // it compiles for set on the renderer while it waits, and a bake in that window built the sky's shader against the
+  // scene pass's MRT, whose outputs the bake's target doesn't have: a fragment shader with no outputs, an invalid
+  // pipeline ("structures must have at least one member"), seen now and then about 20 s into a load, when the
+  // day's weather eases in and the light is baked again.
+  const rt = renderer.getRenderTarget(), mrt0 = renderer.getMRT(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
+  if (rt || mrt0) { renderer.setRenderTarget(null); renderer.setMRT(null); }
+  try { envRT = pmrem.fromScene(envScene, 0, 1, 2000, envRT ? { renderTarget: envRT } : {}); }
+  finally { if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); } }
   scene.environment = envRT.texture;
   scene.environmentIntensity = envLevel;
 }

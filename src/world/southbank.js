@@ -32,6 +32,7 @@ import { beforeRender, quality } from "../render/engine.js";
 import { LANDMARKS } from "./landmarks.js";
 import { addRoof, city } from "./city.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
+import { releaseLater } from "../render/release.js";
 // Small parts (the columns, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
 const thin = m => { m.userData.far = "southbank"; hideBeyond(m, SMALL); };
 
@@ -338,7 +339,7 @@ export function buildSouthBank(scene) {
     }
     if (pos.length) flatGeom(pos, nor, col);
   }
-  if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; group.add(m); F.forEach(g => g.dispose()); }
+  if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; group.add(m); F.forEach(g => g.dispose()); releaseLater(m.geometry); }
 
   // ======== Water: the lagoon (traced from the photo) and the ponds ========
   {
@@ -400,7 +401,7 @@ export function buildSouthBank(scene) {
       // world x = local x − ox; the texture's u runs east from x0, v south from y0 (world z = local y − oz)
       pool.box.value.set(x0 - ox, y0 - oz, tw * st, th * st);
     }
-    if (W_.length) { const m = new THREE.Mesh(mergeGeometries(W_), M.water); m.receiveShadow = true; m.name = "southbank-water"; group.add(m); W_.forEach(g => g.dispose()); }
+    if (W_.length) { const m = new THREE.Mesh(mergeGeometries(W_), M.water); m.receiveShadow = true; m.name = "southbank-water"; group.add(m); W_.forEach(g => g.dispose()); releaseLater(m.geometry); }
     // A low concrete coping round the lagoon where it doesn't run onto the sand.
     const nearSand = (x, y) => (data.sand || data.beach).some(r => inRing(x, y, r) || lineDist(x, y, r) < 2.2);
     for (const o of [...outers.map(o => o.r)]) {
@@ -659,6 +660,7 @@ export function buildSouthBank(scene) {
     const merged = mergeGeometries(P.list); P.list.forEach(g => g.dispose());
     const m = new THREE.Mesh(merged, M.solid); m.castShadow = true; m.receiveShadow = true; m.name = "southbank-solid";
     group.add(m);
+    releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (wet roofs; render/release.js)
     const attr = merged.attributes.color, a = attr.array;
     const span = ([s, e]) => ({ start: starts[s], count: (e < starts.length ? starts[e] : n) - starts[s] });
     const reg = (k, sp) => { if (k == null || k < 0 || !sp.count) return; addRoof(k, { ...sp, col: new THREE.Color(a[sp.start * 3], a[sp.start * 3 + 1], a[sp.start * 3 + 2]), attr }); };

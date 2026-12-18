@@ -75,14 +75,19 @@ export function chunkMeshes(grid, vx, attrs, material, yPad = [0, 0]) {
   fitChunks(group, vx, yPad);
   return group;
 }
-// Bounds again (heights changed): x and z from the chunk's corner vertices, y from every vertex in it.
+// Bounds again (heights changed): x and z from the chunk's corner vertices, y from every vertex in it. The corners
+// and the last heights are kept on the chunk, so a grid whose CPU copy was freed after upload (the water's, on phones:
+// render/release.js) is fitted from them.
 export function fitChunks(group, vx, yPad = [0, 0]) {
   for (const m of group.children) {
     const c = m.userData.chunk, p = m.geometry.attributes.position.array;
     let lo = Infinity, hi = -Infinity;
-    for (let b = c.b0; b <= c.b1; b++) for (let a = c.a0; a <= c.a1; a++) { const y = p[(b * vx + a) * 3 + 1]; if (y < lo) lo = y; if (y > hi) hi = y; }
-    const k0 = (c.b0 * vx + c.a0) * 3, k1 = (c.b1 * vx + c.a1) * 3;
-    const box = new THREE.Box3().setFromPoints([new THREE.Vector3(p[k0], lo - yPad[0], p[k0 + 2]), new THREE.Vector3(p[k1], hi + yPad[1], p[k1 + 2])]);
+    if (p.length) {
+      for (let b = c.b0; b <= c.b1; b++) for (let a = c.a0; a <= c.a1; a++) { const y = p[(b * vx + a) * 3 + 1]; if (y < lo) lo = y; if (y > hi) hi = y; }
+      const k0 = (c.b0 * vx + c.a0) * 3, k1 = (c.b1 * vx + c.a1) * 3;
+      c.xz = [p[k0], p[k0 + 2], p[k1], p[k1 + 2]]; c.y = [lo, hi];
+    } else [lo, hi] = c.y;
+    const box = new THREE.Box3().setFromPoints([new THREE.Vector3(c.xz[0], lo - yPad[0], c.xz[1]), new THREE.Vector3(c.xz[2], hi + yPad[1], c.xz[3])]);
     m.geometry.boundingBox = box;
     m.geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
     c.box = box;

@@ -1,7 +1,7 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
 import { bootStep, bootTime } from "./render/boot.js";
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
@@ -97,8 +97,12 @@ sim.onFrame(done => {
 });
 
 let last = performance.now(), frames = 0, rateClock = 0;
+// Phones (the low tier) draw at most one frame per 12.5 ms: a 120 Hz screen gets 60 frames a second (90 Hz: 45), not
+// twice as many, which cost battery and heat for frames a phone's GPU rarely finishes in time anyway.
+const MIN_GAP = quality === "low" ? 12.5 : 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  if (MIN_GAP && now - last < MIN_GAP) return;
   if (rafSeen() && !film?.film.driving) tick(now);   // ?prof in a background page, or a film, drives tick() itself
 }
 function tick(now) {

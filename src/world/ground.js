@@ -14,6 +14,7 @@ import { surfaceAt, wetAt } from "../water/field.js";
 import { reflectGlass } from "../render/probe.js";
 import { texture, uniform, positionWorld, normalWorld, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_vec2, If, Fn } from "three/tsl";
 import { quality } from "../render/engine.js";
+import { releaseLater } from "../render/release.js";
 import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
@@ -23,7 +24,7 @@ import { nightLightAt, nightReflect, signalGlowAt } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
-let mesh, drawn, vxN, kindTex, urbTex, uVex, uHill, uUrban, zRange;   // mesh: the whole grid (picking, the material); drawn: its chunks
+let mesh, drawn, vxN, vzN, kindTex, urbTex, uVex, uHill, uUrban, zRange;   // mesh: the whole grid (picking, the material); drawn: its chunks
 const uPhoto = uniform(0);                    // 1 drapes the aerial photo where one is loaded, 0 the map colours
 const photos = new Map();                     // url -> texture, kept across rebuilds (the CBD reloads often)
 let photoOn = false;
@@ -354,12 +355,15 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   urbTex.needsUpdate = true;
 
   const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1;
-  const pos = new Float32Array(vx * vz * 3), idx = new Uint32Array((vx - 1) * (vz - 1) * 6);
+  // Phones (the low tier) keep no index for the whole grid: it was 16 MB on the CPU for picking, and phones pick by
+  // marching over the height grid instead (world/index.js); their normals come from the grid itself (gridNormals).
+  const low = quality === "low";
+  const pos = new Float32Array(vx * vz * 3), idx = new Uint32Array(low ? 0 : (vx - 1) * (vz - 1) * 6);
   for (let b = 0; b < vz; b++) for (let a = 0; a < vx; a++) {
     const o = (b * vx + a) * 3;
     pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB);
   }
-  for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) {
+  if (!low) for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) {
     const p0 = b * vx + a, p1 = p0 + 1, p2 = p0 + vx, p3 = p2 + 1;
     idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p1; idx[k + 3] = p1; idx[k + 4] = p2; idx[k + 5] = p3;
   }
@@ -367,8 +371,9 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(pos.length), 3));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
-  vxN = vx;
+  if (low) g.setDrawRange(0, 0);   // nothing to draw or hit: the chunks draw the ground
+  else g.setIndex(new THREE.BufferAttribute(idx, 1));
+  vxN = vx; vzN = vz;
 
   let zlo = Infinity, zhi = -Infinity;
   for (const v of S.z) { if (v < zlo) zlo = v; if (v > zhi) zhi = v; }
@@ -390,6 +395,7 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   mesh.receiveShadow = mesh.castShadow = true;
   scene.add(drawn);
   refreshGround();
+  releaseLater(drawn.children[0]?.geometry, ["position", "normal"]);   // phones: the chunks' 20 MB index, once uploaded
   return mesh;
 }
 
@@ -398,12 +404,35 @@ export function refreshGround() {
   const p = mesh.geometry.attributes.position, a = p.array;
   for (let o = 0; o < a.length; o += 3) a[o + 1] = sampleCells(a[o], a[o + 2], groundCell) * W.vex;
   p.needsUpdate = true;
-  mesh.geometry.computeVertexNormals();
+  if (quality === "low") gridNormals(a, mesh.geometry.attributes.normal, vxN, vzN);
+  else mesh.geometry.computeVertexNormals();
   mesh.geometry.computeBoundingSphere();
   fitChunks(drawn, vxN);
   kindData();
   kindTex.needsUpdate = true;
   uVex.value = W.vex;
+}
+
+// Normals for the grid as three's computeVertexNormals gives them for its triangles (each quad p0 p2 p1, p1 p2 p3;
+// unnormalised face normals summed at each corner, then normalised), without an index.
+function gridNormals(a, nAttr, vx, vz) {
+  const n = nAttr.array;
+  n.fill(0);
+  const add = (i, j, k) => {
+    const ax = a[3 * i], ay = a[3 * i + 1], az = a[3 * i + 2], bx = a[3 * j], by = a[3 * j + 1], bz = a[3 * j + 2];
+    const cbx = a[3 * k] - bx, cby = a[3 * k + 1] - by, cbz = a[3 * k + 2] - bz, abx = ax - bx, aby = ay - by, abz = az - bz;
+    const x = cby * abz - cbz * aby, y = cbz * abx - cbx * abz, z = cbx * aby - cby * abx;
+    for (const v of [i, j, k]) { n[3 * v] += x; n[3 * v + 1] += y; n[3 * v + 2] += z; }
+  };
+  for (let b = 0; b < vz - 1; b++) for (let c = 0; c < vx - 1; c++) {
+    const p0 = b * vx + c, p1 = p0 + 1, p2 = p0 + vx, p3 = p2 + 1;
+    add(p0, p2, p1); add(p1, p2, p3);
+  }
+  for (let v = 0; v < n.length; v += 3) {
+    const l = Math.hypot(n[v], n[v + 1], n[v + 2]) || 1;
+    n[v] /= l; n[v + 1] /= l; n[v + 2] /= l;
+  }
+  nAttr.needsUpdate = true;
 }
 
 // Each frame, with the camera's position: which chunks of the ground are drawn in full (gridlod.js).

@@ -99,6 +99,11 @@ export function buildPlinth(scene) {
   sides.mesh = new THREE.Mesh(geo, sideMaterial());
   sides.mesh.receiveShadow = true;
   sides.mesh.frustumCulled = false;
+  // Normals once: each side is a vertical wall whose vertices move only up and down, so they never change. Worked
+  // out on stand-in heights (top 1, bed 0, bottom −1) so no triangle is flat; heights() used to recompute them on
+  // every centimetre the river moved, with a lot of garbage.
+  for (let k = 0; k < sides.cells.length * 3; k++) pos[k * 3 + 1] = 1 - (k % 3);
+  geo.computeVertexNormals();
   heights();
 
   // Base: a dark slab a little wider than the block, its top a ledge around the foot of the soil.
@@ -126,7 +131,6 @@ function heights() {
   }
   const a = sides.mesh.geometry.attributes;
   a.position.needsUpdate = a.bed.needsUpdate = a.wdepth.needsUpdate = true;
-  sides.mesh.geometry.computeVertexNormals();
 }
 
 // Called with each water update; skipped unless the river has moved a centimetre.

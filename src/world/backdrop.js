@@ -407,14 +407,18 @@ function riverGeometry(geo, idx, wet, edgeCells) {
 
 // The river's level at each crossing: the water surface the model has in that crossing's edge cells (their middle
 // value). Called with each water update.
+const LV = [1, 1, 1, 1];
+let SURF = new Float64Array(0);
 export function updateBackdropWater() {
   if (!data || S.scene !== "cbd") return;
-  const lv = [1, 1, 1, 1];
-  data.header.crossings.slice(0, 4).forEach((cells, k) => {
-    const s = cells.map(c => groundCell(c) + S.h[c]).sort((a, b) => a - b);
-    lv[k] = s[s.length >> 1] * W.vex;
-  });
-  uLev.value.set(...lv);
+  const lv = LV.fill(1), cr = data.header.crossings;
+  for (let k = 0; k < Math.min(4, cr.length); k++) {
+    const cells = cr[k];
+    if (SURF.length < cells.length) SURF = new Float64Array(cells.length * 2);
+    for (let q = 0; q < cells.length; q++) SURF[q] = groundCell(cells[q]) + S.h[cells[q]];
+    lv[k] = SURF.subarray(0, cells.length).sort()[cells.length >> 1] * W.vex;   // typed sort: numeric, no garbage
+  }
+  uLev.value.set(lv[0], lv[1], lv[2], lv[3]);
   // the skirt's inner ring on river cells: the model's own surface there, as the tile's water draws it (field.js:
   // ground + depth), so the two meet with no step; sent only when it moves
   const a = river?.geometry.attributes.lv;

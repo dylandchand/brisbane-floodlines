@@ -11,6 +11,8 @@
 import * as THREE from "three/webgpu";
 import { attribute, positionLocal, positionGeometry, positionWorld, normalWorld, uniform, smoothstep, fract, fwidth, abs, mix, float, vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
+import { quality } from "../render/engine.js";
+import { hideBeyond, forgetFar } from "./farview.js";
 
 const uEye = uniform(new THREE.Vector3());
 let group = null;
@@ -41,7 +43,11 @@ export function sinkAttr(geo, rows) {
   geo.setAttribute("sink", new THREE.InstancedBufferAttribute(a, 4));
 }
 
+// Phones (the low tier) hide fins and bands outright from where they start to sink (900 m): 177 draw calls and
+// 0.8 M triangles at the phone's opening view for relief a tenth of a pixel wide on its screen.
+export const PHONE_RELIEF = 900;
 export function buildFacadeParts(scene, { fins, bands, screens }) {
+  forgetFar(o => o.userData.far === "facade");
   if (group) { scene.remove(group); group.children.forEach(c => { c.geometry.dispose(); c.dispose?.(); }); group = null; }
   if (!fins.length && !bands.length && !screens.length) return null;
   group = new THREE.Group();
@@ -50,7 +56,7 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
   // Fins and bands go before the facade's own detail fades (450–1,500 m): gone by 1,300 m. Measured from the vertex
   // after instancing (the meshes sit at the world origin, so that is its world position).
   const far = smoothstep(900, 1300, positionLocal.distance(uEye));
-  const make = (all, mat, place, colour, sink, shadow = true) => {
+  const make = (all, mat, place, colour, sink, shadow = true, thin = true) => {
     const made = [];
     for (const list of blocks(all, e => [e[0], e[1]])) {
       const m = new THREE.InstancedMesh(sink ? box.clone() : box, mat, list.length);
@@ -58,6 +64,7 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
       if (sink) sinkAttr(m.geometry, list.map(sink));
       m.computeBoundingSphere();
       m.castShadow = shadow; m.receiveShadow = true;
+      if (thin && quality === "low") { m.userData.far = "facade"; hideBeyond(m, PHONE_RELIEF); }
       m.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
       group.add(m);
       made.push([m, list]);
@@ -92,7 +99,7 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
     q.setFromAxisAngle(up, Math.atan2(-uz, ux));
     pos.set(x + nx * 0.08, (y0 + y1) / 2, z + nz * 0.08);
     sc.set(len, y1 - y0, 0.16);
-  }, e => col.setRGB(e[9], e[10], e[11]));
+  }, e => col.setRGB(e[9], e[10], e[11]), undefined, true, false);   // screens shape the towers' tops: kept on phones
   // Lit screens are marked by an instanced attribute of their own.
   for (const [m, list] of S) {
     m.geometry = box.clone();

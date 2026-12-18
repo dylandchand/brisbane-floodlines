@@ -89,6 +89,7 @@ export function initHud() {
   $("foldBtn").addEventListener("click", () => setFold(!$("panel").classList.contains("folded")));
   setFold(phone.matches);                       // phones start with the map in view
   phone.addEventListener("change", e => setFold(e.matches));
+  swipeSheet();
 
   placeLegend();
   narrow.addEventListener("change", placeLegend);
@@ -107,6 +108,27 @@ export function initHud() {
   $("view").addEventListener("pointerdown", () => more(false));
 
   wireDrop();
+}
+
+// Phones: a swipe up on the bottom sheet unfolds it and a swipe down folds it, as map apps' sheets do (the chevron
+// still works). Touch events, passive, so the sheet's own scrolling is untouched: a swipe down folds only when it
+// started with the sheet scrolled to its top, and a swipe that starts on the timeline, a slider or a field is theirs.
+function swipeSheet() {
+  const panel = $("panel");
+  let y0 = null, x0 = 0, top0 = 0, t0 = 0;
+  panel.addEventListener("touchstart", e => {
+    y0 = null;
+    if (!phone.matches || e.touches.length !== 1 || e.target.closest("input, textarea, select, .timeline, [role=slider]")) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; top0 = panel.scrollTop; t0 = performance.now();
+  }, { passive: true });
+  panel.addEventListener("touchend", e => {
+    if (y0 === null) return;
+    const t = e.changedTouches[0], dy = t.clientY - y0, dx = t.clientX - x0, folded = panel.classList.contains("folded");
+    y0 = null;
+    if (Math.abs(dy) < 40 || Math.abs(dx) > Math.abs(dy) * 0.7 || performance.now() - t0 > 800) return;
+    if (dy < 0 && folded) setFold(false);
+    else if (dy > 0 && !folded && top0 <= 0 && panel.scrollTop <= 0) setFold(true);
+  }, { passive: true });
 }
 
 // Once a frame: turn the compass needle so it points to map north (−z).

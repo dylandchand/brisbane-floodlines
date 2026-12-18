@@ -164,7 +164,7 @@ function drawPlay() {
 // Once a frame.
 export function updateMode() {
   if (helpLater && !arriving()) { helpLater = false; if (simple) showNavHelp(true); }
+  drawPlay();   // the full view's phone sheet shows the round Play too (styles.css)
   if (!simple) return;
-  drawPlay();
   if (++frames % 10 === 0) drawSimple();
 }

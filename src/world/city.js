@@ -11,12 +11,14 @@ import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
-import { quality, scene } from "../render/engine.js";
+import { quality, scene, params } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
 import { surfaceAt } from "../water/field.js";
 import { LANDMARKS } from "./landmarks.js";
 import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
+import { hideBeyond, forgetFar } from "./farview.js";
+import { releaseLater } from "../render/release.js";
 
 const C = s => new THREE.Color(s);
 const GLASS = ["#6f8593", "#7c8f99", "#5f7480", "#8b9aa0", "#73817f", "#9aa29c"].map(C);
@@ -556,7 +558,8 @@ const uRoofOn = uniform(0);
 let roofLoad = null;
 export function loadRoofPhoto(dir) {
   roofLoad ||= (async () => {
-    const r = await fetch(dir + (quality === "low" ? "roofphoto-low.webp" : "roofphoto.webp"));
+    // phones: 2 m (tools/cbd/phonemaps.mjs; 5.6 MB on the GPU against 22 MB at 1 m); ?fullmaps the 1 m copy, to compare
+    const r = await fetch(dir + (quality !== "low" ? "roofphoto.webp" : params.has("fullmaps") ? "roofphoto-low.webp" : "roofphoto-2m.webp"));
     if (!r.ok) throw new Error(r.status);
     // Not premultiplied: the colours under alpha 0 spread past each roof, so mipmaps don't fade roofs into black.
     const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
@@ -1607,6 +1610,7 @@ export function buildCity(scene) {
   useFacade(mesh);
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+  releaseLater(merged, ["color"]);   // phones: the CPU copy goes once uploaded; colours stay for wet roofs (render/release.js)
   linkParts();
   balconyGroup = balconyMeshes(slabs);
   if (balconyGroup) scene.add(balconyGroup);
@@ -2038,6 +2042,7 @@ function balconies(b, k, st, ground, top, r, feet, slabs) {
 // sun's shadow camera).
 const uEye = uniform(new THREE.Vector3());
 function balconyMeshes(slabs) {
+  forgetFar(o => o.userData.far === "balcony");
   if (!slabs.length) return null;
   const near = smoothstep(650, 950, positionWorld.distance(uEye)).oneMinus(), far = smoothstep(650, 950, positionLocal.distance(uEye));
   const solid = new THREE.MeshStandardNodeMaterial({ color: 0xd9d6ce, roughness: 0.75 });
@@ -2072,12 +2077,14 @@ function balconyMeshes(slabs) {
     S.computeBoundingSphere();
     S.castShadow = S.receiveShadow = true;
     S.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
+    if (quality === "low") { S.userData.far = "balcony"; hideBeyond(S, 950); }   // phones: gone where they'd have sunk
     grp.add(S);
     if (G) {
       sinkAttr(G.geometry, sinkG);
       G.computeBoundingSphere();
       G.receiveShadow = true;
       G.onBeforeRender = S.onBeforeRender;
+      if (quality === "low") { G.userData.far = "balcony"; hideBeyond(G, 950); }
       grp.add(G);
     }
   }

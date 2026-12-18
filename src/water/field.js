@@ -13,9 +13,9 @@
 // beside it, a pocket the water hasn't reached, holds 2 cm under zero, so it stays dry.)
 import * as THREE from "three/webgpu";
 import { textureLoad, texture, ivec2, vec2, clamp, floor, min, mix, float, uniform } from "three/tsl";
-import { S } from "../sim/solver.js";
+import { S, KIND } from "../sim/solver.js";
+import { HOUSE_H, WALL } from "../sim/terrain.js";
 import { flow, sim } from "../sim/client.js";
-import { groundCell } from "../world/layout.js";
 import { drawn, drawnRain, rainWetAt } from "../world/weather.js";
 
 const WET = 0.005, DRY_UNDER = 1.5;
@@ -116,7 +116,7 @@ function dryGuess(t) {
     return m;
   };
   return c => {
-    const m = levels(km && prof ? Math.round(km[c] * 4) : 0), g = groundCell(c) + 0.02;
+    const m = levels(km && prof ? Math.round(km[c] * 4) : 0), g = GR[c] + 0.02;
     if (m[0] < g || m[kNow] >= g) return null;               // never that high (the drains, rain), or still is
     let lo = 0, hi = kNow;                                   // m[lo] ≥ g > m[hi]
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (m[mid] >= g) lo = mid; else hi = mid; }
@@ -135,10 +135,10 @@ function peakByte(c) {
       for (let di = -1; di <= 1; di++) {
         const ii = i + di; if (ii < 0 || ii >= NX) continue;
         const n = jj * NX + ii;
-        if (deepest[n] > 0.02) { const s = groundCell(n) + deepest[n]; if (s > best) best = s; }
+        if (deepest[n] > 0.02) { const s = GR[n] + deepest[n]; if (s > best) best = s; }
       }
     }
-    v = best > -Infinity ? -Math.min(PEAK, Math.max(0.02, groundCell(c) - best)) : -PEAK;
+    v = best > -Infinity ? -Math.min(PEAK, Math.max(0.02, GR[c] - best)) : -PEAK;
   }
   return Math.round(128 + v / PEAK * 127);
 }
@@ -188,10 +188,20 @@ function updateWet() {
   wetTex.needsUpdate = true;
 }
 
+// The ground as drawn (layout.js's groundCell) for every cell, filled once per water update: calling it per cell
+// returned a boxed number each time, about 0.7 MB of garbage an update while a flood plays.
+let GR = new Float64Array(0);
+function fillGround(n) {
+  if (GR.length !== n) GR = new Float64Array(n);
+  const { z, kind } = S;
+  for (let c = 0; c < n; c++) { const k = kind[c]; GR[c] = k === KIND.ROOF ? z[c] - HOUSE_H : k === KIND.BUILDING ? z[c] - WALL : z[c]; }
+}
+
 export function updateField() {
   const { NX, NY, h } = S, n = NX * NY, d = fieldTex.image.data;
   const vel = flow.vel.length === n * 2 ? flow.vel : null;
-  for (let c = 0; c < n; c++) eta[c] = h[c] > WET ? groundCell(c) + h[c] : NaN;
+  fillGround(n);
+  for (let c = 0; c < n; c++) eta[c] = h[c] > WET ? GR[c] + h[c] : NaN;
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
     const c = j * NX + i, o = c * 4;
     let e = eta[c];
@@ -204,7 +214,7 @@ export function updateField() {
           const v = eta[jj * NX + ii]; if (v > best) best = v;
         }
       }
-      const gr = groundCell(c);
+      const gr = GR[c];
       if (best > -Infinity) { e = best; d[o + 1] = -Math.min(DRY_UNDER, Math.max(0.02, gr - best)); }
       else { e = gr - 1.5; d[o + 1] = -1.5; }
     } else d[o + 1] = h[c];

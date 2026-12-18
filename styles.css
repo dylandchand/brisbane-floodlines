@@ -23,6 +23,10 @@ button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-line
 /* Overpass draws its middle dot hard against the following word, so separators get explicit room */
 .sep{margin-inline:.4em}
 [hidden]{display:none!important}
+/* Touch: no pull-to-refresh or overscroll bounce off the page (a drag down on the sheet reloaded the site on Android),
+   and no double-tap zoom on the controls (two quick taps on Play zoomed the page on iPhones); pinch still zooms. */
+html,body{overscroll-behavior-y:none}
+html{touch-action:manipulation}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---------- the map ---------- */
@@ -607,10 +611,10 @@ body.loading .dock{visibility:hidden}
   .in-council{padding-top:6px;font-size:12.5px}
   .in-tab thead,.in-tab small{display:none}
   .in-tab th,.in-tab td{padding:2px 0}
-  .inspect{max-height:calc(100vh - var(--sheet-h, 200px) - 90px);overflow:auto}
-  .in-act .btn{min-height:32px;padding:4px 10px;font-size:13px}
+  .inspect{max-height:calc(100dvh - var(--sheet-h, 200px) - 90px);overflow:auto}
+  .in-act .btn{min-height:40px;padding:4px 12px;font-size:13px}
   body.inspecting .hint{display:none}
-  .places{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);width:auto;max-height:calc(100vh - var(--sheet-h) - 90px)}
+  .places{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);width:auto;max-height:calc(100dvh - var(--sheet-h) - 90px)}
   #placesBtn .mlab{display:none}
   .welcome{align-items:end;padding:8px}
   .welcome-card{padding:18px 16px 14px}
@@ -664,6 +668,23 @@ body.loading .dock{visibility:hidden}
   body.simple .s-now{font-size:13.5px}
   .panel.folded .tlnext,.panel.folded .probe,.panel.folded .wi-cmp{display:none}   /* folded, the full view keeps its clock, timeline and figures */
   body.simple .panel.folded .s-whatif,body.simple .panel.folded .tlnext,body.simple .panel.folded .wi-cmp,body.simple .panel.folded #sPeak{display:none}
+  /* The full view's sheet: the round Play beside the clock too, so playing needs no unfolding (its own Play sits
+     deep in the unfolded controls). Same grid as the simple sheet's. */
+  body:not(.simple) .panel{grid-template-columns:auto minmax(0,1fr);column-gap:12px}
+  body:not(.simple) .panel > *,body:not(.simple) .panel::before{grid-column:1/-1}
+  body:not(.simple) .panel > .s-play.simple-only{display:contents!important}
+  body:not(.simple) #sPeak{display:none}
+  body:not(.simple) .panel::before{order:-2}
+  body:not(.simple) #sPlay{grid-column:1;order:0;width:50px;height:50px;min-height:0;padding:0;border-radius:50%;align-self:center}
+  body:not(.simple) #sPlay svg{width:20px;height:20px}
+  body:not(.simple) #sPlayT{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  body:not(.simple) .panel-top{grid-column:2;order:1;margin:0}
+  body:not(.simple) .panel > .timeline{order:2}
+  body:not(.simple) .tlnext{order:3}
+  body:not(.simple) .wi-cmp{order:4}
+  body:not(.simple) .figs{order:5}
+  body:not(.simple) .probe{order:6}
+  body:not(.simple) .panel-body{order:7}
 }
 
 /* Simple panel: the story of the flood */

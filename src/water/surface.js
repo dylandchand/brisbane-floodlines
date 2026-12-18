@@ -18,6 +18,7 @@ import { buildField, updateField, fieldTex } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
 import { uNight } from "../render/sky.js";
 import { params, quality, camera, MIRROR_SKIP, isLite, renderer, scenePass } from "../render/engine.js";
+import { releaseLater } from "../render/release.js";
 import { wakeNode } from "./wake.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
@@ -344,12 +345,14 @@ export function buildWater(scene, riverBuilt = false) {
   if (mesh) { scene.remove(drawn); drawn.children.forEach(c => c.geometry.dispose()); mesh.geometry.dispose(); for (const k in mats) mats[k].dispose(); }
   const tex = buildField();
   if (!riverBuilt) buildRiver();         // before the materials, which read its textures
-  const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1, pos = new Float32Array(vx * vz * 3), idx = new Uint32Array((vx - 1) * (vz - 1) * 6);
+  // Phones (the low tier) keep no index for the whole grid (16 MB): only its chunks are drawn (render/release.js).
+  const low = quality === "low";
+  const vx = (S.NX - 1) * SUB + 1, vz = (S.NY - 1) * SUB + 1, pos = new Float32Array(vx * vz * 3), idx = new Uint32Array(low ? 0 : (vx - 1) * (vz - 1) * 6);
   for (let b = 0; b < vz; b++) for (let a = 0; a < vx; a++) { const o = (b * vx + a) * 3; pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB); }
-  for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) { const p0 = b * vx + a, p2 = p0 + vx; idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p0 + 1; idx[k + 3] = p0 + 1; idx[k + 4] = p2; idx[k + 5] = p2 + 1; }
+  if (!low) for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) { const p0 = b * vx + a, p2 = p0 + vx; idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p0 + 1; idx[k + 3] = p0 + 1; idx[k + 4] = p2; idx[k + 5] = p2 + 1; }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  if (low) g.setDrawRange(0, 0); else g.setIndex(new THREE.BufferAttribute(idx, 1));
   // Walk mode's water mirrors the street: a reflection pass from a level plane at the water near the walker,
   // run only while that material is drawn. Phones keep the sky's reflection.
   if (mirror) { scene.remove(mirror.target); mirror = null; }
@@ -382,6 +385,7 @@ export function buildWater(scene, riverBuilt = false) {
   }
   scene.add(drawn);
   updateWater();
+  releaseLater(drawn.children[0]?.geometry);   // phones: the chunks' positions and index, once uploaded (render/release.js)
 }
 
 export function updateWater() { if (uVex.value !== W.vex || !drawn.userData.fit) fitWater(); uVex.value = W.vex; updateField(); }

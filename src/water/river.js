@@ -221,17 +221,19 @@ export function riverSpeed(stage) {
 }
 
 // CPU reads (bilinear) at world x, z
+// (No closure per call: this runs a dozen times per piece of debris every frame, and each closure was garbage.)
 function at(arr, x, z) {
   const u = (x + R.ox) / RES - 0.5, v = (z + R.oz) / RES - 0.5, a = Math.floor(u), b = Math.floor(v), fu = u - a, fv = v - b;
-  const g = (aa, bb) => (aa < 0 || bb < 0 || aa >= R.TW || bb >= R.TH) ? 0 : arr[bb * R.TW + aa];
-  return (g(a, b) * (1 - fu) + g(a + 1, b) * fu) * (1 - fv) + (g(a, b + 1) * (1 - fu) + g(a + 1, b + 1) * fu) * fv;
+  const W = R.TW, H = R.TH, a1 = a + 1, b1 = b + 1, ia = a >= 0 && a < W, ia1 = a1 >= 0 && a1 < W, jb = b >= 0 && b < H, jb1 = b1 >= 0 && b1 < H;
+  const p = ia && jb ? arr[b * W + a] : 0, q = ia1 && jb ? arr[b * W + a1] : 0, r = ia && jb1 ? arr[b1 * W + a] : 0, s = ia1 && jb1 ? arr[b1 * W + a1] : 0;
+  return (p * (1 - fu) + q * fu) * (1 - fv) + (r * (1 - fu) + s * fu) * fv;
 }
 function surface(x, z) {
   const d = fieldTex?.image.data; if (!d) return 0;
   const gi = x / S.DX + (S.NX - 1) / 2, gj = z / S.DX + (S.NY - 1) / 2;
   const i = Math.min(S.NX - 2, Math.max(0, Math.floor(gi))), j = Math.min(S.NY - 2, Math.max(0, Math.floor(gj)));
-  const fu = Math.min(1, Math.max(0, gi - i)), fv = Math.min(1, Math.max(0, gj - j)), e = (ii, jj) => d[(jj * S.NX + ii) * 4];
-  return (e(i, j) * (1 - fu) + e(i + 1, j) * fu) * (1 - fv) + (e(i, j + 1) * (1 - fu) + e(i + 1, j + 1) * fu) * fv;
+  const fu = Math.min(1, Math.max(0, gi - i)), fv = Math.min(1, Math.max(0, gj - j)), o = (j * S.NX + i) * 4, o2 = o + S.NX * 4;
+  return (d[o] * (1 - fu) + d[o + 4] * fu) * (1 - fv) + (d[o2] * (1 - fu) + d[o2 + 4] * fu) * fv;
 }
 
 // ---------- floating debris ----------

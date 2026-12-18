@@ -19,6 +19,7 @@ import { SIGNATURES } from "./signature/index.js";
 import { JUNCTIONS, streetLevel, levelAt } from "./junctions.js";
 import { uNight } from "../render/sky.js";
 import { nightLightAt } from "./nightlight.js";
+import { releaseLater } from "../render/release.js";
 
 const SLOPE = 0.08, THICK = 1.4, PIER_EVERY = 38;
 const CLEAR = { road: 6.5, rail: 6.5, foot: 4 };                    // over land (and along the river, over the tide), m
@@ -735,6 +736,7 @@ export function buildBridges(scene) {
   mesh.material.emissiveNode = underLight();
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+  releaseLater(merged);   // phones: freed once uploaded (render/release.js)
 }
 
 // Piers standing in the river, generic and hand-drawn alike, for the wakes the water draws behind them

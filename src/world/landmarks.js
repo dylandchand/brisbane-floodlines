@@ -17,6 +17,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
 import { W } from "./layout.js";
 import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
+import { releaseLater } from "../render/release.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
 export const LANDMARKS = new Set();
@@ -566,6 +567,7 @@ export function buildLandmarks(scene) {
   mesh.name = "landmarks";
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+  releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (render/release.js)
   // Each landmark's roof run, for every outline of it the flood model counts as a building (city.js paints it).
   const attr = merged.attributes.color;
   for (const { L, start, count } of spans) {
