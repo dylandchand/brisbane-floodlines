@@ -118,7 +118,7 @@ export function finishLoading() {
 }
 
 // Fade out. The flight's first and last seconds hold on the opening view, the view the live map opens on (the
-// film-mode films loaderLoop and loaderLoopPortrait, branch claude/film-mode: 14.4 s, held 0–0.8 s and 12.4–14.4 s):
+// film-mode films loaderLoop and loaderLoopPortrait, branch claude/film-mode: 18.2 s, held 0–0.8 s and 16.2–18.2 s):
 // inside a hold the fade starts at once; up to four seconds before the last one it waits for it; otherwise it fades
 // from wherever the flight is. A shared link opens on its own view, so it doesn't wait.
 const HOLD = 2, WAIT = 4;   // seconds of the opening view at the flight's end; the longest it waits for them
@@ -147,8 +147,11 @@ function fade() {
 // The drone flight: fetched whole once the city's files are in, and played from memory (the site's host doesn't
 // answer the byte-range requests Safari needs to play a video straight from a URL). Not with reduced motion, a data
 // saver or a slow line, nor with ?novideo; if the browser won't play it (iPhones in Low Power Mode), the still stays.
+// Two sizes: full HD (1920 × 1080, 1080 × 1920; about 1.8× the bytes) where the small one would be stretched over the
+// window and the line is fast (or the browser doesn't say: Safari and Firefox have no navigator.connection), else
+// 1280 × 720 and 720 × 1280.
 let flightUrl = null, flightAsked = false;
-const FLIGHT = { wide: "loader/flight-wide.mp4", tall: "loader/flight-tall.mp4" };
+const FLIGHT = { wide: "loader/flight-wide.mp4", tall: "loader/flight-tall.mp4", wideHD: "loader/flight-wide-hd.mp4", tallHD: "loader/flight-tall-hd.mp4" };
 async function startFlight() {
   if (flightAsked || gone) return;
   flightAsked = true;
@@ -156,8 +159,12 @@ async function startFlight() {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches || c?.saveData || /2g/.test(c?.effectiveType || "")
     || new URLSearchParams(location.search).has("novideo")) return;
   try {
-    const tall = innerHeight > innerWidth * 1.1;
-    const r = await fetch(tall ? FLIGHT.tall : FLIGHT.wide, { priority: "low" });
+    const tall = innerHeight > innerWidth * 1.1, dpr = devicePixelRatio || 1;
+    // How much the small clip would be stretched to cover the window (it is drawn with object-fit: cover).
+    const stretch = Math.max(innerWidth * dpr / (tall ? 720 : 1280), innerHeight * dpr / (tall ? 1280 : 720));
+    const big = stretch > 1.1, fast = !c || (c.effectiveType === "4g" && (c.downlink ?? 10) >= 5);
+    const hd = big && fast && !new URLSearchParams(location.search).has("sdvideo");
+    const r = await fetch(tall ? (hd ? FLIGHT.tallHD : FLIGHT.tall) : (hd ? FLIGHT.wideHD : FLIGHT.wide), { priority: "low" });
     if (!r.ok || !/video/.test(r.headers.get("content-type") || "")) return;
     const blob = await r.blob();
     if (gone) return;
