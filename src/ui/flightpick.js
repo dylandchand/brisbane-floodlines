@@ -8,7 +8,7 @@
 //   4. Codec: H.264 at 1440p only where the browser says it decodes it smoothly. An AV1 twin (where the table has
 //      one; none ship now) only where it decodes smoothly and with the hardware (power efficient): software AV1
 //      would compete with the shader compile for the processor. Without an answer, H.264 counts as fine, AV1 not.
-//   5. Line: the clip must come down in `BUDGET` seconds (the rest of the load takes at least about 15 s) at the
+//   5. Line: the clip must come down in `BUDGET` seconds (the rest of the load takes 30 s or more) at the
 //      rate measured on the city's files; without a measurement (a return visit: they came from the cache), the
 //      browser's downlink figure, else the line counts as fast. Chrome rounds downlink to at most 10 Mbit/s, so 10
 //      means "10 or more" and counts as fast. Too slow: one size down, and so on; if even the smallest would take
@@ -21,17 +21,19 @@
 // H.264 only for now: the browser's AV1 encoder that film mode uses ignored its quality setting (December 2026).
 // An AV1 twin is an entry with codec AV1 and the same shape and tier, e.g.
 //   { file: "loader/flight-wide-hd.av1.mp4", shape: "wide", tier: "hd", w: 1920, h: 1080, codec: AV1, bytes: 4e6 },
-export const SECONDS = 24;                         // the loop's length, for the bitrate
+export const SECONDS = 26.2;                       // the loop's length, for the bitrate
 export const H264 = "avc1.640033", AV1 = "av01.0.13M.08";
 export const FLIGHT = [
-  { file: "loader/flight-wide.mp4", shape: "wide", tier: "sd", w: 1280, h: 720, codec: H264, bytes: 3e6 },
-  { file: "loader/flight-tall.mp4", shape: "tall", tier: "sd", w: 720, h: 1280, codec: H264, bytes: 3e6 },
-  { file: "loader/flight-wide-hd.mp4", shape: "wide", tier: "hd", w: 1920, h: 1080, codec: H264, bytes: 6e6 },
-  { file: "loader/flight-tall-hd.mp4", shape: "tall", tier: "hd", w: 1080, h: 1920, codec: H264, bytes: 6e6 },
-  { file: "loader/flight-wide-qhd.mp4", shape: "wide", tier: "qhd", w: 2560, h: 1440, codec: H264, bytes: 16e6 },
+  { file: "loader/flight-wide.mp4", shape: "wide", tier: "sd", w: 1280, h: 720, codec: H264, bytes: 4.5e6 },
+  { file: "loader/flight-tall.mp4", shape: "tall", tier: "sd", w: 720, h: 1280, codec: H264, bytes: 4.2e6 },
+  { file: "loader/flight-wide-hd.mp4", shape: "wide", tier: "hd", w: 1920, h: 1080, codec: H264, bytes: 12e6 },
+  { file: "loader/flight-tall-hd.mp4", shape: "tall", tier: "hd", w: 1080, h: 1920, codec: H264, bytes: 11.6e6 },
+  { file: "loader/flight-wide-qhd.mp4", shape: "wide", tier: "qhd", w: 2560, h: 1440, codec: H264, bytes: 21.3e6 },
 ];
 const TIERS = ["sd", "hd", "qhd"];
-export const STRETCH = 1.1, BUDGET = 12;
+// BUDGET: a desktop first visit loads for 35–40 s with street level prepared under the stage (18 Dec 2026), and the
+// city's files are in after a few, so a clip that takes 20 s still plays for half the wait; quality first.
+export const STRETCH = 1.1, BUDGET = 20;
 
 // What to ask navigator.mediaCapabilities.decodingInfo about a clip.
 export const decodeQuery = e => ({ type: "file", video: {

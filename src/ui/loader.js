@@ -129,7 +129,7 @@ export function finishLoading() {
 }
 
 // Fade out. The flight's first and last seconds hold on the opening view, the view the live map opens on (the
-// film-mode films loaderLoop and loaderLoopPortrait, branch claude/film-mode: 18.2 s, held 0–0.8 s and 16.2–18.2 s):
+// film-mode films loaderLoop and loaderLoopPortrait, branch claude/film-mode: 26.2 s, held 0–0.8 s and 24.2–26.2 s):
 // inside a hold the fade starts at once; up to four seconds before the last one it waits for it; otherwise it fades
 // from wherever the flight is. A shared link opens on its own view, so it doesn't wait.
 const HOLD = 2, WAIT = 4;   // seconds of the opening view at the flight's end; the longest it waits for them
