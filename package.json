@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview --port 4173",
-    "test": "node tests/solver-test.mjs",
+    "test": "node tests/solver-test.mjs && node tests/flight-pick-test.mjs",
     "test:cbd": "node tests/cbd-test.mjs",
     "test:drains": "node tests/drains-test.mjs",
     "cbd:fetch": "node tools/cbd/fetch.mjs",

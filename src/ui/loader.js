@@ -16,6 +16,7 @@
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
 import { bootFile } from "../render/boot.js";
 import { pickQuality } from "../render/engine.js";
+import { FLIGHT, H264, decodeQuery, measureRate, pickFlight } from "./flightpick.js";
 
 const $ = id => document.getElementById(id);
 
@@ -155,36 +156,69 @@ function fade() {
 }
 
 // The drone flight: fetched whole once the city's files are in, and played from memory (the site's host doesn't
-// answer the byte-range requests Safari needs to play a video straight from a URL). Not with reduced motion, a data
-// saver or a slow line, nor with ?novideo; if the browser won't play it (iPhones in Low Power Mode), the still stays.
-// Two sizes: full HD (1920 × 1080, 1080 × 1920; about 1.8× the bytes) where the small one would be stretched over the
-// window and the line is fast (or the browser doesn't say: Safari and Firefox have no navigator.connection), else
-// 1280 × 720 and 720 × 1280.
+// answer the byte-range requests Safari needs to play a video straight from a URL). Which clip (size, codec, or none)
+// is ui/flightpick.js's rule: the window's size in device pixels, the line's speed measured on the city's files, and
+// whether the browser decodes AV1 or 1440p smoothly. If the clip won't fetch or play, one more try with a lighter
+// one; then the still stays (iPhones in Low Power Mode refuse to play any). ?boot prints the choice and why.
 let flightUrl = null, flightAsked = false;
-const FLIGHT = { wide: "loader/flight-wide.mp4", tall: "loader/flight-tall.mp4", wideHD: "loader/flight-wide-hd.mp4", tallHD: "loader/flight-tall-hd.mp4" };
+const xfers = [];   // the city's downloads: url, bytes, and when the body started and ended (ms)
 async function startFlight() {
   if (flightAsked || gone) return;
   flightAsked = true;
-  const c = navigator.connection;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches || c?.saveData || /2g/.test(c?.effectiveType || "")
-    || new URLSearchParams(location.search).has("novideo")) return;
-  try {
-    const tall = innerHeight > innerWidth * 1.1, dpr = devicePixelRatio || 1;
-    // How much the small clip would be stretched to cover the window (it is drawn with object-fit: cover).
-    const stretch = Math.max(innerWidth * dpr / (tall ? 720 : 1280), innerHeight * dpr / (tall ? 1280 : 720));
-    const big = stretch > 1.1, fast = !c || (c.effectiveType === "4g" && (c.downlink ?? 10) >= 5);
-    const hd = big && fast && !new URLSearchParams(location.search).has("sdvideo");
-    const r = await fetch(tall ? (hd ? FLIGHT.tallHD : FLIGHT.tall) : (hd ? FLIGHT.wideHD : FLIGHT.wide), { priority: "low" });
-    if (!r.ok || !/video/.test(r.headers.get("content-type") || "")) return;
-    const blob = await r.blob();
+  const q = new URLSearchParams(location.search), c = navigator.connection;
+  const flags = { noVideo: q.has("novideo"), reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+    force: q.get("video") || (q.has("sdvideo") ? "sd" : null) };
+  const conn = c ? { saveData: c.saveData, effectiveType: c.effectiveType, downlink: c.downlink } : null;
+  let pick = pickFlight({ view: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio || 1 }, conn, flags });
+  if (pick.try.length) {
+    // Ask about decoding only for the clips it might choose (the first pass assumed H.264 fine and left AV1 out).
+    const decode = await decodeChecks(innerHeight > innerWidth * 1.1 ? "tall" : "wide");
+    pick = pickFlight({ view: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio || 1 }, mbps: lineRate(), conn, decode, flags });
+  }
+  if (q.has("boot")) console.info(`Loading flight: ${pick.why.join("; ")}`);
+  for (const e of pick.try) {
     if (gone) return;
-    bootFile("flight", blob.size);
-    flightUrl = URL.createObjectURL(blob);
-    const v = $("ldVideo");
-    v.addEventListener("playing", () => { v.classList.add("on"); $("ldPause").hidden = false; }, { once: true });
-    v.src = flightUrl;
-    await v.play();
-  } catch { /* no video: the still stays */ }
+    try {
+      const r = await fetch(e.file, { priority: "low" });
+      if (!r.ok || !/video/.test(r.headers.get("content-type") || "")) throw new Error(`${e.file}: ${r.status}`);
+      const blob = await r.blob();
+      if (gone) return;
+      bootFile("flight", blob.size);
+      flightUrl = URL.createObjectURL(blob);
+      const v = $("ldVideo");
+      v.src = flightUrl;
+      await v.play();
+      v.classList.add("on"); $("ldPause").hidden = false;
+      return;
+    } catch (err) {
+      if (flightUrl) { URL.revokeObjectURL(flightUrl); flightUrl = null; }
+      if (q.has("boot")) console.info(`Loading flight: ${e.file} failed (${err?.message || err})`);
+      if (err?.name === "NotAllowedError") return;   // the browser won't play any (Low Power Mode): not the clip's fault
+    }
+  }
+}
+// The browser's answers on decoding each clip of this shape (empty without navigator.mediaCapabilities).
+async function decodeChecks(shape) {
+  const out = {}, mc = navigator.mediaCapabilities;
+  if (!mc?.decodingInfo) return out;
+  await Promise.all(FLIGHT.filter(e => e.shape === shape && (e.codec !== H264 || e.tier === "qhd")).map(async e => {
+    try { out[e.file] = await mc.decodingInfo(decodeQuery(e)); } catch { /* not asked: as if unknown */ }
+  }));
+  return out;
+}
+// Mbit/s over the city's downloads that came over the network, or null (all cached: a return visit). Where the
+// browser gives resource timing with transfer sizes, those decide: a body from the cache transfers nothing, and a
+// 304 only its headers, so a file counts when at least half its body crossed the line, and the transfer time is
+// from its first byte to its last. Elsewhere our own times of reading each body, less those under 50 ms (the JSON
+// comes compressed and is counted inflated there, so that reads a little fast).
+function lineRate() {
+  const list = xfers.map(x => {
+    const t = performance.getEntriesByName(x.url, "resource").at(-1);
+    if (t && t.transferSize != null && t.encodedBodySize > 0)
+      return t.transferSize >= t.encodedBodySize / 2 ? { bytes: t.transferSize, start: t.responseStart, end: t.responseEnd } : null;
+    return x;
+  }).filter(Boolean);
+  return measureRate(list);
 }
 function togglePause() {
   const v = $("ldVideo"), b = $("ldPause");
@@ -273,7 +307,7 @@ export function showDetail(f) {
 // Fetch a file and read it as it streams in, reporting the share received. `part` names it (and picks its expected
 // size); the city's files fill the "files" step together, a recording the "flood" step. `onFrac` hears the share.
 export async function fetchTracked(url, part, onFrac) {
-  const r = await fetch(url);
+  const r = await fetch(url), t1 = performance.now();
   if (!r.ok) throw new Error(`${part}: ${r.status}`);
   // A compressed response's length is the compressed size, while the stream yields the bytes after inflating.
   const len = !r.headers.get("content-encoding") && +r.headers.get("content-length");
@@ -298,5 +332,6 @@ export async function fetchTracked(url, part, onFrac) {
   for (const c of chunks) { out.set(c, o); o += c.length; }
   mark(1); onFrac?.(1);
   bootFile(part, got);
+  if (isCity) xfers.push({ url: new URL(url, location.href).href, bytes: got, start: t1, end: performance.now() });
   return out.buffer;
 }
