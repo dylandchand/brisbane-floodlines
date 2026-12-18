@@ -1,13 +1,14 @@
 // Model controls and readouts: presets, sliders, playback, tools, probe and sparkline, loading terrain.
 // The map furniture around them (drawer, sheet, zoom, compass, file drop) lives in hud.js.
 // Model edits go through the worker client (sim); drawing goes through the world facade.
+import { canvas2d } from "../render/canvas2d.js";
 import { sunPosition } from "../render/solar.js";
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
-import { controls, renderer, backendName, drawHold, uploadNext } from "../render/engine.js";
+import { controls, renderer, backendName, drawHold, uploadNext, quality } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
@@ -15,10 +16,10 @@ import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
 import { fetchTracked, stage, finishLoading, loading, partProgress, showDetail, loadingFlood, streetInLoad, flightStarting } from "./loader.js";
-import { bootStep, bootTime, bootDone } from "../render/boot.js";
+import { bootStep, bootTime, bootDone, boot } from "../render/boot.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
-import { warmFirst, warmedFirst, warmRest, warmCovered } from "../world/warmup.js";
+import { warmFirst, warmedFirst, warmRest, warmCovered, asyncAlways } from "../world/warmup.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
@@ -78,10 +79,13 @@ function loaded() {
     finishLoading(); arrivalReady(); bootDone();
     if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
     performance.mark("first-flood");
-    // Phones: street level's shaders after the first view (world/warmup.js), once the still has faded into the live
-    // view. Not on WebGL 2: there each large shader stops the page while it links (8 s at a time in Chrome), so it
-    // waits until the visitor comes near the ground or walks in (main.js, ui/walkhud.js).
-    if (gpu && !street) setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
+    // Phones: street level's shaders wait until the visitor walks in (ui/walkhud.js, with its card). Warmed after the
+    // first view, about a hundred pipelines compiling on an iPhone left the map frozen after loading (Dylan, iPhone,
+    // Firefox and Instagram's browser, 19 Dec 2026); meanwhile anything new is drawn once its pipeline is ready
+    // (world/warmup.js asyncAlways). Not on WebGL 2 either: there each large shader stops the page while it links
+    // (8 s at a time in Chrome), so it waits until the visitor comes near the ground or walks in (main.js).
+    if (quality === "low") { asyncAlways(); boot.restSkipped = true; }
+    else if (gpu && !street) setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
   });
 }
 
@@ -556,7 +560,7 @@ let cbdFiles = null;
 // (world/kerb.js). The ground's GPU copy is loaded separately as a texture.
 async function kerbField(buf) {
   const bmp = await createImageBitmap(new Blob([buf], { type: "image/webp" }), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext("2d", { willReadFrequently: true });
+  const cv = canvas2d(bmp.width, bmp.height), cx = cv.getContext("2d", { willReadFrequently: true });
   cx.drawImage(bmp, 0, 0);
   const px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height, r = new Uint8Array(n), g = new Uint8Array(n), b = new Uint8Array(n);
   for (let k = 0; k < n; k++) { r[k] = px[4 * k]; g[k] = px[4 * k + 1]; b[k] = px[4 * k + 2]; }

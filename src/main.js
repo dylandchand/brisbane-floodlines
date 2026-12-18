@@ -164,7 +164,8 @@ function tick(now) {
     // compiled after the first view (world/warmup.js); from the map the lite one (world/city.js). Coming near before
     // that starts it now.
     const near = walker.active || swooping() || camera.position.distanceTo(controls.target) < (facadeDetail() ? 650 : 480);
-    if (near && !facadeReady() && !restRunning() && !loading()) warmStreet(showDetail).then(() => showDetail(1));
+    // Not on phones: there it waits for walking in (ui/panels.js says why).
+    if (near && quality !== "low" && !facadeReady() && !restRunning() && !loading()) warmStreet(showDetail).then(() => showDetail(1));
     setFacadeDetail(near && facadeReady());
   }
   updateTour(fdt);

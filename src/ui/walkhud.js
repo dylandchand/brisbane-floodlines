@@ -1,6 +1,7 @@
 // Walk-mode furniture: the Walk button (pick a spot on the map to stand, with a figure showing where you'll
 // land), drag-to-look, the depth gauge with the flood hazard class at your feet, a north-up mini-map you can
 // click to jump, a touch stick, and a time bar (play, the clock, jump to the peak, speed, sound).
+import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
 import { renderer, camera, view } from "../render/engine.js";
 import { S, KIND, houseWet } from "../sim/solver.js";
@@ -67,7 +68,7 @@ let off = null, offCtx = null, img = null, miniClock = 0;
 function paintMini() {
   const { NX, NY } = S;
   if (!off || off.width !== NX || off.height !== NY) {
-    off = new OffscreenCanvas(NX, NY); offCtx = off.getContext("2d"); img = offCtx.createImageData(NX, NY);
+    off = canvas2d(NX, NY); offCtx = off.getContext("2d"); img = offCtx.createImageData(NX, NY);
   }
   let lo = Infinity, hi = -Infinity;
   for (const z of S.z) { if (z < lo) lo = z; if (z > hi) hi = z; }

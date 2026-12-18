@@ -8,6 +8,7 @@
 // One instanced mesh (a tuft of seven blades; no shadows cast), rebuilt as the viewer moves, a few milliseconds a
 // frame (a job, as the kerb skin is), and sent only as far as filled. Not on phones. Each tuft stands on the ground
 // as drawn: the terrain mesh's own triangles (2 vertices a cell), plus the kerb skin's rise near a street.
+import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { W, sampleCells, groundCell } from "./layout.js";
@@ -24,7 +25,7 @@ let mesh = null, field = null, loading = null, last = null, job = null, stage = 
 async function loadField(url) {
   const buf = await (await fetch(url)).arrayBuffer();
   const bmp = await createImageBitmap(new Blob([buf], { type: "image/webp" }), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
-  const cv = new OffscreenCanvas(bmp.width, bmp.height), cx = cv.getContext("2d", { willReadFrequently: true });
+  const cv = canvas2d(bmp.width, bmp.height), cx = cv.getContext("2d", { willReadFrequently: true });
   cx.drawImage(bmp, 0, 0);
   const px = cx.getImageData(0, 0, bmp.width, bmp.height).data, n = bmp.width * bmp.height, r = new Uint8Array(n), g = new Uint8Array(n);
   for (let k = 0; k < n; k++) { r[k] = px[4 * k]; g[k] = px[4 * k + 1]; }

@@ -144,6 +144,11 @@ function asyncPipelines(on) {
     };
   } else if (--asyncDepth === 0) delete P.updateForRender;
 }
+// Phones, from the first view on (ui/panels.js): every frame makes a new pipeline asynchronously and leaves that
+// object out until it is ready, instead of stopping the page while it compiles. Street level isn't warmed ahead
+// there, so things near the ground pop in a moment after they first come into view.
+let always = false;
+export function asyncAlways() { if (!always) { always = true; asyncPipelines(true); } }
 // Draw `fn` until it asks for no new pipeline (each time after the last ones are in), then once more. progress
 // hears how many pipelines it has made.
 let made = 0;

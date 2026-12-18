@@ -51,6 +51,28 @@ const tick = setInterval(() => {
   if (!watching) clearInterval(tick);
 }, 50);
 
+// ?boot on a phone: a line at the top, updated twice a second by a timer, so a screenshot of a page that seems frozen
+// says which part stopped. Seconds since load, frames drawn in the last second (0 with the seconds still moving: the
+// page's script runs but nothing is drawn, the GPU held up), the step, the engine, the last error. If the seconds
+// stop too, the page's script itself is stuck. A lost WebGL context is caught here too.
+if (params.has("boot") && typeof document !== "undefined") {
+  let frames = 0, lost = "";
+  const count = () => { frames++; requestAnimationFrame(count); };
+  requestAnimationFrame(count);
+  addEventListener("webglcontextlost", () => { lost = "WebGL context lost"; boot.errors.push(["lost", Math.round(performance.now()), lost]); }, true);
+  const line = document.createElement("div");
+  line.style.cssText = "position:fixed;left:6px;right:6px;top:calc(6px + env(safe-area-inset-top));z-index:100;pointer-events:none;background:#000c;color:#ff0;font:11px/1.35 ui-monospace,monospace;padding:3px 6px;border-radius:6px;white-space:pre-wrap";
+  let prev = 0;
+  setInterval(() => {
+    if (!line.isConnected) document.body?.append(line);
+    const fps = (frames - prev) * 2; prev = frames;
+    const eng = boot.steps.find(s => s[0].startsWith("engine started"))?.[0].slice(16) ?? "";
+    const err = boot.errors.filter(e => e[0] !== "warn").at(-1);
+    line.textContent = `${(performance.now() / 1000).toFixed(1)} s · ${fps} fps · ${step}${boot.done ? " (ready)" : ""} · ${eng}${lost ? " · " + lost : ""}`
+      + (err ? `\n${err[0]} at ${(err[1] / 1000).toFixed(0)} s: ${err[2].slice(0, 160)}` : "");
+  }, 500);
+}
+
 // The first flood is ready (the card has gone): stop watching a little later, so the first frames after count too.
 // ?bootreport: still not ready after two minutes, send what there is (where it got stuck).
 if (params.get("bootreport")) setTimeout(() => { if (!boot.done) { boot.stuck = step; fetch(`http://127.0.0.1:${params.get("bootreport")}/`, { method: "POST", body: JSON.stringify(boot) }).catch(() => {}); } }, 120000);
@@ -61,7 +83,7 @@ export function bootDone() {
   // The summary waits for street level's shaders (world/warmup.js, after the first view) or a minute and a half.
   const t1 = performance.now();
   const wait = setInterval(() => {
-    if (boot.warmRest == null && performance.now() - t1 < 90000) return;
+    if (boot.warmRest == null && !boot.restSkipped && performance.now() - t1 < 90000) return;
     clearInterval(wait);
     // ?bootfacade: then the full facade's compile too (world/warmup.js), as coming near the ground would start it.
     if (params.has("bootfacade") && window.__warmFacade) setTimeout(() => window.__warmFacade().then(() => setTimeout(report, 2000)), 2000);
@@ -137,7 +159,7 @@ function showCard() {
     boot.errors.some(e => e[0] !== "warn") && `Errors: ${boot.errors.filter(e => e[0] !== "warn").length}`,
   ].filter(Boolean);
   const d = document.createElement("div");
-  d.style.cssText = "position:fixed;left:8px;right:8px;top:8px;z-index:99;background:#13242ef0;color:#fff;font:12px/1.45 system-ui,sans-serif;padding:10px 12px;border-radius:10px;white-space:pre-wrap";
+  d.style.cssText = "position:fixed;left:8px;right:8px;top:calc(48px + env(safe-area-inset-top));z-index:99;background:#13242ef0;color:#fff;font:12px/1.45 system-ui,sans-serif;padding:10px 12px;border-radius:10px;white-space:pre-wrap";
   d.textContent = lines.join("\n") + "\n(tap to close)";
   d.onclick = () => d.remove();
   document.body.append(d);
