@@ -41,7 +41,8 @@ const uAspect = uniform(1);
 //                 Those modules ask isLite() each frame, so it switches without a reload.
 // The low tier (phones) builds the cheap versions of all of that whatever the level, and auto starts it at medium.
 export const LEVELS = ["high", "medium", "low", "lite"];
-function pickQuality() {
+// Also read before initEngine (ui/loader.js: whether street level is prepared during the first load).
+export function pickQuality() {
   const q = params.get("quality");
   if (q === "low" || q === "high") return q;
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 820;

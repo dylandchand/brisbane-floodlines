@@ -14,11 +14,11 @@ import * as world from "../world/index.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
-import { fetchTracked, stage, finishLoading, loading, partProgress, showDetail, loadingFlood } from "./loader.js";
+import { fetchTracked, stage, finishLoading, loading, partProgress, showDetail, loadingFlood, streetInLoad } from "./loader.js";
 import { bootStep, bootTime, bootDone } from "../render/boot.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
-import { warmFirst, warmedFirst, warmRest } from "../world/warmup.js";
+import { warmFirst, warmedFirst, warmRest, warmCovered } from "../world/warmup.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges } from "./spots.js";
@@ -70,14 +70,18 @@ export function leadIn(r) {
 // Files the first view doesn't need wait until it is ready, so they don't share the line with the first flood.
 let afterFirst = null;
 function loaded() {
-  warmedFirst().then(() => { bootStep("GPU benchmark"); return benchGpu(); }).then(() => {   // auto quality's starting level, timed while the card still shows
+  const gpu = backendName() === "WebGPU", street = streetInLoad() && gpu;
+  warmedFirst().then(() => { bootStep("GPU benchmark"); return benchGpu(); })   // auto quality's starting level, timed while the card still shows
+  // Desktop with WebGPU: street level's shaders too, under the stage (ui/loader.js STREET).
+  .then(() => { partProgress("shaders", 1); return street ? warmCovered(f => partProgress("street", f)) : partProgress("street", 1); })
+  .then(() => {
     finishLoading(); arrivalReady(); bootDone();
     if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
     performance.mark("first-flood");
-    // Street level's shaders after the first view (world/warmup.js), once the still has faded into the live view.
-    // Not on WebGL 2: there each large shader stops the page while it links (8 s at a time in Chrome), so it waits
-    // until the visitor comes near the ground or walks in (main.js, ui/walkhud.js).
-    if (backendName() === "WebGPU") setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
+    // Phones: street level's shaders after the first view (world/warmup.js), once the still has faded into the live
+    // view. Not on WebGL 2: there each large shader stops the page while it links (8 s at a time in Chrome), so it
+    // waits until the visitor comes near the ground or walks in (main.js, ui/walkhud.js).
+    if (gpu && !street) setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
   });
 }
 

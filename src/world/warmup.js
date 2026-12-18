@@ -98,17 +98,28 @@ async function compileOne(o, target, mrt, cam) {
   try { await p; } finally { renderer.setRenderTarget(rt, f); renderer.setMRT(m); }
 }
 
-// Compile a list for each target, telling `progress` (from → to, by weight) after each, with a frame between.
+// Compile a list for each target, telling `progress` (from → to, by weight) after each, with a frame between; under
+// the loading stage (covered) a frame every 50 ms instead, since its video and gauge play on by themselves.
 async function compileList(list, targets, progress, from, to) {
   const total = list.reduce((s, o) => s + weight(o), 0) * targets.length || 1;
-  let done = 0;
+  let done = 0, last = performance.now();
   for (const [target, mrt, cam] of targets) for (const o of list) {
     o.updateWorldMatrix(true, false);
+    // One at a time: two compileAsync calls in flight clear each other's state (three r187: "_precompilationState
+    // is null"), tried 18 Dec 2026.
     try { await compileOne(o, target, mrt, cam); } catch (e) { console.warn("compile", o.name, e); }
     done += weight(o); stats.items++;
     progress?.(from + (to - from) * done / total);
-    await breathe();
+    if (!covered || performance.now() - last > 50) { await breathe(); last = performance.now(); }
   }
+}
+// Street level warmed under the loading stage (ui/panels.js, desktop with WebGPU): nobody sees the city, so it isn't
+// drawn meanwhile (drawHold) and the compiles run back to back (a frame every 50 ms). On a cached return visit, street
+// level took 26 s paced one object a frame and about 18 s this way (Chrome, 18 Dec 2026).
+let covered = false;
+export function warmCovered(progress) {
+  covered = true; drawHold.on = true;
+  return warmStreet(progress).finally(() => { covered = false; drawHold.on = false; });
 }
 
 // Pipelines made asynchronously: a draw that meets a shader it hasn't used makes its pipeline there and then, and

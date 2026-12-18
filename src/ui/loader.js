@@ -15,6 +15,7 @@
 // build steps done, shaders compiled). The time left is the time so far scaled by the share done.
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
 import { bootFile } from "../render/boot.js";
+import { pickQuality } from "../render/engine.js";
 
 const $ = id => document.getElementById(id);
 
@@ -35,6 +36,14 @@ const STEPS = [
   { id: "shaders", label: "Preparing the 3D view", w: 14, note: "slower on a first visit" },
   { id: "flood", label: "Loading the flood", w: 1 },
 ];
+// On a desktop with WebGPU, street level's shaders (world/warmup.js warmStreet: the near things, then the full facade
+// and the walk water) are compiled under the stage too, so the live view is smooth from the start and walking in
+// doesn't wait. About 34 s on a first visit (Chrome, desktop, 18 Dec 2026), a few on a return (shaders are cached).
+// Phones and WebGL 2 still do it after the first view or on demand (ui/panels.js); if WebGPU turns out not to start,
+// panels.js marks the step done.
+const STREET = { id: "street", label: "Preparing street level", w: 30, note: "for walking and close-up views" };
+export const streetInLoad = () => STEPS.includes(STREET);
+const wantStreet = () => "gpu" in navigator && pickQuality() !== "low" && !/[?&](webgl|nowarm)(&|=|$)/.test(location.search);
 const parts = new Map();   // part → fraction done
 let active = false, shown = 0, t0 = 0, facts = [], factAt = 0, factI = 0, leftShown = 0, ended = false, gone = false;
 let glide = { k: -1, at: 0 };   // the level's current transition: the step it heads for, and when it was set
@@ -56,7 +65,7 @@ export function placeLoader() {
 }
 // The flood the first view will show, for the last step's name and the line under the bar.
 export function loadingFlood(name, year) {
-  STEPS[3].label = `Loading the ${name} flood`;
+  STEPS.find(s => s.id === "flood").label = `Loading the ${name} flood`;
   facts = FACTS[year] || FACTS[2022];
   factI = 0; factAt = 0;
   if (active) drawSteps();
@@ -75,6 +84,7 @@ const FACTS = {
 
 export function startLoading() {
   active = true; t0 = performance.now(); leftShown = 0;
+  if (wantStreet() && !STEPS.includes(STREET)) STEPS.push(STREET);
   placeLoader();
   document.body.classList.add("loading");   // the panel waits under the stage until there is something to show
   for (const s of STEPS) parts.set(s.id, 0);
@@ -249,8 +259,8 @@ function draw(t) {
   if (active || !gone) requestAnimationFrame(draw);
 }
 
-// After the first view, street level's shaders compile (world/warmup.js); a small card says so while it runs,
-// since the page can pause for a moment on each.
+// Where street level's shaders compile after the first view (phones; WebGL 2 on demand: world/warmup.js), a small
+// card says so while it runs, since the page can pause for a moment on each.
 let detailT = 0;
 export function showDetail(f) {
   const c = $("detail");
