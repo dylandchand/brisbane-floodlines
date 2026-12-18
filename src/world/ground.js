@@ -13,7 +13,7 @@ import * as THREE from "three/webgpu";
 import { surfaceAt, wetAt } from "../water/field.js";
 import { reflectGlass } from "../render/probe.js";
 import { texture, uniform, positionWorld, normalWorld, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_vec2, If, Fn } from "three/tsl";
-import { quality } from "../render/engine.js";
+import { quality, uploadEarly } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
 import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
@@ -318,6 +318,7 @@ function loadTex(url, srgb = true) {
     t.anisotropy = 8;
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     photos.set(url, t);
+    uploadEarly(t);                            // up to the GPU between the city's building steps, not on the first frame
     return t;
   });
 }

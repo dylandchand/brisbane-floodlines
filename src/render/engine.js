@@ -198,6 +198,20 @@ export function startLevel(l) {
 // The benchmark draws frames of its own at each level it tries (without the auto judge, which it pauses).
 export function benchLevel(l) { level = l; renderer.setPixelRatio(pixelRatioFor(l)); outKey = ""; chooseOutput(false); }
 export function benchFrame() { for (const f of beforeRender) f(); pipeline.render(); for (const f of afterRender) f(); }
+// Big image textures sent to the GPU ahead of their first draw, one per call. The first frame of the 3D view used to
+// upload the street layout and land cover maps (17 MB each, with their mipmaps) and create the shadow maps all at
+// once, which held the browser's GPU process for 0.44 s here and froze the loading video for as long (on a phone, for
+// longer). Textures queued here go up one at a time between the city's building steps (ui/panels.js), each a short
+// pause of its own. A texture still queued when the 3D view first draws simply goes up then, as before.
+const early = [];
+export function uploadEarly(t) { if (t && !early.includes(t)) early.push(t); }
+export function uploadNext() {
+  const t = early.shift();
+  if (!t || !renderer) return false;
+  try { renderer.initTexture(t); } catch (e) { console.warn("early upload failed:", e?.message || e); }
+  return true;
+}
+
 export let canTime = false;                        // timestamp queries on this device (WebGPU with the feature)
 
 // Auto quality: judge 2-second windows of real frame time. Nothing counts while the page is hidden, while the

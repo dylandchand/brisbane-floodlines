@@ -14,7 +14,7 @@
 // desktop in Chrome, December 2026), and moves within itself by what it can measure (bytes as they stream in,
 // build steps done, shaders compiled). The time left is the time so far scaled by the share done.
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
-import { bootFile } from "../render/boot.js";
+import { bootFile, bootVideo, bootVideoEnd } from "../render/boot.js";
 import { pickQuality } from "../render/engine.js";
 import { FLIGHT, H264, decodeQuery, measureRate, pickFlight } from "./flightpick.js";
 
@@ -146,6 +146,7 @@ function fade() {
   if (gone) return;
   gone = true;
   const st = $("ldStage");
+  bootVideoEnd($("ldVideo"));
   st.classList.add("gone");
   setTimeout(() => {
     const v = $("ldVideo");
@@ -161,6 +162,12 @@ function fade() {
 // whether the browser decodes AV1 or 1440p smoothly. If the clip won't fetch or play, one more try with a lighter
 // one; then the still stays (iPhones in Low Power Mode refuse to play any). ?boot prints the choice and why.
 let flightUrl = null, flightAsked = false;
+// While the clip is being set up (its file is in, its first frame not yet on screen). Setting a video up takes several
+// turns of the page's main thread, and the first load builds the city in long steps with one short turn between them,
+// so on a phone each turn waited a whole step: 4.4 s from the file arriving to its first frame with the script slowed
+// 4x (19 Dec 2026). panels.js waits on this between building steps (up to 1.5 s), which brings the video in at once.
+let starting = null;
+export const flightStarting = () => starting;
 const xfers = [];   // the city's downloads: url, bytes, and when the body started and ended (ms)
 async function startFlight() {
   if (flightAsked || gone) return;
@@ -187,7 +194,14 @@ async function startFlight() {
       flightUrl = URL.createObjectURL(blob);
       const v = $("ldVideo");
       v.src = flightUrl;
-      await v.play();
+      bootFile("flight: src set", 0);
+      starting = new Promise(res => {
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => { bootFile("flight: first frame", 0); res(); });
+        else v.addEventListener("playing", res, { once: true });
+        v.addEventListener("error", res, { once: true });
+      });
+      try { await v.play(); } finally { starting = null; }
+      bootVideo(v);
       v.classList.add("on"); $("ldPause").hidden = false;
       return;
     } catch (err) {

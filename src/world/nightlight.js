@@ -14,7 +14,7 @@
 import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
-import { quality } from "../render/engine.js";
+import { quality, uploadEarly } from "../render/engine.js";
 import { signalState, walkState } from "./streetlife.js";
 import { uNight } from "../render/sky.js";
 
@@ -122,6 +122,7 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
   acc = null;
   if (quality !== "low") lampMap(lamps);
   tex.needsUpdate = true;
+  uploadEarly(tex);                            // 17 MB: up to the GPU before the first frame (render/engine.js)
   stats = { lamps: lamps.length, frontage: frontage.length, awnings: awnings?.length || 0, deckLights: deckLights.length };
 }
 let stats = null;

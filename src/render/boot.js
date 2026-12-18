@@ -80,7 +80,65 @@ function report() {
     console.table(boot.gaps.map(([t, ms, s]) => ({ at: t, ms, step: s })));
   }
   if (window.__prof) boot.builds = window.__prof.builds().map(b => [Math.round(b.t), Math.round(b.ms), b.kind, b.what]);
+  if (params.has("boot")) showCard();
   const port = params.get("bootreport");
   if (port) fetch(`http://127.0.0.1:${port}/`, { method: "POST", body: JSON.stringify(boot) }).catch(() => {});
 }
 export const bootOrigin = T0;
+
+// The loading video (ui/loader.js): every frame it presents, by requestVideoFrameCallback (its metadata says when the
+// frame reached the screen and how many have, so a frame presented while this page's script was busy still counts).
+// A stall is a stretch with no new video frame on screen over 100 ms, kept with the step it fell in; `slip` is how far
+// the clip's own clock fell behind the wall clock (frames the decoder or compositor never delivered on time).
+boot.video = null;
+export function bootVideo(v) {
+  if (!v.requestVideoFrameCallback || boot.video) return;
+  const V = boot.video = { start: Math.round(performance.now()), stalls: [], frames: 0, slip: 0, dropped: 0, end: null };
+  let lastT = null, lastN = 0, t0 = null, m0 = null, mStart = 0;
+  V.played = 0;   // seconds of clip played in earlier loops
+  const each = (now, md) => {
+    if (V.end != null) return;
+    if (lastT != null && md.presentedFrames - lastN <= 1 && md.presentationTime - lastT > 100 && !document.hidden && !v.paused)
+      V.stalls.push([Math.round(lastT), Math.round(md.presentationTime - lastT), step]);
+    if (t0 == null || md.mediaTime < m0) { if (t0 != null) V.played += m0 - mStart; t0 = t0 ?? md.presentationTime; mStart = md.mediaTime; }
+    m0 = md.mediaTime;
+    lastT = md.presentationTime; lastN = md.presentedFrames; V.frames = md.presentedFrames;
+    V.wall = Math.round(md.presentationTime - t0); V.media = Math.round((V.played + m0 - mStart) * 1000);
+    v.requestVideoFrameCallback(each);
+  };
+  v.requestVideoFrameCallback(each);
+}
+// The stage has gone: sum up (the longest stall and the total time without new frames, before the city was ready).
+export function bootVideoEnd(v) {
+  const V = boot.video;
+  if (!V || V.end != null) return;
+  V.end = Math.round(performance.now());
+  V.dropped = v.getVideoPlaybackQuality?.().droppedVideoFrames ?? null;
+  V.longest = V.stalls.reduce((m, s) => Math.max(m, s[1]), 0);
+  V.stalled = V.stalls.reduce((m, s) => m + s[1], 0);
+  V.slip = (V.wall ?? 0) - (V.media ?? 0);
+  if (params.has("boot")) console.info(`Loading video: ${V.frames} frames over ${V.wall} ms, longest stall ${V.longest} ms, ${V.stalls.length} stalls (${V.stalled} ms), dropped ${V.dropped}`);
+}
+
+// ?boot on a phone: the console can't be read there, so the figures that matter go on a card over the map (tap to close).
+function showCard() {
+  const S = boot.summary, V = boot.video, sec = ms => (ms / 1000).toFixed(1) + " s";
+  const pre = boot.gaps.filter(g => g[0] <= boot.done).sort((a, b) => b[1] - a[1])[0];
+  const file = boot.files.find(f => f[0] === "flight"), first = boot.files.find(f => f[0] === "flight: first frame");
+  const vs = V ? [...V.stalls].sort((a, b) => b[1] - a[1]) : [];
+  const lines = [
+    `Ready ${sec(S.ready)} · ${boot.steps.find(s => s[0].startsWith("engine started"))?.[0].slice(16) ?? ""}`,
+    `Longest page freeze ${sec(S.longestFreeze)}${pre ? " (" + pre[2] + ")" : ""}; over 0.5 s: ${S.over500}`,
+    !V ? "Video: none" + (file ? "" : " (not fetched)")
+      : `Video: file in ${file ? sec(file[1]) : "?"}, on screen ${first ? sec(first[1]) : "?"}, ${V.frames} frames`,
+    V && `Video stalls over 0.1 s: ${vs.length}, ${sec(vs.reduce((m, s) => m + s[1], 0))} in all` + (vs[0] ? `; longest ${sec(vs[0][1])} (${vs[0][2]})` : ""),
+    V && vs.length > 1 && `then ${vs.slice(1, 4).map(s => sec(s[1]) + " (" + s[2] + ")").join(", ")}`,
+    V && `Clip behind the clock ${sec(V.slip ?? 0)}, dropped frames ${V.dropped ?? "?"}`,
+    boot.errors.some(e => e[0] !== "warn") && `Errors: ${boot.errors.filter(e => e[0] !== "warn").length}`,
+  ].filter(Boolean);
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;left:8px;right:8px;top:8px;z-index:99;background:#13242ef0;color:#fff;font:12px/1.45 system-ui,sans-serif;padding:10px 12px;border-radius:10px;white-space:pre-wrap";
+  d.textContent = lines.join("\n") + "\n(tap to close)";
+  d.onclick = () => d.remove();
+  document.body.append(d);
+}
