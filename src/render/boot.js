@@ -68,7 +68,7 @@ if (params.has("boot") && typeof document !== "undefined") {
     const fps = (frames - prev) * 2; prev = frames;
     const eng = boot.steps.find(s => s[0].startsWith("engine started"))?.[0].slice(16) ?? "";
     const err = boot.errors.filter(e => e[0] !== "warn").at(-1);
-    line.textContent = `${(performance.now() / 1000).toFixed(1)} s · ${fps} fps · ${step}${boot.done ? " (ready)" : ""} · ${eng}${lost ? " · " + lost : ""}`
+    line.textContent = `${(performance.now() / 1000).toFixed(1)} s · ${fps} fps · ${step}${boot.done ? " (ready)" : ""} · ${eng}${boot.level ? " " + boot.level : ""}${lost ? " · " + lost : ""}`
       + (err ? `\n${err[0]} at ${(err[1] / 1000).toFixed(0)} s: ${err[2].slice(0, 160)}` : "");
   }, 500);
 }

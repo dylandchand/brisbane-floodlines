@@ -6,6 +6,7 @@ import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { boot } from "./boot.js";
 
 export const params = new URLSearchParams(location.search);
 // ?nowarm: no shader warm-up while loading and the old swap of the post output, to compare against (world/warmup.js)
@@ -14,7 +15,11 @@ export const NOWARM = params.has("nowarm");
 // reloads on WebGL 2 (see graphicsLost below).
 const LOST_KEY = "flood-a-street:gpuLost";
 const lostBefore = (() => { try { return sessionStorage.getItem(LOST_KEY) || ""; } catch { return ""; } })();
-export const FORCE_WEBGL = params.has("webgl") || !!lostBefore;
+// iPhones and iPads (every browser there is Safari's WebKit) start on WebGL 2: on WebGPU Dylan's iPhone lost the device
+// and its loading screen ran at 2–10 fps; on WebGL 2 the loading screen ran at 60 and the map moved (19 Dec 2026).
+// ?webgpu tries WebGPU there anyway.
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+export const FORCE_WEBGL = params.has("webgl") || !!lostBefore || (IOS && !params.has("webgpu"));
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
@@ -60,7 +65,11 @@ export async function initEngine(container) {
   // device has them; they are switched off again after init and on only while it measures, or always with
   // ?gputime (GPU time per frame from renderer.resolveTimestampsAsync, for checking costs).
   renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: FORCE_WEBGL, trackTimestamp: true });
-  level = quality === "low" ? "medium" : "high";
+  // Phones start at low (pixel ratio 1) and auto climbs to medium after a minute at 55 fps or more; starting at
+  // medium (1.5) meant half a minute or more of slow frames on an iPhone before auto stepped down.
+  level = quality === "low" ? "low" : "high";
+  if (quality === "low") picked = "low";
+  boot.level = level;
   renderer.setPixelRatio(pixelRatioFor(level));
   // Khronos PBR Neutral keeps the diorama's colours true; AgX greyed them out.
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -178,7 +187,7 @@ function pixelRatioFor(l) {
 }
 
 function applyLevel(l) {
-  level = l;
+  level = l; boot.level = l;
   renderer.setPixelRatio(pixelRatioFor(l));
   outKey = ""; chooseOutput(uTilt.value > 0.01);
   resetJudge();
