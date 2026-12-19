@@ -1,6 +1,7 @@
 // Procedural sound, off until the visitor turns it on (browsers only start audio after a click). No recordings:
 // every layer is filtered noise generated here.
-//   rain    a broad hiss and a brighter patter band, as loud as the rain drawn (the model's, or the weather record's)
+//   rain    a broad hiss and a brighter patter band, as loud as the rain drawn (the model's, or the weather record's);
+//           soft in the street, fainter from the map
 //   steps   walking only: a scuff on dry ground, a splash when wading (longer and louder the deeper), a slow
 //           stroke when swimming, one per stride of the walker's own movement
 // There were also beds of running water (a low rush and a gurgle whose pitch wandered) and a city hum; as
@@ -78,7 +79,9 @@ export function updateSound(dt) {
   clock += dt;
   if (clock < 0.1) return;
   clock = 0;
-  const rain = Math.min(1, drawnRain() / 60) ** 0.7;
-  ease(rainG.gain, 0.32 * rain);
-  ease(patterG.gain, 0.12 * rain);
+  // Rain is a soft hiss at street level and fainter still from the map, where you look down on the city from
+  // hundreds of metres up (Dylan found it too loud there). It eases between the two through the swoops.
+  const rain = Math.min(1, drawnRain() / 60) ** 0.7 * (walker.active && !walker.flying ? 1 : 0.3);
+  ease(rainG.gain, 0.2 * rain, 1);
+  ease(patterG.gain, 0.07 * rain, 1);
 }
