@@ -11,7 +11,8 @@
 //              1.5 m behind the kerb if mapped on the road; facing the nearest kerb.
 //   ramps      kerb ramps: [x, y, toward the road ux, uy, tactile 0/1], from OSM kerb=lowered or flush nodes
 //              (tactile_paving=no leaves the pad off), moved to 0.5 m behind the kerb.
-//   furniture  [x, y, along the kerb ux, uy, kind] (1 bench, 2 bin), from OSM amenity=bench and waste_basket.
+//   furniture  [x, y, along the seat ux, uy, kind] (1 bench, 2 bin), from OSM amenity=bench and waste_basket; a bench
+//              faces (uy, −ux) (by a road, the road; beside a path, the path; see "Benches and bins beside paths").
 //   plaza, beds furniture for the Queen Street Mall, its pedestrian streets and the squares (see plazas.mjs); its
 //              benches and bins go into `furniture` too.
 //   signals, slines, names, psigns, mounts, bollards, rsigns, turns: traffic signals, street name signs, Council's parking signs and
@@ -28,6 +29,7 @@ import { readOsm } from "./osm.mjs";
 import { toLocal } from "./area.mjs";
 import { streetLife } from "./streetlife.mjs";
 import { plazas, treePits } from "./plazas.mjs";
+import { bedAt } from "../../src/world/beds.js";
 
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 const st = await sharp(new URL("streets.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });
@@ -128,6 +130,96 @@ const settle = (x, y, to) => {
   return Math.abs(kerbXY(x, y) - to) < 0.5 ? [x, y] : null;
 };
 const inTile = (x, y) => x >= 1 && y >= 1 && x < W1 - 1 && y < H1 - 1;
+// ---- Benches and bins beside paths ----
+// OSM maps park benches where they stand, often a metre or two off a path's centreline, so taken as mapped many stood
+// on the paving; and away from roads they all faced one way. A real bench stands at the path's edge, on the grass
+// where there is grass, its back to the grass, so whoever sits on it looks out over the path. So a bench (or bin)
+// within 6 m of a footpath or park path (not a road's footpath: those follow the kerb, below) goes to the path's edge,
+// found on the land cover map (landcover.webp, lawn on its R channel; run cbd:landcover first): its front 0.3 m
+// past the paving on the lawn side, or, with no lawn within 5 m either side, 0.45 m past the path's half width
+// (OSM `width`, else by kind). It faces the path, or the way OSM's `direction` says where that is mapped (the way a
+// sitter looks, degrees from north). It slides along the path, up to 6 m either way, out of a planted bed
+// (beds.js, the rule the page draws them by), off a tree trunk, a building or the road, and clear of another
+// bench. Placed by rule from OSM's points and the drawn paths, not surveyed.
+const lcImg = await sharp(new URL("landcover.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });
+const lawnXY = (x, y) => { const i = Math.floor(x), j = Math.floor(y); return i < 0 || j < 0 || i >= W1 || j >= H1 ? 2 : lcImg.data[(j * W1 + i) * lcImg.info.channels] / 255 * 4 - 2; };
+const builtXY = (x, y) => { const i = Math.floor(x), j = Math.floor(y); return i < 0 || j < 0 || i >= W1 || j >= H1 || built[j * W1 + i]; };
+const PATH = { footway: 1.2, path: 1.0, cycleway: 1.5, bridleway: 1.2, track: 1.5 };
+const pathSegs = [], segGrid = new Map(), SG = 10;
+for (const w of osm.ways.values()) {
+  const t = w.tags, hw = t.highway;
+  if (!(hw in PATH) || t.footway === "sidewalk" || t.footway === "crossing" || t.bridge || t.tunnel || t.area === "yes" || t.indoor === "yes") continue;
+  const hwid = +t.width > 0 ? Math.min(+t.width, 8) / 2 : PATH[hw];
+  const pts = w.nds.map(n => osm.nodes.get(n)).filter(Boolean).map(ll => toLocal(ll[0], ll[1]));
+  for (let k = 1; k < pts.length; k++) {
+    const [ax, ay] = pts[k - 1], [bx, by] = pts[k], L = Math.hypot(bx - ax, by - ay); if (L < 0.05) continue;
+    const s = pathSegs.push({ ax, ay, bx, by, L, tx: (bx - ax) / L, ty: (by - ay) / L, hw: hwid }) - 1;
+    for (let gy = Math.floor((Math.min(ay, by) - 6) / SG); gy <= Math.floor((Math.max(ay, by) + 6) / SG); gy++)
+      for (let gx = Math.floor((Math.min(ax, bx) - 6) / SG); gx <= Math.floor((Math.max(ax, bx) + 6) / SG); gx++) {
+        const key = gy * 1000 + gx; if (!segGrid.has(key)) segGrid.set(key, []); segGrid.get(key).push(s);
+      }
+  }
+}
+const nearestPath = (x, y) => {
+  let best = null;
+  for (const s of segGrid.get(Math.floor(y / SG) * 1000 + Math.floor(x / SG)) || []) {
+    const g = pathSegs[s], t = Math.max(0, Math.min(g.L, (x - g.ax) * g.tx + (y - g.ay) * g.ty));
+    const fx = g.ax + g.tx * t, fy = g.ay + g.ty * t, d = Math.hypot(x - fx, y - fy);
+    if (!best || d < best.d) best = { d, fx, fy, g };
+  }
+  return best;
+};
+const surveyTrunks = (fs.existsSync(new URL("survey.json", OUT)) ? JSON.parse(fs.readFileSync(new URL("survey.json", OUT))).trees : [])
+  .map(t => [t[7] ?? t[0], t[8] ?? t[1]]).concat(JSON.parse(fs.readFileSync(new URL("features.json", OUT))).trees.map(([x, y]) => [x, y]));
+const trunkGrid = new Map();
+for (const [x, y] of surveyTrunks) { const key = Math.floor(y / SG) * 1000 + Math.floor(x / SG); if (!trunkGrid.has(key)) trunkGrid.set(key, []); trunkGrid.get(key).push([x, y]); }
+const nearTrunk = (x, y, r) => {
+  for (let gy = Math.floor((y - r) / SG); gy <= Math.floor((y + r) / SG); gy++) for (let gx = Math.floor((x - r) / SG); gx <= Math.floor((x + r) / SG); gx++)
+    for (const [tx, ty] of trunkGrid.get(gy * 1000 + gx) || []) if (Math.hypot(tx - x, ty - y) < r) return true;
+  return false;
+};
+const seats = [], benchStats = { kept: 0, moved: 0, lawn: 0, paving: 0, slid: 0, direction: 0, binsMoved: 0 };
+// Where a bench (or bin) whose foot on the path is (fx, fy), on side (nx, ny), would stand; null where it can't.
+const besidePath = (fx, fy, nx, ny, hw, bench) => {
+  let edge = -1;
+  for (let k = 0; k <= 5; k += 0.25) if (lawnXY(fx + nx * k, fy + ny * k) < 0) { edge = k; break; }
+  const onLawn = edge >= 0, out = onLawn ? edge + (bench ? 0.55 : 0.35) : hw + (bench ? 0.45 : 0.3);
+  const x = fx + nx * out, y = fy + ny * out, along = [-ny, nx];
+  // The whole footprint: off buildings, roads and trunks; benches out of planted beds and clear of each other.
+  for (const e of bench ? [-0.9, 0, 0.9] : [0]) {
+    const px = x + along[0] * e, py = y + along[1] * e;
+    if (builtXY(px, py) || !(kerbXY(px, py) > 0.5)) return null;
+    if (bench && onLawn && bedAt(px - W1 / 2, py - H1 / 2) && lawnXY(px, py) > -1.6) return null;
+  }
+  if (nearTrunk(x, y, bench ? 1.1 : 0.6)) return null;
+  if (bench && seats.some(([sx, sy]) => Math.hypot(sx - x, sy - y) < 2.2)) return null;
+  return { x, y, onLawn };
+};
+const placeOffPath = (x, y, t, bench) => {
+  if (kerbXY(x, y) < 4) return null;                                       // a road's footpath: the kerb rule
+  const p = nearestPath(x, y); if (!p || p.d > 6) return null;
+  const g = p.g, cross = g.tx * (y - p.fy) - g.ty * (x - p.fx);
+  // The side it was mapped on; from the middle of the path, the side with lawn nearer.
+  let sides = [cross >= 0 ? 1 : -1];
+  if (p.d < 0.4) {
+    const lawnIn = s => { for (let k = 0; k <= 5; k += 0.25) if (lawnXY(p.fx - g.ty * s * k, p.fy + g.tx * s * k) < 0) return k; return 9; };
+    sides = lawnIn(1) <= lawnIn(-1) ? [1, -1] : [-1, 1];
+  } else sides.push(-sides[0]);
+  for (const s of sides) {
+    const nx = -g.ty * s, ny = g.tx * s;
+    for (const slide of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+      const fx = p.fx + g.tx * slide, fy = p.fy + g.ty * slide;
+      const at = besidePath(fx, fy, nx, ny, g.hw, bench); if (!at) continue;
+      // Already standing clear of the paving, a little further out: leave it where it was mapped.
+      if (slide === 0 && s === sides[0] && p.d > Math.hypot(at.x - p.fx, at.y - p.fy) && p.d < 3.5 && lawnXY(x, y) < -0.2 && !builtXY(x, y))
+        { benchStats.kept++; return { x, y, fx: -nx, fy: -ny }; }
+      if (slide) benchStats.slid++;
+      benchStats[at.onLawn ? "lawn" : "paving"]++;
+      return { x: at.x, y: at.y, fx: -nx, fy: -ny };
+    }
+  }
+  return null;
+};
 const stops = [], ramps = [], furniture = [];
 for (const [id, t] of osm.nodeTags) {
   const ll = osm.nodes.get(id); if (!ll) continue;
@@ -141,8 +233,27 @@ for (const [id, t] of osm.nodeTags) {
     ramps.push([r1(q[0]), r1(q[1]), r2(u[0]), r2(u[1]), t.tactile_paving === "no" ? 0 : 1]);
   } else if (t.amenity === "bench" || t.amenity === "waste_basket") {
     const i = Math.floor(x), j = Math.floor(y); if (built[j * W1 + i] || kerbXY(x, y) < 0.3) continue;
-    const u = kerbXY(x, y) < 12 ? toRoad(x, y) : null;
-    furniture.push([r1(x), r1(y), r2(u ? -u[1] : 1), r2(u ? u[0] : 0), t.amenity === "bench" ? 1 : 2]);
+    const bench = t.amenity === "bench", off = placeOffPath(x, y, t, bench);
+    // Which way the sitter looks (fx, fy): at the path, else at the road (the kerb rule), else as OSM says.
+    let fx, fy;
+    if (off) { if (bench && Math.hypot(off.x - x, off.y - y) > 0.3) benchStats.moved++; if (!bench && Math.hypot(off.x - x, off.y - y) > 0.3) benchStats.binsMoved++; [x, y, fx, fy] = [off.x, off.y, off.fx, off.fy]; }
+    else {
+      const u = kerbXY(x, y) < 12 ? toRoad(x, y) : null; [fx, fy] = u || [0, -1];
+      // Out on a lawn, further from a path: facing the nearest path within 25 m.
+      if (!u && lawnXY(x, y) < 0) {
+        let best = null;
+        for (let gy = Math.floor((y - 25) / SG); gy <= Math.floor((y + 25) / SG); gy++) for (let gx = Math.floor((x - 25) / SG); gx <= Math.floor((x + 25) / SG); gx++)
+          for (const s of segGrid.get(gy * 1000 + gx) || []) {
+            const g = pathSegs[s], q = Math.max(0, Math.min(g.L, (x - g.ax) * g.tx + (y - g.ay) * g.ty)), px = g.ax + g.tx * q, py = g.ay + g.ty * q, d = Math.hypot(px - x, py - y);
+            if (d < 25 && (!best || d < best.d)) best = { d, px, py };
+          }
+        if (best && best.d > 0.1) { fx = (best.px - x) / best.d; fy = (best.py - y) / best.d; }
+      }
+    }
+    const dir = parseFloat(t.direction);
+    if (bench && Number.isFinite(dir)) { fx = Math.sin(dir * Math.PI / 180); fy = -Math.cos(dir * Math.PI / 180); benchStats.direction++; }
+    if (bench) seats.push([x, y]);
+    furniture.push([r1(x), r1(y), r2(-fy), r2(fx), bench ? 1 : 2]);
   }
 }
 
@@ -164,5 +275,6 @@ fs.writeFileSync(new URL("footpath.json", OUT), JSON.stringify({
 }));
 const hs = awnings.map(a => a[0]).sort((a, b) => a - b);
 console.log(`awnings: ${awnings.length} strips, ${(length / 1e3).toFixed(1)} km of wall, ${(area / 1e4).toFixed(1)} ha, height median ${hs[hs.length >> 1]} m, depth median ${med(awnings.map(a => a[7]))} m (squares seen ${aw.reduce((a, v) => a + v, 0)} m², gaps closed ${gap.length} m²)`);
+console.log(`benches beside paths: ${benchStats.moved} moved to a path's edge (${benchStats.lawn} on the lawn, ${benchStats.paving} past the paving, ${benchStats.slid} slid along it), ${benchStats.kept} already clear, ${benchStats.direction} facing as OSM's direction says; bins moved ${benchStats.binsMoved}`);
 console.log(`bus stops ${stops.length} (${stops.filter(s => s[4]).length} with shelters), kerb ramps ${ramps.length} (${ramps.filter(r => r[4]).length} with tactile pads), benches ${furniture.filter(f => f[4] === 1).length}, bins ${furniture.filter(f => f[4] === 2).length}`);
 console.log(`footpath.json: ${(fs.statSync(new URL("footpath.json", OUT)).size / 1024).toFixed(0)} KB`);
