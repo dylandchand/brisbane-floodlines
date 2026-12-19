@@ -109,6 +109,22 @@ export function buildEdges(scene) {
     fenceBlocks.push({ near: nearM, far: farM, box });
   }
 
+  // ---------- steps: solid flights on the drawn ground, handrails where OSM says ----------
+  const flights = (E.steps || []).map(st => stairs(st, ox, oz)).filter(Boolean);
+  if (flights.length) {
+    const stairMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
+    const railMat = new THREE.MeshStandardNodeMaterial({ color: 0x8d9396, roughness: 0.45, metalness: 0.6 });
+    for (const list of blocks(flights, f => f.at, 200)) {
+      for (const [key, mat] of [["stairs", stairMat], ["rails", railMat]]) {
+        const gs = list.flatMap(f => f[key]); if (!gs.length) continue;
+        const m = new THREE.Mesh(mergeGeometries(gs), mat);
+        gs.forEach(g => g.dispose());
+        m.castShadow = !low; m.receiveShadow = true; m.userData.far = "edges";
+        group.add(m); hideBeyond(m, low ? 150 : key === "rails" ? 220 : 380);
+      }
+    }
+  }
+
   // ---------- masonry piers along the fences that have them (by hand: Customs House), a cap on each ----------
   const pierGeos = [];
   for (const f of E.fences || []) {
@@ -166,6 +182,85 @@ onFar((p, all) => {
 });
 
 // ---------- geometry ----------
+// A flight of steps from OSM, from its lower end to its upper one, hugging the drawn ground (which the 5 m cells
+// smooth, so a straight flight between its ends was buried where the slope bulges): every 0.32 m along it a tread at
+// the ground's running highest point so far, snapped up to a whole riser (OSM's step_count when it fits, else 0.16 m);
+// treads at one level join into a landing. Each step is a block down to below the ground. Handrails 0.9 m over the
+// treads, on posts every 1.5 m. Flights the drawn ground doesn't climb (under 0.2 m) aren't drawn.
+const STAIR_TREAD = new THREE.Color(0xb9b4aa), STAIR_RISER = new THREE.Color(0x8c8880);
+function stairs(st, ox, oz) {
+  let P = [];
+  for (let k = 0; k < st.p.length; k += 2) P.push([st.p[k] - ox, st.p[k + 1] - oz]);
+  // Keep the corners (the data has a point every metre).
+  P = P.filter((q, k) => {
+    if (k === 0 || k === P.length - 1) return true;
+    const a = P[k - 1], b = P[k + 1], d1 = Math.atan2(q[1] - a[1], q[0] - a[0]), d2 = Math.atan2(b[1] - q[1], b[0] - q[0]);
+    return Math.abs(Math.atan2(Math.sin(d2 - d1), Math.cos(d2 - d1))) > 0.09;
+  });
+  let y0 = standAt(...P[0]), y1 = standAt(...P[P.length - 1]);
+  if (y1 < y0) { P.reverse(); [y0, y1] = [y1, y0]; }
+  const R = y1 - y0; if (R < 0.2) return null;
+  const S = [0]; for (let k = 1; k < P.length; k++) S.push(S[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+  const L = S[S.length - 1]; if (L < 0.6) return null;
+  const riser = st.c && R / st.c >= 0.1 && R / st.c <= 0.22 ? R / st.c : 0.16;
+  // Where along the flight a distance s falls: the point and the direction there.
+  const at = s => { let k = 1; while (k < S.length - 1 && S[k] < s) k++; const t = (s - S[k - 1]) / (S[k] - S[k - 1] || 1), a = P[k - 1], b = P[k]; const L2 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, (b[0] - a[0]) / L2, (b[1] - a[1]) / L2]; };
+  const cells = Math.max(2, Math.round(L / 0.32)), dl = L / cells, levels = [];
+  let run = y0, low = y0;
+  for (let i = 0; i < cells; i++) {
+    const [x, z] = at(Math.min(L, (i + 1) * dl)), g = standAt(x, z);
+    low = Math.min(low, g); run = Math.max(run, g);
+    // at most a riser above the last tread (a 5 m cell's step in the drawn ground would make one tall block)
+    const want = y0 + riser * Math.max(1, Math.ceil((run - y0) / riser - 0.2));
+    levels.push(Math.min(want, (levels[i - 1] ?? y0) + riser));
+  }
+  const stairsG = [], railsG = [], w = st.w;
+  for (let i = 0; i < cells; ) {
+    let j = i; while (j + 1 < cells && levels[j + 1] === levels[i]) j++;
+    const sa = i * dl, sb = (j + 1) * dl;
+    // a landing or a tread may bend with the flight: split it at the flight's corners
+    const cuts = [sa, ...S.filter(v => v > sa + 0.05 && v < sb - 0.05), sb];
+    for (let k = 0; k < cuts.length - 1; k++) {
+      const [xa, za, ux, uz] = at(cuts[k]), [xb, zb] = at(cuts[k + 1]), len = Math.hypot(xb - xa, zb - za) + 0.03;
+      // its foot just below the lowest ground under it (corners and middle), so its sides don't stand proud downhill
+      let gl = Infinity; for (const [px, pz] of [[xa, za], [xb, zb], [(xa + xb) / 2, (za + zb) / 2]]) for (const sd of [-0.5, 0, 0.5]) gl = Math.min(gl, standAt(px - uz * sd * w, pz + ux * sd * w));
+      const bottom = Math.min(gl, levels[i] - 0.1) - 0.25, h = levels[i] - bottom;
+      const g = new THREE.BoxGeometry(len, h, w).translate(len / 2, h / 2, 0).rotateY(Math.atan2(-(zb - za), xb - xa)).translate(xa, bottom, za);
+      g.deleteAttribute("uv");
+      const nrm = g.attributes.normal, col = new Float32Array(nrm.count * 3);
+      for (let v = 0; v < nrm.count; v++) (nrm.getY(v) > 0.5 ? STAIR_TREAD : STAIR_RISER).toArray(col, v * 3);
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      stairsG.push(g);
+    }
+    i = j + 1;
+  }
+  const levelAt = s => levels[Math.min(cells - 1, Math.max(0, Math.floor(s / dl)))];
+  // Handrails: posts and a rail per straight stretch, each side the data says.
+  const sides = st.r === 3 ? [-1, 1] : st.r === 1 ? [1] : st.r === 2 ? [-1] : st.r === 4 ? [0] : [];
+  const M = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+  for (const side of sides) {
+    const off = side * (w / 2 - 0.08), m = Math.max(1, Math.round(L / 1.5)), pts = [];
+    for (let j = 0; j <= m; j++) {
+      const sv = L * j / m, [x, z, ux, uz] = at(sv);
+      // the rail over the treads either side of the post, so it slopes up a flight and runs level on a landing
+      const y = (levelAt(Math.max(0, sv - 0.4)) + levelAt(Math.min(L - 0.01, sv + 0.4))) / 2 + 0.9;
+      pts.push([x - uz * off, y, z + ux * off, levelAt(Math.min(L - 0.01, sv))]);
+    }
+    for (let j = 0; j < pts.length; j++) {
+      const [x, y, z, base] = pts[j];
+      const post = new THREE.CylinderGeometry(0.025, 0.025, y - base + 0.05, 6).translate(x, (y + base - 0.05) / 2, z);
+      post.deleteAttribute("uv"); railsG.push(post);
+      if (j === pts.length - 1) break;
+      const [x2, y2, z2] = pts[j + 1];
+      X.set(x2 - x, y2 - y, z2 - z); const hz = Math.hypot(X.x, X.z) || 1; Y.set(0, 0.045, 0); Z.set(-X.z / hz * 0.045, 0, X.x / hz * 0.045);
+      const rail = new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0);
+      rail.applyMatrix4(M.makeBasis(X, Y, Z).setPosition(x, y, z)); rail.deleteAttribute("uv");
+      railsG.push(rail);
+    }
+  }
+  return { at: P[0], stairs: stairsG.map(g => g.toNonIndexed()), rails: railsG.map(g => (g.index ? g.toNonIndexed() : g)) };
+}
+
 // A wall along a run of [x, z, h] points (world metres): two faces, a top, end caps. uv: u along the run (m), v up
 // the wall from its foot (m); `pat` picks the pattern.
 function wallGeometry(r) {

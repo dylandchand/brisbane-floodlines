@@ -13,6 +13,10 @@
 //           pi: masonry piers every pi metres along the run (the fences by hand below).
 //   gates   [x, y, along the line ux, uy, kind, width]: kind 1 a gate in a fence or wall (drawn as taller piers), 2 a
 //           lift gate (a boom across the way it stands on).
+//   steps   [{ w, r, c, p: [x, y, ...] }]: OSM highway=steps (not indoors, covered, in tunnels or raised), w width
+//           (OSM's, else 1.8 m), r handrails (0 none, 1 left, 2 right, 3 both, 4 down the middle; OSM handrail=yes
+//           is both sides), c OSM's step_count (0 when not given). The page works out the rise from the drawn ground
+//           at each end, which the flight has to meet.
 //
 // By hand (HAND), where OSM maps nothing: Customs House's Queen Street frontage. Wikipedia (Customs House, Brisbane,
 // read 20 Dec 2026): "The 1890–91 Moggill sandstone retaining wall carries around the perimeter of the site …
@@ -115,6 +119,21 @@ for (const w of osm.ways.values()) {
     }
   }
 }
+// ---- steps ----
+const steps = [];
+for (const w of osm.ways.values()) {
+  const t = w.tags;
+  if (t.highway !== "steps" || raised(t) || t.indoor === "yes" || t.covered === "yes" || t.tunnel) continue;
+  const c = wayCoords(osm, w); if (!c) continue;
+  const pts = c.map(ll => toLocal(...ll));
+  const yes = v => v === "yes" || v === "both";
+  const r = t.handrail === "no" ? 0 : yes(t.handrail) ? 3 : (yes(t["handrail:left"]) ? 1 : 0) + (yes(t["handrail:right"]) ? 2 : 0) || (yes(t["handrail:center"]) ? 4 : 0);
+  for (const q of runs(pts, false, 1)) {
+    steps.push({ w: r1(Math.min(8, num(t.width) ?? 1.8)), r, c: +t.step_count > 0 && +t.step_count < 200 ? +t.step_count : 0, p: q.flatMap(v => [r1(v[0]), r1(v[1])]) });
+    stats.stepsM = (stats.stepsM || 0) + lineLen(q);
+  }
+}
+
 // ---- by hand ----
 const HAND = [
   { name: "Customs House", s: 5, h: 1.5, pi: 3.6, p: [[1475.0, 297.5], [1491.5, 283.5], [1506.9, 270.0], [1516.0, 277.5]], gates: [[1493.3, 281.7, 3.2]] },
@@ -144,8 +163,8 @@ for (const [id, t] of osm.nodeTags) {
   stats[lift ? "lift" : "gate"]++;
 }
 
-const out = { sources: "© OpenStreetMap contributors (ODbL 1.0); State of Queensland LiDAR 2019 (CC BY 4.0)", walls, fences, gates };
+const out = { sources: "© OpenStreetMap contributors (ODbL 1.0); State of Queensland LiDAR 2019 (CC BY 4.0)", walls, fences, gates, steps };
 fs.writeFileSync(new URL("edges.json", OUT), JSON.stringify(out));
 const med = v => { const w = v.filter(x => x === x).sort((a, b) => a - b); return w.length ? w[w.length >> 1].toFixed(2) : "–"; };
 console.log(`edges.json: ${(JSON.stringify(out).length / 1024).toFixed(0)} KB`);
-console.log(`fences ${(stats.fence / 1000).toFixed(2)} km in ${fences.length} runs; walls ${(stats.wall / 1000).toFixed(2)} km; retaining walls ${(stats.retaining / 1000).toFixed(2)} km (median step ${med(stats.steps)} m); hedges ${stats.hedge.toFixed(0)} m; guard rails ${stats.rail.toFixed(0)} m; jersey barriers ${stats.jersey.toFixed(0)} m; gates ${stats.gate}, lift gates ${stats.lift}`);
+console.log(`fences ${(stats.fence / 1000).toFixed(2)} km in ${fences.length} runs; walls ${(stats.wall / 1000).toFixed(2)} km; retaining walls ${(stats.retaining / 1000).toFixed(2)} km (median step ${med(stats.steps)} m); hedges ${stats.hedge.toFixed(0)} m; guard rails ${stats.rail.toFixed(0)} m; jersey barriers ${stats.jersey.toFixed(0)} m; gates ${stats.gate}, lift gates ${stats.lift}; steps ${steps.length} flights, ${(stats.stepsM / 1000).toFixed(2)} km, ${steps.filter(q => q.r).length} with handrails`);
