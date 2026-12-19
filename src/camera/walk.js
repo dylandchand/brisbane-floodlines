@@ -1,5 +1,5 @@
 // Walk mode: a person standing in the model. Eyes 1.65 m above the drawn ground; drag to look, WASD or the
-// arrow keys (or the touch stick) to move, Shift to run. Water slows you in proportion to its depth; past
+// arrow keys (or the touch stick) to move, Shift to run. People on the footpaths are in the way too (they step aside). Water slows you in proportion to its depth; past
 // chest height you are swimming and the modelled current carries you. House and building walls block you; fences, tanks
 // and trees don't (they are scenery). Depth and velocity are read from the same model fields the water is
 // drawn from, so what you see at your feet and what the gauge says agree.
@@ -13,6 +13,7 @@ import { W, groundAt, sampleCells } from "../world/layout.js";
 import { standAt } from "../world/kerb.js";
 import { occupied } from "../world/houses.js";
 import { pushOut } from "../world/city.js";
+import { keepOffPeople } from "../world/people.js";
 
 const EYE = 1.65, RADIUS = 0.35, WALK = 1.4, RUN = 4, SWIM_DEPTH = 1.3, LOOK = 0.0045;
 
@@ -39,7 +40,9 @@ function collide() {
     walker.x = o.x + lx * o.cs + lz * o.sn;
     walker.z = o.z - lx * o.sn + lz * o.cs;
   }
-  pushOut(walker, RADIUS);
+  const q = keepOffPeople(walker.x, walker.z, RADIUS);   // people on the footpath: a body's width, as they keep from you
+  walker.x = q.x; walker.z = q.z;
+  pushOut(walker, RADIUS);                                 // walls last: they win
   const lx = S.NX * S.DX / 2 - 3, lz = S.NY * S.DX / 2 - 3;
   walker.x = Math.max(-lx, Math.min(lx, walker.x));
   walker.z = Math.max(-lz, Math.min(lz, walker.z));

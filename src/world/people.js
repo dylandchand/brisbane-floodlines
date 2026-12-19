@@ -24,6 +24,19 @@
 // footpath is narrow), and go in, cross and turn back together. Pace: each their own, slower in groups and pushing
 // a pram, drifting over a walk. Carried: bags, shopping bags, backpacks, a few prams, and umbrellas up while it
 // rains (the model's rain or the weather record's, world/weather.js), drawn as parts of the one figure mesh that show only for those who carry them.
+// Giving way: near the camera people keep out of each other's way (passing on the left, as Brisbane does) and out of
+// the walker's, and walk round tree trunks, lamp, signal and sign posts, bollards, bins, benches and bus shelters
+// (stamped into the clearance map with the buildings).
+// Seats (smart objects, as games call them): each bench, bus shelter seat, place to wait by a bus stop and café chair
+// says where a person can sit or stand and which way they face. A passer-by takes a free one now and then, by the hour
+// (cafés at breakfast, lunch and dinner), stays a while (on a phone, eating, talking with company) and goes on; a group
+// takes a table together. Some are already sitting when the streets come into view.
+// Watching the flood: every few seconds the dry footpath beside water 30 cm deep or more (and beside the river once it
+// is in flood) is searched for places to stand; a few are kept, spread out, and passers-by gather there in a loose arc
+// facing the water, some taking photos, some pointing, arms folded, and leave when it reaches them or after a while.
+// Noticing the walker: within a few metres and in front of them, people glance at you (the head turns, not the body),
+// some nod, children now and then wave, and someone you walk into stops a moment. Gestures and head turns are posed in
+// the shader from a seventh vec4 per figure.
 // Decorative: the model never sees them.
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
@@ -39,10 +52,12 @@ import { deckOver } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
 import { southbankSolids } from "./southbank.js";
 import { drawnRain } from "./weather.js";
+import { obstacles as propObstacles } from "./props.js";
+import { cellX, cellZ } from "./layout.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
-const STRIDE = 24;                           // floats per instance in the pose buffer
-const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53;   // m, on a 1.75 m figure
+const STRIDE = 28;                           // floats per instance in the pose buffer
+const KNEE = 0.49, HIP = 0.92, SHOULDER = 1.44, SEAT = 0.53, NECK = 1.55;   // m, on a 1.75 m figure
 const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
 let FINE = 25; const FINE_CAP = 160;              // m from the camera: drawn with the finer figure (desktop), at most this many
@@ -50,14 +65,21 @@ const LITE = 0.35;                           // the lite render level keeps this
 export function setFinePeople(m) { FINE = m; }   // film mode: the finer figure farther out
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
-const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, MODES = 9;
+const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, SIT = 9, WATCH = 10, MODES = 11;
+// Gestures (the shader's act.z): none, a wave, a phone at the ear, texting, a photo with the phone held up, pointing,
+// eating or drinking, arms folded, talking with the hands.
+const G_WAVE = 1, G_EAR = 2, G_TEXT = 3, G_PHOTO = 4, G_POINT = 5, G_EAT = 6, G_FOLD = 7, G_TALK = 8;
+const BENCH = 0, SHELTER = 1, STAND = 2, CAFE = 3;   // kinds of seat
+// Share of café tables in use by hour (Brisbane time), made up: breakfast, lunch and dinner.
+const EAT_H = [0, 0, 0, 0, 0, 0.05, 0.25, 0.6, 0.8, 0.5, 0.3, 0.6, 1, 0.9, 0.4, 0.25, 0.25, 0.4, 0.75, 0.9, 0.7, 0.45, 0.25, 0.1];
 // Share of the day's busiest footfall by hour (Brisbane time): a made-up CBD weekday, busiest at lunch.
 const HOURS = [0.06, 0.04, 0.03, 0.02, 0.02, 0.04, 0.12, 0.45, 0.85, 0.55, 0.5, 0.65, 1, 0.95, 0.6, 0.55, 0.7, 0.9, 0.6, 0.4, 0.35, 0.3, 0.2, 0.1];
 
 let mesh = null, data = null, fineMesh = null, fineData = null, F = null, CL = null, clFor = null, Wd = 0, Hd = 0, NBx = 0, NBz = 0, off = null, idx = null, MAXB = 1;
-let xb = null, spots = [], people = [], pool = [], MAXW = 0, doors = [], DB = null, doorsNear = [];
-let frame = 0, clock = null, lastClock = null, wasOn = false, focus = null, area = null, share = 0, wetClock = 0;
-const stats = { walkers: 0, want: 0, drawn: 0, ms: 0 };
+let xb = null, seats = [], SB = null, people = [], pool = [], MAXW = 0, doors = [], DB = null, doorsNear = [];
+let vants = [], vantJob = null, vantNext = 0, vantId = 0, VMAX = 8;
+let frame = 0, clock = null, lastClock = null, wasOn = false, focus = null, area = null, share = 0;
+const stats = { walkers: 0, want: 0, drawn: 0, ms: 0, glancing: 0 };
 const frustum = new THREE.Frustum(), pv = new THREE.Matrix4(), sph = new THREE.Sphere();
 
 // The flood's clock (ms), or null without one.
@@ -96,7 +118,8 @@ function wetAt(x, z) {
 // Rounded parts: lathed torso, hips and limbs (thigh and calf swell, wrist and ankle narrow), shoulder caps, hands,
 // a head narrowing to the jaw. Faces +z. Three builds: `level` 2 for figures near the camera (finer, with a nose,
 // ears, shaded eyes and brows, thumbs and soles), 1 for the rest, 0 on phones (coarse, the fewest triangles).
-// Slots (colour, and what shows): 0 top, 1 trousers, 2 skin, 3 hair cap, 4 shoes, 5 lower leg (trousers, or skin in
+// The `fore` attribute: 1 on the forearm and hand (bent at the elbow), 2 on the head, face, hair and hat (turned at
+// the neck). Slots (colour, and what shows): 0 top, 1 trousers, 2 skin, 3 hair cap, 4 shoes, 5 lower leg (trousers, or skin in
 // shorts), 6 bag, 7 backpack, 8 umbrella, 9 its shaft, 10 pram body, 11 pram frame, 12 lower arm (the top's colour
 // in long sleeves, else skin), 13 eye shade, 14 collar, 15 long hair, 16 tied hair, 17 hat, 18 hem or belt, 19 sole,
 // 20 brows.
@@ -144,23 +167,23 @@ function figure(level) {
     hp.setXYZ(k, hp.getX(k) * 0.078 * jaw, y * 0.113 + 1.655, hp.getZ(k) * 0.098 * back + 0.008);
   }
   head.computeVertexNormals();
-  add(head, 2);
-  if (!low) for (const s of [1, -1]) add(ell(0.011, 0.028, 0.019, 0.077 * s, 1.652, -0.004, 6, 4), 2);   // ears
+  add(head, 2, 0, 0, 0, 2);
+  if (!low) for (const s of [1, -1]) add(ell(0.011, 0.028, 0.019, 0.077 * s, 1.652, -0.004, 6, 4), 2, 0, 0, 0, 2);   // ears
   if (fine) {
-    add(ell(0.011, 0.024, 0.017, 0, 1.643, 0.1, 6, 4), 2);                                         // nose
+    add(ell(0.011, 0.024, 0.017, 0, 1.643, 0.1, 6, 4), 2, 0, 0, 0, 2);                                         // nose
     for (const s of [1, -1]) {
-      add(ell(0.017, 0.009, 0.006, 0.03 * s, 1.672, 0.094, 8, 4), 13);                           // eye shade
-      add(ell(0.02, 0.0045, 0.006, 0.031 * s, 1.69, 0.093, 6, 3), 20);                           // brow
+      add(ell(0.017, 0.009, 0.006, 0.03 * s, 1.672, 0.094, 8, 4), 13, 0, 0, 0, 2);                           // eye shade
+      add(ell(0.02, 0.0045, 0.006, 0.031 * s, 1.69, 0.093, 6, 3), 20, 0, 0, 0, 2);                           // brow
     }
   }
   // Hair: a cap over the crown, its front edge at the hairline and its back at the nape; long hair to the shoulders
   // behind the face; a ponytail; or a sun hat. Each shows only on those who have it (see the material).
-  add(new THREE.SphereGeometry(1, fine ? 16 : low ? 6 : 10, fine ? 8 : low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI * 0.5).rotateX(-0.4).scale(0.085, 0.121, 0.106).translate(0, 1.66, 0.006), 3);
-  add(lathe([[0.001, 1.778], [0.05, 1.774], [0.088, 1.745], [0.1, 1.7], [0.1, 1.64], [0.095, 1.56], [0.088, 1.47], [0.055, 1.44], [0.001, 1.44]], 1.02, low ? 5 : seg + 2).translate(0, 0, -0.03), 15);
-  add(ell(0.032, 0.075, 0.034, 0, 1.6, -0.118, low ? 4 : 6, low ? 3 : 5), 16);
-  if (!low) add(ell(0.024, 0.022, 0.024, 0, 1.672, -0.105, 6, 4), 16);
-  add(new THREE.CylinderGeometry(0.088, 0.097, 0.075, low ? 6 : seg + 2).scale(1, 1, 1.13).translate(0, 1.76, 0.005), 17);   // hat crown
-  add(new THREE.CylinderGeometry(0.16, 0.165, 0.012, low ? 6 : seg + 4).scale(1, 1, 1.08).translate(0, 1.722, 0.008), 17);   // and brim
+  add(new THREE.SphereGeometry(1, fine ? 16 : low ? 6 : 10, fine ? 8 : low ? 3 : 5, 0, Math.PI * 2, 0, Math.PI * 0.5).rotateX(-0.4).scale(0.085, 0.121, 0.106).translate(0, 1.66, 0.006), 3, 0, 0, 0, 2);
+  add(lathe([[0.001, 1.778], [0.05, 1.774], [0.088, 1.745], [0.1, 1.7], [0.1, 1.64], [0.095, 1.56], [0.088, 1.47], [0.055, 1.44], [0.001, 1.44]], 1.02, low ? 5 : seg + 2).translate(0, 0, -0.03), 15, 0, 0, 0, 2);
+  add(ell(0.032, 0.075, 0.034, 0, 1.6, -0.118, low ? 4 : 6, low ? 3 : 5), 16, 0, 0, 0, 2);
+  if (!low) add(ell(0.024, 0.022, 0.024, 0, 1.672, -0.105, 6, 4), 16, 0, 0, 0, 2);
+  add(new THREE.CylinderGeometry(0.088, 0.097, 0.075, low ? 6 : seg + 2).scale(1, 1, 1.13).translate(0, 1.76, 0.005), 17, 0, 0, 0, 2);   // hat crown
+  add(new THREE.CylinderGeometry(0.16, 0.165, 0.012, low ? 6 : seg + 4).scale(1, 1, 1.08).translate(0, 1.722, 0.008), 17, 0, 0, 0, 2);   // and brim
   // Arms, from the shoulder (pivot 1.44) to the hand: a shoulder cap and the upper sleeve in the top's colour, the
   // rest of the upper arm, elbow and forearm by the sleeves, the hand. Forearm and hand bend at the elbow.
   for (const s of [1, -1]) {
@@ -205,14 +228,16 @@ function figure(level) {
   return g;
 }
 
-// Per instance, 24 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
+// Per instance, 28 floats: pose (walk phase, stride 0–1, sitting 0–1, heading), top colour and height scale,
 // trouser colour and shorts, skin colour and hair tone, carried (bag: 0 none, 1 bag, 2 shopping bag, 3 backpack;
 // umbrella up 0/1; pram 0/1; a tone for their colours), hair and dress (hair style: 0 short, 1 long, 2 tied, 3 bald;
-// a hat 1, plus 2 for office dress; short sleeves 0/1; a tone for hat and shoes).
+// a hat 1, plus 2 for office dress; short sleeves 0/1; a tone for hat and shoes), act (head turn, head tilt down,
+// gesture: its code plus 0.9 × how far it is taken up, the gesture's own clock).
 function material(buf) {
   const pose = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 0), top = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 4);
   const bot = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 8), skin = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 12);
   const ex = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 16), dress = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 20);
+  const act = instancedDynamicBufferAttribute(buf, "vec4", STRIDE, 24);
   const rig = attribute("rig", "vec4"), fore = attribute("fore", "float"), raw = attribute("position", "vec3");
   const inR = (a, b, x) => step(a, x).mul(step(x, b));
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
@@ -233,11 +258,34 @@ function material(buf) {
     const armA = mix(mix(swing, float(-0.75), umbArm), sin(ph.mul(2)).mul(0.03).add(-0.55), pramArm);
     const bend = mix(max(swing.negate(), 0).mul(0.6).add(0.16).negate(), float(-1.05), sit)
       .mul(float(1).sub(umbArm).mul(float(1).sub(pramArm)).mul(float(1).sub(bagArm)));
+    // A gesture takes the arms over: for each arm its swing forward at the shoulder (negative), its bend at the
+    // elbow (negative folds the forearm up and forward) and its lift out to the side (negative: across the body).
+    const code = act.z.floor(), gb = clamp(fract(act.z).div(0.9), 0, 1), gph = act.w;
+    const isG = k => inR(k - 0.5, k + 0.5, code);
+    const right = step(0.5, arm), lift = clamp(sin(gph).mul(3).sub(2), 0, 1), talk = sin(gph.mul(2.3).add(arm.mul(1.7))).mul(0.3);
+    const sum = l => l.reduce((a, [k, v]) => a.add(isG(k).mul(v)), float(0));
+    const rF = sum([[G_WAVE, -2.75], [G_EAR, -1.55], [G_TEXT, -0.42], [G_PHOTO, -1.2], [G_POINT, -1.45], [G_EAT, mix(float(-0.45), float(-0.55), lift)], [G_FOLD, -0.5], [G_TALK, -0.22]]);
+    const rB = sum([[G_WAVE, sin(gph.mul(7)).mul(0.35).sub(0.35)], [G_EAR, -2.4], [G_TEXT, -1.3], [G_PHOTO, -0.85], [G_POINT, -0.08], [G_EAT, mix(float(-1.05), float(-2.35), lift)], [G_FOLD, -1.95], [G_TALK, talk.sub(0.95)]]);
+    const rA = sum([[G_WAVE, 0.2], [G_EAR, 0.62], [G_TEXT, -0.22], [G_PHOTO, -0.32], [G_POINT, 0.05], [G_EAT, lift.mul(-0.3)], [G_FOLD, -0.5], [G_TALK, -0.08]]);
+    const lF = sum([[G_TEXT, -0.42], [G_PHOTO, -1.2], [G_EAT, -0.45], [G_FOLD, -0.5], [G_TALK, -0.22]]);
+    const lB = sum([[G_TEXT, -1.3], [G_PHOTO, -0.85], [G_EAT, -1.05], [G_FOLD, -1.95], [G_TALK, talk.sub(0.95)]]);
+    const lA = sum([[G_TEXT, -0.22], [G_PHOTO, -0.32], [G_FOLD, -0.5], [G_TALK, -0.08]]);
+    const both = isG(G_TEXT).add(isG(G_PHOTO)).add(isG(G_EAT)).add(isG(G_FOLD)).add(isG(G_TALK));
+    const gOn = gb.mul(mix(both, step(0.5, code), right)).mul(abs(arm));
+    const armG = mix(armA, mix(lF, rF, right), gOn), bendG = mix(bend, mix(lB, rB, right), gOn), outG = mix(lA, rA, right).mul(gOn);
     const rot = (q, y0, a) => { const dy = q.y.sub(y0), c = cos(a), s = sin(a); return vec3(q.x, dy.mul(c).sub(q.z.mul(s)).add(y0), dy.mul(s).add(q.z.mul(c))); };
     let q = rot(raw, KNEE, kneeA);
     q = rot(q, HIP, hipA);
-    q = rot(q, ELBOW, bend.mul(fore));
-    q = rot(q, SHOULDER, armA);
+    q = rot(q, ELBOW, bendG.mul(inR(0.5, 1.5, fore)));
+    q = rot(q, SHOULDER, armG);
+    {                                                   // out to the side, about the shoulder (each arm its own way)
+      const px = arm.mul(ARM_X), dx = q.x.sub(px), dy = q.y.sub(SHOULDER), a = outG.mul(arm), c = cos(a), s = sin(a);
+      q = vec3(dx.mul(c).sub(dy.mul(s)).add(px), dx.mul(s).add(dy.mul(c)).add(SHOULDER), q.z);
+    }
+    {                                                   // the head: tilted down (act.y) and turned (act.x) at the neck
+      const hq = rot(q, NECK, act.y), c = cos(act.x), s = sin(act.x);
+      q = mix(q, vec3(hq.x.mul(c).add(hq.z.mul(s)), hq.y, hq.z.mul(c).sub(hq.x.mul(s))), step(1.5, fore));
+    }
     q = vec3(q.x, q.y.sub(sit.mul(HIP - SEAT)).sub(float(1).sub(cos(sw)).mul(HIP * 0.85).mul(float(1).sub(sit))), q.z);
     // What isn't carried or worn folds to a point (no area: nothing is drawn).
     const slot = rig.x, bag = ex.x;
@@ -303,14 +351,20 @@ const KID = 0.78;                            // height scale under which a figur
 export function buildPeople(scene) {
   for (const m of [mesh, fineMesh]) if (m) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
   mesh = fineMesh = null;
-  people = []; pool = []; spots = []; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
+  people = []; pool = []; seats = []; SB = null; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
+  vants = []; vantJob = null; vantNext = 0;
   const d = city.data;
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
-  // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds).
-  if (clFor !== d.buildings) { CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids()].map(r => ({ rings: [r] }))]); clFor = d.buildings; lowDecks = new Map(); }
+  // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds), and
+  // round the trunks, posts, bins, benches and bus shelters on the footpaths.
+  const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}`;
+  if (clFor !== d.buildings || CL?.key !== key) {
+    CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
+    CL.key = key; clFor = d.buildings; lowDecks = new Map();
+  }
   const low = quality === "low";
-  MAXW = low ? 180 : 700;
+  MAXW = low ? 180 : 700; VMAX = low ? 3 : 8;
   // Where people can be put: footpath texels every 2 m, at least half a metre in, off the rails and the river.
   NBx = Math.ceil(Wd / BK); NBz = Math.ceil(Hd / BK);
   const cnt = new Int32Array(NBx * NBz + 1), okAt = new Uint8Array(Math.ceil(Wd / 2) * Math.ceil(Hd / 2)), g0 = (4 - 0.5) / 8 * 255;
@@ -356,20 +410,34 @@ export function buildPeople(scene) {
     }
   });
 
-  // Standing and sitting spots: bus stops (the shelter's bench, and a few standing by the pole) and benches.
-  const r = mulberry(7);
-  const spot = (x, z, h, sit, w) => spots.push({ x, z, h, sit, w, roll: r(), look: look(r), y: standAt(x, z), dry: true, phase: 0, amp: 0 });
+  // Seats (smart objects): where to sit or stand, which way to face, where to step to first. Bus stops (the shelter's
+  // bench, and a few places to stand by the pole), benches (two seats each) and café tables (a chair each).
+  const seat = (x, z, h, sit, kind, w, ax, az, tbl = null) => { const st = { id: seats.length, x, z, h, sit, kind, w, ax, az, tbl, y: standAt(x, z), taken: null }; seats.push(st); return st; };
   for (const [lx, ly, ux, uy, shelter] of d.footpath?.stops || []) {
     const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(ux, uy), cs = Math.cos(h), sn = Math.sin(h);
     const at = (a, c) => [x + a * cs + c * sn, z - a * sn + c * cs];
-    if (shelter) for (const [a, w] of [[-0.2, 0.55], [0.55, 0.3], [1.15, 0.25]]) spot(...at(a, -0.66), h, 1, w);
-    for (const [a, c, w] of [[2.6, 0.3, 0.45], [-2.7, 0.6, 0.35], [3.4, 0.8, 0.25], [-1.2, 1.0, 0.25]]) spot(...at(a, c), h + (r() - 0.5) * 1.4, 0, w);
+    if (shelter) for (const [a, w] of [[-0.2, 0.55], [0.55, 0.3], [1.15, 0.25]]) seat(...at(a, -0.66), h, 1, SHELTER, w, ...at(a, -0.05));
+    for (const [a, c, w] of [[2.6, 0.3, 0.45], [-2.7, 0.6, 0.35], [3.4, 0.8, 0.25], [-1.2, 1.0, 0.25]]) { const q = at(a, c); seat(...q, h + Math.round(a * 7) % 3 * 0.35, 0, STAND, w, ...q); }
   }
   for (const [lx, ly, ux, uy, kind] of d.footpath?.furniture || []) {
     if (kind !== 1) continue;
     const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(-uy, ux), cs = Math.cos(h), sn = Math.sin(h);
-    for (const [a, w] of [[-0.45, 0.3], [0.45, 0.16]]) spot(x + a * cs + 0.1 * sn, z - a * sn + 0.1 * cs, h + Math.PI, 1, w);
+    for (const [a, w] of [[-0.45, 0.3], [0.45, 0.16]]) {
+      const sx = x + a * cs + 0.1 * sn, sz = z - a * sn + 0.1 * cs;
+      seat(sx, sz, h + Math.PI, 1, BENCH, w, sx - sn * 0.6, sz - cs * 0.6);
+    }
   }
+  // Café tables (footpath.json plaza kind 4): the chairs as footpath.js stands them, backs away from the table.
+  for (const [kind, lx, ly, fx, fy, , n] of d.footpath?.plaza || []) {
+    if (kind !== 4) continue;
+    const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(fx, fy), tbl = { x, z, seats: [] };
+    for (let k = 0; k < (n || 3); k++) {
+      const t = h + Math.PI * 0.25 + k * Math.PI * 2 / (n || 3), sx = x + Math.sin(t) * 0.66, sz = z + Math.cos(t) * 0.66;
+      tbl.seats.push(seat(sx, sz, t + Math.PI, 1, CAFE, 1, sx + Math.sin(t) * 0.55, sz + Math.cos(t) * 0.55, tbl));
+    }
+  }
+  SB = new Map();
+  for (const st of seats) { const k = Math.floor(st.x / 20) * 4096 + Math.floor(st.z / 20); (SB.get(k) || SB.set(k, []).get(k)).push(st); }
 
   // Doors people come out of and go in at: each building's front door (buildings.json `door`: the middle of its wall
   // facing the street, and the outward normal) and, along shopfronts (city.frontage, power 1), every second 4 m bay's
@@ -404,9 +472,34 @@ export function buildPeople(scene) {
   [mesh, data] = make(low ? 0 : 1, MAXW + 400);
   if (!low) [fineMesh, fineData] = make(2, FINE_CAP);
 }
-// Distance clear of the buildings and plaza furniture (decimetres, to 25 m) on the 1 m texels: outlines filled, then a two-pass
-// chamfer (10 straight, 14 diagonal). About a tenth of a second; once per city.
-function clearance(bs) {
+// Small things on the footpaths as discs [x, y, radius] in local metres: trunks and lamp poles (props.js), signal,
+// parking-sign and road-sign posts, bollards, bins, benches (along the seat) and bus shelters (their glass back and
+// end, or the stop's pole).
+function footDots(F) {
+  const out = [];
+  for (const [x, z, r] of propObstacles) out.push([x + Wd / 2, z + Hd / 2, r]);
+  if (!F) return out;
+  for (const sg of F.signals || []) out.push([sg[0], sg[1], 0.12]);
+  for (const ps of F.psigns || []) out.push([ps[0], ps[1], 0.05]);
+  for (const rs of F.rsigns || []) out.push([rs[0], rs[1], 0.05]);
+  for (let k = 0; k < (F.bollards || []).length; k += 2) out.push([F.bollards[k], F.bollards[k + 1], 0.1]);
+  for (const [x, y, ux, uy, kind] of F.furniture || []) {
+    if (kind === 2) { out.push([x, y, 0.3]); continue; }
+    const L = Math.hypot(ux, uy) || 1;
+    for (const a of [-0.6, 0, 0.6]) out.push([x + ux / L * a, y + uy / L * a, 0.28]);
+  }
+  for (const [x, y, ux, uy, shelter] of F.stops || []) {
+    const h = Math.atan2(ux, uy), cs = Math.cos(h), sn = Math.sin(h), at = (a, c, r) => out.push([x + a * cs + c * sn, y - a * sn + c * cs, r]);
+    if (!shelter) { at(0, 0.3, 0.06); continue; }
+    for (let a = -1.8; a <= 1.85; a += 0.6) at(a, -0.8, 0.1);
+    for (const c of [-0.4, 0]) at(-1.85, c, 0.1);
+  }
+  return out;
+}
+// Distance clear of the buildings, plaza furniture and the small things above (decimetres, to 25 m) on the 1 m texels:
+// outlines filled, discs seeded with their true distance, then a two-pass chamfer (10 straight, 14 diagonal). About a
+// tenth of a second; once per city.
+function clearance(bs, dots = []) {
   const D = new Uint8Array(Wd * Hd).fill(250), xs = [];
   for (const b of bs || []) {
     if (b.open) continue;
@@ -422,6 +515,13 @@ function clearance(bs) {
       for (let k = 0; k + 1 < xs.length; k += 2)
         for (let i = Math.max(0, Math.ceil(xs[k] - 0.5)); i <= Math.min(Wd - 1, Math.floor(xs[k + 1] - 0.5)); i++) D[j * Wd + i] = 0;
     }
+  }
+  for (const [x, y, r] of dots) {
+    for (let j = Math.max(0, Math.floor(y - r - 1)); j <= Math.min(Hd - 1, Math.floor(y + r + 1)); j++)
+      for (let i = Math.max(0, Math.floor(x - r - 1)); i <= Math.min(Wd - 1, Math.floor(x + r + 1)); i++) {
+        const v = Math.round(Math.max(0, Math.hypot(i + 0.5 - x, j + 0.5 - y) - r) * 10), p = j * Wd + i;
+        if (v < D[p]) D[p] = v;
+      }
   }
   for (let j = 0; j < Hd; j++) for (let i = 0; i < Wd; i++) {
     const p = j * Wd + i; let m = D[p];
@@ -472,6 +572,17 @@ function seen(x, z) {
   return frustum.intersectsSphere(sph);
 }
 
+// Every person has the same fields, created in the same order, so the engine keeps one shape for them all (fields
+// added later, in an order that depends on what each did first, made every walker's update several times slower).
+const newPerson = () => ({
+  x: 0.5, z: 0.5, y: 0.5, yx: 0.5, yz: 0.5, h: 0.5, look: null, v: 0.5, pref: 0.5, lim: 0.5, seed: 0.5, vk: 0.5, stride: 0.5, sp: 0.5,
+  wading: false, goal: null, goalT: 0.5, cool: 0.5, mode: 0, timer: 0.5, next: 0.5, phase: 0.5, amp: 0.5, flee: 0.5, sit: 0.5,
+  lastX: -1, lastDoor: -1, wetFor: 0.5, looked: false, gone: false, inside: false, lead: null, fol: [], seat: null, slot: null,
+  vant: null, sitAmt: 0.5, sitT: 0.5, stage: 0, slow: 0.5, hy: 0.5, hp: 0.5, g: 0, gw: 0, gb: 0.5, gph: 0.5, gT: 0.5, waveT: 0.5,
+  walkG: 0, noticed: false, glance: 0.5, nodT: 0.5, bump: 0.5, lookT: 0.5, lookYaw: 0.5, mate: null, lastSeat: -1, seatCool: 0.5,
+  lastVant: -1, watchCool: 0.5, acc: 0.5, near: false, lx: 0.5, lz: 0.5, rank: 0, side: 0.5, tx: 0.5, tz: 0.5, ix: 0.5, iz: 0.5,
+  cx: null, cs: 0, jit: 0.5, back: 0.5, goT: 0.5, react: 0.5, resumeH: 0.5, faceH: 0.5, nxD: 0.5, nzD: 0.5, tick: 0, push: 0.5,
+});
 // A person's own ways: pace, how close to the kerb, how deep they'll wade, what they carry.
 function setUp(p, pram) {
   p.look = look(Math.random, pram);
@@ -482,6 +593,19 @@ function setUp(p, pram) {
   p.goal = null; p.goalT = 0; p.cool = 0; p.mode = WALK; p.timer = 0; p.next = Math.random() * 0.4;
   p.phase = Math.random() * 6.3; p.amp = 1; p.flee = 0; p.sit = 0; p.lastX = -1; p.lastDoor = -1; p.wetFor = 0; p.looked = false;
   p.gone = false; p.inside = false; p.lead = null; p.fol = [];
+  p.seat = null; p.slot = null; p.vant = null; p.sitAmt = 0; p.sitT = 0; p.stage = 0; p.slow = 1; p.push = 0; p.tick = 0;
+  p.hy = 0; p.hp = 0; p.g = 0; p.gw = 0; p.gb = 0; p.gph = Math.random() * 6; p.gT = 0; p.waveT = 0;
+  // Now and then on a phone while they walk (not a child, not with a pram; a bag in the other hand rules out texting).
+  const hand = p.look[12] === 1 || p.look[12] === 2;
+  p.walkG = !kid && !p.look[14] && Math.random() < 0.12 ? (hand || Math.random() < 0.45 ? G_EAR : G_TEXT) : 0;
+  p.noticed = false; p.glance = 0; p.nodT = 0; p.bump = 0; p.lookT = 0; p.lookYaw = 0; p.mate = null;
+  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0;
+}
+// Out of a seat or a place at the water.
+function release(p) {
+  if (p.seat) { if (p.seat.taken === p) p.seat.taken = null; p.seat = null; }
+  if (p.slot) { if (p.slot.taken === p) p.slot.taken = null; p.slot = null; }
+  p.vant = null; p.sitAmt = 0;
 }
 // Along the kerb, either way.
 function kerbHeading(p) {
@@ -494,7 +618,7 @@ const putAt = (p, x, z) => { p.x = x; p.z = z; p.y = standAt(x, z); p.yx = x; p.
 // door near the focus (in sight or not).
 function spawn(p, anywhere) {
   const wasIn = p.inside;                                             // one who went in is matched by one coming out
-  ungroup(p);
+  release(p); ungroup(p);
   const { x: fx, z: fz, r: R } = focus;
   if (!anywhere && doorsNear.length && Math.random() < (wasIn ? 0.6 : 0.25)) {
     const d = doorsNear[Math.floor(Math.random() * doorsNear.length)];
@@ -539,7 +663,7 @@ function addGroup(p, room) {
   p.v = Math.min(p.v, 1.15 + Math.random() * 0.15);
   const fx = Math.sin(p.h), fz = Math.cos(p.h);
   for (let k = 0; k < n; k++) {
-    const f = pool.pop() || {};
+    const f = pool.pop() || newPerson();
     setUp(f, 0);
     f.lead = p; f.mode = FOLLOW; f.lim = p.lim; f.v = p.v;
     f.side = n === 1 ? (Math.random() < 0.5 ? -0.62 : 0.62) : (k ? 0.62 : -0.62); f.rank = k + 1;
@@ -618,6 +742,7 @@ function walk(p, dt, v) {
     if (p.goal == null || p.goalT <= 0 || (p.cool <= 0 && openRun(x, z, p.goal, p.lim, 6) < 4)) pickGoal(p);
     ang = p.goal + 0.06 * Math.sin(p.phase * 0.11 + p.pref * 3);      // a slight weave about it
   }
+  ang = avoid(p, ang);                                                // give way to people near the camera
   // Keep off the footpath's edge: turn toward the side with more footpath until 1.3 m ahead is on it.
   const ok = a => G(x + Math.sin(a) * 1.3, z + Math.cos(a) * 1.3);
   if (G(x, z) < 0.1) {                                                // off it (a crossing's end, a narrow spot): back on
@@ -632,6 +757,7 @@ function walk(p, dt, v) {
     ang = best ?? ang + Math.PI;
   }
   turnTo(p, ang, 2.6, dt);
+  v *= p.slow;
   const nx = x + Math.sin(p.h) * v * dt, nz = z + Math.cos(p.h) * v * dt;
   if (G(nx, nz) < 0.05 && G(x, z) >= 0.05) { p.h += Math.PI * 0.5 * (Math.random() < 0.5 ? 1 : -1); p.goal = null; }   // blocked
   else { p.x = nx; p.z = nz; }
@@ -658,6 +784,8 @@ function check(p, t) {
   p.wading = here > 0.02;
   p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1);
   p.stride = p.wading ? 0.6 : 1;
+  if (p.mode === SIT) { if (here > DRY * 0.5) standUp(p); return; }
+  if (p.mode === WATCH) { if (p.stage && (here > DRY * 0.5 || p.vant?.gone)) leaveWatch(p); return; }
   if (p.mode === FOLLOW || p.mode === ENTER || p.mode === EXIT) {
     if (p.mode === FOLLOW && here > p.lim + 0.05) ungroup(p);         // left behind in the water: on their own
     if (p.mode !== FOLLOW) return;
@@ -682,6 +810,12 @@ function check(p, t) {
     return;
   }
   if (p.mode !== WALK) return;
+  // A seat they pass (a bench, a bus stop, a café table for the whole group), or a place to watch the flood from.
+  if (!p.wading && !p.look[14] && t > p.seatCool && nSeated < people.length * 0.25) {
+    const st = seatNear(p);
+    if (st) { p.lastSeat = st.tbl ? st.tbl.seats[0].id : st.id; if (Math.random() < seatWant(st)) { takeSeat(p, st, t); return; } }
+  }
+  if (vants.length && !p.wading && !p.look[14] && t > p.watchCool && joinWatch(p, t)) return;
   // Doors: in now and then (the group too), or a look in a shop's window.
   const d = nearDoor(p);
   if (d) {
@@ -718,6 +852,10 @@ function advance(p, dt, t) {
   if (p.next <= 0) { p.next = 0.3 + Math.random() * 0.1; check(p, t); }
   let moving = true;
   const v = p.v * p.vk;
+  if (p.bump > t && (p.mode === WALK || p.mode === FOLLOW)) {        // walked into: a moment's stop
+    p.sp = 0; p.amp += -p.amp * Math.min(1, dt * 5);
+    return;
+  }
   switch (p.mode) {
     case WALK: walk(p, dt, v); break;
     case APPROACH: {
@@ -766,6 +904,49 @@ function advance(p, dt, t) {
     case FOLLOW:
       moving = follow(p, dt);
       break;
+    case SIT: {                                                        // to the seat, sit (or stand) a while, up and on
+      const st = p.seat;
+      if (!st) { p.mode = p.lead ? FOLLOW : WALK; break; }
+      if (p.stage === 0) { if (stepTo(p, st.ax, st.az, v * 0.85, dt)) { p.stage = 1; p.sitT = 0; } break; }
+      moving = false;
+      if (p.stage === 1) {
+        turnTo(p, st.h, 4, dt);
+        const k = Math.min(1, (p.sitT += dt) / 0.9), e = k * k * (3 - 2 * k);
+        p.x = st.ax + (st.x - st.ax) * e; p.z = st.az + (st.z - st.az) * e; p.sitAmt = st.sit * e;
+        if (k >= 1) p.stage = 2;
+        break;
+      }
+      if (p.stage === 2) {
+        turnTo(p, st.h, 3, dt);
+        p.timer -= dt;
+        if (p.timer < 0 && !(p.lead && p.lead.mode === SIT)) { standUp(p); for (const f of p.fol) if (f.mode === SIT) standUp(f); }
+        break;
+      }
+      const k = Math.max(0, (p.sitT -= dt) / 0.9), e = k * k * (3 - 2 * k);
+      p.x = st.ax + (st.x - st.ax) * e; p.z = st.az + (st.z - st.az) * e; p.sitAmt = st.sit * e;
+      if (k <= 0) {
+        release(p); p.mode = p.lead ? FOLLOW : WALK; p.goal = null; p.gw = 0;
+        p.h = st.h + (Math.random() < 0.5 ? 1.4 : -1.4); kerbHeading(p);
+      }
+      break;
+    }
+    case WATCH: {                                                      // to a place at the water, and a long look
+      const sl = p.slot, vt = p.vant;
+      if (!sl || !vt) { p.mode = p.lead ? FOLLOW : WALK; break; }
+      if (p.stage === 0) { if (stepTo(p, sl.x, sl.z, v * 0.9, dt)) p.stage = 1; break; }
+      moving = false;
+      turnTo(p, Math.atan2(vt.wx - p.x, vt.wz - p.z), 2.5, dt);
+      p.timer -= dt;
+      if (p.timer < 0 && !(p.lead && p.lead.mode === WATCH)) { leaveWatch(p); for (const f of p.fol) if (f.mode === WATCH) leaveWatch(f); }
+      break;
+    }
+  }
+  if (p.near && moving && p.mode !== SIT && p.mode !== WATCH) separate(p, p.mode !== WALK && p.mode !== FOLLOW);
+  else if (p.near && moving && p.stage === 0) separate(p, true);
+  else if (meOn && !moving && !(p.mode === SIT && p.stage) && !(p.mode === WATCH && p.stage)) {
+    // Standing still (at a window, waiting to cross): step aside for the walker set down or standing on them.
+    const dx = p.x - me.x, dz = p.z - me.z, d2 = dx * dx + dz * dz;
+    if (d2 < 0.49 && d2 > 1e-6) { const f = (0.7 - Math.sqrt(d2)) / Math.sqrt(d2), nx = p.x + dx * f, nz = p.z + dz * f; if (G(nx, nz) > 0) { p.x = nx; p.z = nz; } }
   }
   if (p.mode !== FOLLOW) p.sp = moving ? v : 0;
   const sp = p.sp;
@@ -773,13 +954,342 @@ function advance(p, dt, t) {
   if (moving) p.phase += dt * Math.PI * 2 * sp / ((p.wading ? 1.0 : 1.5) * p.look[3]);
 }
 
+// ---------- seats: benches, bus stops and café tables (smart objects) ----------
+let HR = 13, nSeated = 0, raining = false;
+function seatNear(p) {
+  const kx = Math.floor(p.x / 20), kz = Math.floor(p.z / 20), hx = Math.sin(p.h), hz = Math.cos(p.h), party = 1 + p.fol.length;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const st of SB.get((kx + a) * 4096 + kz + b) || []) {
+    const dx = st.x - p.x, dz = st.z - p.z;
+    if (st.taken || dx * dx + dz * dz > 20 || dx * hx + dz * hz < -0.5) continue;
+    if (st.tbl) {
+      if (st.tbl.seats[0].id === p.lastSeat || party > 3) continue;
+      let free = 0; for (const q of st.tbl.seats) if (!q.taken) free++;
+      if (free < party || free < st.tbl.seats.length) continue;          // a table to themselves
+      return st;
+    }
+    if (st.id === p.lastSeat || party > 1) continue;
+    return st;
+  }
+  return null;
+}
+// The chance a passer-by takes this seat, by the hour and the weather (made up).
+function seatWant(st) {
+  if (st.kind === CAFE) return 0.4 * EAT_H[HR];
+  if (st.kind === BENCH) return (HR >= 11 && HR < 14 ? 0.3 : 0.14) * (raining ? 0.25 : 1) * (HR < 6 || HR > 21 ? 0.3 : 1);
+  if (st.kind === SHELTER) return raining ? 0.5 : 0.25;
+  return raining ? 0.05 : 0.12;
+}
+const seatTime = st => st.kind === CAFE ? 90 + Math.random() * 210 : st.kind === BENCH ? 40 + Math.random() * 160 : st.kind === SHELTER ? 30 + Math.random() * 110 : 20 + Math.random() * 70;
+function takeSeat(p, st, t) {
+  const party = [p, ...p.fol], free = st.tbl ? st.tbl.seats.filter(q => !q.taken) : [st], dur = seatTime(st);
+  party.forEach((m, k) => {
+    const q = free[k];
+    m.mode = SIT; m.seat = q; q.taken = m; m.stage = 0; m.sitT = 0; m.timer = dur; m.seatCool = t + 90; m.gT = 0;
+  });
+}
+function standUp(p) {
+  if (p.mode !== SIT) return;
+  if (p.stage < 2) { release(p); p.mode = p.lead ? FOLLOW : WALK; p.goal = null; return; }
+  p.stage = 3; p.sitT = Math.min(0.9, p.sitT); p.gw = 0;
+}
+// What they do while sitting or waiting: on a phone, eating, talking with the people at their table, now and then
+// changing; a child doesn't have a phone.
+function seatGesture(p) {
+  const st = p.seat, kid = p.look[3] < KID, r = Math.random();
+  let company = false;
+  if (st?.tbl) for (const q of st.tbl.seats) if (q.taken && q.taken !== p) { company = true; p.mate = q.taken; }
+  if (!st) p.gw = 0;
+  else if (st.kind === CAFE) p.gw = r < 0.5 ? G_EAT : company && r < 0.85 ? G_TALK : kid ? 0 : G_TEXT;
+  else if (kid) p.gw = r < 0.25 ? G_EAT : 0;
+  else if (st.kind === BENCH) p.gw = r < 0.35 ? G_TEXT : r < 0.5 && HR >= 11 && HR < 14 ? G_EAT : r < 0.57 ? G_EAR : 0;
+  else if (st.kind === SHELTER) p.gw = r < 0.4 ? G_TEXT : r < 0.48 ? G_EAR : 0;
+  else p.gw = r < 0.4 ? G_TEXT : r < 0.5 ? G_EAR : r < 0.65 ? G_FOLD : 0;
+  p.gT = tNow + 15 + Math.random() * 30;
+}
+
+// ---------- watching the flood ----------
+// Places to stand beside water 30 cm deep or more (the river too once the City gauge is over 2 m): the edge cells
+// of deep water near the focus, and for each the first dry footpath 3–6.5 m out from it in eight directions; the best
+// in each 12 m square, then the best few at least 20 m apart. A generator, so a search can run a few hundred cells a
+// frame.
+const D8 = Array.from({ length: 8 }, (_, k) => [Math.sin(k * Math.PI / 4), Math.cos(k * Math.PI / 4)]);
+function* vantSearch(fx, fz, R) {
+  const { NX, NY, DX, h: H, kind } = S, riverOn = (S.stage ?? 0) >= 2.0, cands = new Map();
+  if (!H) return [];
+  const i0 = Math.max(1, Math.floor((fx - R) / DX + (NX - 1) / 2)), i1 = Math.min(NX - 2, Math.ceil((fx + R) / DX + (NX - 1) / 2));
+  const j0 = Math.max(1, Math.floor((fz - R) / DX + (NY - 1) / 2)), j1 = Math.min(NY - 2, Math.ceil((fz + R) / DX + (NY - 1) / 2));
+  let n = 0;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    if (++n % 600 === 0) yield;
+    const c = j * NX + i, d = H[c];
+    if (!(d >= 0.3)) continue;
+    const river = kind[c] === KIND.CHANNEL;
+    if (river && !riverOn) continue;
+    if (H[c - 1] >= 0.3 && H[c + 1] >= 0.3 && H[c - NX] >= 0.3 && H[c + NX] >= 0.3) continue;   // not at the edge
+    const x = cellX(i), z = cellZ(j);
+    if ((x - fx) ** 2 + (z - fz) ** 2 > R * R) continue;
+    for (const [dx, dz] of D8) for (const dist of [3, 4.5, 6.5]) {
+      const px = x + dx * dist, pz = z + dz * dist;
+      if (G(px, pz) < 0.6 || wetAt(px, pz) > 0.01) continue;
+      const score = Math.min(d, 1.5) + (river ? 0.5 : 0) - dist * 0.04, key = Math.floor(px / 12) * 4096 + Math.floor(pz / 12), o = cands.get(key);
+      if (!o || o.score < score) cands.set(key, { x: px, z: pz, fx: -dx, fz: -dz, wx: x, wz: z, score });
+      break;
+    }
+  }
+  const out = [];
+  for (const c of [...cands.values()].sort((a, b) => b.score - a.score)) {
+    if (out.length >= VMAX) break;
+    if (!out.some(o => (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 400)) out.push(c);
+  }
+  return out;
+}
+function runSearch(job, steps) {
+  for (let k = 0; k < steps; k++) { const r = job.next(); if (r.done) { setVants(r.value || []); return true; } }
+  return false;
+}
+// Keep the places that are still there (within 6 m), so their watchers stay; new ones get a loose arc of places
+// to stand: a front row along the edge 0.9 m apart, a second row a metre back between them.
+function setVants(list) {
+  const next = [];
+  for (const c of list) {
+    const old = vants.find(o => !o.gone && (o.x - c.x) ** 2 + (o.z - c.z) ** 2 < 36);
+    if (old) { old.score = c.score; if (!next.includes(old)) next.push(old); continue; }
+    const v = { id: vantId++, ...c, slots: [], gone: false }, low = quality === "low";
+    const n = Math.round((low ? 2 : 3) + (low ? 3 : 8) * Math.min(1, c.score / 1.5)), tx = c.fz, tz = -c.fx;
+    for (const [a, b] of [[0, 0], [0.9, 0], [-0.9, 0], [1.8, 0], [-1.8, 0], [0.45, -1], [-0.45, -1], [2.7, 0], [-2.7, 0], [1.35, -1], [-1.35, -1], [2.25, -1]]) {
+      if (v.slots.length >= n) break;
+      const x = c.x + tx * a + c.fx * b + (Math.random() - 0.5) * 0.25, z = c.z + tz * a + c.fz * b + (Math.random() - 0.5) * 0.25;
+      if (G(x, z) >= 0.35 && wetAt(x, z) <= 0.01) v.slots.push({ x, z, taken: null });
+    }
+    if (v.slots.length >= 2) next.push(v);
+  }
+  for (const o of vants) if (!next.includes(o)) o.gone = true;
+  vants = next;
+}
+const curiosity = () => (HR >= 6 && HR < 22 ? 1 : 0.45);
+// A straight, dry way along the footpath (1 m steps).
+function clearWay(x0, z0, x1, z1) {
+  const L = Math.hypot(x1 - x0, z1 - z0);
+  for (let s = 1; s < L; s += 1) { const x = x0 + (x1 - x0) * s / L, z = z0 + (z1 - z0) * s / L; if (G(x, z) < 0.05 || wetAt(x, z) > DRY) return false; }
+  return true;
+}
+// A passer-by within 30 m of a place at the water: once per place, a chance (by the hour) to go and look, with their group.
+function joinWatch(p, t) {
+  for (const v of vants) {
+    if (v.gone || v.id === p.lastVant || (v.x - p.x) ** 2 + (v.z - p.z) ** 2 > 900) continue;
+    p.lastVant = v.id;
+    if (Math.random() > 0.4 * curiosity()) return false;
+    const party = [p, ...p.fol], free = v.slots.filter(sl => !sl.taken).sort((a, b) => (a.x - p.x) ** 2 + (a.z - p.z) ** 2 - (b.x - p.x) ** 2 - (b.z - p.z) ** 2);
+    if (free.length < party.length || !clearWay(p.x, p.z, free[0].x, free[0].z)) return false;
+    const dur = 30 + Math.random() * 120;
+    party.forEach((m, k) => { m.mode = WATCH; m.vant = v; m.slot = free[k]; free[k].taken = m; m.stage = 0; m.timer = dur; m.watchCool = t + 150; m.gT = 0; });
+    return true;
+  }
+  return false;
+}
+function leaveWatch(p) {
+  const h = p.vant ? Math.atan2(p.vant.wx - p.x, p.vant.wz - p.z) : p.h;
+  release(p); p.mode = p.lead ? FOLLOW : WALK; p.goal = null; p.gw = 0;
+  p.h = h + Math.PI + (Math.random() - 0.5); p.watchCool = tNow + 150;
+}
+// At the water: photos with the phone held up, pointing, arms folded, a look at the phone; a child points or just looks.
+function watchGesture(p) {
+  const r = Math.random();
+  p.gw = p.look[3] < KID ? (r < 0.3 ? G_POINT : 0) : r < 0.1 ? G_PHOTO : r < 0.22 ? G_POINT : r < 0.5 ? G_FOLD : r < 0.56 ? G_TEXT : 0;   // phones up: only a few
+  p.gT = tNow + (p.gw === G_POINT ? 2.5 + Math.random() * 2 : 6 + Math.random() * 14);
+  p.lookT = 0;
+}
+
+// ---------- giving way ----------
+// A grid of who is where (2 m cells, 256 m square round the camera), rebuilt each frame; the walker is in it too.
+const GC = 2, GN = 128, gHead = new Int32Array(GN * GN), gNext = new Int32Array(1400), NB = [];
+let ents = [], gx0 = 0, gz0 = 0, meOn = false, meV = 0, tNow = 0;
+const me = { x: 0, z: 0, h: 0, sp: 0, walker: true, inside: false };
+function gridBuild(cx, cz) {
+  gHead.fill(-1); ents.length = 0;
+  gx0 = Math.floor(cx / GC) - GN / 2; gz0 = Math.floor(cz / GC) - GN / 2;
+  const add = e => {
+    const i = Math.floor(e.x / GC) - gx0, j = Math.floor(e.z / GC) - gz0;
+    if (i < 0 || j < 0 || i >= GN || j >= GN || ents.length >= gNext.length) return;
+    gNext[ents.length] = gHead[j * GN + i]; gHead[j * GN + i] = ents.length; ents.push(e);
+  };
+  for (const p of people) if (!p.inside) add(p);
+  if (meOn) add(me);
+}
+// Who stands within r (a square), into NB; returns how many.
+function near(x, z, r) {
+  let n = 0;
+  const i0 = Math.max(0, Math.floor((x - r) / GC) - gx0), i1 = Math.min(GN - 1, Math.floor((x + r) / GC) - gx0);
+  const j0 = Math.max(0, Math.floor((z - r) / GC) - gz0), j1 = Math.min(GN - 1, Math.floor((z + r) / GC) - gz0);
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) for (let k = gHead[j * GN + i]; k >= 0; k = gNext[k]) NB[n++] = ents[k];
+  return n;
+}
+const together = (p, e) => e.lead === p || p.lead === e || (p.lead && e.lead === p.lead);
+// Steer round whoever is in the way within a few steps (the walker from farther): someone dead ahead or coming the
+// other way is passed on the left, as Brisbane keeps left; someone off to one side, by moving away from them. Slow
+// down behind someone standing or slower.
+function avoid(p, ang) {
+  if (!p.near) { p.slow = 1; return ang; }
+  if ((p.tick ^= 1)) return ang - p.push * 0.9;              // worked out every other step
+  p.slow = 1;
+  const fx = Math.sin(ang), fz = Math.cos(ang), rx = -fz, rz = fx;
+  let push = 0;
+  const n = near(p.x, p.z, 4.2);
+  for (let k = 0; k < n; k++) {
+    const e = NB[k];
+    if (e === p || together(p, e)) continue;
+    const dx = e.x - p.x, dz = e.z - p.z, ahead = dx * fx + dz * fz, lat = dx * rx + dz * rz;
+    const reach = e.walker ? 4 : 2.6, wide = e.walker ? 1.0 : 0.72;
+    if (ahead < 0.05 || ahead > reach || lat > wide || lat < -wide) continue;
+    const side = lat > 0.12 ? -1 : lat < -0.12 ? 1 : -1;
+    push += side * (1 - ahead / reach) * (1 - Math.abs(lat) / wide) * (e.walker ? 1.6 : 1);
+    if (ahead < 1.1 && Math.abs(lat) < 0.45 && (e.sp || 0) < p.v * 0.6) p.slow = Math.min(p.slow, Math.max(0.15, (ahead - 0.45) / 0.65));
+  }
+  p.push = Math.max(-1, Math.min(1, push));
+  return ang - p.push * 0.9;
+}
+// Keep a body's width from everyone (the walker more): a moving person gives way to someone standing, sitting or
+// to the walker, and two moving people half each; never off the footpath unless `free` (to a door, a seat, a crossing).
+function separate(p, free) {
+  const n = near(p.x, p.z, 0.8);
+  for (let k = 0; k < n; k++) {
+    const e = NB[k];
+    if (e === p) continue;
+    const dx = p.x - e.x, dz = p.z - e.z, d2 = dx * dx + dz * dz, min = e.walker ? 0.7 : together(p, e) ? 0.4 : 0.5;
+    if (d2 >= min * min || d2 < 1e-6) continue;
+    const d = Math.sqrt(d2), f = (min - d) * (e.walker || !e.sp ? 1 : 0.5) / d, nx = p.x + dx * f, nz = p.z + dz * f;
+    if (free || G(nx, nz) > 0) { p.x = nx; p.z = nz; }
+    if (e.walker && meV > 0.5 && d < 0.62 && p.bump < tNow - 2) { p.bump = tNow + 0.9; p.glance = tNow + 1.8; p.noticed = true; }
+  }
+}
+// The walker in walk mode is kept a body's width from everyone too (walk.js). Returns the moved point (reused).
+const pushed = { x: 0, z: 0 };
+export function keepOffPeople(x, z, r) {
+  pushed.x = x; pushed.z = z;
+  if (!mesh || !ents.length) return pushed;
+  const n = near(x, z, r + 0.6);
+  for (let k = 0; k < n; k++) {
+    const e = NB[k];
+    if (e.walker || e.inside) continue;
+    const dx = pushed.x - e.x, dz = pushed.z - e.z, d = Math.hypot(dx, dz), min = r + 0.22;
+    if (d < min && d > 1e-4) { pushed.x = e.x + dx / d * min; pushed.z = e.z + dz / d * min; }
+  }
+  return pushed;
+}
+
+// ---------- what they do with their hands, and where they look ----------
+const camDir = new THREE.Vector3();
+let glancing = 0;
+// Within a few metres and in front of them, a walker gets a glance from about half the people they pass; one in five
+// of those nods; a child the walker is looking at may wave. Once per pass; at most three looking at once.
+function notice(p) {
+  const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz);
+  if (d > 10) { p.noticed = false; return; }
+  if (p.noticed || d > 6.5) return;
+  const rel = wrap(Math.atan2(dx, dz) - p.h);
+  if (Math.abs(rel) > 1.25) return;
+  p.noticed = true;
+  if (glancing >= 3) return;
+  const r = Math.random(), seen = -(camDir.x * dx + camDir.z * dz) / (d * Math.hypot(camDir.x, camDir.z) || 1);
+  if (p.look[3] < KID && seen > 0.85 && r < 0.4 && !p.look[14]) { p.waveT = tNow + 1.8; p.glance = tNow + 2; }
+  else if (r < 0.55) { p.glance = tNow + 0.8 + Math.random() * 1.2; if (Math.random() < 0.2) p.nodT = tNow + 0.3; }
+}
+const umbrellaUp = p => raining && p.look[13] && !p.look[14] && !p.sitAmt;
+function mind(p, dt, close) {
+  const t = tNow;
+  // The gesture wanted now: walking, the phone some carry (not under an umbrella, which needs the hand); sitting,
+  // waiting or watching, what they chose, chosen again now and then; a child's wave over all.
+  let gw = p.gw;
+  if (p.mode === SIT ? p.stage === 2 : p.mode === WATCH ? p.stage === 1 : false) { if (t > p.gT) (p.mode === SIT ? seatGesture : watchGesture)(p); gw = p.gw; }
+  else if (p.mode === WAIT) gw = p.walkG === G_TEXT || p.walkG === G_EAR ? p.walkG : 0;
+  else if (p.mode === SIT || p.mode === WATCH) gw = 0;
+  else gw = umbrellaUp(p) ? 0 : p.walkG;
+  if (p.waveT > t) gw = G_WAVE;
+  if (p.g !== gw) { p.gb -= dt * 3; if (p.gb <= 0) { p.gb = 0; p.g = gw; } }
+  else if (p.g) p.gb = Math.min(1, p.gb + dt * 2.5);
+  p.gph += dt * (p.g === G_EAT ? 0.8 : 1);
+  // Where the head turns: the walker for a glance; the water, looking along it; a table mate; now and then round about.
+  let ty = 0, tp = p.g === G_TEXT && p.gb > 0.5 ? 0.45 : 0;
+  if (close) {
+    if (p.glance > t) {
+      const dx = me.x - p.x, dz = me.z - p.z;
+      ty = wrap(Math.atan2(dx, dz) - p.h);
+      tp = Math.max(-0.4, Math.min(0.3, -Math.atan2(camera.position.y - p.y - (p.sitAmt ? 1.2 : 1.6) * p.look[3], Math.hypot(dx, dz))));
+      glancing++;
+    } else if (p.mode === WATCH && p.stage === 1 && p.vant) {
+      if (t > p.lookT) { p.lookT = t + 3 + Math.random() * 4; p.lx = p.vant.wx + (Math.random() - 0.5) * 14; p.lz = p.vant.wz + (Math.random() - 0.5) * 14; }
+      ty = wrap(Math.atan2(p.lx - p.x, p.lz - p.z) - p.h); tp = p.g === G_PHOTO ? -0.05 : 0.15;
+    } else if (p.mode === SIT && p.stage === 2 && p.mate && p.mate.seat?.tbl === p.seat?.tbl && p.g !== G_TEXT) {
+      if (t > p.lookT) { p.lookT = t + 3 + Math.random() * 5; p.lookYaw = Math.random() < 0.6 ? 1 : 0; }
+      ty = p.lookYaw ? wrap(Math.atan2(p.mate.x - p.x, p.mate.z - p.z) - p.h) : 0; tp = 0.1;
+    } else if ((p.mode === SIT && p.stage === 2) || p.mode === WAIT || p.mode === LOOK || p.mode === BROWSE) {
+      if (t > p.lookT) { p.lookT = t + 3 + Math.random() * 7; p.lookYaw = Math.random() < 0.4 ? (Math.random() - 0.5) * 1.6 : 0; }
+      ty = p.lookYaw; if (p.mode === LOOK) tp = 0.25;
+    }
+  }
+  if (p.nodT < t && t < p.nodT + 0.6) tp += 0.25 * Math.sin((t - p.nodT) / 0.6 * Math.PI);
+  ty = Math.max(-1.25, Math.min(1.25, ty));
+  p.hy += Math.max(-3 * dt, Math.min(3 * dt, ty - p.hy));
+  p.hp += Math.max(-2.5 * dt, Math.min(2.5 * dt, tp - p.hp));
+}
+
+// ---------- filled when the streets come into view ----------
+function seatPerson(st, lead) {
+  const p = pool.pop() || newPerson();
+  setUp(p, 0);
+  putAt(p, st.x, st.z); p.h = st.h; p.mode = SIT; p.seat = st; st.taken = p; p.stage = 2; p.sitAmt = st.sit; p.sitT = 0.9;
+  p.timer = Math.random() * seatTime(st); p.seatCool = tNow + 60;
+  if (lead) { p.lead = lead; lead.fol.push(p); p.rank = lead.fol.length; p.side = p.rank === 1 ? 0.62 : -0.62; p.lim = lead.lim; p.v = lead.v; p.timer = lead.timer; }
+  people.push(p);
+  return p;
+}
+function fillSeats(fx, fz, R, budget) {
+  let n = 0;
+  const done = new Set();
+  for (const st of seats) {
+    if (n >= budget) break;
+    if (st.taken || (st.x - fx) ** 2 + (st.z - fz) ** 2 > R * R || wetAt(st.x, st.z) > DRY * 0.5) continue;
+    if (st.tbl) {
+      if (done.has(st.tbl)) continue;
+      done.add(st.tbl);
+      if (Math.random() > EAT_H[HR] * 0.8) continue;
+      const size = Math.min(st.tbl.seats.length, 1 + Math.floor(Math.random() * 3)), lead = seatPerson(st.tbl.seats[0]);
+      for (let k = 1; k < size; k++) seatPerson(st.tbl.seats[k], lead);
+      n += size;
+    } else if (Math.random() < share * st.w * (st.kind === BENCH ? 1.4 : 1)) { seatPerson(st); n++; }
+  }
+  return n;
+}
+function fillVants(budget) {
+  let n = 0;
+  for (const v of vants) for (const sl of v.slots) {
+    if (n >= budget || sl.taken || Math.random() > 0.55 * curiosity()) continue;
+    const p = pool.pop() || newPerson();
+    setUp(p, 0);
+    putAt(p, sl.x, sl.z); p.h = Math.atan2(v.wx - sl.x, v.wz - sl.z); p.mode = WATCH; p.vant = v; p.slot = sl; sl.taken = p; p.stage = 1;
+    p.timer = 10 + Math.random() * 130; p.watchCool = tNow + 150;
+    people.push(p); n++;
+  }
+  return n;
+}
+
 // ---------- each frame ----------
 export function updatePeople(dt, walking) {
   if (!mesh) return;
   const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = walking || camD < SHOW;
   mesh.visible = on; if (fineMesh) fineMesh.visible = on;
-  if (!on) { wasOn = false; stats.drawn = 0; return; }
+  if (!on) { wasOn = false; stats.drawn = 0; meOn = false; ents.length = 0; return; }
   dt = Math.min(dt, 0.1);
+  const t = performance.now() / 1000;
+  tNow = t;
+  // The walker (walk mode), for giving way, glances and bumps: where the eyes are, and how fast they move.
+  if (walking) {
+    const mv = meOn ? Math.hypot(camera.position.x - me.x, camera.position.z - me.z) / Math.max(dt, 1e-3) : 0;
+    meV += (Math.min(mv, 8) - meV) * Math.min(1, dt * 8);
+    me.h = meOn && mv > 0.05 ? Math.atan2(camera.position.x - me.x, camera.position.z - me.z) : me.h; me.sp = meV;
+    me.x = camera.position.x; me.z = camera.position.z;
+  } else meV = 0;
+  meOn = walking;
   const fx = walking ? camera.position.x : controls.target.x, fz = walking ? camera.position.z : controls.target.z;
   const R = walking ? 170 : Math.min(240, 130 + camD * 0.3);
   const jump = !wasOn || !focus || Math.hypot(fx - focus.x, fz - focus.z) > 60 || (clock == null) !== (lastClock == null) || clock != null && Math.abs(clock - lastClock) > 600e3;
@@ -791,15 +1301,23 @@ export function updatePeople(dt, walking) {
   }
   camera.updateMatrixWorld();
   pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); frustum.setFromProjectionMatrix(pv);
-  const raining = drawnRain() > 0.2;
+  raining = drawnRain() > 0.2;
+  if (clock != null) HR = new Date(clock + 10 * 3600e3).getUTCHours(); else HR = 13;
   share = targetShare() * (raining ? 0.7 : 1);
   const want = Math.min(Math.round(MAXW * (isLite() ? LITE : 1)), Math.round(area.a * FOOT * share));
   stats.want = want;
   if (jump) {
-    for (const p of people) { p.lead = null; p.fol = []; }
+    for (const p of people) { p.lead = null; p.fol = []; release(p); }
     pool.push(...people); people = [];
+    for (const st of seats) st.taken = null;
+    // Places to watch the water from, found now in one go, then some at them and on the seats before the walkers.
+    vants = []; vantJob = null; vantNext = t + 2.5;
+    runSearch(vantSearch(fx, fz, R), 1e9);
+    let room = Math.round(want * 0.45);
+    room -= fillVants(Math.min(room, Math.round(want * 0.25)));
+    fillSeats(fx, fz, R, room);
     for (let k = 0; k < want * 2 && people.length < want; k++) {
-      const p = pool.pop() || {};
+      const p = pool.pop() || newPerson();
       if (!spawn(p, true)) { pool.push(p); continue; }
       people.push(p); addGroup(p, want - people.length);
     }
@@ -812,36 +1330,46 @@ export function updatePeople(dt, walking) {
       const far = (p.x - fx) ** 2 + (p.z - fz) ** 2 > (R + 15) ** 2;
       if (!far && !(p.gone || extra > 0)) continue;
       if (!far && !p.inside && seen(p.x, p.z)) continue;
-      if (extra > 0) { ungroup(p); people.splice(k, 1); pool.push(p); extra--; continue; }
-      if (!spawn(p, false)) { people.splice(k, 1); pool.push(p); }
+      if (extra > 0) { release(p); ungroup(p); people.splice(k, 1); pool.push(p); extra--; continue; }
+      if (!spawn(p, false)) { release(p); people.splice(k, 1); pool.push(p); }
       if (++added > 6) break;
     }
     for (let k = 0; k < 4 && people.length < want; k++) {
-      const p = pool.pop() || {};
+      const p = pool.pop() || newPerson();
       if (spawn(p, false)) { people.push(p); addGroup(p, want - people.length); } else { pool.push(p); break; }
     }
+    // Places to watch the water from: searched again every few seconds, a slice a frame.
+    if (vantJob) { if (runSearch(vantJob, 1)) vantJob = null; }
+    else if (t > vantNext) { vantJob = vantSearch(fx, fz, R); vantNext = t + 2.5; }
   }
   // Walkers over 120 m from the eye move every third frame, three frames at a time (followers with their leader).
-  const t = performance.now() / 1000, ex = camera.position.x, ez = camera.position.z;
-  frame++;
+  // Those within 110 m (45 m on phones) give way to each other and to the walker; within 30 m they look about.
+  const ex = camera.position.x, ez = camera.position.z, ey = camera.position.y, NEAR2 = quality === "low" ? 45 * 45 : 110 * 110;
+  camera.getWorldDirection(camDir);
+  gridBuild(ex, ez);
+  frame++; glancing = 0; nSeated = 0;
   for (let k = 0; k < people.length; k++) {
     const p = people[k];
+    if (p.mode === SIT) nSeated++;
     p.acc = (p.acc || 0) + dt;
-    if (!p.lead && (k + frame) % 3 && (p.x - ex) ** 2 + (p.z - ez) ** 2 > 120 * 120 && p.acc < 0.3) continue;
+    const d2 = (p.x - ex) ** 2 + (p.z - ez) ** 2;
+    if (!p.lead && (k + frame) % 3 && d2 > 120 * 120 && p.acc < 0.3) continue;
     if (p.lead && p.lead.acc > 0 && p.acc < 0.3) continue;
-    advance(p, Math.min(p.acc, 0.3), t); p.acc = 0;
+    p.near = d2 < NEAR2 && ey - (p.y || 0) < 150;
+    const step_ = Math.min(p.acc, 0.3);
+    advance(p, step_, t); p.acc = 0;
+    const close = d2 < 900 && !p.inside;
+    if (close && meOn) notice(p);
+    mind(p, step_, close);
   }
-  // The spots: present by the hour, dry, near the focus.
-  const checkWet = jump || t - wetClock > 0.5;
-  if (checkWet) wetClock = t;
   // ---------- draw ----------
-  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, far = { m: mesh, d: data, n: 0 }, near = fineMesh ? { m: fineMesh, d: fineData, n: 0 } : far;
+  const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, far = { m: mesh, d: data, n: 0 }, nearL = fineMesh ? { m: fineMesh, d: fineData, n: 0 } : far;
   const put = (p, sit) => {
     const d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2;
     if (d2 > DRAW * DRAW) return;
     sph.center.set(p.x, p.y + 0.9, p.z); sph.radius = 1.6;
     if (!frustum.intersectsSphere(sph)) return;
-    let L = d2 + (p.y + 1 - cy) ** 2 < FINE * FINE && near.n < near.m.instanceMatrix.count ? near : far;
+    let L = d2 + (p.y + 1 - cy) ** 2 < FINE * FINE && nearL.n < nearL.m.instanceMatrix.count ? nearL : far;
     if (L.n >= L.m.instanceMatrix.count) return;
     const M = L.m.instanceMatrix.array, D = L.d.array, s = p.look[3], c = Math.cos(p.h), sn = Math.sin(p.h), o = L.n * 16, e = L.n * STRIDE;
     M[o] = c * s; M[o + 1] = 0; M[o + 2] = -sn * s; M[o + 3] = 0;
@@ -852,31 +1380,30 @@ export function updatePeople(dt, walking) {
     for (let i = 0; i < 12; i++) D[e + 4 + i] = p.look[i];
     D[e + 16] = p.look[12]; D[e + 17] = raining && !sit && p.look[13] && !p.look[14] ? 1 : 0; D[e + 18] = sit ? 0 : p.look[14]; D[e + 19] = p.look[15];
     for (let i = 16; i < 20; i++) D[e + 4 + i] = p.look[i];
+    D[e + 24] = p.hy; D[e + 25] = p.hp; D[e + 26] = p.g ? p.g + 0.9 * p.gb : 0; D[e + 27] = p.gph;
     L.n++;
   };
   for (const p of people) {
     if (p.inside) continue;
     if ((p.x - p.yx) ** 2 + (p.z - p.yz) ** 2 > 0.16) { p.y = standAt(p.x, p.z); p.yx = p.x; p.yz = p.z; }
-    put(p, 0);
+    put(p, p.sitAmt);
   }
-  for (const s of spots) {
-    if ((s.x - fx) ** 2 + (s.z - fz) ** 2 > R * R || s.roll > share * s.w) continue;
-    if (checkWet) s.dry = wetAt(s.x, s.z) <= DRY;
-    if (s.dry) put(s, s.sit);
-  }
-  for (const L of fineMesh ? [far, near] : [far]) {
+  for (const L of fineMesh ? [far, nearL] : [far]) {
     L.m.count = L.n;
     sendFirst(L.m.instanceMatrix, L.n); sendFirst(L.d, L.n);
   }
-  stats.walkers = people.length; stats.drawn = far.n + (fineMesh ? near.n : 0); stats.near = fineMesh ? near.n : 0;
-  stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05;
+  stats.walkers = people.length; stats.drawn = far.n + (fineMesh ? nearL.n : 0); stats.near = fineMesh ? nearL.n : 0;
+  stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05; stats.glancing = glancing;
 }
 
 // For checks from the console: walkers, how many wanted, drawn, and the update's cost (ms a frame, smoothed).
 export const peopleState = () => ({ ...stats, share, crossEnds: xb ? [...xb.values()].reduce((a, l) => a + l.length, 0) : 0, doors: doors.length,
   modes: people.reduce((a, p) => (a[p.mode]++, a), new Array(MODES).fill(0)),
   groups: people.filter(p => p.fol?.length).length, followers: people.filter(p => p.lead).length, wading: people.filter(p => p.wading).length, waders: people.filter(p => p.lim > DRY).length,
-  bags: people.filter(p => p.look[12]).length, prams: people.filter(p => p.look[14]).length });
+  bags: people.filter(p => p.look[12]).length, prams: people.filter(p => p.look[14]).length,
+  seats: seats.length, tables: new Set(seats.filter(q => q.tbl).map(q => q.tbl)).size, sitting: people.filter(p => p.mode === SIT && p.stage === 2).length,
+  watching: people.filter(p => p.mode === WATCH).length, places: vants.length, gestures: people.reduce((a, p) => (p.g && (a[p.g] = (a[p.g] || 0) + 1), a), {}) });
+export const watchPlaces = () => vants;
 export const peopleList = () => people;
 export const crossingEnds = () => xb;
 export const doorList = () => doors;
@@ -884,7 +1411,7 @@ export const doorList = () => doors;
 // them), and report how many stood where they shouldn't: off the footpath while walking (G under 0), in water
 // deeper than they'd wade, and how many crossed, went in and came out of doors.
 export function simulatePeople(seconds, t0 = performance.now() / 1000) {
-  const out = { off: 0, wet: 0, samples: 0, crossed: 0, entered: 0, exited: 0, browsed: 0, apart: 0, modes: new Array(MODES).fill(0) };
+  const out = { off: 0, wet: 0, samples: 0, crossed: 0, entered: 0, exited: 0, browsed: 0, apart: 0, modes: new Array(MODES).fill(0), wetModes: new Array(MODES).fill(0), offWhy: [0, 0, 0, 0] };
   for (let k = 0; k < seconds * 30; k++) {
     const t = t0 + k / 30;
     for (const p of people) {
@@ -899,10 +1426,11 @@ export function simulatePeople(seconds, t0 = performance.now() / 1000) {
     for (const p of people) {
       if (p.inside) continue;
       out.samples++; out.modes[p.mode]++;
-      if (p.mode === WALK && G(p.x, p.z) < 0) out.off++;
-      if (wetAt(p.x, p.z) > p.lim + 0.02) out.wet++;
+      if (p.mode === WALK && G(p.x, p.z) < 0) { out.off++; out.offWhy[p.watchCool > t ? 0 : p.seatCool > t ? 1 : p.flee > 0 ? 2 : 3]++; }
+      if (wetAt(p.x, p.z) > p.lim + 0.02) { out.wet++; out.wetModes[p.mode]++; }
       if (p.lead && Math.hypot(p.x - p.lead.x, p.z - p.lead.z) > 3) out.apart++;
     }
   }
   return out;
 }
+if (import.meta.env.DEV) window.__people = { peopleState, peopleList, watchPlaces, simulatePeople, seatList: () => seats };

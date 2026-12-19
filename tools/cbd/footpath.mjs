@@ -260,7 +260,7 @@ for (const [id, t] of osm.nodeTags) {
 const life = streetLife({ osm, features: JSON.parse(fs.readFileSync(new URL("features.json", OUT))), signsPath: new URL("parking-signs.geojson", RAW),
   kerbXY, toRoad, settle, built, inTile });
 const surveyTrees = fs.existsSync(new URL("survey.json", OUT)) ? JSON.parse(fs.readFileSync(new URL("survey.json", OUT))).trees : [];
-const { plaza, beds } = plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, signals: life.signals, trees: surveyTrees });
+const { plaza, beds } = plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, signals: life.signals, trees: surveyTrees, awnings });
 // Tree pits (plazas.mjs): grates and raised beds where a trunk stands in paving, by the place it stands in (the land
 // cover map, so run cbd:landcover first).
 const lc = await sharp(new URL("landcover.webp", OUT).pathname.slice(1)).raw().toBuffer({ resolveWithObject: true });

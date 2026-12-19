@@ -11,6 +11,9 @@
 //                 a planter with a bench either side and now and then a bin every 15 m or so between kiosks; café
 //                 tables with umbrellas 2 m off the shopfronts of the cafés, restaurants and takeaways OSM maps along
 //                 it (three tables each), and round a café building standing in it (Jimmy's on the Mall).
+//   footpaths     elsewhere, two to four tables off the shopfront of each café, restaurant, takeaway, bar or pub OSM
+//                 maps with outdoor seating, where the footpath is 4.2 m or more from shopfront to kerb (under an
+//                 awning, no umbrella); in the open (a park), round the point OSM maps.
 //   pedestrian    the same lighter: a light pole every 25 m and a planter and bench every 30 m down the middle where
 //   streets       the free width is 10 m or more (Albert Street's mall end and its block by King George Square).
 //   squares       named ones (Reddacliff Place, Town Square, the Cultural Forecourt, King George Square): light
@@ -23,7 +26,7 @@
 //
 // plaza: [kind, x, y, facing fx, fy, a, b] in local metres (x east, y south). Kinds: 1 kiosk (a length along the
 // facing's normal, b depth along the facing), 2 light pole (a height), 3 planter (a size, b 1 round), 4 café table
-// with an umbrella (a umbrella colour 0–4, b chairs), 5 artwork (a plinth size), 6 bubbler, 7 payphone, 8 stage
+// with an umbrella (a umbrella colour 0–4, plus 10 for none, b chairs), 5 artwork (a plinth size), 6 bubbler, 7 payphone, 8 stage
 // (a length, b depth). beds: garden beds as rings [x, y, ...].
 import { areas } from "./osm.mjs";
 import { toLocal } from "./area.mjs";
@@ -52,7 +55,7 @@ function obb(ring) {
   return { x: am * ux - bm * uy, y: am * uy + bm * ux, ux, uy, len: a1 - a0, wid: b1 - b0 };
 }
 
-export function plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, signals, trees }) {
+export function plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, signals, trees, awnings = [] }) {
   const rnd = mulberry(20261216);
   const plaza = [], beds = [], benches = [];
   const builtAt = (x, y) => { const i = Math.floor(x), j = Math.floor(y); return i < 0 || j < 0 || i >= W1 || j >= H1 || built[j * W1 + i]; };
@@ -101,7 +104,7 @@ export function plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, s
   }
   const inPlace = (p, x, y) => pointInRings(x, y, p.outer) && !pointInRings(x, y, p.inner);
   const nodesIn = p => { const out = []; for (const [id, t] of osm.nodeTags) { const ll = osm.nodes.get(id); if (!ll) continue; const [x, y] = toLocal(...ll); if (inPlace(p, x, y)) out.push([x, y, t]); } return out; };
-  const stats = { kioskOsm: 0, kiosk: 0, light: 0, planter: 0, table: 0, other: 0, beds: 0 };
+  const stats = { kioskOsm: 0, kiosk: 0, light: 0, planter: 0, table: 0, street: 0, streetPlaces: 0, other: 0, beds: 0 };
 
   const kioskAt = [];   // [x, y] of kiosks on the mall line, OSM's and placed, for spacing
   const infoKiosks = [];   // the visitor information office standing in the open in the mall: a kiosk, turned with the mall
@@ -201,26 +204,59 @@ export function plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, s
     }
     return best;
   };
-  const tableRow = (wx, wy, ux, uy, n, colour) => {
+  // Under an awning (footpath.mjs's strips: [h, x0, y0, x1, y1, nx, ny, depth]): no umbrella.
+  const underAwning = (x, y) => awnings.some(([, x0, y0, x1, y1, nx, ny, dep]) => {
+    const tx = x1 - x0, ty = y1 - y0, L = Math.hypot(tx, ty) || 1, u = ((x - x0) * tx + (y - y0) * ty) / L, v = (x - x0) * nx + (y - y0) * ny;
+    return u > -0.5 && u < L + 0.5 && v > -0.5 && v < dep + 0.3;
+  });
+  const tableRow = (wx, wy, ux, uy, n, colour, out = 2.0) => {
     let k = 0;
     const tx = -uy, ty = ux;
     for (const o of [0, 1.8, -1.8, 3.6, -3.6]) {
       if (k >= n) break;
-      const x = wx + ux * 2.0 + tx * o, y = wy + uy * 2.0 + ty * o;
+      const x = wx + ux * out + tx * o, y = wy + uy * out + ty * o;
       if (!clear(x, y, 0.9)) continue;
-      put(4, x, y, ux, uy, colour, 2 + (hash(x * 7 + y) % 3), 0.9); k++; stats.table++;
+      put(4, x, y, ux, uy, colour + (underAwning(x, y) ? 10 : 0), 2 + (hash(x * 7 + y) % 3), 0.9); k++; stats.table++;
     }
+    return k;
   };
+  const OUTSIDE = new Set(["yes", "sidewalk", "pedestrian_zone", "street", "terrace", "patio", "veranda", "garden"]);
+  const street = [];                     // places with outdoor seating off the mall, done after the mall's
   for (const [id, t] of osm.nodeTags) {
     if (!EAT.has(t.amenity) || (t.level && +t.level < 0)) continue;
     const ll = osm.nodes.get(id); if (!ll) continue;
-    const [x, y] = toLocal(...ll), q = nearLine(x, y); if (!q) continue;
+    const [x, y] = toLocal(...ll), q = nearLine(x, y);
+    if (!q) { if (OUTSIDE.has(t.outdoor_seating) && inTile(x, y)) street.push([x, y, t, id]); continue; }
     if (!builtAt(x, y)) continue;                                   // a kiosk in the open has no shopfront
     // March from the shop toward the line until out of the building: the shopfront.
     let dx = q.x - x, dy = q.y - y; const L = Math.hypot(dx, dy); if (L < 1) continue; dx /= L; dy /= L;
     let m = 0; while (m < L && builtAt(x + dx * m, y + dy * m)) m += 0.25;
     if (m >= L || m > 14) continue;
     tableRow(x + dx * m, y + dy * m, dx, dy, 3, hash(t.name || id) % 5);
+  }
+  // Off the mall: from the shopfront (the nearest way out of the building the place is mapped in, or the nearest
+  // wall when it is mapped on the footpath) out toward the kerb, where the footpath is deep enough for a table and
+  // room to walk past it; in the open, round the mapped point.
+  const DIRS = Array.from({ length: 24 }, (_, k) => [Math.cos(k * Math.PI / 12), Math.sin(k * Math.PI / 12)]);
+  for (const [x, y, t, id] of street) {
+    let best = null;
+    if (builtAt(x, y)) {
+      for (const [dx, dy] of DIRS) { let m = 0; while (m < 14 && builtAt(x + dx * m, y + dy * m)) m += 0.25; if (m < 14 && (!best || m < best[2])) best = [dx, dy, m]; }
+      if (!best) continue;
+    } else {
+      for (const [dx, dy] of DIRS) { let m = 0; while (m < 8 && !builtAt(x - dx * m, y - dy * m)) m += 0.25; if (m < 8 && (!best || m < best[2])) best = [dx, dy, -m]; }
+      if (!best) {                                                    // in the open: tables round the point
+        let k = 0;
+        for (const [ox, oy] of [[0, 0], [2.2, 0], [-2.2, 0], [0, 2.2]]) if (k < 3 && clear(x + ox, y + oy, 0.9)) { put(4, x + ox, y + oy, 0, 1, hash(t.name || id) % 5, 2 + (hash(x + y) % 3), 0.9); k++; stats.street++; }
+        if (k) stats.streetPlaces++;
+        continue;
+      }
+    }
+    const [ux, uy, m] = best, sx = x + ux * m, sy = y + uy * m;
+    let d = 0.3; while (d < 12 && open(sx + ux * d, sy + uy * d) && kerbXY(sx + ux * d, sy + uy * d) > 0.4) d += 0.2;
+    if (d < 4.2) continue;
+    const k = tableRow(sx, sy, ux, uy, 2 + (hash((t.name || "") + id) % 3), hash(t.name || id) % 5, d >= 7 ? 1.6 : 1.3);
+    stats.street += k; stats.table -= k; if (k) stats.streetPlaces++;
   }
   // Round a café building standing in the mall (a building way tagged with its amenity, inside the mall).
   for (const w of osm.ways.values()) {
@@ -262,7 +298,7 @@ export function plazas({ osm, built, W1, H1, kerbXY, inTile, furniture, stops, s
 
   for (const p of places) p.count = plaza.filter(q => inPlace(p, q[1], q[2])).length;
   console.log(places.filter(p => p.count).map(p => `${p.name || p.id} ${p.count}`).join(", "));
-  console.log(`plazas: ${places.length} places (${places.map(p => p.name || p.id).join(", ")}); kiosks ${stats.kioskOsm} from OSM + ${stats.kiosk} placed, light poles ${stats.light}, planter groups ${stats.planter} (${benches.length} benches), café tables ${stats.table}, other mapped ${stats.other}, garden beds ${stats.beds}`);
+  console.log(`plazas: ${places.length} places (${places.map(p => p.name || p.id).join(", ")}); kiosks ${stats.kioskOsm} from OSM + ${stats.kiosk} placed, light poles ${stats.light}, planter groups ${stats.planter} (${benches.length} benches), café tables ${stats.table} on the mall and ${stats.street} at ${stats.streetPlaces} places off it, other mapped ${stats.other}, garden beds ${stats.beds}`);
   return { plaza, beds };
 }
 
