@@ -167,6 +167,11 @@
       <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span><b>Follow the flood</b><span class="st-more">, stop by stop</span><small>A five-minute story of this flood</small></span></button>
     </div>
     <div class="dt-key" id="sKey"></div>
+    <div class="dt-cmp" id="sCmp" hidden>
+      <span class="dt-cmp-l" id="sCmpL">Outline on the map</span>
+      <div class="dt-chips" id="sCmpChips" role="group" aria-labelledby="sCmpL"></div>
+      <p class="dt-cmp-t" id="sCmpT" aria-live="polite"></p>
+    </div>
   </section>
   <div class="card desk-bar simple-only" id="deskBar" role="group" aria-label="Time">
     <div class="db-play" id="dbPlay"></div>
@@ -180,7 +185,7 @@
       <button class="icon" id="moreClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="mc-sw">
-      <label class="switch"><input type="checkbox" id="sCouncil" checked><span>Where Council mapped it <small id="sCouncilT">Hatching shows where Brisbane City Council mapped this flood.</small></span></label>
+      <label class="switch" hidden><input type="checkbox" id="sCouncil" checked><span>Where Council mapped it <small id="sCouncilT">Hatching shows where Brisbane City Council mapped this flood.</small></span></label>
       <label class="switch"><input type="checkbox" id="sDepth"><span>Show depth as colours <small>Pale blue shallow, dark blue deep, square by square as the model worked it out.</small></span></label>
       <label class="switch s-whatif"><input type="checkbox" id="sSea"><span>What if the sea were 0.8 m higher? <small id="sSeaT">For the recorded 2022 and 2011 floods.</small></span></label>
       <div class="grp beside" id="sBeside" hidden>

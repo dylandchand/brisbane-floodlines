@@ -234,7 +234,7 @@ body.walking .standtip{display:none}
 /* settings: a small card beside the map controls */
 .settings{position:absolute;right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--gap) + 22px);width:300px;padding:14px 16px 16px;display:grid;gap:14px}
 .settings h3{font-size:16px}
-.switch{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:14px;font-weight:600;cursor:pointer}
+.switch{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:14px;font-weight:600;cursor:pointer}.switch[hidden]{display:none}
 .switch input{appearance:none;width:36px;height:20px;border-radius:10px;background:color-mix(in srgb,var(--ink) 22%,transparent);position:relative;margin:1px 0 0;cursor:pointer;transition:background .15s}
 .switch input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--bg);transition:transform .15s}
 .switch input:checked{background:var(--ink)}
@@ -844,4 +844,27 @@ body.story .tour-close{margin-left:auto;font-size:var(--fs-s);border:1px solid v
   body.simple.inspecting .desk-top,body.simple:has(#places:not([hidden])) .desk-top,body.simple:has(#navHelp:not([hidden])) .desk-top,body.simple:has(#settings:not([hidden])) .desk-top{display:none}
   .sn-box{padding:5px 9px}
   body.story .dots{order:0;flex:1 1 auto}   /* the step label is hidden here: chapters and the way out share a row */
+}
+
+/* the outline chips in the simple view's top card: none, Council's map, or another flood */
+.dt-cmp{display:grid;gap:7px;border-top:1px solid var(--line);padding-top:10px}
+.dt-cmp[hidden]{display:none}
+.dt-cmp-l{font-size:var(--fs-xs);font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);line-height:1}
+.dt-chips{display:flex;flex-wrap:wrap;gap:6px}
+.dt-chips button{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:transparent;color:var(--ink);font:500 var(--fs-s)/1 Inter,system-ui,sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+.dt-chips button:hover{border-color:var(--ink)}
+.dt-chips button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.dt-chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dt-chips .sw{flex:none}
+.dt-chips .sw.hatch{width:12px;height:12px;border-radius:2px}
+.dt-chips button[aria-pressed=true] .sw.hatch{background:repeating-linear-gradient(135deg,var(--bg) 0 1.4px,transparent 1.4px 3.6px);box-shadow:inset 0 0 0 1px var(--bg)}
+.dt-chips .sw.bside{width:14px;height:3px;background:#8f63cc}
+.dt-chips button[aria-pressed=true] .sw.bside{background:#6b3fa0}
+.dt-cmp-t{margin:0;font-size:var(--fs-s);line-height:1.35;color:var(--mute)}
+.dt-cmp-t:empty{display:none}
+@media (max-width:720px){
+  .dt-cmp{border:0;padding:0;gap:0}
+  .dt-cmp-l,.dt-cmp-t{display:none}
+  .dt-chips{gap:4px;flex-wrap:nowrap}
+  .dt-chips button{height:28px;padding:0 10px;font-size:13px;gap:6px}
 }
