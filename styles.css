@@ -704,3 +704,7 @@ body.loading .dock{visibility:hidden}
 body.film{background:#000}
 body.film>:not(#view){display:none!important}
 body.film #view>:not(canvas){display:none!important}
+
+/* The browser took the graphics away (render/engine.js graphicsLost) */
+.gfxlost{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:10000;max-width:min(320px,calc(100vw - 32px));padding:16px 18px;display:grid;gap:12px;text-align:center}
+.gfxlost p{margin:0;font-size:15px;line-height:1.4}

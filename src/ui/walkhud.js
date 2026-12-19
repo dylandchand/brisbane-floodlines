@@ -3,7 +3,7 @@
 // click to jump, a touch stick, and a time bar (play, the clock, jump to the peak, speed, sound).
 import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
-import { renderer, camera, view } from "../render/engine.js";
+import { renderer, camera, view, quality } from "../render/engine.js";
 import { S, KIND, houseWet } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { W, cellX, cellZ, gridI, gridJ, groundAt } from "../world/layout.js";
@@ -271,7 +271,10 @@ function start(x, z, yaw, fly = true) {
   // first view (world/warmup.js); walking in before they are done waits for them, with the card saying so, rather
   // than freezing mid-swoop as each is first drawn.
   // Only the latest request goes ahead, and a new world cancels it.
-  if (!streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly); }); showDetail(0.01); return; }
+  // Not on phones: that warm-up ends with a frame of the whole city at full detail through every output, and on an
+  // iPhone it lost the GPU device (Dylan, 19 Dec 2026); there new things are drawn once their pipelines are ready
+  // (world/warmup.js asyncAlways), a moment late.
+  if (quality !== "low" && !streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly); }); showDetail(0.01); return; }
   stopFlights();                                     // a landing or a flight to a place gives way
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale

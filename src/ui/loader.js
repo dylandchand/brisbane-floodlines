@@ -15,7 +15,7 @@
 // build steps done, shaders compiled). The time left is the time so far scaled by the share done.
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
 import { bootFile, bootVideo, bootVideoEnd } from "../render/boot.js";
-import { pickQuality } from "../render/engine.js";
+import { pickQuality, FORCE_WEBGL } from "../render/engine.js";
 import { FLIGHT, H264, decodeQuery, measureRate, pickFlight } from "./flightpick.js";
 
 const $ = id => document.getElementById(id);
@@ -44,7 +44,7 @@ const STEPS = [
 // panels.js marks the step done.
 const STREET = { id: "street", label: "Preparing street level", w: 30, note: "for walking and close-up views" };
 export const streetInLoad = () => STEPS.includes(STREET);
-const wantStreet = () => "gpu" in navigator && pickQuality() !== "low" && !/[?&](webgl|nowarm)(&|=|$)/.test(location.search);
+const wantStreet = () => "gpu" in navigator && pickQuality() !== "low" && !FORCE_WEBGL && !/[?&]nowarm(&|=|$)/.test(location.search);
 const parts = new Map();   // part → fraction done
 let active = false, shown = 0, t0 = 0, facts = [], factAt = 0, factI = 0, leftShown = 0, ended = false, gone = false;
 let glide = { k: -1, at: 0 };   // the level's current transition: the step it heads for, and when it was set

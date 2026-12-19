@@ -10,6 +10,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 export const params = new URLSearchParams(location.search);
 // ?nowarm: no shader warm-up while loading and the old swap of the post output, to compare against (world/warmup.js)
 export const NOWARM = params.has("nowarm");
+// After iOS took the graphics away once (WebGPU device lost: an iPhone ran out of GPU time or memory), this tab
+// reloads on WebGL 2 (see graphicsLost below).
+const LOST_KEY = "flood-a-street:gpuLost";
+const lostBefore = (() => { try { return sessionStorage.getItem(LOST_KEY) || ""; } catch { return ""; } })();
+export const FORCE_WEBGL = params.has("webgl") || !!lostBefore;
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
@@ -54,7 +59,7 @@ export async function initEngine(container) {
   // Timestamp queries are asked for so the load-time benchmark (render/gpubench.js) can time the GPU where the
   // device has them; they are switched off again after init and on only while it measures, or always with
   // ?gputime (GPU time per frame from renderer.resolveTimestampsAsync, for checking costs).
-  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: params.has("webgl"), trackTimestamp: true });
+  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: FORCE_WEBGL, trackTimestamp: true });
   level = quality === "low" ? "medium" : "high";
   renderer.setPixelRatio(pixelRatioFor(level));
   // Khronos PBR Neutral keeps the diorama's colours true; AgX greyed them out.
@@ -63,6 +68,7 @@ export async function initEngine(container) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // soft filtering comes from shadow.radius
   await renderer.init();
+  renderer.onDeviceLost = info => { renderer._onDeviceLost(info); graphicsLost(info); };
   canTime = renderer.backend.isWebGPUBackend && renderer.backend.trackTimestamp === true;
   if (!params.has("gputime")) renderer.backend.trackTimestamp = false;
   container.prepend(renderer.domElement);
@@ -318,4 +324,24 @@ export function pick(e, objects) {
   ndc.set((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   return ray.intersectObjects(objects, false)[0] || null;
+}
+
+// The browser took the graphics away (WebGPU device lost, WebGL context lost): nothing can be drawn again in this
+// page, so the 3D view froze while the panels still worked (Dylan's iPhone, 19 Dec 2026). The first time a WebGPU
+// tab loses it, reload once on WebGL 2 (the hash keeps the flood, moment and view); after that, say so and offer a
+// reload rather than looping.
+function graphicsLost(info) {
+  const api = info?.api === "WebGPU" ? "webgpu" : "webgl";
+  let first = false;
+  try { first = !lostBefore; sessionStorage.setItem(LOST_KEY, lostBefore ? "both" : api); } catch {}
+  if (api === "webgpu" && first) { setTimeout(() => location.reload(), 300); return; }
+  if (document.getElementById("gfxLost")) return;
+  const card = document.createElement("div");
+  card.id = "gfxLost";
+  card.className = "card gfxlost";
+  card.setAttribute("role", "alert");
+  card.innerHTML = "<p><strong>The 3D view stopped.</strong> This device ran out of graphics memory.</p>" +
+    "<button type=\"button\" class=\"btn\">Reload</button>";
+  card.querySelector("button").onclick = () => location.reload();
+  document.body.append(card);
 }
