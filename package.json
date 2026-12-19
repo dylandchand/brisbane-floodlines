@@ -29,6 +29,7 @@
     "cbd:decks": "node tools/cbd/decks.mjs",
     "cbd:footpath": "node tools/cbd/footpath.mjs",
     "cbd:edges": "node tools/cbd/edges.mjs",
+    "cbd:pits": "node tools/cbd/pits.mjs",
     "cbd:streets": "node --max-old-space-size=8192 tools/cbd/streets.mjs",
     "cbd:landcover": "node --max-old-space-size=8192 tools/cbd/landcover.mjs",
     "cbd:phonemaps": "node tools/cbd/phonemaps.mjs",

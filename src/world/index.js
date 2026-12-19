@@ -25,6 +25,7 @@ import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
 import { buildEdges } from "./edges.js";
+import { buildPits } from "./pits.js";
 import { buildPeople, updatePeople } from "./people.js";
 import { settings, params } from "../render/engine.js";
 
@@ -122,7 +123,7 @@ function* worldSteps(probe) {
   yield "bridges";
   step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
   yield "streets";
-  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildEdges(scene); setPhoto(settings.photo); });
+  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildEdges(scene); buildPits(scene); setPhoto(settings.photo); });
   yield "street life";
   step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildPeople(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
@@ -170,6 +171,7 @@ export function setVex(v, probe) {
   buildStreetLife(scene);
   buildClosures(scene);
   buildEdges(scene);
+  buildPits(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildPeople(scene);
