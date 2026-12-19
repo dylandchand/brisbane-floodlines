@@ -69,7 +69,8 @@ if (params.has("boot") && typeof document !== "undefined") {
     const eng = boot.steps.find(s => s[0].startsWith("engine started"))?.[0].slice(16) ?? "";
     const err = boot.errors.filter(e => e[0] !== "warn").at(-1);
     line.textContent = `${(performance.now() / 1000).toFixed(1)} s · ${fps} fps · ${step}${boot.done ? " (ready)" : ""} · ${eng}${boot.level ? " " + boot.level : ""}${lost ? " · " + lost : ""}`
-      + (boot.cpuMs ? `\ncpu ${boot.cpuMs.toFixed(1)} ms (render ${boot.renderMs.toFixed(1)}) · ${boot.draws ?? "?"} draws · ${boot.tris ?? "?"} M tris · px ${boot.pr ?? "?"}` : "")
+      + (boot.cpuMs ? `\ncpu ${boot.cpuMs.toFixed(1)} ms (render ${boot.renderMs.toFixed(1)}) · ${boot.draws ?? "?"} draws · ${boot.tris ?? "?"} M tris · px ${boot.pr ?? "?"}${boot.resting ? " · resting" : ""}` : "")
+      + (boot.costs ? `\n${boot.costs}` : "")
       + (err ? `\n${err[0]} at ${(err[1] / 1000).toFixed(0)} s: ${err[2].slice(0, 160)}` : "");
   }, 500);
 }

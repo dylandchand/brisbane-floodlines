@@ -1,7 +1,7 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
 import { bootStep, bootTime, boot } from "./render/boot.js";
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
@@ -35,6 +35,7 @@ import { warmStreet, facadeReady, restRunning } from "./world/warmup.js";
 import { setFacadeDetail, facadeDetail } from "./world/city.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
 import { profFrame, lap, profDrawn, profLoop, rafSeen } from "./render/prof.js";
+import "./render/costs.js";             // ?costs: what each part of the scene costs a frame, on this device
 import "./ui/bench.js";              // ?prof or ?bench: __bench() runs the stutter benchmark (?bench runs it at once)
 
 const view = document.getElementById("view"), perf = document.getElementById("perf");
@@ -100,14 +101,36 @@ let last = performance.now(), frames = 0, rateClock = 0;
 // Phones (the low tier) draw at most one frame per 12.5 ms: a 120 Hz screen gets 60 frames a second (90 Hz: 45), not
 // twice as many, which cost battery and heat for frames a phone's GPU rarely finishes in time anyway.
 const MIN_GAP = quality === "low" ? 12.5 : 0;
+// Phones rest when nothing moves: with the flood paused, nobody touching the screen, the camera still and not
+// walking, a frame every 100 ms instead of every one the screen offers. Redrawing a still picture flat out kept an
+// iPhone's GPU busy, so it warmed and iOS dimmed the screen (Dylan, iPhone 15 Pro Max, 19 Dec 2026). The water's
+// shimmer, the traffic and the people carry on, more slowly drawn. Any touch, key, wheel or camera move (a flight,
+// the tour, the orbit's glide after a swipe) brings full speed back at the next frame; auto quality doesn't judge
+// the resting frames.
+const IDLE_GAP = 100, AWAKE = 2000;
+let lastInput = -1e9, resting = false;
+const camWas = new Float64Array(6);
+for (const ev of ["pointerdown", "pointermove", "touchstart", "touchmove", "wheel", "keydown"]) addEventListener(ev, e => { if (ev !== "pointermove" || e.buttons) lastInput = performance.now(); }, { capture: true, passive: true });
+function cameraMoved() {
+  const p = camera.position, t = controls.target, n = [p.x, p.y, p.z, t.x, t.y, t.z];
+  let moved = false;
+  for (let i = 0; i < 6; i++) { if (Math.abs(n[i] - camWas[i]) > 0.01) moved = true; camWas[i] = n[i]; }
+  return moved;
+}
+function rest(now) {
+  const want = quality === "low" && !boot.costing && !loading() && !app.playing && !walker.active && now - lastInput > AWAKE && !moved;
+  if (want !== resting) { resting = want; pauseAuto(want); boot.resting = want; }
+  return resting;
+}
+let moved = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  if (MIN_GAP && now - last < MIN_GAP) return;
+  if (MIN_GAP && now - last < (rest(now) ? IDLE_GAP : MIN_GAP)) return;
   if (rafSeen() && !film?.film.driving) tick(now);   // ?prof in a background page, or a film, drives tick() itself
 }
 function tick(now) {
   const t0 = performance.now();
-  const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
+  const fdt = Math.min(resting ? 0.1 : 0.05, Math.max(0, now - last) / 1000);   // resting frames keep things at their pace
   profFrame(now - last);           // ?prof: frame gaps and time per part of the loop (lap), for render/prof.js
   last = now;
   applyPaint();
@@ -175,6 +198,8 @@ function tick(now) {
   lap("tour, rain, pipes");
   const tr = performance.now();
   render(fdt);
+  boot.drawn = (boot.drawn || 0) + 1;
+  if (MIN_GAP) moved = cameraMoved();
   boot.renderMs = boot.renderMs * 0.9 + (performance.now() - tr) * 0.1;
   lap("render");
   profDrawn();

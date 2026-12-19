@@ -207,10 +207,11 @@ class TwoMapShadow extends THREE.ShadowBaseNode {
 // in it), else every third frame and at once when the sun or the square moves. Redrawn every frame it cost the
 // low tier a second full shadow pass (2 M triangles at the opening view) for casters that barely move.
 const one = { dirty: true, n: 0 };
+export const shadowHold = { on: false };   // ?costs: the phone map left as it is, to time a frame without its shadow pass
 function oneMap() {
   sun.shadow.autoUpdate = false;
   beforeRender.push(() => {
-    if (focus || one.dirty || ++one.n % 3 === 0) { sun.shadow.needsUpdate = true; one.dirty = false; }
+    if (!shadowHold.on && (focus || one.dirty || ++one.n % 3 === 0)) { sun.shadow.needsUpdate = true; one.dirty = false; }
   });
 }
 let maps = null;
