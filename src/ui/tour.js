@@ -161,6 +161,7 @@ const actCtx = {
   compare: y => compareWith(y),
   // move the recording, then refresh the readouts and the card
   seek: t => sim.seek(t).then(() => { readouts(); const st = STATIONS[idx]; if (story && st) $("tourBody").textContent = st.body(); }),
+  explore: () => end(true),                         // leave the story for the map, as Explore freely does
   // a stop that waits for the visitor (the guess before the peak) goes on to its moment
   release: () => { const st = STATIONS[idx]; st.open = true; $("tourBody").textContent = st.body(); drawAct(st); goStory(st); },
   // step into the street there; the card comes back when you climb out (walking hides it)
@@ -214,14 +215,25 @@ function goStory(st) {
   if (st.gate && !st.open) { phase = "hold"; setPlaying(false); liveClock = 1; return; }   // waits where it is for the visitor
   const now = sim.playTime, gap = st.at - now;
   if (gap > 60 && idx > 0) { phase = "run"; runFrom = now; app.speed = gap / HOP; setPlaying(true); }
-  else { phase = "hold"; setPlaying(false); sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) { $("tourBody").textContent = st.body(); drawAct(st); } }); }
+  else { phase = "hold"; setPlaying(false); sim.seek(st.at).then(() => landed(st)); }
   liveClock = 1;
+}
+
+// The recording has reached a story stop's moment: let the stop look at the water now (`arrive`, e.g. to put the
+// pin where it is deepest), then write its card and its thing to do with the figures of that moment.
+function landed(st) {
+  if (STATIONS[idx] !== st) return;
+  const p = st.arrive?.();
+  if (p) setProbe(p);
+  readouts();
+  $("tourBody").textContent = st.body();
+  drawAct(st);
 }
 
 function hold() {
   phase = "hold"; setPlaying(false);
   const st = STATIONS[idx];
-  if (story) { sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) { $("tourBody").textContent = st.body(); drawAct(st); } }); return; }
+  if (story) { sim.seek(st.at).then(() => landed(st)); return; }
   if (st.last) $("tourBody").textContent = st.body();   // the peak figures are final now
 }
 
