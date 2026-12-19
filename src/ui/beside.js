@@ -1,20 +1,19 @@
-// Set beside another flood: while one flood plays, a purple line on the map shows how far another flood had
-// reached at the same point in its own rise, lined up on the two gauge peaks: three hours before this flood's
-// peak, the line is where the other flood stood three hours before its peak, so both rise together (world/
-// reach.js, from spots.bin's first wet frame per cell). Before the other recording begins the line is the river;
-// after it ends, the furthest it reached. A line under the buttons says how many buildings had water at the
-// door then, and at its worst (milestones.json). Only one comparison shows at a time (two outlines on the map
-// read as a tangle): setting a flood beside turns Council's map off, and turning Council's map on clears it. The buttons sit under Council's switch (simple view) and Council's
+// Set beside another flood: while one flood plays, a purple line on the map shows the furthest another flood
+// reached at its worst (world/reach.js, from spots.bin: land that recording ever stood over 5 cm on). It doesn't
+// move with the clock: a line growing in step with the flood playing, lined up on the two peaks, was tried on
+// 19 Dec 2026, and Dylan found the furthest reach easier to read. A line under the buttons gives that flood's most
+// buildings wet and land wet (milestones.json). Only one comparison shows at a time (two outlines on the map
+// read as a tangle): setting a flood beside turns Council's map off, and turning Council's map on clears it.
+// The buttons sit under Council's switch (simple view) and Council's
 // map row (full view); they offer the real 2022, 2011 and 1974 floods, less the one playing (a what-if can be set
 // beside its own real flood). Picking the flood shown beside makes the two swap. A shared link carries it.
 import { S } from "../sim/solver.js";
 import { EVENTS } from "../sim/validate.js";
-import { gaugeReplay } from "../sim/terrain.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { setReach } from "../world/reach.js";
 import { spotEntry, hasSpots } from "./spots.js";
 import { sharedLink } from "./share.js";
-import { app, gaugeEvents } from "./panels.js";
+import { app } from "./panels.js";
 
 const $ = id => document.getElementById(id);
 const YEARS = EVENTS.map(e => String(e.year));
@@ -23,9 +22,6 @@ let playing = "", drawn = null, keyLine = "";
 
 // The simple view's key line for the flood beside ("" when none), as drawBeside last wrote it.
 export const besideKey = () => keyLine;
-
-const hm = s => { const m = Math.round(Math.abs(s) / 600) * 10, h = Math.floor(m / 60); return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`; };
-const relPeak = s => Math.abs(s) < 300 ? "at its peak" : `${hm(s)} ${s < 0 ? "before" : "after"} its peak`;
 
 export function initBeside() {
   const s = sharedLink();
@@ -59,38 +55,32 @@ export function drawBeside() {
     if (app.beside === key) app.beside = was && was !== key ? was : "";
     playing = key;
   }
-  const sp = ok && app.beside ? spotEntry(app.beside) : null, ev = sp && gaugeEvents()?.[app.beside];
-  const show = sp && ev ? app.beside : "";
-  // Line the two floods up on their peaks: the other flood's moment is as far from its peak as this one's is.
-  const off = show ? S.time - app.replay.peak : 0, other = show ? gaugeReplay(ev) : null;
-  const k = show ? Math.floor((other.clock0 + (other.peak + off) * 1000 - sp.clock0) / 1000 / sp.step) : 0;
-  const state = `${ok}|${key}|${show}|${k}`;
+  const sp = ok && app.beside ? spotEntry(app.beside) : null;
+  const show = sp ? app.beside : "";
+  const state = `${ok}|${key}|${show}`;
   if (state === drawn) return;
-  const moved = drawn && drawn.split("|").slice(0, 3).join("|") === state.split("|").slice(0, 3).join("|");
   drawn = state;
 
-  setReach(show ? c => sp.first[c] <= k : null, show);
-  if (moved) { words(show, key, k, off); return; }        // only the moment moved: the buttons stand
+  setReach(show ? c => sp.first[c] !== 0xffff : null, show);        // ever over 5 cm
   const real = key.split("-")[0], wi = key.includes("-");
   const html = YEARS.filter(y => y !== key).map(y =>
     `<button data-k="${y}" aria-pressed="${y === show}">${wi && y === real ? `Real ${y}` : `${MONTH[y]} ${y}`}</button>`).join("");
   for (const id of ["sBesideSeg", "fBesideSeg"]) { const el = $(id); if (el) el.innerHTML = html; }
   for (const id of ["sBeside", "fBeside"]) { const el = $(id); if (el) el.hidden = !ok; }
 
-  words(show, key, k, off);
+  words(show, key);
 }
 
 // What the line shows, under the buttons, in the legend and in the simple view's key.
-function words(show, key, k, off) {
+function words(show, key) {
   const real = key.split("-")[0], wi = key.includes("-");
   const name = show ? `${wi && show === real ? "real " : ""}${MONTH[show]} ${show}` : "";
   const m = show && app.milestones?.events?.[show];
   const most = a => (a?.length ? Math.max(...a) : null);
-  const then = m?.wet?.length ? (k < 0 ? 0 : m.wet[Math.min(m.wet.length - 1, k)]) : null;
-  const html = !show ? "" : `<span class="sw bside"></span><span>Purple line: how far the ${name} flood had reached ${relPeak(off)}, lined up on the two peaks.${
-    m ? ` Then, <b>${then}</b> buildings had water at the door; at its worst, <b>${most(m.wet)}</b> and <b>${Math.round(most(m.land) / 10)} ha</b> under water.` : ""}</span>`;
+  const html = !show ? "" : `<span class="sw bside"></span><span>Purple line: the furthest the ${name} flood reached${
+    m ? `. At its worst, <b>${most(m.wet)}</b> buildings with water at the door and <b>${Math.round(most(m.land) / 10)} ha</b> under water` : ""}.</span>`;
   for (const id of ["sBesideT", "fBesideT"]) { const el = $(id); if (el) { el.innerHTML = html; el.hidden = !show; } }
   $("keyBeside").hidden = !show;
-  $("keyBesideT").textContent = show ? `How far ${MONTH[show]} ${show} had reached, ${relPeak(off)}` : "";
-  keyLine = show ? `Purple line: ${MONTH[show]} ${show}, ${relPeak(off)}` : "";
+  $("keyBesideT").textContent = show ? `How far ${MONTH[show]} ${show} reached` : "";
+  keyLine = show ? `Purple line: the furthest ${MONTH[show]} ${show} reached` : "";
 }

@@ -278,7 +278,7 @@ export function storyStations() {
   const worst = y => most(app.milestones?.events?.[y]?.wet);
   st.push({
     title: "Beside the other floods",
-    body: () => `The purple line shows how far another flood had reached at its own peak, lined up with this one: play on or drag the timeline and both move together. How they compare, by the river's peak at the City gauge and the most buildings with water at their doors: ${[{ year: +year, peak: hd.peakLevel }, ...others].map((e, k) => `${MONTHS[e.year]} ${e.year}, ${e.peak.toFixed(2)} m${worst(e.year) ? `, ${worst(e.year)}${k ? "" : " buildings"}` : ""}`).join("; ")}.`,
+    body: () => `The purple line shows the furthest another flood reached. How they compare, by the river's peak at the City gauge and the most buildings with water at their doors: ${[{ year: +year, peak: hd.peakLevel }, ...others].map((e, k) => `${MONTHS[e.year]} ${e.year}, ${e.peak.toFixed(2)} m${worst(e.year) ? `, ${worst(e.year)}${k ? "" : " buildings"}` : ""}`).join("; ")}.`,
     pose: wide,
     at: hd.peak,
     act: el => {
