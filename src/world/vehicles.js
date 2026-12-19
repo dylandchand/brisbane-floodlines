@@ -1,5 +1,5 @@
 // Vehicles, and what floodwater does to them. Cars, utes, vans and buses with shaped bodies (carbody.js: a bonnet,
-// a cabin with a sloped windscreen and rear glass, a boot, wheel arches, lamps, plates, mirrors), one of six shapes
+// a cabin with a sloped windscreen and rear glass, a boot, wheel arches, lamps, plates, mirrors), one of nine shapes
 // per vehicle by a seeded draw, instanced: one draw per shape near the camera, with four wheels under arches; a
 // coarse body per group beyond it (`NEAR`), with no wheels. Only vehicles on show are in the instance lists, kept
 // packed (a vehicle leaving one moves the last into its place), and only the used part of each buffer goes to the

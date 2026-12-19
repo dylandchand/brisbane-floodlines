@@ -3,7 +3,7 @@
 // rounded edges and wheel arches cut over the wheels come from one table of stations per shape. Every triangle
 // carries a `part` (paint, dark trim, glass, chrome, lenses, number plates, a bus's sign), which the one shared
 // material turns into colour, roughness and reflection; the paint colour is per vehicle (an instanced `paint`
-// attribute). Plausible shapes by type (hatch, sedan, SUV, ute, van, bus), not any real model.
+// attribute). Plausible shapes by type (hatch, sedan, SUV, wagon, taxi, ute, van, light truck, bus), not any real model.
 import * as THREE from "three/webgpu";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
