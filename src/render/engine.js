@@ -5,6 +5,7 @@ import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, 
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
+import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { boot } from "./boot.js";
 
@@ -65,7 +66,9 @@ export async function initEngine(container) {
   // Timestamp queries are asked for so the load-time benchmark (render/gpubench.js) can time the GPU where the
   // device has them; they are switched off again after init and on only while it measures, or always with
   // ?gputime (GPU time per frame from renderer.resolveTimestampsAsync, for checking costs).
-  renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: FORCE_WEBGL, trackTimestamp: true });
+  // Phones: no multisampling (on an iPhone 15 Pro Max it cost a quarter of the frame, `?costs`, 19 Dec 2026); FXAA in
+  // the output pass smooths the edges instead (buildPipeline).
+  renderer = new THREE.WebGPURenderer({ antialias: quality !== "low", forceWebGL: FORCE_WEBGL, trackTimestamp: true });
   // Phones start at low (pixel ratio 1) and auto climbs to medium after a minute at 55 fps or more; starting at
   // medium (1.5) meant half a minute or more of slow frames on an iPhone before auto stepped down.
   level = quality === "low" ? "low" : "high";
@@ -151,7 +154,7 @@ const outputFor = (l, tilt) => quality === "low" ? "plain" : l === "lite" ? "lit
 
 function buildPipeline() {
   const scenePass = scenePassNode = pass(scene, camera);
-  if (quality === "low") { outputs.plain = grade(scenePass); pipeline = pipelineFor("plain"); return; }   // phones
+  if (quality === "low") { outputs.plain = params.has("nofxaa") ? grade(scenePass) : fxaa(grade(scenePass)); pipeline = pipelineFor("plain"); return; }   // phones
   scenePass.setMRT(mrt({ output, normal: normalView, aoMask: vec4(1) }));
   const color = scenePass.getTextureNode("output");
   // Bloom from the linear scene colour: lamps, lit windows and glints on the water glow at night.
