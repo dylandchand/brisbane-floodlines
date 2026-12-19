@@ -582,12 +582,12 @@ async function fetchCbdFiles() {
   const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
   // Roof shapes from the LiDAR (drawing only), gzipped like grid.bin.
   const roofShapes = () => get("roofshapes.bin", "arrayBuffer").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u) : u; }).then(parseRoofShapes).catch(e => { console.warn("roof shapes not loaded:", e); return null; });
-  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather, southbank, edges, pits] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather, southbank, edges, pits, kit] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
-    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record"), optional("southbank.json", "South Bank's parklands"), optional("edges.json", "fences and walls"), optional("pits.json", "drain inlets and covers")]);
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record"), optional("southbank.json", "South Bank's parklands"), optional("edges.json", "fences and walls"), optional("pits.json", "drain inlets and covers"), optional("kit.json", "footpath kit")]);
   app.milestones = milestones;
   setWeatherRecord(weather);
-  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs, decks, roofPlant: plant?.roofs || null, southbank, edges, pits });
+  return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs, decks, roofPlant: plant?.roofs || null, southbank, edges, pits, kit });
 }
 
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.
