@@ -14,6 +14,7 @@ import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { sharedLink } from "./share.js";
 import { depthWords } from "./inspect.js";
+import { besideKey } from "./beside.js";
 
 const $ = id => document.getElementById(id);
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
@@ -153,7 +154,7 @@ function drawSimple() {
     line("roof", "Pink roof: water at the door", "k-roof") +
     line(depth ? "ramp" : "water", depth ? `Depth on land: pale shallow, dark deep (${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha)` : `Water on streets and parks: <b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha</b>`) +
     (comparingYear() ? line("hatch", `Hatching: where Council mapped the ${comparingYear()} flood`) : "") +
-    (app.beside ? line("bside", `Purple line: how far ${app.beside} reached`) : "") +
+    (besideKey() ? line("bside", besideKey()) : "") +
     line("pin", S.kind[c] === 1 ? "Marker: on the river. Tap anywhere to move it." : d < 0.02 ? "Marker: dry here. Tap anywhere to move it." : `Marker: <b>${d.toFixed(2)} m</b> of water, ${depthWords(d)}`, "k-pin");
 }
 

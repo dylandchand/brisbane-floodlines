@@ -30,6 +30,9 @@ export async function setSpots(buf, NX, NY) {
 export const hasSpots = () => !!spots?.length;
 // Recording `key`'s deepest water per cell (Uint8 depth codes, replay.js DEPTH), or null if it isn't loaded.
 export const spotPeaks = key => spots?.find(q => q.key === key)?.peak || null;
+// Recording `key`'s entry: { key, clock0, step, peak, first } (first: the frame each cell first stood over 5 cm,
+// 0xFFFF never), or null.
+export const spotEntry = key => spots?.find(q => q.key === key) || null;
 
 // What recording `key` did over `cells` (a spot, or a building's ring): the deepest water (m) and when water
 // first stood there (ms since the epoch, or null if it stayed dry). Null if that recording isn't loaded.

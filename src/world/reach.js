@@ -1,25 +1,23 @@
-// Another flood's furthest reach, set beside the one playing: where that flood's recording ever stood over 5 cm
-// (spots.bin, its deepest water per cell), drawn as a purple line with a faint tint on the land inside. It is
-// the whole flood at its worst, so it doesn't change as the flood playing moves on. The river counts as inside,
+// Another flood's reach, set beside the one playing: the land that flood had wet (over 5 cm) by a moment its caller
+// chooses (ui/beside.js: as far before or after its own peak as the flood playing is from its peak), drawn as a
+// purple line with a faint tint on the land inside. The river counts as inside,
 // so the line traces the flood's landward edge and not the riverbank. extentOverlay (extent.js) calls
 // reachOverlay before Council's outline, so every ground and water material carries it, under the ink line.
 import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, abs, smoothstep, fwidth, mix, color } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 
-const WET = 0.05;                                 // m: wet, as the scores and spots.bin count it
 export const REACH_COLOUR = "#6b3fa0";
 export const uReach = uniform(0);                 // 1 while a reach is shown
 let tex = null, made = null, mask = null;         // mask: Uint8Array(N), 1 inside the reach shown (river included)
 let shown = "";
 
-// peak: Uint8 depth codes per cell (spots.js) for the flood to show, or null to hide; depth(code) gives metres;
-// key names it ("2011").
-export function setReach(peak, depth, key = "") {
+// inside(c): is land cell c inside the reach (the river always is), or null to hide; key names the flood ("2011").
+export function setReach(inside, key = "") {
   mask = null;
-  if (peak && peak.length === S.NX * S.NY) {
-    mask = new Uint8Array(peak.length);
-    for (let c = 0; c < mask.length; c++) mask[c] = S.kind[c] === KIND.CHANNEL || depth(peak[c]) >= WET ? 1 : 0;
+  if (inside) {
+    mask = new Uint8Array(S.NX * S.NY);
+    for (let c = 0; c < mask.length; c++) mask[c] = S.kind[c] === KIND.CHANNEL || inside(c) ? 1 : 0;
   }
   uReach.value = mask ? 1 : 0;
   shown = mask ? key : "";

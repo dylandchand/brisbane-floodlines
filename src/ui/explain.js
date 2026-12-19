@@ -71,7 +71,7 @@ function describe(hit) {
   if (document.getElementById("unsure")?.checked && unsureAt(app.replayKey, c))
     t.extra = `<span class="sw unsure"></span>Floods in some runs, not others`;
   // Inside the other flood's reach (shown): say so, the question the purple line asks.
-  else if (reachKey() && inReach(c)) t.extra = `<span class="sw bside"></span>${reachKey()} flooded here`;
+  else if (reachKey() && inReach(c)) t.extra = `<span class="sw bside"></span>${reachKey()} had flooded here by the same point`;
   return t;
 }
 
