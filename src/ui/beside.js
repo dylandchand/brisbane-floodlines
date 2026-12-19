@@ -3,12 +3,14 @@
 // peak, the line is where the other flood stood three hours before its peak, so both rise together (world/
 // reach.js, from spots.bin's first wet frame per cell). Before the other recording begins the line is the river;
 // after it ends, the furthest it reached. A line under the buttons says how many buildings had water at the
-// door then, and at its worst (milestones.json). The buttons sit under Council's switch (simple view) and Council's
+// door then, and at its worst (milestones.json). Only one comparison shows at a time (two outlines on the map
+// read as a tangle): setting a flood beside turns Council's map off, and turning Council's map on clears it. The buttons sit under Council's switch (simple view) and Council's
 // map row (full view); they offer the real 2022, 2011 and 1974 floods, less the one playing (a what-if can be set
 // beside its own real flood). Picking the flood shown beside makes the two swap. A shared link carries it.
 import { S } from "../sim/solver.js";
 import { EVENTS } from "../sim/validate.js";
 import { gaugeReplay } from "../sim/terrain.js";
+import { compareWith, comparingYear } from "./scorecard.js";
 import { setReach } from "../world/reach.js";
 import { spotEntry, hasSpots } from "./spots.js";
 import { sharedLink } from "./share.js";
@@ -31,8 +33,20 @@ export function initBeside() {
   for (const id of ["sBesideSeg", "fBesideSeg"]) $(id)?.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     app.beside = app.beside === b.dataset.k ? "" : b.dataset.k;
+    if (app.beside) councilOff();
     drawBeside();
   });
+  // Council's map turned on (the simple view's switch, the full panel's row): the flood beside goes.
+  const clear = () => { if (app.beside) { app.beside = ""; drawBeside(); } };
+  $("sCouncil")?.addEventListener("change", e => { if (e.target.checked) clear(); });
+  $("cmpSeg")?.addEventListener("click", e => { if (+e.target.closest("button")?.dataset.y) clear(); });
+}
+
+// Turn Council's map off, through the simple view's switch so its own state follows.
+function councilOff() {
+  const c = $("sCouncil");
+  if (c?.checked) { c.checked = false; c.dispatchEvent(new Event("change")); }
+  if (comparingYear()) compareWith(0);
 }
 
 // What can be set beside the recording playing, and what is: called with the readouts.

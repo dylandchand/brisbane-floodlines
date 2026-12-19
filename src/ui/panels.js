@@ -364,7 +364,7 @@ export function setPreset(k) {
   app.preset = k; app.handoff = false;
   const p = presets()[k];
   if (S.proc || S.scene === "cbd") setLvl(p.lvl);
-  if (S.scene === "cbd") { compareWith(EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); applyRecord(); }
+  if (S.scene === "cbd") { compareWith(app.beside ? 0 : EVENTS.find(e => e.preset === p.n)?.year || 0); sim.setDrains({ valves: p.valves }); drawDrains(); applyRecord(); }
   setRain(p.rain); drawPresets(); readouts();
 }
 export function togglePlay() {
@@ -642,7 +642,7 @@ export async function showCbd() {
     app.preset = k0;
     sim.stopPlay(); bootTime("sim.loadCbd", () => sim.loadCbd(d.meta, d.grid, d.buildings, CBD_PRESETS[k0].lvl, d.drains));
     app.replay = null; app.replayYear = 0; app.replayKey = ""; app.handoff = false;
-    setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && !link.council ? 0 : ev.year);
+    setLvl(CBD_PRESETS[k0].lvl); setRain(0); drawPresets(); compareWith(link && (!link.council || link.beside) ? 0 : ev.year);
     findProbe(); resetSamples();
     if (first) {
       // The first load builds the city a step at a time, with a frame between, so the card keeps moving; then the
