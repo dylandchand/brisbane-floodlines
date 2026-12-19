@@ -9,7 +9,7 @@ import { sim } from "../sim/client.js";
 import { CBD_PRESETS } from "../sim/terrain.js";
 import { EVENTS } from "../sim/validate.js";
 import { app, playEvent, togglePlay, setPlaying, readouts, leadIn } from "./panels.js";
-import { placeLoader } from "./loader.js";
+import { placeLoader, pickedEarly } from "./loader.js";
 import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { sharedLink } from "./share.js";
@@ -55,7 +55,7 @@ export function applyStoredMode() {
   if (sharedLink()) return;   // someone sent a link to a moment: show it in the simple view, without asking first
   app.hold = true;
   $("welcome").hidden = false;
-  $("welcome").addEventListener("click", e => { const b = e.target.closest(".choice"); if (b) choose(b.dataset.view); });
+  $("welcome").addEventListener("click", e => { const b = e.target.closest("[data-view]"); if (b) pickChoice(b); });
   $("welcome").querySelector(".choice.main").focus();
 }
 
@@ -94,11 +94,23 @@ async function pick(year) {
 }
 
 // ---------- the first-visit choice ----------
+// The card picked lifts and the rest fade for a quarter of a second (transform and opacity, which keep playing while
+// the page is busy), then the question goes.
+let picking = false;
+function pickChoice(b) {
+  if (picking) return;
+  picking = true;
+  const w = $("welcome");
+  b.classList.add("chosen"); w.classList.add("picked");
+  const go = () => { picking = false; b.classList.remove("chosen"); w.classList.remove("picked"); choose(b.dataset.view); };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) go(); else setTimeout(go, 260);
+}
 // "Follow the 2022 flood" is the simple view with the story started: the story's cards say how to get around
 // and what the pink roofs are, so neither card pops up on top of it.
 // Chosen before the city has loaded: remember it, and initMode finishes the job.
 async function choose(m) {
   $("welcome").hidden = true;
+  pickedEarly(m);                                // still loading: a line on the card says what happens next
   placeLoader();                                 // still loading: the bar moves out onto the map
   if (m === "story") { m = "simple"; storyLater = true; }
   if (!ready) { chosen = m; simple = m === "simple"; app.lead = simple ? LEAD : 0; document.body.classList.toggle("simple", simple); placeShared(); return; }

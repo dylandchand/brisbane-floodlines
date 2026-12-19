@@ -20,31 +20,37 @@
 
 <main class="map" id="view" aria-label="3D flood map"></main>
 
-<!-- The first load: a still of the opening view at once, then a drone flight over the city (ui/loader.js), under the
-     title and a gauge that fills with water as the city gets ready. Everything that moves here is video or a CSS
+<!-- The first load: a still of the opening view at once, then a drone flight over the city (ui/loader.js), under one
+     card with the title and a disc that fills with water as the city gets ready (a first visit's question joins it). Everything that moves here is video or a CSS
      animation of transform or opacity, which the browser keeps playing while the page is busy compiling shaders. -->
 <div class="ldstage" id="ldStage" aria-busy="true">
   <picture class="still" id="still" aria-hidden="true"><source media="(max-width: 720px)" srcset="still-phone.jpg"><img src="still.jpg" alt="" fetchpriority="high" decoding="async"></picture>
   <video class="ld-video" id="ldVideo" muted playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>
   <div class="ld-shade" aria-hidden="true"></div>
   <div class="ld-center">
-    <p class="ld-over" aria-hidden="true">Brisbane · 1974 · 2011 · 2022</p>
-    <div class="ld-title">Brisbane Floodlines</div>
-    <div class="ld-gauge" id="loader" role="progressbar" aria-label="Getting the city ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-      <span class="ld-ripple"></span><span class="ld-ripple"></span><span class="ld-ripple"></span>
-      <div class="ld-disc">
-        <div class="ld-level" id="loadLevel">
-          <div class="ld-wave b"><svg viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8Q50 0 100 8T200 8T300 8T400 8V16H0Z"/></svg><i></i></div>
-          <div class="ld-wave a"><svg viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8Q50 16 100 8T200 8T300 8T400 8V16H0Z"/></svg><i></i></div>
-        </div>
-        <div class="ld-pct" aria-hidden="true"><b id="loadPct">0%</b><small>ready</small></div>
+    <section class="ld-card" aria-label="Brisbane Floodlines is loading">
+      <div class="ld-hd">
+        <div class="ld-title">Brisbane Floodlines</div>
+        <p class="ld-dek">The 1974, 2011 and 2022 floods, replayed street by street on a 3D model of the city.</p>
       </div>
-    </div>
-    <div class="ld-now"><b id="loadT" aria-live="polite">Getting the city ready</b><span id="loadLeft"></span></div>
-    <ol class="ld-steps" id="loadSteps" aria-hidden="true"></ol>
-    <div class="ld-slot" id="ldSlot"></div>
+      <div class="ld-row">
+        <div class="ld-gauge" id="loader" role="progressbar" aria-label="Getting the city ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="ld-disc">
+            <div class="ld-level" id="loadLevel">
+              <div class="ld-wave b"><svg viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8Q50 0 100 8T200 8T300 8T400 8V16H0Z"/></svg><i></i></div>
+              <div class="ld-wave a"><svg viewBox="0 0 400 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0 8Q50 16 100 8T200 8T300 8T400 8V16H0Z"/></svg><i></i></div>
+            </div>
+            <div class="ld-pct" aria-hidden="true"><b id="loadPct">0%</b></div>
+            <div class="ld-tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 12.5l4 4L18 8"/></svg></div>
+          </div>
+        </div>
+        <div class="ld-now"><b id="loadT" aria-live="polite">Getting the city ready</b><span id="loadLeft"></span></div>
+      </div>
+      <p class="ld-next" id="ldNext" aria-live="polite"></p>
+      <p class="ld-fact" id="loadFact"></p>
+      <div class="ld-slot" id="ldSlot"></div>
+    </section>
   </div>
-  <p class="ld-fact" id="loadFact"></p>
   <button class="ld-pause" id="ldPause" type="button" hidden>Pause the video</button>
 </div>
 
@@ -413,16 +419,12 @@
 
 <div class="welcome" id="welcome" hidden>
   <section class="card welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcomeT">
-    <h2 id="welcomeT">See where Brisbane floods</h2>
-    <p class="lede lede-phone">The 2022, 2011 and 1974 floods, replayed on a 3D model of Brisbane's city centre.</p>
-    <p class="lede lede-wide">On 28 February 2022 the Brisbane River rose to 3.85 m above sea level in the city. Watch where the water went, on a 3D model of the CBD, with the 2011 and 1974 floods beside it.</p>
-    <p class="welcome-q">Where would you like to start?</p>
+    <h2 class="welcome-q" id="welcomeT">Where would you like to start?</h2>
     <div class="choices">
-      <button class="choice main story" data-view="story"><b>Follow the 2022 flood</b><span>A five-minute story, stop by stop: where the water came first, how it got there, and how high it rose.</span></button>
-      <button class="choice" data-view="simple"><b>Just show me the floods</b><span>Watch each flood rise and fall, with a few big buttons.</span></button>
-      <button class="choice" data-view="full"><b>Explore the model</b><span>Every control: run it live, build levees, switch the drains, and score it against Council's maps.</span></button>
+      <button class="choice main story" data-view="story"><b>Follow the 2022 flood</b><span>A five-minute guided story</span><i aria-hidden="true">→</i></button>
+      <button class="choice" data-view="simple"><b>Look around on my own</b><span>Pick a flood and press Play</span><i aria-hidden="true">→</i></button>
     </div>
-    <p class="small">You can switch at any time under More, at the bottom right.</p>
+    <button class="welcome-full" data-view="full">or explore the full model<span class="more">: levees, drains and Council's maps</span></button>
   </section>
 </div>
 <div class="scrim" id="scrim" hidden></div>

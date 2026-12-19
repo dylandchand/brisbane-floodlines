@@ -1,9 +1,10 @@
 // The first load (#ldStage, index.html): the whole window while the city gets ready. A still of the opening view
 // shows from the first paint; once the city's files are in, a drone flight over the city fades in over it (the
-// network is idle by then: the rest of the wait is the graphics card compiling shaders). In the middle the title,
-// a gauge that fills with water, the step under way and roughly how long is left, the four steps, and a line about
-// the flood that changes every seven seconds. When the city is ready (and a first visitor has said how to look) it
-// fades into the live view, which ui/arrival.js has on the same opening view.
+// network is idle by then: the rest of the wait is the graphics card compiling shaders). In the middle one solid card
+// (every word on it, never on the moving flight): the title, one sentence, a disc that fills with water beside the
+// step under way and roughly how long is left, and on a first visit the question; once nothing is asked, a line about
+// the flood that changes every seven seconds. When the city is ready (and a first visitor has said where to
+// start) it fades into the live view, which ui/arrival.js has on the same opening view.
 //
 // The page can be busy for seconds at a time while shaders compile, and anything script draws stops then (the
 // percentage, the time left). So the water level is a CSS transition gliding toward the end of the step under way
@@ -34,7 +35,7 @@ const cityBytes = CITY.reduce((s, f) => s + SIZE[f], 0);
 const STEPS = [
   { id: "files", label: "Fetching the city", w: 1 },
   { id: "build", label: "Building the streets", w: 3.5 },
-  { id: "shaders", label: "Preparing the 3D view", w: 14, note: "slower on a first visit" },
+  { id: "shaders", label: "Preparing the 3D view", w: 14 },
   { id: "flood", label: "Loading the flood", w: 1 },
 ];
 // On a desktop with WebGPU, street level's shaders (world/warmup.js warmStreet: the near things, then the full facade
@@ -42,7 +43,7 @@ const STEPS = [
 // doesn't wait. About 34 s on a first visit (Chrome, desktop, 18 Dec 2026), a few on a return (shaders are cached).
 // Phones and WebGL 2 still do it after the first view or on demand (ui/panels.js); if WebGPU turns out not to start,
 // panels.js marks the step done.
-const STREET = { id: "street", label: "Preparing street level", w: 30, note: "for walking and close-up views" };
+const STREET = { id: "street", label: "Preparing street level", w: 30 };
 export const streetInLoad = () => STEPS.includes(STREET);
 const wantStreet = () => "gpu" in navigator && pickQuality() !== "low" && !FORCE_WEBGL && !/[?&]nowarm(&|=|$)/.test(location.search);
 const parts = new Map();   // part → fraction done
@@ -55,14 +56,19 @@ export const loading = () => active;
 // flight and the opening view behind it are clear skies, and rolls in over the live map after.
 export const stageShowing = () => !!$("ldStage");
 
-// A first visit asks how to look while the city loads: the question sits under the gauge. Called again when it is
-// answered (ui/mode.js), which lets a finished load fade in.
+// A first visit asks where to start while the city loads: the question sits at the foot of the card. Called again when
+// it is answered (ui/mode.js), which lets a finished load fade in.
 export function placeLoader() {
   const w = $("welcome"), st = $("ldStage");
   if (!st) return;
   if (!w.hidden && w.parentElement !== $("ldSlot")) { $("ldSlot").append(w); w.querySelector(".choice.main")?.focus({ preventScroll: true }); }
   st.classList.toggle("asking", !w.hidden);
   if (ended && w.hidden) leave();
+}
+// Picked before the city is ready: the question goes, and a line says what happens next.
+const NEXT = { story: "The story starts when the city is ready.", simple: "The flood starts when the city is ready.", full: "The model opens when the city is ready." };
+export function pickedEarly(view) {
+  if (active && $("ldNext")) $("ldNext").textContent = NEXT[view] || "";
 }
 // The flood the first view will show, for the last step's name and the line under the bar.
 export function loadingFlood(name, year) {
@@ -123,6 +129,8 @@ export function finishLoading() {
   active = false; ended = true;
   document.body.classList.remove("loading");
   $("ldStage").setAttribute("aria-busy", "false");
+  $("ldStage").classList.add("ready");   // the disc shows a tick, and the story glows if the question is up
+  $("ldNext").textContent = "";
   setLevel(1, 0.5);
   draw();
   placeLoader();
@@ -253,16 +261,10 @@ function levelNow() {
   return Math.min(1, Math.max(0, 1 - ty / h / 1.04));
 }
 
+// The step under way, in words (the card names only that one; the bar and the time left say how far along).
 function drawSteps() {
-  const ol = $("loadSteps"), now = STEPS.find(s => parts.get(s.id) < 1);
-  ol.replaceChildren(...STEPS.map(s => {
-    const li = document.createElement("li"), f = parts.get(s.id) || 0;
-    li.className = f >= 1 ? "ok" : s === now ? "now" : "";
-    li.textContent = s.label;
-    if (s === now && s.note) { const n = document.createElement("small"); n.textContent = s.note; li.append(n); }
-    return li;
-  }));
-  $("loadT").textContent = now ? now.label : "Ready";
+  const now = STEPS.find(s => parts.get(s.id) < 1);
+  $("loadT").textContent = now ? now.label : "The city is ready";
 }
 
 function draw(t) {
@@ -295,14 +297,15 @@ function draw(t) {
     leftShown = leftShown ? Math.max(0, leftShown - dt) + (est - leftShown) * Math.min(1, dt * 0.8) : est;
     const s = leftShown;
     left = s < 2.5 ? "almost ready" : `about ${s < 12 ? Math.round(s) : Math.round(s / 5) * 5} s left`;
-  } else if (!active) left = $("welcome").hidden ? "" : "The city is ready: pick where to start";
+  }
   $("loadLeft").textContent = left;
   // The line at the foot changes every seven seconds, fading out and in.
   if (facts.length && (!factAt || (t || 0) - factAt > 7000)) {
     factAt = t || 1;
     const p = $("loadFact");
-    if (!p.textContent) p.textContent = facts[factI++ % facts.length];
-    else { p.classList.add("out"); setTimeout(() => { p.textContent = facts[factI++ % facts.length]; p.classList.remove("out"); }, 600); }
+    const next = () => facts[factI++ % facts.length].replace(/(\d) (m|km|s)\b/g, "$1\u00a0$2");   // a number keeps its unit
+    if (!p.textContent) p.textContent = next();
+    else { p.classList.add("out"); setTimeout(() => { p.textContent = next(); p.classList.remove("out"); }, 600); }
   }
   if (active || !gone) requestAnimationFrame(draw);
 }

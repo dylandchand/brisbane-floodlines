@@ -201,7 +201,7 @@ body.touring:not(.story) .labels{display:none}
 /* ---------- walk mode ---------- */
 .walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
 .mapmore{display:contents}
-.morebtn,.lede-phone{display:none}
+.morebtn{display:none}
 .morebtn .i-more{stroke-width:3.2}
 .morebtn .i-less,.morebtn[aria-expanded=true] .i-more{display:none}
 .morebtn[aria-expanded=true] .i-less{display:inline}
@@ -435,7 +435,10 @@ body.walking .inspect,body.touring:not(.story) .inspect,body.walking .places,bod
    shows from the first paint; a drone flight over the city fades in over it once the city's files are in. In the
    middle the title and a gauge that fills with water. Only video and CSS animations of transform and opacity move
    here: the browser plays those itself while the page is busy compiling shaders (canvas and script would stop). */
-.ldstage{position:fixed;inset:0;z-index:5;overflow:hidden;background:#0d1c24;color:#e9f2f4;transition:opacity 1.4s ease}
+/* One solid card in the middle of the window (direction B, 20 Dec 2026): the title, one sentence, a disc that fills
+   with water beside what is happening and the time left, and on a first visit the question with two choices and a
+   link to the full model. Every word sits on the card, never on the moving flight, so it reads over any shot. */
+.ldstage{position:fixed;inset:0;z-index:5;overflow:hidden;background:#0d1c24;color:#eef4f5;transition:opacity 1.4s ease;--ld-mute:#a3b7be;--ld-line:rgb(238 244 245/.16);--ld-ink:#0b1820}
 .ldstage.gone{opacity:0;pointer-events:none}
 .still,.ld-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .still img{width:100%;height:100%;object-fit:cover;display:block}
@@ -443,67 +446,73 @@ body.walking .inspect,body.touring:not(.story) .inspect,body.walking .places,bod
 .ld-video.on{opacity:1}
 .ldstage.gone .ld-video,.ldstage.gone .still{transform:scale(1)}
 .ldstage .still{transition:transform 1.4s ease}
-.ld-shade{position:absolute;inset:0;background:radial-gradient(ellipse 62% 58% at 50% 50%,rgb(8 18 24/.66),rgb(8 18 24/.3) 70%,rgb(8 18 24/.12)),linear-gradient(to top,rgb(8 18 24/.72),transparent 34%)}
-.ld-center{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:20px;padding:24px;overflow:auto}
-.ld-center>*{animation:ldRise .9s ease both}
-.ld-over{margin:0;font-size:13px;letter-spacing:.32em;text-transform:uppercase;color:#a9bcc4;animation-delay:.15s}
-.ld-title{font-weight:800;font-size:clamp(34px,6vw,72px);line-height:1;letter-spacing:-.01em;text-shadow:0 2px 24px rgb(0 0 0/.35);animation-delay:.25s}
-.ld-gauge{position:relative;width:clamp(150px,22vmin,210px);aspect-ratio:1;animation-delay:.4s}
-.ld-ripple{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgb(233 242 244/.5);opacity:0;animation:ldRipple 3.6s cubic-bezier(.2,.6,.3,1) infinite;will-change:transform,opacity}
-.ld-ripple:nth-child(2){animation-delay:1.2s}.ld-ripple:nth-child(3){animation-delay:2.4s}
-.ld-disc{position:absolute;inset:0;border-radius:50%;overflow:hidden;isolation:isolate;background:rgb(13 28 36/.55);border:2px solid rgb(233 242 244/.85);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.ld-shade{position:absolute;inset:0;background:radial-gradient(ellipse 70% 70% at 50% 50%,rgb(9 20 27/.42),rgb(9 20 27/.14))}
+.ld-center{position:absolute;inset:0;display:grid;place-items:center;padding:24px;overflow:auto}
+.ld-card{width:min(620px,100%);display:grid;gap:20px;padding:30px 32px 28px;border-radius:20px;background:rgb(11 24 32/.92);border:1px solid var(--ld-line);box-shadow:0 30px 80px rgb(0 0 0/.35);animation:ldRise .9s .1s cubic-bezier(.2,.7,.2,1) both;transition:opacity 1s ease,transform 1.4s ease}
+.ldstage.gone .ld-card{opacity:0;transform:scale(.98)}
+.ld-hd{display:grid;gap:8px;text-align:center}
+.ld-title{font:600 clamp(32px,4vw,44px)/1.05 var(--serif);letter-spacing:-.01em}
+.ld-dek{margin:0 auto;max-width:440px;font:400 17px/1.4 var(--serif);color:#cfdde1;text-wrap:balance}
+.ld-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:18px;padding:14px 18px;border-radius:14px;background:rgb(238 244 245/.05)}
+.ld-gauge{position:relative;width:84px;height:84px}
+.ld-disc{position:absolute;inset:0;border-radius:50%;overflow:hidden;isolation:isolate;background:rgb(238 244 245/.04);border:2px solid rgb(238 244 245/.8)}
 .ld-level{position:absolute;left:-50%;right:-50%;top:0;bottom:0;transform:translateY(104%);will-change:transform}
-.ld-wave{position:absolute;left:0;top:-14px;width:200%;height:calc(100% + 14px);will-change:transform}
-.ld-wave svg{display:block;width:100%;height:16px;fill:#5f98b3}
-.ld-wave i{display:block;height:100%;background:linear-gradient(#5f98b3,#356b90)}
+.ld-wave{position:absolute;left:0;top:-10px;width:200%;height:calc(100% + 10px);will-change:transform}
+.ld-wave svg{display:block;width:100%;height:12px;fill:#7fb4c9}
+.ld-wave i{display:block;height:100%;background:linear-gradient(#7fb4c9,#2c6386)}
 .ld-wave.a{animation:ldDrift 3.2s linear infinite}
-.ld-wave.b{top:-10px;opacity:.55;animation:ldDrift 5.4s linear infinite reverse}
-.ld-pct{position:absolute;inset:0;display:grid;place-content:center;line-height:1.1}
-.ld-pct b{font-weight:800;font-size:clamp(28px,4.6vmin,44px);letter-spacing:-.02em;font-variant-numeric:tabular-nums;text-shadow:0 1px 8px rgb(0 0 0/.35)}
-.ld-pct small{font-size:12px;letter-spacing:.14em;text-transform:uppercase;opacity:.8}
-.ld-now{display:grid;gap:2px;min-height:50px;animation-delay:.55s}
-.ld-now b{font-weight:600;font-size:18px}
-.ld-now span{font-size:14px;color:#a9bcc4;font-variant-numeric:tabular-nums}
-.ld-steps{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;list-style:none;margin:0;padding:0;font-size:13px;color:#a9bcc4;animation-delay:.7s}
-.ld-steps li{display:flex;align-items:center;gap:7px;transition:color .4s}
-.ld-steps li::before{content:"";width:8px;height:8px;border-radius:50%;border:1.5px solid currentColor;box-sizing:border-box;transition:background .4s}
-.ld-steps li.now,.ld-steps li.ok{color:#e9f2f4}
-.ld-steps li.now::before{animation:ldPulse 1.2s ease-in-out infinite}
-.ld-steps li.ok::before{background:#e9f2f4;border-color:#e9f2f4}
-.ld-steps small{display:none}
-.ld-fact{position:absolute;left:50%;bottom:30px;width:min(640px,86vw);transform:translateX(-50%);margin:0;text-align:center;font-size:15px;line-height:1.45;opacity:.9;transition:opacity .6s}
+.ld-wave.b{top:-7px;opacity:.5;animation:ldDrift 5.4s linear infinite reverse}
+.ld-pct,.ld-tick{position:absolute;inset:0;display:grid;place-items:center;transition:opacity .5s,transform .5s cubic-bezier(.2,.7,.2,1)}
+.ld-pct b{font-weight:600;font-size:22px;letter-spacing:-.02em;font-variant-numeric:tabular-nums;text-shadow:0 1px 6px rgb(0 0 0/.4)}
+.ld-tick{opacity:0;transform:scale(.6)}
+.ld-tick svg{width:34px;height:34px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 4px rgb(0 0 0/.35))}
+.ldstage.ready .ld-pct{opacity:0;transform:scale(1.2)}
+.ldstage.ready .ld-tick{opacity:1;transform:none}
+.ld-now{display:grid;gap:3px;text-align:left;min-width:0}
+.ld-now b{font-weight:600;font-size:18px;line-height:1.25}
+.ld-now span{font-size:15px;color:var(--ld-mute);font-variant-numeric:tabular-nums}
+.ld-now span:empty{display:none}
+.ldstage.ready .ld-now b{color:#bfe3c9}
+.ld-fact{margin:0;padding-top:16px;min-height:calc(2.9em + 16px);border-top:1px solid var(--ld-line);text-align:center;font:italic 400 15.5px/1.45 var(--serif);color:#cfdde1;text-wrap:balance;transition:opacity .6s}
 .ld-fact.out{opacity:0}
-.ld-pause{position:absolute;left:18px;bottom:22px;border:1px solid rgb(233 242 244/.5);background:rgb(13 28 36/.45);color:inherit;border-radius:999px;font:13px/1 inherit;font-family:inherit;padding:8px 14px;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.ld-pause:hover{border-color:#e9f2f4}
-/* A first visit asks how to look while the city loads: the question sits under the gauge. */
-.ldstage .welcome{position:static;inset:auto;display:block;padding:0;background:none;width:min(560px,92vw);animation:ldRise .9s .8s ease both}
-.ldstage .welcome h2{display:none}
-.ldstage .welcome-card{width:auto;text-align:left;box-shadow:0 8px 40px rgb(0 0 0/.35)}
-.ldstage.asking .ld-gauge{width:clamp(110px,15vmin,150px)}
-.ldstage.asking .ld-center{gap:14px}
-.ldstage.asking .ld-fact{display:none}
-@keyframes ldRise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@keyframes ldRipple{from{transform:scale(1);opacity:.7}to{transform:scale(1.9);opacity:0}}
+.ld-pause{position:absolute;left:18px;bottom:20px;border:1px solid var(--ld-line);background:rgb(11 24 32/.8);color:var(--ld-mute);border-radius:999px;font-size:13px;line-height:1;padding:8px 14px;cursor:pointer}
+.ld-pause:hover{color:#eef4f5;border-color:rgb(238 244 245/.5)}
+/* A first visit asks where to start while the city loads: the question sits at the foot of the card. */
+.ldstage .welcome{position:static;inset:auto;display:block;padding:0;background:none;animation:ldRise .8s .35s cubic-bezier(.2,.7,.2,1) both}
+.ldstage .welcome-card{width:100%;box-sizing:border-box;padding:0;gap:14px;background:none;border:0;box-shadow:none;color:inherit;text-align:center}
+.ldstage .welcome-q{margin:0;font-size:16px;font-weight:600;line-height:1.3;color:#eef4f5}
+.ldstage .choices{grid-template-columns:1fr 1fr;gap:12px}
+.ldstage .choice{position:relative;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;row-gap:5px;align-content:start;padding:16px 16px 15px;border-radius:12px;background:rgb(238 244 245/.06);border:1px solid var(--ld-line);color:#eef4f5;transition:transform .25s cubic-bezier(.2,.7,.2,1),opacity .25s,border-color .25s}
+.ldstage .choice b{grid-column:1;font-size:17px;font-weight:600;line-height:1.25}
+.ldstage .choice span{grid-column:1;font-size:14px;line-height:1.4;color:var(--ld-mute);opacity:1}
+.ldstage .choice i{grid-column:2;grid-row:1/3;align-self:center;font-style:normal;font-size:20px;transition:transform .25s cubic-bezier(.2,.7,.2,1)}
+.ldstage .choice:hover,.ldstage .choice:focus-visible{border-color:rgb(238 244 245/.5);transform:translateY(-2px)}
+.ldstage .choice:hover i,.ldstage .choice:focus-visible i{transform:translateX(4px)}
+.ldstage .choice.main{background:#eef4f5;color:var(--ld-ink);border-color:#eef4f5}
+.ldstage .choice.main span{color:#3d5560}
+.ldstage .choice:focus-visible{outline:2px solid #7fb4c9;outline-offset:3px}
+.ldstage .welcome-full{justify-self:center;margin-top:-2px;padding:6px 4px;border:0;background:none;color:var(--ld-mute);font-size:14px;line-height:1.3;text-decoration:underline;text-decoration-color:rgb(238 244 245/.35);text-underline-offset:3px;cursor:pointer}
+.ldstage .welcome-full:hover,.ldstage .welcome-full:focus-visible{color:#eef4f5}
+/* When the city is ready the story glows twice, to say where to go. */
+.ldstage .choice.main::after{content:"";position:absolute;inset:-5px;border-radius:16px;border:2px solid #9fd0e2;opacity:0;pointer-events:none}
+.ldstage.ready .choice.main::after{animation:ldGlow 1.6s .3s ease-in-out 2}
+/* The pick: the card chosen lifts, the rest fade, then the question goes. */
+.welcome.picked .choice:not(.chosen),.welcome.picked .welcome-full:not(.chosen),.welcome.picked .welcome-q{opacity:0;transition:opacity .25s}
+.welcome.picked .choice.chosen{transform:translateY(-3px) scale(1.02)}
+.ld-next{margin:0;text-align:center;font-size:15px;color:var(--ld-mute);animation:ldRise .6s cubic-bezier(.2,.7,.2,1) both}
+.ld-next:empty{display:none}
+.ldstage.asking .ld-fact,.ldstage:not(.asking) .ld-slot{display:none}
+@keyframes ldRise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
 @keyframes ldDrift{to{transform:translateX(-50%)}}
-@keyframes ldPulse{50%{transform:scale(1.5)}}
-@media (prefers-reduced-motion:reduce){.ld-ripple{display:none}.ld-wave.a,.ld-wave.b,.ld-steps li.now::before,.ld-center>*,.ldstage .welcome{animation:none}}
+@keyframes ldGlow{0%,100%{opacity:0;transform:scale(.99)}50%{opacity:.9;transform:none}}
 .panel,.scen{transition:opacity .4s}
 body.loading .panel,body.loading .scen{opacity:.45;pointer-events:none}
 body.loading .dock{visibility:hidden}
-.welcome-q{margin:-4px 0 0;font-weight:600}
-/* the first-visit choice */
-.welcome{position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:16px;background:rgb(5 15 20/.3)}
-.welcome-card{width:min(580px,100%);padding:22px 24px 18px;display:grid;gap:14px;background:var(--bg)}
-.welcome h2{font-size:30px}
-.welcome .lede{margin:0;color:var(--mute)}
-.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.choice{display:grid;align-content:start;gap:4px;text-align:left;padding:14px 16px 15px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
-.choice:hover{border-color:var(--ink)}
-.choice b{font-size:18px;font-weight:800;line-height:1.2}
-.choice span{font-size:14px;color:var(--mute);line-height:1.35}
-.choice.main{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.choice.main span{color:inherit;opacity:.8}
-.choice.story{grid-column:1/-1}
+/* the first-visit choice (it sits in the loading card, ui/loader.js placeLoader; these are its bare bones) */
+.welcome{position:fixed;inset:0;z-index:2;display:grid;place-items:center;padding:16px}
+.welcome-card{display:grid}
+.choices{display:grid}
+.choice{display:grid;text-align:left;cursor:pointer;font:inherit}
 
 /* ---------- drawer: how it works, your own street, limits ---------- */
 .scrim{position:fixed;inset:0;z-index:2;background:rgb(5 15 20/.35)}
@@ -618,12 +627,23 @@ body.loading .dock{visibility:hidden}
   .mlab{font-size:12.5px;padding:3px 9px}
   .navhelp{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
   .detail{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
-  .ld-over{font-size:11px;letter-spacing:.24em}
-  .ld-center{gap:16px}
-  .ld-steps{font-size:12px;gap:4px 12px}
-  .ld-fact{bottom:74px;font-size:13.5px}
-  .ld-pause{left:50%;transform:translateX(-50%);bottom:24px}
-  .ldstage.asking .ld-over,.ldstage.asking .ld-steps{display:none}
+  /* the loading card: at the foot of the screen while it asks (the flight above it), in the middle otherwise */
+  .ld-center{padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+  .ldstage.asking .ld-center{place-items:end center}
+  .ld-card{gap:16px;padding:22px 18px 18px;border-radius:18px}
+  .ld-title{font-size:30px}
+  .ld-dek{font-size:15.5px}
+  .ld-row{gap:14px;padding:12px 14px}
+  .ld-gauge{width:64px;height:64px}
+  .ld-pct b{font-size:17px}
+  .ld-tick svg{width:28px;height:28px}
+  .ld-now b{font-size:16px}
+  .ld-now span{font-size:14px}
+  .ldstage .choices{grid-template-columns:minmax(0,1fr);gap:10px}
+  .ldstage .choice{padding:14px 16px}
+  .ldstage .choice:not(.main) span,.ldstage .welcome-full .more{display:none}
+  .ld-fact{font-size:14.5px;min-height:calc(4.35em + 16px)}
+  .ld-pause{left:auto;right:12px;top:12px;bottom:auto;padding:7px 12px;font-size:12.5px}
   .inspect{top:calc(var(--gap) + 56px);left:var(--gap);right:var(--gap);width:auto;transform:none!important;padding:9px 12px;gap:6px;font-size:13px}
   .inspect .in-hd span{display:none}
   .in-note{font-size:11.5px}
@@ -638,10 +658,6 @@ body.loading .dock{visibility:hidden}
   body.inspecting .hint{display:none}
   .places{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);width:auto;max-height:calc(100dvh - var(--sheet-h) - 90px)}
   #placesBtn .mlab{display:none}
-  .welcome{align-items:end;padding:8px}
-  .welcome-card{padding:18px 16px 14px}
-  .welcome h2{font-size:25px}
-  .choices{grid-template-columns:minmax(0,1fr)}
 
   /* ---------- the map first: a phone shows the map, a slim player and as few words as will do ---------- */
   .brand{right:auto}                                   /* a title chip, not a bar across the map */
@@ -653,14 +669,6 @@ body.loading .dock{visibility:hidden}
   .mapctl.open .mapmore{display:flex}
   .mapctl .mlab{display:none}
   .hint{font-size:12.5px;padding:5px 11px}
-  /* First visit: one line and one button; the full model is the quiet second choice. */
-  .lede-wide,.welcome-q,.welcome-card > .small,.choice span{display:none}
-  .lede-phone{display:block}
-  .welcome-card{gap:12px}
-  .choice{padding:12px 16px}
-  .choice.main{text-align:center}
-  .choice:not(.main){border:0;background:none;padding:2px;text-align:center}
-  .choice:not(.main) b{font-size:14px;font-weight:600;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
   /* The card for a tapped spot: the water now, every flood there, and the way in; the detail stays on desktop. */
   .in-rows,.in-range,.in-tab tr.what,.in-tab .rg{display:none}
   .panel.folded .tlnext,.panel.folded .probe,.panel.folded .wi-cmp{display:none}   /* folded, the full view keeps its clock, timeline and figures */
@@ -714,7 +722,7 @@ body.film #view>:not(canvas){display:none!important}
 :root{--serif:"Source Serif 4",Georgia,serif;--fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:26px;--hot:#ff5fae;--top-h:0px;--bar-h:0px;--rail:64px}
 .hud,.maptip,.roofnote{color-scheme:dark}
 .hud{--card:color-mix(in srgb,var(--bg) 95%,transparent)}
-.welcome h2,.drawer h2{font-family:var(--serif);font-weight:600;letter-spacing:0}
+.drawer h2{font-family:var(--serif);font-weight:600;letter-spacing:0}
 .mtxt{display:none}
 
 /* the simple view: no panel, legend, brand bar or column of map buttons; its own cards instead */
