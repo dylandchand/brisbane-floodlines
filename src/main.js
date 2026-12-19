@@ -17,6 +17,7 @@ import { setTrafficClock } from "./world/traffic.js";
 import { setPeopleClock } from "./world/people.js";
 import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap, prefetchCbd } from "./ui/panels.js";
 import { initInspect, inspect, updateInspect } from "./ui/inspect.js";
+import { updateNote } from "./ui/note.js";
 import { initPlaces } from "./ui/places.js";
 import { initWhatIf } from "./ui/whatif.js";
 import { initBeside } from "./ui/beside.js";
@@ -177,6 +178,7 @@ function tick(now) {
   profDrawn();
   updateLabels();
   updateInspect(fdt);
+  updateNote(fdt);
   updateExplain(fdt);
   updateHud();
   lap("labels, cards");

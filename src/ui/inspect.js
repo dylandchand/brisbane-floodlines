@@ -181,7 +181,9 @@ export function updateInspect(dt) {
   const left = document.body.classList.contains("simple") || !$("panel").classList.contains("folded") ? $("panel").getBoundingClientRect().right + 12 : 12;
   if (v.z > 1) { x = host.width - w - 72; y = 80; }   // behind the camera
   x = Math.max(left, Math.min(host.width - w - 72, x));
-  y = Math.max(12, Math.min(host.height - h - 12, y));
+  const bar = $("deskBar").getBoundingClientRect(), top = $("deskTop").getBoundingClientRect();   // the simple view's cards
+  y = Math.max(12, Math.min((bar.height ? bar.top : host.height) - h - 12, y));
+  if (top.height && x < top.right + 8 && y < top.bottom + 8) x = Math.min(host.width - w - 72, top.right + 12);
   const leg = $("legend").getBoundingClientRect();     // keep clear of the legend at the top right
   if (leg.width && x + w > leg.left - 8 && y < leg.bottom + 8) y = Math.min(host.height - h - 12, leg.bottom + 12);
   card.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;

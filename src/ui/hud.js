@@ -5,6 +5,7 @@ import { camera, controls } from "../render/engine.js";
 import * as world from "../world/index.js";
 import { loadFile, showSample } from "./panels.js";
 import { flyHome } from "./arrival.js";
+import { more as moreCard } from "./mode.js";
 
 const $ = id => document.getElementById(id);
 const narrow = matchMedia("(max-width: 1180px)"), phone = matchMedia("(max-width: 720px)");
@@ -94,18 +95,27 @@ export function initHud() {
   placeLegend();
   narrow.addEventListener("change", placeLegend);
 
-  // On phones the tools and compass float just above the bottom sheet, wherever its edge is.
-  new ResizeObserver(() => {
-    document.documentElement.style.setProperty("--sheet-h", phone.matches ? $("panel").offsetHeight + "px" : "0px");
-  }).observe($("panel"));
+  // On phones the tools and compass float just above the bottom sheet, wherever its edge is (the panel in the full
+  // view, the time bar in the simple one; the other is hidden and measures 0). Everywhere, the simple view's time
+  // bar and top card publish their heights, so what floats near them keeps clear.
+  const root = document.documentElement.style, measure = new ResizeObserver(() => {
+    root.setProperty("--sheet-h", phone.matches ? Math.max($("panel").offsetHeight, $("deskBar").offsetHeight) + "px" : "0px");
+    root.setProperty("--bar-h", $("deskBar").offsetHeight + "px");
+    root.setProperty("--top-h", $("deskTop").offsetHeight + "px");
+  });
+  for (const id of ["panel", "deskBar", "deskTop"]) measure.observe($(id));
 
   $("zoomIn").addEventListener("click", () => zoom(0.7));
   $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));
   $("compass").addEventListener("click", flyHome);
   // Phones keep only walking and the compass on the map; the rest of the column opens from "more".
+  // The simple view's "More" opens its own card instead (mode.js).
   const more = open => { $("moreBtn").setAttribute("aria-expanded", String(open)); document.querySelector(".mapctl").classList.toggle("open", open); };
-  $("moreBtn").addEventListener("click", () => more($("moreBtn").getAttribute("aria-expanded") !== "true"));
-  $("view").addEventListener("pointerdown", () => more(false));
+  $("moreBtn").addEventListener("click", () => {
+    if (simpleView()) moreCard();
+    else more($("moreBtn").getAttribute("aria-expanded") !== "true");
+  });
+  $("view").addEventListener("pointerdown", () => { if (simpleView()) moreCard(false); else more(false); });
 
   wireDrop();
 }

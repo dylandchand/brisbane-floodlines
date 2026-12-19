@@ -123,6 +123,7 @@ export function storyStations() {
       q("button").addEventListener("click", () => c.inspectNear(first.at));
     },
     pin: first.at,
+    note: () => first.detail || "",
     pose: () => near(first.at),
   });
   if (drain) stops.push({
@@ -235,9 +236,9 @@ export function storyStations() {
     arrive: findWade,
     body: () => {
       const where = rise?.where ? ` ${inPlace(rise.where)}` : "";
-      if (!wade) return `At the peak the water${where} has spread through the streets around the pin. From the map it looks shallow; from the footpath it doesn't.`;
+      if (!wade) return `At the peak the water${where} has spread through the streets around the magenta marker. From the map it looks shallow; from the footpath it doesn't.`;
       const d = S.h[wade.j * S.NX + wade.i];
-      return `At the peak the water${where} is ${metres(d)} deep at the pin: ${depthWords(d)}. From the map it looks shallow; from the footpath it doesn't.`;
+      return `At the peak the water${where} is ${metres(d)} deep at the magenta marker: ${depthWords(d)}. From the map it looks shallow; from the footpath it doesn't.`;
     },
     pin: stand.at,
     pose: () => near(stand.at, 200, 30),

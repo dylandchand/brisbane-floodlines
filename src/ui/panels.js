@@ -134,7 +134,7 @@ function drawSpark() {
   spark.width = w * r; spark.height = h * r;
   const x = spark.getContext("2d");
   x.scale(r, r);
-  const ink = getComputedStyle(document.body).color;
+  const ink = getComputedStyle(spark).color;
   x.strokeStyle = ink; x.globalAlpha = 0.25;
   x.beginPath(); x.moveTo(0, h - 1); x.lineTo(w, h - 1); x.stroke();
   x.globalAlpha = 1;
@@ -144,7 +144,7 @@ function drawSpark() {
   x.beginPath();
   app.samples.forEach((s, k) => { const px = k / (SAMPLE_COUNT - 1) * w, py = h - 2 - (s / mx) * (h - 6); k ? x.lineTo(px, py) : x.moveTo(px, py); });
   x.stroke();
-  x.fillStyle = ink; x.font = "12px Overpass,sans-serif"; x.textAlign = "right";
+  x.fillStyle = ink; x.font = "12px Inter,system-ui,sans-serif"; x.textAlign = "right";
   x.fillText(mx.toFixed(1) + " m", w, 11);
 }
 

@@ -2,7 +2,7 @@
    IDEA a survey flood map that has come alive in 3D
    PICTURE the live 3D suburb, full screen, with water spreading street by street
    COLOUR land #fbfbf2, ink #13242e, sea #bfe3ee, contour brown #a8551b, magenta #d6127e for the probe and wet houses
-   TYPE Overpass 800 + Overpass
+   TYPE Inter for controls and numbers, Source Serif 4 for the sentences that say what is happening
    LAYOUT the map fills the window; floating cards like a web map. Laptop: brand and simulation panel down the
           left, scenario chips along the top, legend top right, tools bottom centre, zoom and compass bottom right.
           Phone: brand and chips on top, the panel becomes a bottom sheet. The write-up lives in a side drawer. */
@@ -14,13 +14,13 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Overpass,system-ui,sans-serif;overflow:hidden}
-h1,h2,h3{font-weight:800;letter-spacing:-.02em;line-height:1.05;text-wrap:balance;margin:0}
+body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+h1,h2,h3{font-weight:700;letter-spacing:-.015em;line-height:1.05;text-wrap:balance;margin:0}
 button,input,select{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--mag);outline-offset:2px}
 a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:3px}
 button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
-/* Overpass draws its middle dot hard against the following word, so separators get explicit room */
+/* a middle dot sits hard against the following word, so separators get explicit room */
 .sep{margin-inline:.4em}
 [hidden]{display:none!important}
 /* Touch: no pull-to-refresh or overscroll bounce off the page (a drag down on the sheet reloaded the site on Android),
@@ -521,7 +521,7 @@ body.loading .dock{visibility:hidden}
 .sub{color:var(--mute);margin:0 0 14px;max-width:56ch}
 .howg,.realg{display:grid;gap:20px}
 .cell svg{width:100%;max-width:440px;height:auto;display:block}
-.cell svg text{font:600 17px Overpass,sans-serif;fill:var(--ink)}
+.cell svg text{font:600 17px Inter,sans-serif;fill:var(--ink)}
 .layers{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .layers li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
 .layers b{font-weight:800}
@@ -614,13 +614,6 @@ body.loading .dock{visibility:hidden}
   .tour h2{font-size:19px}
   .tour p{font-size:14px}
   .minimap canvas{width:104px;height:104px}
-  .s-pick .lab{display:none}
-  .s-years button{padding:5px 10px 6px}
-  .s-years b{font-size:20px}
-  .s-years span{font-size:11.5px}
-  .panel.folded .s-now p:not(:nth-child(2)){display:none}   /* folded, the sheet keeps the one line that counts */
-  .s-play .btn{min-height:42px}
-  .s-now{font-size:14px}
   .compass .mlab{display:none}
   .mlab{font-size:12.5px;padding:3px 9px}
   .navhelp{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
@@ -668,35 +661,9 @@ body.loading .dock{visibility:hidden}
   .choice.main{text-align:center}
   .choice:not(.main){border:0;background:none;padding:2px;text-align:center}
   .choice:not(.main) b{font-size:14px;font-weight:600;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
-  /* The simple sheet, folded: years, then play beside the clock, the timeline and one line of buildings wet.
-     The sheet is a two-column grid; the play button's wrapper steps aside so its buttons are grid items. */
-  body.simple .panel{grid-template-columns:auto minmax(0,1fr);column-gap:12px;row-gap:8px}
-  body.simple .panel > *,body.simple .panel::before{grid-column:1/-1}
-  body.simple .s-play{display:contents}
   /* The card for a tapped spot: the water now, every flood there, and the way in; the detail stays on desktop. */
   .in-rows,.in-range,.in-tab tr.what,.in-tab .rg{display:none}
-  body.simple .panel::before{order:-2}
-  body.simple .s-pick{order:-1}
-  body.simple #sPlay{grid-column:1;order:0;width:50px;height:50px;min-height:0;padding:0;border-radius:50%;align-self:center}
-  body.simple #sPlay svg{width:20px;height:20px}
-  body.simple #sPlayT{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-  body.simple .panel-top{grid-column:2;order:1;margin:0}
-  body.simple .panel > .timeline{order:2}
-  body.simple .s-now{order:3}
-  body.simple .tlnext{order:4}
-  body.simple .wi-cmp{order:5}
-  body.simple #sPeak{order:6;grid-column:1/-1;min-height:40px}
-  body.simple .panel-body{order:7}
-  body.simple .clock{flex-direction:column;align-items:flex-start;gap:2px}
-  body.simple .clock b{font-size:24px}
-  body.simple .clock span{font-size:12.5px;line-height:1.25}
-  body.simple .s-years{gap:6px}
-  body.simple .s-years button{justify-items:center;padding:4px 6px 5px}
-  body.simple .s-years b{font-size:17px}
-  body.simple .s-years span{display:none}
-  body.simple .s-now{font-size:13.5px}
   .panel.folded .tlnext,.panel.folded .probe,.panel.folded .wi-cmp{display:none}   /* folded, the full view keeps its clock, timeline and figures */
-  body.simple .panel.folded .s-whatif,body.simple .panel.folded .tlnext,body.simple .panel.folded .wi-cmp,body.simple .panel.folded #sPeak{display:none}
   /* The full view's sheet: the round Play beside the clock too, so playing needs no unfolding (its own Play sits
      deep in the unfolded controls). Same grid as the simple sheet's. */
   body:not(.simple) .panel{grid-template-columns:auto minmax(0,1fr);column-gap:12px}
@@ -738,3 +705,143 @@ body.film #view>:not(canvas){display:none!important}
 /* The browser took the graphics away (render/engine.js graphicsLost) */
 .gfxlost{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:10000;max-width:min(320px,calc(100vw - 32px));padding:16px 18px;display:grid;gap:12px;text-align:center}
 .gfxlost p{margin:0;font-size:15px;line-height:1.4}
+
+/* ---------- Graphics desk (19 Dec 2026): the look of a newspaper's flood graphic ----------
+   Solid ink cards on the map whatever the page's theme (the HUD resolves the theme's dark colours), a serif for the
+   sentences that say what is happening, Inter for controls and numbers, five type sizes (12, 14, 16, 20, 26 px),
+   and magenta only for buildings with water at the door. The simple view keeps three places on the screen: the
+   flood in one sentence top left, time along the bottom, map buttons down the right; the rest is under More. */
+:root{--serif:"Source Serif 4",Georgia,serif;--fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:26px;--hot:#ff5fae;--top-h:0px;--bar-h:0px;--rail:64px}
+.hud,.maptip,.roofnote{color-scheme:dark}
+.hud{--card:color-mix(in srgb,var(--bg) 95%,transparent)}
+.welcome h2,.drawer h2{font-family:var(--serif);font-weight:600;letter-spacing:0}
+.mtxt{display:none}
+
+/* the simple view: no panel, legend, brand bar or column of map buttons; its own cards instead */
+body.simple .panel,body.simple #legSlotMap,body.simple .brand,body.simple .walkbtn,body.simple .mapmore,body.simple .compass .mlab{display:none!important}
+.desk-top{position:absolute;left:var(--gap);top:var(--gap);width:400px;padding:16px 18px;display:grid;gap:12px}
+.dt-brand{font-size:var(--fs-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);line-height:1}
+.dt-head{margin:0;font:400 var(--fs-l)/1.35 var(--serif);text-wrap:pretty}
+.dt-head b{font-weight:600;font-variant-numeric:tabular-nums}
+.dt-head .wet{color:var(--hot)}
+.dt-head:empty{display:none}
+.desk-top .wi-cmp{font-size:var(--fs-s);border-left-color:var(--hot)}
+.dt-pick{display:grid;gap:8px}
+.dt-pick .s-years{gap:6px}
+.dt-pick .s-years button{justify-items:center;padding:6px 6px 7px;border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
+.dt-pick .s-years b{font-size:var(--fs-l);letter-spacing:0}
+.dt-pick .s-years span{font-size:var(--fs-xs)}
+.dt-pick .s-story{margin:0;padding:10px 14px;font-size:var(--fs-m);border:1px solid var(--hot);background:transparent}
+.dt-pick .s-story svg{color:var(--hot);width:16px;height:16px}
+.dt-pick .s-story b{font-weight:600}
+.dt-pick .s-story small{font-size:var(--fs-xs)}
+.dt-pick .s-story:hover{background:color-mix(in srgb,var(--hot) 12%,transparent)}
+.dt-key{display:grid;gap:4px;font-size:var(--fs-s);line-height:1.35;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+.dt-key:empty{display:none}
+.dt-key p{margin:0;display:flex;align-items:baseline;gap:9px}
+.dt-key .sw{position:relative;top:1px}
+.dt-key b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.sw.hatch{background:repeating-linear-gradient(135deg,var(--ink) 0 1.4px,transparent 1.4px 3.6px);box-shadow:inset 0 0 0 1px var(--ink)}
+.sw.ramp{width:20px;background:linear-gradient(90deg,#cfeaf3,#4a97cf,#0e3770)}
+
+.desk-bar{position:absolute;left:var(--gap);right:calc(var(--gap) * 2 + var(--rail));bottom:calc(var(--gap) + 22px);display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:4px 18px;padding:10px 14px 10px 12px}
+.db-play #sPlay{width:48px;height:48px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center}
+#sPlay svg{width:18px;height:18px;fill:currentColor;stroke:none}
+.db-play #sPlayT{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.db-clock .clock{display:grid;gap:3px;max-width:210px}
+.db-clock .clock b{font-size:var(--fs-xl);font-weight:600;letter-spacing:0}
+.db-clock .clock span{font-size:var(--fs-xs);line-height:1.3}
+.db-line{display:grid;gap:2px;min-width:0}
+.db-line .timeline canvas{height:44px}
+.db-line .tlnext{margin:0;font-size:var(--fs-xs)}
+.db-walk{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;font-size:var(--fs-s);font-weight:600;white-space:nowrap;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.db-walk svg{width:18px;height:18px}
+.db-walk:hover{background:color-mix(in srgb,var(--ink) 86%,var(--bg))}
+.db-walk[aria-pressed=true]{background:transparent;color:var(--ink);border-color:var(--hot);box-shadow:inset 0 0 0 1px var(--hot)}
+
+/* More: everything one level down, in one card beside the map buttons */
+.morecard{position:absolute;right:calc(var(--gap) * 2 + var(--rail));bottom:calc(var(--bar-h) + var(--gap) + 32px);width:360px;max-height:calc(100dvh - var(--bar-h) - var(--gap) * 2 - 44px);overflow:auto;overscroll-behavior:contain;padding:14px 16px 16px;display:grid;gap:14px;z-index:2}
+.morecard h3{font-size:var(--fs-m)}
+.mc-sw{display:grid;gap:12px}
+.mc-sw .switch{font-size:var(--fs-s)}
+.mc-sw .switch small{font-size:var(--fs-xs)}
+.mc-sw .s-whatif{margin:0}
+.mc-list{display:grid;border-top:1px solid var(--line);padding-top:6px}
+.mc-list button{display:flex;align-items:center;gap:12px;min-height:40px;padding:6px 8px;border:0;border-radius:8px;background:none;text-align:left;font-size:var(--fs-s);cursor:pointer}
+.mc-list button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.mc-list button:disabled{opacity:.45;cursor:default}
+.mc-list svg{width:20px;height:20px;flex:none}
+.mc-sound .off,.mc-sound[aria-pressed=true] .on{display:inline}.mc-sound .on,.mc-sound[aria-pressed=true] .off{display:none}
+.morecard>.small{font-size:var(--fs-xs)}
+
+/* where the other cards sit around the simple view's three */
+body.simple .dock{left:var(--gap);right:calc(var(--gap) * 2 + var(--rail));bottom:calc(var(--bar-h) + var(--gap) + 32px)}
+body.simple .settings,body.simple .places{right:calc(var(--gap) * 2 + var(--rail));bottom:calc(var(--bar-h) + var(--gap) + 32px)}
+body.simple .navhelp,body.simple .detail{left:50%;bottom:calc(var(--bar-h) + var(--gap) + 32px)}
+body.simple .status{left:calc(var(--gap) * 2 + 400px + (100vw - 400px - var(--gap) * 3 - var(--rail)) / 2)}
+body.loading .desk-top,body.loading .desk-bar{opacity:.45;pointer-events:none}
+body.simple:has(#moreCard:not([hidden])) .dock{visibility:hidden}   /* one thing at a time over the map */
+body.touring .desk-top,body.touring .desk-bar,body.touring .morecard,body.walking .desk-top,body.walking .desk-bar,body.walking .morecard{display:none}
+
+/* the story card: chapters along the top, where you are, a serif title, then one thing to notice and one to do */
+.tour h2{font-family:var(--serif);font-weight:600;letter-spacing:0}
+body.story .tour-hd{flex-wrap:wrap;row-gap:10px;margin:0 -6px 0 0}
+body.story .dots{order:-1;flex:1 1 100%}
+body.story .tour-step{font-size:var(--fs-xs);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+body.story .tour-close{margin-left:auto;font-size:var(--fs-s);border:1px solid var(--line);min-height:34px}
+.tour .tour-live{border-left-color:var(--hot);font-size:var(--fs-s)}
+.tour-act{background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.tour-act input[type=range]{accent-color:var(--hot)}
+
+/* a note on the marker while the story shows it, on a leader line (ui/note.js) */
+.scene-note{position:absolute;left:0;top:0;pointer-events:none!important;will-change:transform}
+.sn-line{position:absolute;left:0;top:0;height:1px;transform-origin:0 0;background:#f5f7f2;box-shadow:0 0 2px rgb(0 0 0/.7)}
+.sn-line::after{content:"";position:absolute;right:-4px;top:-4px;width:7px;height:7px;border-radius:50%;background:#f5f7f2;box-shadow:0 0 0 2px #0d1c24}
+.sn-box{position:relative;display:grid;gap:1px;padding:7px 11px;border-radius:6px;background:#f5f7f2;color:#0d1c24;box-shadow:0 1px 8px rgb(0 0 0/.3);white-space:nowrap}
+.sn-box b{font-size:var(--fs-s);font-weight:600}
+.sn-box span{font-size:var(--fs-xs);color:#4b5d66;font-variant-numeric:tabular-nums}
+
+@media (min-width:721px){
+  body.simple .morebtn{display:grid;width:auto;height:40px;padding:0 14px;border-radius:12px}
+  body.simple .morebtn svg{display:none}
+  body.simple .morebtn .mtxt{display:inline;font-size:var(--fs-s);font-weight:600}
+  body.simple .morebtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
+  body.story .tour{left:var(--gap);bottom:calc(var(--gap) + 22px);transform:none;width:min(540px,calc(100vw - var(--gap) * 2 - 80px));padding:16px 20px 18px;gap:10px}
+  .tour h2{font-size:var(--fs-xl);line-height:1.2}
+  body.story .tour p{font-size:var(--fs-m);line-height:1.5}
+  body.story .tour .tour-live{font-size:var(--fs-s)}
+}
+@media (max-width:1100px) and (min-width:721px){
+  .desk-top{width:340px}
+  .dt-head{font-size:18px}
+  body.simple .status{left:calc(var(--gap) * 2 + 340px + (100vw - 340px - var(--gap) * 3 - var(--rail)) / 2)}
+}
+@media (max-width:720px){
+  /* the phone: the sentence and the years at the top, time along the bottom, the map between */
+  body.simple .desk-top{left:var(--gap);right:var(--gap);width:auto;padding:10px 12px;gap:8px;border-radius:12px}
+  .dt-brand,.dt-key p:not(.k-roof){display:none}
+  .dt-key{border:0;padding:0}
+  .dt-head{font-size:15px;line-height:1.35}
+  .dt-pick{grid-template-columns:auto minmax(0,1fr);gap:6px}
+  .dt-pick .s-years{gap:4px}
+  .dt-pick .s-years button{padding:5px 9px}
+  .dt-pick .s-years b{font-size:15px}
+  .dt-pick .s-years span,.dt-pick .s-story small,.dt-pick .st-more{display:none}
+  .dt-pick .s-story{justify-content:center;padding:6px 10px;font-size:var(--fs-s)}
+  body.simple .desk-bar{left:0;right:0;bottom:0;border-radius:16px 16px 0 0;border-bottom:0;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  .db-line{grid-column:1/-1;grid-row:2}
+  .db-walk{grid-column:3;grid-row:1}
+  body.simple .db-clock .clock{max-width:none}
+  .db-line .tlnext{display:none}
+  body.simple .db-clock .clock b{font-size:var(--fs-l)}
+  body.simple .db-clock .clock span{font-size:var(--fs-xs)}
+  .db-walk{padding:0 12px;min-height:42px;font-size:13px}
+  .morecard{left:var(--gap);right:var(--gap);width:auto;bottom:calc(var(--sheet-h) + var(--gap));max-height:calc(100dvh - var(--top-h) - var(--sheet-h) - var(--gap) * 3)}
+  body.simple .settings,body.simple .places{bottom:auto;top:var(--gap)}
+  body.simple .navhelp,body.simple .detail{left:var(--gap);bottom:auto}
+  body.simple .inspect{top:var(--gap)}
+  body.simple .status{left:50%;top:calc(var(--top-h) + var(--gap) * 2)}
+  body.simple.inspecting .desk-top,body.simple:has(#places:not([hidden])) .desk-top,body.simple:has(#navHelp:not([hidden])) .desk-top,body.simple:has(#settings:not([hidden])) .desk-top{display:none}
+  .sn-box{padding:5px 9px}
+  body.story .dots{order:0;flex:1 1 auto}   /* the step label is hidden here: chapters and the way out share a row */
+}

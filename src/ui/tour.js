@@ -15,6 +15,7 @@ import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater
 import { drawWhatIf } from "./whatif.js";
 import { setFold } from "./hud.js";
 import { walkAt, walkNear, isWalking } from "./walkhud.js";
+import { sceneNote } from "./note.js";
 import { inspect, closeInspect } from "./inspect.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { storyStations } from "./story.js";
@@ -190,7 +191,8 @@ function go(k) {
   const st = STATIONS[idx];
   if (story) closeInspect();
   st.enter?.();
-  $("tourStep").textContent = `${idx + 1} of ${STATIONS.length}`;
+  $("tourStep").textContent = `${idx + 1} of ${STATIONS.length}` + (story && idx ? ` · ${story.when(st.at).replace(" on ", ", ")}` : "");
+  if (story) sceneNote(st.pin ? st.note?.() || "" : null);   // the marker gets a label while the stop shows it
   drawChapters();
   $("tourTitle").textContent = st.title;
   $("tourBody").textContent = st.body();
@@ -289,7 +291,7 @@ function end(resume = true) {
   clearLift();
   document.body.classList.remove("touring", "story");
   $("tour").hidden = true;
-  if (story) { drawAct({}); closeInspect(); }
+  if (story) { drawAct({}); closeInspect(); sceneNote(null); }
   setFold(saved.folded);
   if (story) { app.speed = saved.speed; compareWith(saved.compare); if (resume) setProbe(saved.probe); readouts(); }
   else setSpeed(saved.speed);

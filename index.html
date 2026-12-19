@@ -13,7 +13,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <!-- site-preview -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -65,14 +65,8 @@
   <nav class="scen" id="presets" aria-label="Scenario"></nav>
 
   <aside class="card panel" id="panel" aria-label="Simulation">
-    <div class="s-pick simple-only">
-      <span class="lab" id="sPickL">Pick a flood</span>
-      <div class="s-years" id="sYears" role="group" aria-labelledby="sPickL"><button data-y="2022"><b>2022</b><span>February</span></button><button data-y="2011"><b>2011</b><span>January</span></button><button data-y="1974"><b>1974</b><span>January</span></button></div>
-      <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Follow the flood, stop by stop <small>A five-minute story of this flood</small></span></button>
-      <label class="switch s-whatif"><input type="checkbox" id="sSea"><span>What if the sea were 0.8 m higher? <small id="sSeaT">For the recorded 2022 and 2011 floods.</small></span></label>
-    </div>
     <div class="panel-top">
-      <div class="clock"><b id="clk">0:00</b><span><span id="clkL">into the event</span><span class="sep full-only" aria-hidden="true">·</span><span id="rate" class="full-only">paused</span></span></div>
+      <div class="clock" id="clock"><b id="clk">0:00</b><span><span id="clkL">into the event</span><span class="sep full-only" aria-hidden="true">·</span><span id="rate" class="full-only">paused</span></span></div>
       <button class="icon fold" id="foldBtn" aria-controls="panelBody" aria-expanded="true" aria-label="Hide controls">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
       </button>
@@ -82,9 +76,7 @@
     <p class="wi-cmp" id="wiCmp" aria-live="off" hidden></p>
     <div class="s-play simple-only">
       <button class="btn main" id="sPlay" title="Play or pause (Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg><span id="sPlayT">Play</span></button>
-      <button class="btn" id="sPeak">Jump to the peak</button>
     </div>
-    <div class="s-now simple-only" id="sNow" aria-live="off"></div>
     <div class="figs full-only">
       <div class="fg"><b id="fArea">0 ha</b><span>land under water</span></div>
       <div class="fg hot"><b id="fHouse">0</b><span id="fHouseL">houses with water at the door</span></div>
@@ -160,24 +152,54 @@
         <input type="range" id="vex" min="1" max="4" step="0.5" value="1">
       </div>
       </div>
-      <div class="s-body simple-only">
-        <hr>
-        <label class="switch"><input type="checkbox" id="sCouncil" checked><span>Where Council mapped it <small id="sCouncilT">Hatching shows where Brisbane City Council mapped this flood, to set beside the model's water.</small></span></label>
-        <div class="grp beside" id="sBeside" hidden>
-          <span class="lab" id="sBesideL">Set beside another flood</span>
-          <div class="seg mini" id="sBesideSeg" role="group" aria-labelledby="sBesideL"></div>
-          <p class="beside-note" id="sBesideT" aria-live="polite" hidden></p>
-        </div>
-        <div class="grp">
-          <span class="lab">Getting around</span>
-          <div class="row s-row"><button class="btn" id="sWalk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>Walk the streets</button><button class="btn" id="sPlaces"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg>Find a place</button></div>
-          <button class="linkbtn s-help" id="sHelp">How to move around</button>
-        </div>
-        <p class="small">Want the live model, levees, drains and the scores against Council's maps? <button class="linkbtn" id="sFull">Explore the model</button></p>
-      </div>
       <div id="legSlotPanel"></div>
     </div>
   </aside>
+
+  <!-- The simple view (ui/mode.js), laid out like a newspaper's flood graphic: what is happening, in one sentence,
+       top left; time along the bottom; map buttons down the right; everything else one level down, under More.
+       The clock, timeline and Play are lent here from the panel while the simple view shows. -->
+  <section class="card desk-top simple-only" id="deskTop" aria-label="The flood on screen">
+    <h1 class="dt-brand">Brisbane Floodlines</h1>
+    <p class="dt-head" id="sHead" aria-live="off"></p>
+    <div class="dt-pick">
+      <div class="s-years" id="sYears" role="group" aria-label="Pick a flood"><button data-y="2022"><b>2022</b><span>February</span></button><button data-y="2011"><b>2011</b><span>January</span></button><button data-y="1974"><b>1974</b><span>January</span></button></div>
+      <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span><b>Follow the flood</b><span class="st-more">, stop by stop</span><small>A five-minute story of this flood</small></span></button>
+    </div>
+    <div class="dt-key" id="sKey"></div>
+  </section>
+  <div class="card desk-bar simple-only" id="deskBar" role="group" aria-label="Time">
+    <div class="db-play" id="dbPlay"></div>
+    <div class="db-clock" id="dbClock"></div>
+    <div class="db-line" id="dbLine"></div>
+    <button class="btn db-walk" id="sWalk" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg><span>Walk the streets</span></button>
+  </div>
+  <section class="card morecard simple-only" id="moreCard" hidden aria-labelledby="moreT">
+    <div class="nh-hd">
+      <h3 id="moreT">More</h3>
+      <button class="icon" id="moreClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="mc-sw">
+      <label class="switch"><input type="checkbox" id="sCouncil" checked><span>Where Council mapped it <small id="sCouncilT">Hatching shows where Brisbane City Council mapped this flood.</small></span></label>
+      <label class="switch"><input type="checkbox" id="sDepth"><span>Show depth as colours <small>Pale blue shallow, dark blue deep, square by square as the model worked it out.</small></span></label>
+      <label class="switch s-whatif"><input type="checkbox" id="sSea"><span>What if the sea were 0.8 m higher? <small id="sSeaT">For the recorded 2022 and 2011 floods.</small></span></label>
+      <div class="grp beside" id="sBeside" hidden>
+        <span class="lab" id="sBesideL">Set beside another flood</span>
+        <div class="seg mini" id="sBesideSeg" role="group" aria-labelledby="sBesideL"></div>
+        <p class="beside-note" id="sBesideT" aria-live="polite" hidden></p>
+      </div>
+    </div>
+    <div class="mc-list">
+      <button id="sPeak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l6-9 4 5 3-4 5 8z"/></svg>Jump to the peak</button>
+      <button id="sPlaces"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg>Find a place</button>
+      <button id="mcShare"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>Copy a link to this moment</button>
+      <button id="mcSound" class="mc-sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg><span id="mcSoundT">Sound: off</span></button>
+      <button id="mcSet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Display settings</button>
+      <button id="sHelp"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4M12 16.6v.1"/></svg>How to move around</button>
+      <button id="mcAbout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>About this model and its limits</button>
+    </div>
+    <p class="small">Want the live model, levees, drains and the scores against Council's maps? <button class="linkbtn" id="sFull">Explore the full model</button></p>
+  </section>
 
   <div id="legSlotMap">
     <div class="card legend" id="legend" data-mode="real">
@@ -236,12 +258,13 @@
     </div>
     <button class="card icon roundbtn morebtn" id="moreBtn" aria-label="More map buttons" aria-expanded="false" title="More">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-more" d="M5.5 12h.01M12 12h.01M18.5 12h.01"/><path class="i-less" d="M7 7l10 10M17 7L7 17"/></svg>
+      <span class="mtxt" aria-hidden="true">More</span>
     </button>
     <button class="card icon walkbtn" id="walkBtn" aria-label="Walk at street level: pick a spot to stand" aria-pressed="false" title="Walk at street level">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>
       <span class="mlab simple-only" aria-hidden="true">Walk the streets</span>
     </button>
-    <button class="card icon compass" id="compass" aria-label="Reset the view">
+    <button class="card icon compass" id="compass" aria-label="Reset the view" title="Reset the view">
       <svg viewBox="0 0 24 24" aria-hidden="true"><g id="needle"><path class="n" d="M12 3l3.5 9h-7z"/><path class="s" d="M12 21l-3.5-9h7z"/></g></svg>
       <span class="mlab simple-only" aria-hidden="true">Reset the view</span>
     </button>
@@ -250,6 +273,8 @@
       <button class="icon" id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
     </div>
   </div>
+
+  <div class="scene-note" id="sceneNote" hidden aria-hidden="true"><i class="sn-line" id="snLine"></i><div class="sn-box"><b id="snT"></b><span id="snS"></span></div></div>
 
   <section class="card tour" id="tour" hidden aria-label="Guided tour">
     <div class="tour-hd">
@@ -392,7 +417,7 @@
       <button class="choice" data-view="simple"><b>Just show me the floods</b><span>Watch each flood rise and fall, with a few big buttons.</span></button>
       <button class="choice" data-view="full"><b>Explore the model</b><span>Every control: run it live, build levees, switch the drains, and score it against Council's maps.</span></button>
     </div>
-    <p class="small">You can switch at any time in Settings, the sliders button at the bottom right.</p>
+    <p class="small">You can switch at any time under More, at the bottom right.</p>
   </section>
 </div>
 <div class="scrim" id="scrim" hidden></div>

@@ -43,7 +43,7 @@ function hazard(d, v) {
   return HAZARD.find(([D, V, DV]) => d <= D && v <= V && d * v <= DV);
 }
 
-const DOT = '<span class="sep">·</span>';   // Overpass sets a bare middle dot tight against the next word
+const DOT = '<span class="sep">·</span>';   // a bare middle dot sits tight against the next word
 let lastText = "";
 function updateGauge() {
   const d = walker.depth, v = Math.hypot(walker.u, walker.v), hz = hazard(d, v);

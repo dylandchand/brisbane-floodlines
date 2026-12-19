@@ -94,7 +94,7 @@ export function updateTimeline() {
   cv.width = w * px; cv.height = h * px;
   const x = cv.getContext("2d"), S = r.header.stage, F = S.length;
   x.scale(px, px);
-  const ink = getComputedStyle(document.body).color, top = 13, bot = h - 2;
+  const ink = getComputedStyle(box).color, top = 13, bot = h - 2;
   let lo = Infinity, hi = -Infinity;
   const rise = r.header.rise || 0;                   // a what-if: the real river, this much lower, is drawn too
   for (const v of S) { lo = Math.min(lo, v - rise); hi = Math.max(hi, v); }
@@ -103,7 +103,7 @@ export function updateTimeline() {
   const curve = () => { x.beginPath(); x.moveTo(0, bot); for (let k = 0; k < F; k++) x.lineTo(X(k), Y(S[k])); x.lineTo(w, bot); x.closePath(); };
   // Midnights.
   x.strokeStyle = ink; x.globalAlpha = 0.18; x.lineWidth = 1;
-  x.fillStyle = ink; x.font = "11px Overpass,sans-serif"; x.textAlign = "left";
+  x.fillStyle = ink; x.font = "12px Inter,system-ui,sans-serif"; x.textAlign = "left";
   const c0 = r.header.clock0, day = 86400e3, first = Math.ceil((c0 + 10 * 3600e3) / day) * day - 10 * 3600e3;
   for (let ms = first; ms < c0 + r.duration * 1000; ms += day) {
     const xx = (ms - c0) / 1000 / r.duration * w, d = local(ms);
@@ -133,7 +133,7 @@ export function updateTimeline() {
     x.strokeStyle = "#d6127e"; x.lineWidth = 1.5; x.lineJoin = "round";
     x.globalAlpha = 0.3; line(); x.stroke();
     x.save(); x.beginPath(); x.rect(0, 0, now, h); x.clip(); x.globalAlpha = 0.9; line(); x.stroke(); x.restore();
-    const card = getComputedStyle(document.body).backgroundColor;
+    const card = getComputedStyle(box.closest(".card") || document.body).backgroundColor;
     for (const m of ms.marks) {
       const mx = m.t / r.duration * w, k = Math.round(m.t / ms.step), my = Yw(wet[Math.min(wet.length - 1, k)]);
       x.globalAlpha = 1; x.fillStyle = card; x.strokeStyle = "#d6127e"; x.lineWidth = 1.5;
@@ -150,8 +150,8 @@ export function updateTimeline() {
     x.globalAlpha = 0.45; x.strokeStyle = ink; x.lineWidth = 1; x.setLineDash([2, 2]);
     x.beginPath(); x.moveTo(hoverX, top - 3); x.lineTo(hoverX, bot); x.stroke(); x.setLineDash([]);
   }
-  // Playhead.
-  x.globalAlpha = 1; x.strokeStyle = "#d6127e"; x.lineWidth = 2;
+  // Playhead, in ink: magenta on the map means a building with water at its door, and nothing else.
+  x.globalAlpha = 1; x.strokeStyle = ink; x.lineWidth = 2;
   x.beginPath(); x.moveTo(now, top - 3); x.lineTo(now, bot); x.stroke();
 }
 

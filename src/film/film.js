@@ -65,7 +65,7 @@ const say = (state, more = {}) => { Object.assign(status, { state }, more); docu
 
 // ---------- the frame ----------
 const W = () => FILM.width, H = () => FILM.height;
-let out = null, ctx = null, font = "Overpass, system-ui, sans-serif";
+let out = null, ctx = null, font = "Inter, system-ui, sans-serif";
 function sizeView() {
   const v = document.getElementById("view");
   Object.assign(v.style, { inset: "auto", left: "0px", top: "0px", width: `${W()}px`, height: `${H()}px` });
