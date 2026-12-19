@@ -13,6 +13,16 @@ import { liveScore } from "./scorecard.js";
 import { roofNoteSaid } from "./explain.js";
 
 const SEP = "|";
+const touch = matchMedia("(pointer: coarse)").matches;
+// The things to do at a stop (tour.js draws them into the card with its helpers, `c`): a line saying what, and a
+// control. Each returns nothing, or a function to undo what it set up when the visitor moves on.
+const html = (el, h) => { el.innerHTML = h; return sel => el.querySelector(sel); };
+const seg = (opts, on) => `<div class="seg mini">${opts.map(([v, t]) => `<button data-v="${v}" aria-pressed="${v === on}">${t}</button>`).join("")}</div>`;
+const onSeg = (el, fn) => el.querySelector(".seg").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  for (const x of el.querySelectorAll(".seg button")) x.setAttribute("aria-pressed", String(x === b));
+  fn(b.dataset.v);
+});
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const local = ms => new Date(ms + 10 * 3600e3);   // Brisbane, UTC+10
@@ -100,6 +110,10 @@ export function storyStations() {
     title: "Water gets behind the riverfront",
     body: () => `At ${when(first.t)}, ${first.detail || "a building"} is the first building more than 25 m back from the river with water at its door: deeper than 15 cm beside it. A pink roof marks every building with water at its door.`,
     enter: roofNoteSaid,
+    act: (el, c) => {
+      const q = html(el, `<p class="act-q">Try it: ${touch ? "tap" : "click"} any pink roof to see how deep the water is at its door, and when it came.</p><div class="act-row"><button class="btn">Show me this one</button></div>`);
+      q("button").addEventListener("click", () => c.inspectNear(first.at));
+    },
     pin: first.at,
     pose: () => near(first.at),
   });
@@ -110,6 +124,10 @@ export function storyStations() {
     pin: drain.at,
     pose: () => near(drain.at, 520, 62),
     mode: "depth",
+    act: (el, c) => {
+      html(el, `<p class="act-q">Switch between the model's own view and the street as you'd see it.</p>${seg([["depth", "Pipes and depths"], ["real", "As it looks"]], "depth")}`);
+      onSeg(el, v => c.setWaterMode(v));
+    },
   });
   if (road) stops.push({
     t: road.t,
@@ -117,6 +135,10 @@ export function storyStations() {
     body: () => `By ${when(road.t)}, ${road.detail} has more than 15 cm of water along 15 m of it: the first main road in the tile to go under. Floodwater 15 cm deep can float a small car.`,
     pin: road.at,
     pose: () => near(road.at),
+    act: (el, c) => {
+      const q = html(el, `<p class="act-q">See it from the footpath: step into the street, look around, then come back up to the story.</p><div class="act-row"><button class="btn">Stand in this street</button></div>`);
+      q("button").addEventListener("click", () => c.walk(road.at));
+    },
   });
   if (rise) stops.push({
     t: rise.t,
@@ -124,13 +146,37 @@ export function storyStations() {
     body: () => `From ${when(rise.t)}, ${rise.detail.replace(" wet in an hour", "")} get water at the door in a single hour, the fastest rise of the flood${rise.where ? `, many of them ${inPlace(rise.where)}` : ""}. The ground here sits only a little below the peak, so a few centimetres more river reach a whole street at once.`,
     pin: rise.at,
     pose: () => near(rise.at, 380, 42),
+    act: (el, c) => {
+      const lo = Math.max(0, rise.t - 1800), hi = Math.min(hd.peak, rise.t + 3600);
+      const q = html(el, `<p class="act-q">Drag through the hour and watch the pink roofs spread.</p><div class="act-row"><input type="range" min="${lo}" max="${hi}" step="600" value="${rise.t}" aria-label="Time"><output></output></div><p class="act-out"></p>`);
+      const r = q("input"), out = q("output"), line = q(".act-out");
+      const draw = () => { out.textContent = hhmm(local(hd.clock0 + +r.value * 1000)); line.innerHTML = `<b>${summary().housesWet}</b> buildings with water at the door`; };
+      draw();
+      r.addEventListener("input", () => { out.textContent = hhmm(local(hd.clock0 + +r.value * 1000)); c.seek(+r.value).then(draw); });
+    },
   });
   stops.sort((a, b) => a.t - b.t);
-  for (const s of stops) st.push({ title: s.title, body: s.body, pose: s.pose, mode: s.mode, pin: s.pin, enter: s.enter, at: s.t, live });
+  for (const s of stops) st.push({ title: s.title, body: s.body, pose: s.pose, mode: s.mode, pin: s.pin, enter: s.enter, act: s.act, at: s.t, live });
 
-  st.push({
+  const peakStop = {
     title: "The peak",
+    gate: true,
+    act: (el, c) => {
+      const s = peakStop;
+      if (s.open) {
+        const off = s.guess - hd.peakLevel, close = Math.abs(off) < 0.15;
+        html(el, `<p class="act-q">You guessed ${s.guess.toFixed(2)} m. ${close ? "Close: it" : "It"} peaked at ${hd.peakLevel.toFixed(2)} m, ${Math.abs(off) < 0.005 ? "spot on" : `${Math.abs(off).toFixed(2)} m ${off > 0 ? "lower" : "higher"} than your guess`}.</p>`);
+        return;
+      }
+      const q = html(el, `<p class="act-q">First, a guess: how high do you think the river rose at the City gauge?</p><div class="act-row"><input type="range" min="2" max="6" step="0.05" value="${s.guess ?? 3}" aria-label="Your guess, metres above sea level"><output></output><button class="btn main">Show me</button></div>`);
+      const r = q("input"), out = q("output");
+      const draw = () => { out.textContent = `${(+r.value).toFixed(2)} m`; };
+      draw();
+      r.addEventListener("input", draw);
+      q("button").addEventListener("click", () => { s.guess = +r.value; c.release(); });
+    },
     body: () => {
+      if (!peakStop.open) return `The river is still rising${S.stage ? `, at ${S.stage.toFixed(2)} m at the City gauge now` : ""}. The hatching is Council's map of where the ${year} flood reached at its worst.`;
       const s = summary(), sc = liveScore();
       const score = sc ? ` The hatching is Council's map of where the ${year} flood reached. Measured on open land, the model's water covers ${Math.round(100 * sc.hits / sc.mapped)}% of it, with ${sc.falseAlarms.toFixed(1)} ha wet that Council didn't map.` : "";
       return `At ${when(hd.peak)} the river peaks at ${hd.peakLevel.toFixed(2)} m at the City gauge. ${s.housesWet} buildings have water at the door and ${s.wetHa.toFixed(0)} ha of streets and parks are under water.${score}`;
@@ -140,7 +186,8 @@ export function storyStations() {
     compare: year,
     live,
     last: !m?.missed,
-  });
+  };
+  st.push(peakStop);
 
   const miss = m?.missed;
   if (miss) st.push({
@@ -150,6 +197,10 @@ export function storyStations() {
       : "The ground is below the river's peak, but nothing joins it to the river over the ground, and the pipes that reach it don't fill it in this run. A leaking valve, rain on the day, or something else: the model can't say which."} This is a model, not a property report.`,
     pin: miss.at,
     pose: () => near(miss.at, 420, 52),
+    act: (el, c) => {
+      html(el, `<p class="act-q">Turn Council's map off and on to see the patch the model leaves dry.</p>${seg([["on", "Council's map on"], ["off", "Off"]], "on")}`);
+      onSeg(el, v => c.compare(v === "on" ? year : 0));
+    },
     at: hd.peak,
     compare: year,
     live,

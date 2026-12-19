@@ -14,7 +14,8 @@ import { orbitPose, flyTo, updateFlight, endFlights, liftView, clearLift } from 
 import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater, playEvent, readouts, setWhatIf } from "./panels.js";
 import { drawWhatIf } from "./whatif.js";
 import { setFold } from "./hud.js";
-import { walkAt, walkNear } from "./walkhud.js";
+import { walkAt, walkNear, isWalking } from "./walkhud.js";
+import { inspect, closeInspect } from "./inspect.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { storyStations } from "./story.js";
 
@@ -153,15 +154,47 @@ function drawChapters() {
   }).join("");
 }
 
+// A story stop can give the visitor something to do (story.js `act`): it draws into #tourAct with these.
+let actOff = null;
+const actCtx = {
+  setWaterMode,
+  compare: y => compareWith(y),
+  // move the recording, then refresh the readouts and the card
+  seek: t => sim.seek(t).then(() => { readouts(); const st = STATIONS[idx]; if (story && st) $("tourBody").textContent = st.body(); }),
+  // a stop that waits for the visitor (the guess before the peak) goes on to its moment
+  release: () => { const st = STATIONS[idx]; st.open = true; $("tourBody").textContent = st.body(); drawAct(st); goStory(st); },
+  // step into the street there; the card comes back when you climb out (walking hides it)
+  walk: at => { endFlights(); clearLift(); const p = story.spot(at); walkNear(p.x, p.z); },
+  // open the building card on the building at a spot (the stop's own), as a tap on its roof would
+  inspectNear: at => {
+    const p = story.spot(at);
+    let best = null, bd = Infinity;
+    for (const hs of S.houses) {
+      const d = Math.min(...hs.ring.map(c => (cellX(c % S.NX) - p.x) ** 2 + (cellZ((c / S.NX) | 0) - p.z) ** 2));
+      if (d < bd) { bd = d; best = hs; }
+    }
+    if (best) inspect({ i: best.i, j: best.j, x: cellX(best.i), z: cellZ(best.j), house: best });
+  },
+};
+function drawAct(st) {
+  actOff?.(); actOff = null;
+  const el = $("tourAct");
+  el.replaceChildren();
+  el.hidden = !(story && st.act);
+  if (!el.hidden) actOff = st.act(el, actCtx) || null;
+}
+
 function go(k) {
   idx = Math.max(0, Math.min(STATIONS.length - 1, k));
   const st = STATIONS[idx];
+  if (story) closeInspect();
   st.enter?.();
   $("tourStep").textContent = `${idx + 1} of ${STATIONS.length}`;
   drawChapters();
   $("tourTitle").textContent = st.title;
   $("tourBody").textContent = st.body();
   nav(st);
+  drawAct(st);
   setWaterMode(st.mode || "real");
   if (story) { goStory(st); return; }
   const watching = st.watch && wetAt === null;
@@ -178,16 +211,17 @@ function goStory(st) {
   compareWith(st.compare || 0);
   if (st.pin) setProbe(st.pin);
   flyTo(st.pose());
+  if (st.gate && !st.open) { phase = "hold"; setPlaying(false); liveClock = 1; return; }   // waits where it is for the visitor
   const now = sim.playTime, gap = st.at - now;
   if (gap > 60 && idx > 0) { phase = "run"; runFrom = now; app.speed = gap / HOP; setPlaying(true); }
-  else { phase = "hold"; setPlaying(false); sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) $("tourBody").textContent = st.body(); }); }
+  else { phase = "hold"; setPlaying(false); sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) { $("tourBody").textContent = st.body(); drawAct(st); } }); }
   liveClock = 1;
 }
 
 function hold() {
   phase = "hold"; setPlaying(false);
   const st = STATIONS[idx];
-  if (story) { sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) $("tourBody").textContent = st.body(); }); return; }
+  if (story) { sim.seek(st.at).then(() => { readouts(); if (STATIONS[idx] === st) { $("tourBody").textContent = st.body(); drawAct(st); } }); return; }
   if (st.last) $("tourBody").textContent = st.body();   // the peak figures are final now
 }
 
@@ -243,6 +277,7 @@ function end(resume = true) {
   clearLift();
   document.body.classList.remove("touring", "story");
   $("tour").hidden = true;
+  if (story) { drawAct({}); closeInspect(); }
   setFold(saved.folded);
   if (story) { app.speed = saved.speed; compareWith(saved.compare); if (resume) setProbe(saved.probe); readouts(); }
   else setSpeed(saved.speed);
@@ -272,7 +307,7 @@ export function initTour() {
   $("sStory")?.addEventListener("click", start);
   $("tourClose").addEventListener("click", () => end(true));
   addEventListener("keydown", e => {
-    if (!active || e.target.closest?.("input, textarea, select")) return;
+    if (!active || isWalking() || e.target.closest?.("input, textarea, select")) return;   // walking, the keys move you
     if (e.key === "Escape" && $("drawer").hidden) end(true);
     else if (e.key === "ArrowRight" && !STATIONS[idx].last) go(idx + 1);
     else if (e.key === "ArrowLeft" && idx > 0) go(idx - 1);
@@ -284,7 +319,7 @@ export function initTour() {
 
 // Once a frame.
 export function updateTour(dt) {
-  if (!active) return;
+  if (!active || isWalking()) return;              // stepped into the street from a stop: the walk has the camera
   // Phones: the card spans the bottom of the screen, so centre the view in what is left above it. Desktop:
   // the card covers only the middle of the bottom edge, so a smaller nudge is enough.
   const card = $("tour").offsetHeight, phone = innerWidth <= 720;
@@ -308,7 +343,7 @@ export function updateTour(dt) {
   }));
   let run, frac;
   if (story) {
-    run = phase === "run" ? `Playing to ${story.when(st.at)}` : idx === 0 ? "Paused at the start of the recording" : `Paused at ${story.when(st.at)} while you read`;
+    run = phase === "run" ? `Playing to ${story.when(st.at)}` : idx === 0 ? "Paused at the start of the recording" : `Paused at ${story.when(sim.playTime)} while you read`;
     frac = phase === "run" ? (sim.playTime - runFrom) / Math.max(1, st.at - runFrom) : 1;
   } else if (phase === "run") { run = `Running the model to ${fmtT(st.until)}`; frac = (S.time - runFrom) / Math.max(1, st.until - runFrom); }
   else if (phase === "watch") { run = app.playing ? "Running at 1 minute a second" : "Starting when the camera lands"; frac = Math.min(1, S.time / st.until); }
