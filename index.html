@@ -252,7 +252,7 @@
     <button class="card icon roundbtn" id="shareBtn" aria-label="Copy a link to this moment" title="Copy a link to this moment and view">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>
     </button>
-    <button class="card icon roundbtn" id="soundBtn" aria-label="Sound" aria-pressed="false" title="Sound: rain and running water">
+    <button class="card icon roundbtn" id="soundBtn" aria-label="Sound" aria-pressed="false" title="Sound: rain, and your steps while walking">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
     </button>
     </div>
@@ -365,7 +365,7 @@
       <div class="wclock"><b id="wClk">0:00</b><span id="wClkL" class="small"></span></div>
       <button class="btn" id="wPeak">Jump to the peak</button>
       <div class="seg mini" id="wSpeed" role="group" aria-label="Speed while walking"><button data-w="60" title="One simulated minute a second">1 min/s</button><button data-w="600" title="Ten simulated minutes a second">10 min/s</button></div>
-      <button class="icon wsound" id="wSound" aria-label="Sound" aria-pressed="false" title="Sound: running water, rain and your steps">
+      <button class="icon wsound" id="wSound" aria-label="Sound" aria-pressed="false" title="Sound: your steps and splashes, and rain">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
       </button>
       <div class="wbar" id="wBar" title="Click to jump to that moment"><i id="wFill"></i><span id="wPk" title="The gauge peak"></span></div>
@@ -394,7 +394,7 @@
     <label class="switch"><input type="checkbox" id="weatherChk" checked><span>Weather of the day <small>a recorded flood plays under the cloud and rain Brisbane Airport reported at that hour, the rain scaled to the city's daily gauge; drawn only, the model has no rain in the city</small></span></label>
     <label class="switch"><input type="checkbox" id="siltChk"><span>Silty river in flood <small>once the river passes minor flood level (1.7 m at the City gauge), floodwater is drawn the brown it really was from the map too, not map blue</small></span></label>
     <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>blurs the top and bottom of the overview, like a tilt-shift lens</small></span></label>
-    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain, running water and, walking, your steps; louder as the model's rain and flow grow. Walking turns it on unless you've turned it off.</small></span></label>
+    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain, as loud as the rain drawn, and, walking, your steps: a splash in water, longer the deeper. Walking turns it on unless you've turned it off.</small></span></label>
     <div class="grp">
       <label for="vol">Volume</label>
       <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7">
@@ -595,7 +595,7 @@
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
         <li>5 and 6 m cells smooth away kerbs and gutters. We ran all three floods again on 2 m cells (a million of them, on the GPU), and they matched Council's maps exactly as well as on 5 m: 0.79, 0.85 and 0.73. These floods back up from the river, so the river's level and the lie of the ground set where the water stops, and finer cells don't move it. The 2 m runs counted 15 to 20% more buildings with water at the door, partly because the strip of ground around each building is drawn differently on the finer grid. No record says which count is right. So the site stays on 5 m cells.</li>
         <li>In walk mode, depth and speed at your feet are blended from the nearest cells: an average over the cell, not the current at one spot. Walls stop you; fences, trees and cars don't. Swimming drift is a rough nudge along the modelled flow, not a model of a person in water.</li>
-        <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the model's rain and flow, but the sound itself is generated noise, not a recording or a model of real floodwater; the footsteps and the low city hum in walk mode are scenery. The camera's swoop into and out of the street is presentation too. Daylight follows the real sun at each hour of a recorded flood, but the sky is always clear: it rained during these floods and the model's recorded runs have no rain. After dark the lit floors and windows, the pools of lamplight, the glow and the stars are scenery, not a record of the power staying on, and floodwater is given a faint sheen so it shows against dark streets. The plinth the tile stands on is presentation too: the model ends at the tile edge, and nothing outside it floods.</li>
+        <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the rain drawn and the water at your feet, but the sound itself is generated noise, not a recording or a model of real floodwater; the footsteps and the low city hum in walk mode are scenery. The camera's swoop into and out of the street is presentation too. Daylight follows the real sun at each hour of a recorded flood, but the sky is always clear: it rained during these floods and the model's recorded runs have no rain. After dark the lit floors and windows, the pools of lamplight, the glow and the stars are scenery, not a record of the power staying on, and floodwater is given a faint sheen so it shows against dark streets. The plinth the tile stands on is presentation too: the model ends at the tile edge, and nothing outside it floods.</li>
         <li>The walk gauge's hazard classes (H1–H6) are the Australian Rainfall and Runoff guideline (Smith and others, 2014), from depth, speed and the two multiplied. They describe the water, not whether you would be safe in it. Never walk or drive into floodwater.</li>
       </ul>
     </div>
