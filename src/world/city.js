@@ -155,6 +155,49 @@ const TRIM = C("#ece3cd"), FRAME = C("#3b4045"), TIMBER = C("#5a3a26");
 // Shop fascias, mostly dark or neutral (a street of saturated panels read as toy blocks), and lettering accents.
 const SIGNS = ["#1c1f22", "#1c1f22", "#26282c", "#2a2420", "#e8e3d6", "#e8e3d6", "#24324a", "#5e1e22", "#22392b"].map(C);
 const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262e", "#3a8fd0"].map(C);
+// Phones' facade (the low tier, `?fullfacade` to compare): what reads from the map and little else. Walls in their own
+// colours with rows of windows in the building's rhythm (facade3: bay, window width and height shares), going to their
+// average tone once a window is a few pixels; the roofs as the full shader draws them (roofLook: the 2022 photo, wet
+// roofs pink); the wet band where floodwater stands against a wall; after dark about one floor in eight lit, and a
+// scatter of single windows, warm or (glass towers) cool. No shopfronts, signs, doors, floor bands, blinds, louvres,
+// heritage trim, weathering or wall light: the full shader's per-pixel maths was about a third of an iPhone's frame
+// from the map view (`?costs`, 19 Dec 2026), for detail under a pixel there.
+function phoneFacade({ names = null } = {}) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const wallA = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4"), fc = attribute("facade3", "vec4");
+  const base = fa.x, top = fa.y, style = fa.z, storey = fb.x;
+  const gs = fc.x, bayW = fc.y, winW = clamp(fc.z, 0.1, 0.96), winH = clamp(fc.w, 0.12, 0.84);
+  const p = positionWorld, n = normalWorld;
+  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : wallA).toVar();
+  const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
+  const band = (lo, hi, x, dX) => { const w = max(dX, 0.03); return smoothstep(lo.sub(w), lo, x).mul(smoothstep(hi, hi.add(w), x).oneMinus()); };
+  const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
+  const u = dot(p.xz, vec2(n.z.negate(), n.x));
+  const f = p.y.sub(base).div(storey), fy = fract(f), row = floor(f), dF = fwidth(f);
+  const gU = u.div(bayW), dU = fwidth(gU);
+  const isGlass = step(-0.5, style).mul(step(0.5, style).oneMinus());
+  const winTop = mix(float(0.86), float(0.95), isGlass);
+  const inWall = side.mul(step(-0.5, style)).mul(step(p.y, top.sub(1.1))).mul(step(base.add(0.5), p.y));
+  const sharp = band(winTop.sub(winH), winTop, fy, dF).mul(band(winW.mul(-0.5).add(0.5), winW.mul(0.5).add(0.5), fract(gU), dU));
+  const far = smoothstep(0.25, 0.6, max(dF, dU));                     // a window under a few pixels: its share of the wall
+  const win = mix(sharp, gs, far).mul(inWall).toVar();               // from afar as much pane as the wall has glass (as the full shader)
+  const pane = mix(vec3(0.13, 0.15, 0.17), wall.mul(0.42), isGlass);   // the full shader's panes: glass tinted by its wall
+  const over = p.y.sub(surfaceAt(p).mul(W.vex));
+  const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
+  m.colorNode = mix(wall, pane, win).mul(wet.mul(0.45).oneMinus());
+  const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
+  const id = floor(gU).add(row.mul(131));
+  const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
+  const litOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
+  const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
+  const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool);
+  m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(uNight);
+  m.roughnessNode = mix(float(0.82), float(0.2), win);
+  m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win);
+  m.userData.glassShare = win.mul(0.5);
+  return m;
+}
+
 export function facadeMaterial({ names = null, lite = false } = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
   // lite: the map view's version, without what only shows close up (rooms behind the glass, window reveals, wall grain,
@@ -1603,7 +1646,7 @@ export function buildCity(scene) {
   // shows within ~120 m) and the full one, which takes over near the ground once it has been compiled (setFacadeDetail).
   // The full shader is about four times the size and took ~4 s to compile on its own (Chrome, Dec 2026), so the first
   // view waits only for the lite one. The low tier draws the lite one always (it was already its version).
-  facadeMats.map = facadeMaterial({ names: atlas, lite: true });
+  facadeMats.map = quality === "low" && !params.has("fullfacade") ? phoneFacade({ names: atlas }) : facadeMaterial({ names: atlas, lite: true });
   facadeMats.full = quality === "low" ? facadeMats.map : facadeMaterial({ names: atlas });
   facadeUsers.clear(); facadeFull = false;   // new shaders: the full one is compiled again before it is drawn
   mesh = new THREE.Mesh(merged, facadeMats.map);
