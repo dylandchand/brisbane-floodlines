@@ -20,6 +20,8 @@
 // texture reads stay outside the branches that skip the work far from the camera (WGSL allows derivatives only in
 // uniform control flow).
 import { Fn, If, vec2, vec3, float, uint, floor, fract, abs, min, max, dot, length, smoothstep, mix, cos, sin, atan, round, select, cameraPosition, mx_noise_float, texture, dFdx, dFdy } from "three/tsl";
+import { BED, HK, bedAt } from "./beds.js";
+export { BED, bedAt };
 
 const NEAR = 36;                          // m: asphalt, grass, litter, rock and mud detail stop here
 const PAVE = 75;                          // m: the footpaths' slabs and pavers (fading from 60 m)
@@ -69,19 +71,7 @@ function placeTexel(tex, xz, span, tw, th) {
 // an integer hash of the square, worked out the same way here (u32 arithmetic in the shader) and in lawnedge.js
 // (bedAt), so the mulch and the shrubs agree. Plausible by rule, not surveyed. Within BED.far m of the camera only
 // (the shrubs are drawn no further), faded from BED.near.
-export const BED = { cell: 9, share: 0.24, near: 90, far: 105, off: 4096 };
-const HK = [83492791, 166985582];
-function uhash(i, j, k) {
-  let x = Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ HK[k];
-  x = Math.imul(x ^ (x >>> 13), 1274126177);
-  x ^= x >>> 16;
-  return (x >>> 0) / 4294967296;
-}
-// The bed's width at world (x, z), or 0 where that square has none.
-export function bedAt(x, z) {
-  const i = Math.floor(x / BED.cell) + BED.off, j = Math.floor(z / BED.cell) + BED.off;
-  return uhash(i, j, 0) < BED.share ? 0.8 + 0.6 * uhash(i, j, 1) : 0;
-}
+// The rule itself is in beds.js (no three.js), so the build tools can keep benches out of the beds too.
 function uhashN(c, k) {
   const i = uint(c.x), j = uint(c.y);
   let x = i.mul(uint(73856093)).bitXor(j.mul(uint(19349663))).bitXor(uint(HK[k]));
