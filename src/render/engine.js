@@ -11,6 +11,7 @@ import { boot } from "./boot.js";
 export const params = new URLSearchParams(location.search);
 // ?nowarm: no shader warm-up while loading and the old swap of the post output, to compare against (world/warmup.js)
 export const NOWARM = params.has("nowarm");
+const BOOT_INFO = params.has("boot") && !params.has("prof");   // ?prof keeps renderer.info itself
 // After iOS took the graphics away once (WebGPU device lost: an iPhone ran out of GPU time or memory), this tab
 // reloads on WebGL 2 (see graphicsLost below).
 const LOST_KEY = "flood-a-street:gpuLost";
@@ -77,6 +78,7 @@ export async function initEngine(container) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;   // soft filtering comes from shadow.radius
   await renderer.init();
+  if (BOOT_INFO) renderer.info.autoReset = false;  // ?boot counts draws over every pass of a frame (see render)
   renderer.onDeviceLost = info => { renderer._onDeviceLost(info); graphicsLost(info); };
   canTime = renderer.backend.isWebGPUBackend && renderer.backend.trackTimestamp === true;
   if (!params.has("gputime")) renderer.backend.trackTimestamp = false;
@@ -182,6 +184,8 @@ function chooseOutput(tilt) {
 }
 
 function pixelRatioFor(l) {
+  const pr = +params.get("pr");                    // ?pr=1.5: a fixed pixel ratio, to see what sharpness costs on a device
+  if (pr > 0) return Math.min(3, Math.max(0.5, pr));
   const cap = quality === "low" ? { high: 1.5, medium: 1.5, low: 1, lite: 1 }[l] : { high: 2, medium: 1.25, low: 1, lite: 1 }[l];
   return Math.min(cap, devicePixelRatio);
 }
@@ -315,6 +319,11 @@ export function render(dt) {
   pipeline.render();
   for (const f of afterRender) f();
   if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); }
+  if (BOOT_INFO) {
+    const r = renderer.info.render;
+    boot.draws = r.drawCalls; boot.tris = (r.triangles / 1e6).toFixed(2); boot.pr = renderer.getPixelRatio();
+    renderer.info.reset();
+  }
   frames++; acc += dt;
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }
 }

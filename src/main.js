@@ -1,6 +1,6 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
-import { bootStep, bootTime } from "./render/boot.js";
+import { bootStep, bootTime, boot } from "./render/boot.js";
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
@@ -106,6 +106,7 @@ function frame(now) {
   if (rafSeen() && !film?.film.driving) tick(now);   // ?prof in a background page, or a film, drives tick() itself
 }
 function tick(now) {
+  const t0 = performance.now();
   const fdt = Math.min(0.05, Math.max(0, now - last) / 1000);
   profFrame(now - last);           // ?prof: frame gaps and time per part of the loop (lap), for render/prof.js
   last = now;
@@ -172,7 +173,9 @@ function tick(now) {
   updateSettings(fdt);
   if (!world.building) { world.updateRain(); world.updatePipes(); }
   lap("tour, rain, pipes");
+  const tr = performance.now();
   render(fdt);
+  boot.renderMs = boot.renderMs * 0.9 + (performance.now() - tr) * 0.1;
   lap("render");
   profDrawn();
   updateLabels();
@@ -181,6 +184,9 @@ function tick(now) {
   updateHud();
   lap("labels, cards");
   rateClock += fdt;
+  // ?boot's line: the page's own time a frame (the loop, and of it render(): three's work and the GL calls), draw
+  // calls and triangles, to tell a phone held up by its CPU from one held up by its GPU.
+  boot.cpuMs = boot.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
   if (++frames % 10 === 0) {
     readouts();
