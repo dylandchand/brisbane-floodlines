@@ -1095,7 +1095,7 @@ function leaveWatch(p) {
 // At the water: photos with the phone held up, pointing, arms folded, a look at the phone; a child points or just looks.
 function watchGesture(p) {
   const r = Math.random();
-  p.gw = p.look[3] < KID ? (r < 0.3 ? G_POINT : 0) : r < 0.28 ? G_PHOTO : r < 0.4 ? G_POINT : r < 0.65 ? G_FOLD : r < 0.75 ? G_TEXT : 0;
+  p.gw = p.look[3] < KID ? (r < 0.3 ? G_POINT : 0) : r < 0.1 ? G_PHOTO : r < 0.22 ? G_POINT : r < 0.5 ? G_FOLD : r < 0.56 ? G_TEXT : 0;   // phones up: only a few
   p.gT = tNow + (p.gw === G_POINT ? 2.5 + Math.random() * 2 : 6 + Math.random() * 14);
   p.lookT = 0;
 }
