@@ -63,7 +63,11 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const cell = texture(kindTex, uv), urb = texture(urbTex, uv);
   const elev = p.y.div(uVex);
 
-  const broad = mx_fractal_noise_float(p.xz.mul(0.03), 3).mul(0.5).add(0.5);
+  // Phones (the low tier) take three noise layers and reuse them where the desktop takes some twenty: on an iPhone
+  // the ground's per-pixel noise was most of the frame (`?costs`, 19 Dec 2026), and most of it is detail too fine to
+  // see from the map (grain, rock streaks, mud lumps, puddle shapes, the wrack's tone).
+  const LOW = quality === "low";
+  const broad = (LOW ? mx_noise_float(p.xz.mul(0.03)) : mx_fractal_noise_float(p.xz.mul(0.03), 3)).mul(0.5).add(0.5);
   const fine = mx_noise_float(p.xz.mul(0.6));
   // Near the viewer, soft blends between surfaces (the 5 m park cells, the 1 m photo read) become sharper, ragged
   // edges: a blend over metres reads as a smear at your feet.
@@ -141,9 +145,9 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     lay(mudW, 0, 0, 0, 0, 0, 1);
     // Pinkish grey, as the tuff of the Kangaroo Point cliffs and the porphyry of the seawalls, with dark weathering
     // streaks running down the face (noise stretched along height) and paler ledges.
-    const rn = mx_noise_float(p.mul(0.35)).mul(0.5).add(0.5), rn2 = mx_noise_float(p.mul(1.7));
-    const streak = mx_noise_float(p.mul(vec3(0.6, 0.05, 0.6))).mul(0.5).add(0.5);
-    const ledge = smoothstep(0.55, 0.8, mx_noise_float(vec3(p.x.mul(0.05), p.y.mul(0.9), p.z.mul(0.05))).mul(0.5).add(0.5));
+    const rn = LOW ? fine.mul(0.5).add(0.5) : mx_noise_float(p.mul(0.35)).mul(0.5).add(0.5), rn2 = LOW ? fine : mx_noise_float(p.mul(1.7));
+    const streak = LOW ? patch : mx_noise_float(p.mul(vec3(0.6, 0.05, 0.6))).mul(0.5).add(0.5);
+    const ledge = LOW ? float(0) : smoothstep(0.55, 0.8, mx_noise_float(vec3(p.x.mul(0.05), p.y.mul(0.9), p.z.mul(0.05))).mul(0.5).add(0.5));
     const rockCol = mix(color("#776a62"), color("#9d8d80"), rn).mul(rn2.mul(0.1).add(1))
       .mul(mix(float(1), smoothstep(0.35, 0.75, streak).mul(0.4).add(0.6), steep)).mul(ledge.mul(steep).mul(0.18).add(1));
     col = mix(col, rockCol, rockW);
@@ -162,9 +166,9 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     const below = (x, edge, w) => smoothstep(float(edge).sub(w), float(edge).add(w), x).oneMinus();   // 1 where x < edge, soft over ±w
     // Grain fades out where it would alias (far away or at grazing angles).
     const grainFade = smoothstep(0.08, 0.5, max(fwidth(p.x), fwidth(p.z))).oneMinus();
-    const grain = mx_noise_float(p.xz.mul(3.1)).mul(grainFade);
+    const grain = LOW ? float(0) : mx_noise_float(p.xz.mul(3.1)).mul(grainFade);
     // Concrete footpaths and plazas: warm grey, faint slab mottling.
-    const slab = mx_noise_float(p.xz.mul(0.45)).mul(0.5).add(0.5);
+    const slab = LOW ? patch : mx_noise_float(p.xz.mul(0.45)).mul(0.5).add(0.5);
     const pave = mix(color("#b6afa1"), color("#a59e90"), slab).mul(grain.mul(0.035).add(1)).mul(broad.mul(0.06).add(0.97));
     col = mix(col, pave, below(f, 0, aaF).mul(notRail));
     lay(below(f, 0, aaF).mul(notRail), 0, 1, 0, 0);
@@ -179,7 +183,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     col = mix(col, channel, below(d, 0, aa).mul(smoothstep(float(-0.45).sub(aa), float(-0.45).add(aa), d)).mul(notRail));
     col = mix(col, faceShadow, smoothstep(aa.mul(-1.5), float(0), d).mul(below(d, 0.03, aa)).mul(0.55).mul(notRail));
     // Asphalt: each street its own shade, resurfaced patches, aggregate grain, dust along the channel.
-    const patchN = mx_noise_float(p.xz.mul(0.035)).add(mx_noise_float(p.xz.mul(0.11)).mul(0.4));
+    const patchN = LOW ? patch.mul(2.4).sub(1.2) : mx_noise_float(p.xz.mul(0.035)).add(mx_noise_float(p.xz.mul(0.11)).mul(0.4));
     let tar = mix(color("#404347"), color("#5b5e62"), tone);
     tar = tar.mul(smoothstep(0.25, 0.4, patchN).mul(-0.07).add(1));
     tar = tar.mul(grain.mul(0.06).add(1));
@@ -219,7 +223,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const hard = float(1).sub(wGrass).mul(noPhoto).toVar();   // paving, asphalt, soil: what turns glossy
   const left = smoothstep(0.0, 0.15, over);                 // under the water itself it doesn't matter
   const wetK = wa.wet.mul(left).toVar();
-  const pudN = mx_noise_float(p.xz.mul(0.09)).mul(0.6).add(mx_noise_float(p.xz.mul(0.37)).mul(0.4)).mul(0.5).add(0.5).toVar();
+  const pudN = (LOW ? patch.mul(0.6).add(fine.mul(0.2)).add(0.2) : mx_noise_float(p.xz.mul(0.09)).mul(0.6).add(mx_noise_float(p.xz.mul(0.37)).mul(0.4)).mul(0.5).add(0.5)).toVar();
   const pud0 = smoothstep(0.62, 0.78, pudN).mul(smoothstep(0.45, 0.85, wa.wet)).mul(hard).mul(uUrban);
   col = col.mul(wetK.mul(hard.mul(0.5).add(wGrass.mul(0.15))).oneMinus());
   rough = mix(rough, mix(rough, float(0.5), hard), wetK);
@@ -230,14 +234,14 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // a distance from that edge in metres (the signed deepest water over its own slope per metre on screen), so it
   // keeps its width at any slope; from afar (a pixel over 5–20 cm) it fades to a faint shade, or it read as an inked
   // outline from the map. Drawn for the look: the model knows where and how deep the water stood, not what it left.
-  const age = wa.age, lump = mx_noise_float(p.xz.mul(0.31)).mul(0.35).add(mx_noise_float(p.xz.mul(0.95)).mul(0.15)).add(0.5);
+  const age = wa.age, lump = LOW ? fine.mul(0.35).add(0.5) : mx_noise_float(p.xz.mul(0.31)).mul(0.35).add(mx_noise_float(p.xz.mul(0.95)).mul(0.15)).add(0.5);
   const thick = smoothstep(0.0, 0.6, wa.silt).mul(0.6).add(lump.mul(0.4)).clamp(0, 1);
   const mudK = smoothstep(0.02, 0.12, wa.peak).mul(left).mul(noPhoto).mul(mix(float(1), float(0.75), wGrass)).toVar();
   const fwM = max(fwidth(p.x), fwidth(p.z));
   // Fine mottling, and once it has dried pale, a net of shrinkage cracks; both fade out before they would shimmer.
-  const mott = mx_noise_float(p.xz.mul(2.3)).mul(smoothstep(0.05, 0.2, fwM).oneMinus());
+  const mott = LOW ? float(0) : mx_noise_float(p.xz.mul(2.3)).mul(smoothstep(0.05, 0.2, fwM).oneMinus());
   // (Cracks are the edges of Worley cells about 0.45 m across, worked out only where they show: in a branch.)
-  const crackOn = smoothstep(0.65, 0.95, age).mul(smoothstep(0.02, 0.06, fwM).oneMinus()).mul(mudK);
+  const crackOn = LOW ? float(0) : smoothstep(0.65, 0.95, age).mul(smoothstep(0.02, 0.06, fwM).oneMinus()).mul(mudK);
   const crack = Fn(() => {
     const c = float(0).toVar();
     If(crackOn.greaterThan(0.002), () => { const w = mx_worley_noise_vec2(p.xz.mul(2.2)); c.assign(smoothstep(0.0, 0.06, w.y.sub(w.x)).oneMinus().mul(crackOn)); });
@@ -250,12 +254,12 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const mudWet = mudK.mul(smoothstep(0.03, 0.3, age).oneMinus()).toVar();
   rough = mix(rough, mix(mix(float(0.22), float(0.62), lump), float(0.93), smoothstep(0.03, 0.3, age)), mudK);   // wet: glossy in the hollows, duller on the ridges
   const slope = max(fwidth(wa.peak).div(fwM), 0.004);
-  const edge = wa.peak.div(slope).add(0.12).add(mx_noise_float(p.xz.mul(0.8)).mul(0.12)).abs();   // m from the band's middle
+  const edge = wa.peak.div(slope).add(0.12).add((LOW ? fine : mx_noise_float(p.xz.mul(0.8))).mul(0.12)).abs();   // m from the band's middle
   const half = float(0.11), aaT = fwM.mul(0.7);
   const tide = smoothstep(half.add(aaT), half.sub(aaT).max(0), edge).mul(half.mul(2).div(max(aaT.mul(2), half.mul(2))).min(1))
-    .mul(smoothstep(0.3, 0.6, mx_noise_float(p.xz.mul(1.9)).mul(0.5).add(0.5)).mul(0.7).add(0.3))
+    .mul(LOW ? float(0.65) : smoothstep(0.3, 0.6, mx_noise_float(p.xz.mul(1.9)).mul(0.5).add(0.5)).mul(0.7).add(0.3))
     .mul(smoothstep(0.08, 0.3, over)).mul(noPhoto).mul(smoothstep(0.05, 0.2, fwM).mul(-0.85).add(1)).toVar();   // faint from the map
-  const wrack = mix(color("#2a241b"), color("#4a3f2e"), smoothstep(0.55, 0.8, mx_noise_float(p.xz.mul(4.3)).mul(0.5).add(0.5)));
+  const wrack = LOW ? color("#352d22") : mix(color("#2a241b"), color("#4a3f2e"), smoothstep(0.55, 0.8, mx_noise_float(p.xz.mul(4.3)).mul(0.5).add(0.5)));
   col = mix(col, wrack, tide.mul(0.85));
   rough = mix(rough, float(0.8), tide);
   // While the mud is wet, water stands in its hollows: still, dark mirrors of the sky and the street.

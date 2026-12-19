@@ -105,7 +105,8 @@ function* worldSteps(probe) {
   rebuilds.dispatchEvent(new Event("before"));
   resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
-  const step = (name, f) => bootTime(name, f);
+  // Each step's new scene objects carry its name (userData.part), so ?costs (render/costs.js) can hide them by part.
+  const step = (name, f) => { const had = new Set(scene.children), r = bootTime(name, f); for (const o of scene.children) if (!had.has(o)) o.userData.part = name; return r; };
   ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" && !params.has("fullmaps") ? "landcover-2m.webp" : "landcover.webp") : null,   // phones: the 2 m copy (tools/cbd/phonemaps.mjs)
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
   yield "ground";

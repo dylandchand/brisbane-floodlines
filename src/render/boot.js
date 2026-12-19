@@ -8,7 +8,7 @@
 // window.__boot holds it in any case.
 const T0 = performance.timeOrigin;
 const params = new URLSearchParams(location.search);
-export const boot = { steps: [], work: [], gaps: [], files: [], errors: [], done: null, ua: navigator.userAgent };
+export const boot = { steps: [], work: [], gaps: [], files: [], errors: [], done: null, ua: navigator.userAgent, cpuMs: 0, renderMs: 0 };
 // Console errors and warnings go into the report too (three's shader and pipeline errors among them), so a
 // browser that can't be inspected (?bootreport) still says what went wrong.
 for (const k of ["error", "warn"]) {
@@ -68,7 +68,9 @@ if (params.has("boot") && typeof document !== "undefined") {
     const fps = (frames - prev) * 2; prev = frames;
     const eng = boot.steps.find(s => s[0].startsWith("engine started"))?.[0].slice(16) ?? "";
     const err = boot.errors.filter(e => e[0] !== "warn").at(-1);
-    line.textContent = `${(performance.now() / 1000).toFixed(1)} s · ${fps} fps · ${step}${boot.done ? " (ready)" : ""} · ${eng}${lost ? " · " + lost : ""}`
+    line.textContent = `${(performance.now() / 1000).toFixed(1)} s · ${fps} fps · ${step}${boot.done ? " (ready)" : ""} · ${eng}${boot.level ? " " + boot.level : ""}${lost ? " · " + lost : ""}`
+      + (boot.cpuMs ? `\ncpu ${boot.cpuMs.toFixed(1)} ms (render ${boot.renderMs.toFixed(1)}) · ${boot.draws ?? "?"} draws · ${boot.tris ?? "?"} M tris · px ${boot.pr ?? "?"}${boot.resting ? " · resting" : ""}` : "")
+      + (boot.costs ? `\n${boot.costs}` : "")
       + (err ? `\n${err[0]} at ${(err[1] / 1000).toFixed(0)} s: ${err[2].slice(0, 160)}` : "");
   }, 500);
 }
