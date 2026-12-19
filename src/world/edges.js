@@ -19,9 +19,10 @@ let group = null;
 const fenceBlocks = [];   // { near, far, box } switched by distance each frame
 let NEAR = 70, FAR = 240;
 const WALL_FAR = 650;
+const BASE = 0.6;   // the stone base under a stone fence's palisade (style 5)
 
 // Wall colours by material (1 concrete, 2 sandstone, 3 brick) and kind (3 hedge, 4 guard rail, 5 jersey barrier).
-const WALL_COL = { 1: 0x9e9a91, 2: 0xb39d77, 3: 0x8a5040 };
+const WALL_COL = { 1: 0x9e9a91, 2: 0xc4b597, 3: 0x8a5040 };
 const KIND_COL = { 3: 0x3e5a2d, 4: 0xa9afb3, 5: 0xb8b3a9 };
 // What the wall pattern draws (an attribute per vertex): 1 concrete panels, 2 coursed stone, 3 brick, 4 hedge, 5 steel.
 const PATTERN = { 1: 1, 2: 2, 3: 3 };
@@ -42,7 +43,7 @@ export function buildEdges(scene) {
   // ---------- walls, retaining walls, hedges, rails ----------
   const runs = (E.walls || []).map(w => ({ ...w, pts: Array.from({ length: w.p.length / 3 }, (_, k) => [w.p[3 * k] - ox, w.p[3 * k + 1] - oz, w.p[3 * k + 2]]) }));
   // Stone bases under the stone fences (style 5): a low wall, the palisade standing on it.
-  for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, 0.5]) });
+  for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, BASE]) });
   const wallMat = wallMaterial();
   for (const list of blocks(runs, r => r.pts[0], 200)) {
     const geos = list.map(r => wallGeometry(r)).filter(Boolean);
@@ -56,7 +57,7 @@ export function buildEdges(scene) {
   // ---------- fences: instanced panels, a panel per 2 m step ----------
   const panels = [];   // { s, x0, z0, y0, x1, z1, y1, h, base }
   for (const f of E.fences || []) {
-    const n = f.p.length / 2, h = f.s === 5 ? Math.max(0.5, f.h - 0.5) : f.h, base = f.s === 5 ? 0.5 : 0, s = f.s === 5 ? 1 : f.s;
+    const n = f.p.length / 2, h = f.s === 5 ? Math.max(0.5, f.h - BASE) : f.h, base = f.s === 5 ? BASE : 0, s = f.s === 5 ? 1 : f.s;
     for (let k = 0; k < n - 1; k++) {
       const x0 = f.p[2 * k] - ox, z0 = f.p[2 * k + 1] - oz, x1 = f.p[2 * k + 2] - ox, z1 = f.p[2 * k + 3] - oz;
       // A gate on this line takes the panels within half its width (its piers are drawn below).
@@ -100,9 +101,37 @@ export function buildEdges(scene) {
       near.add(m);
       far.add(new THREE.InstancedMesh(m.geometry, m.material, m.count).copy(m));
     }
-    near.visible = far.visible = false;
+    // The meshes themselves are switched (not their groups), and start hidden: the opening view's shader warm-up
+    // (world/warmup.js) brings in only what it sees, and street level's compiles one of each shader.
+    const nearM = [...near.children], farM = [...far.children];
+    for (const m of [...nearM, ...farM]) m.visible = false;
     group.add(near, far);
-    fenceBlocks.push({ near, far, box });
+    fenceBlocks.push({ near: nearM, far: farM, box });
+  }
+
+  // ---------- masonry piers along the fences that have them (by hand: Customs House), a cap on each ----------
+  const pierGeos = [];
+  for (const f of E.fences || []) {
+    if (!f.pi) continue;
+    const pts = Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz]);
+    let along = 0, next = 0;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [ax, az] = pts[k], [bx, bz] = pts[k + 1], L = Math.hypot(bx - ax, bz - az), a = Math.atan2(-(bz - az), bx - ax);
+      while (next <= along + L + 1e-6) {
+        const t = (next - along) / L, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = standAt(x, z);
+        if (!gates.some(([gx, gy, , , kind, w]) => kind === 1 && Math.hypot(gx - ox - x, gy - oz - z) < w / 2 + 0.3)) {
+          pierGeos.push(new THREE.BoxGeometry(0.46, f.h + 0.25, 0.46).translate(0, (f.h + 0.25) / 2 - 0.2, 0).rotateY(a).translate(x, y, z));
+          pierGeos.push(new THREE.BoxGeometry(0.58, 0.1, 0.58).translate(0, f.h + 0.1, 0).rotateY(a).translate(x, y, z));
+        }
+        next += f.pi;
+      }
+      along += L;
+    }
+  }
+  if (pierGeos.length) {
+    const m = new THREE.Mesh(mergeGeometries(pierGeos.map(g => { g.deleteAttribute("uv"); return g; })), new THREE.MeshStandardNodeMaterial({ color: WALL_COL[2], roughness: 0.85 }));
+    m.castShadow = !low; m.receiveShadow = true; m.userData.far = "edges";
+    group.add(m); hideBeyond(m, 500);
   }
 
   // ---------- gates: piers either side of a gate in a fence or wall; a boom across a lift gate ----------
@@ -130,8 +159,9 @@ export function buildEdges(scene) {
 onFar((p, all) => {
   for (const b of fenceBlocks) {
     const d = b.box.distanceToPoint(p);
-    b.near.visible = !!all || d < NEAR;
-    b.far.visible = !!all || (d >= NEAR && d < FAR);   // the warm-up shows both, so both are compiled
+    const n = !!all || d < NEAR, f = !!all || (d >= NEAR && d < FAR);   // the warm-up shows both, so both are compiled
+    for (const m of b.near) m.visible = n;
+    for (const m of b.far) m.visible = f;
   }
 });
 
@@ -202,8 +232,8 @@ function wallMaterial() {
     // concrete: panel joints and a slight tone per panel
     const panel = floor(u.div(2.4)), conc = base.mul(float(0.94).add(hash(panel, float(1)).mul(0.1))).mul(joint(u, 2.4, float(0.012)).mul(0.35).oneMinus());
     // stone: 0.3 m courses, blocks 0.6 m staggered each course
-    const course = floor(v.div(0.3)), su = u.add(course.mul(0.3)), stoneTone = float(0.88).add(hash(floor(su.div(0.6)), course).mul(0.2));
-    const stone = base.mul(stoneTone).mul(max(joint(v, 0.3, float(0.008)), joint(su, 0.6, float(0.008))).mul(0.3).oneMinus());
+    const course = floor(v.div(0.3)), su = u.add(course.mul(0.3)), stoneTone = float(0.95).add(hash(floor(su.div(0.6)), course).mul(0.1));
+    const stone = base.mul(stoneTone).mul(max(joint(v, 0.3, float(0.008)), joint(su, 0.6, float(0.008))).mul(0.22).oneMinus());
     // brick: 0.086 m courses, 0.23 m bricks, stretcher bond
     const bc = floor(v.div(0.086)), bu = u.add(bc.mul(0.115)), brickTone = float(0.85).add(hash(floor(bu.div(0.23)), bc).mul(0.25));
     const brick = mix(base.mul(brickTone), vec3(0.55, 0.52, 0.47), max(joint(v, 0.086, float(0.005)), joint(bu, 0.23, float(0.005))).mul(0.7));
@@ -309,4 +339,4 @@ export function edgeSolids() {
   return out;
 }
 // For console checks.
-export const edgesState = () => ({ blocks: fenceBlocks.length, near: fenceBlocks.filter(b => b.near.visible).length, far: fenceBlocks.filter(b => b.far.visible).length });
+export const edgesState = () => ({ blocks: fenceBlocks.length, near: fenceBlocks.filter(b => b.near[0]?.visible).length, far: fenceBlocks.filter(b => b.far[0]?.visible).length });

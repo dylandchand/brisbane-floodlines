@@ -10,8 +10,16 @@
 //           2 stone or sandstone, 3 brick), t: thickness.
 //   fences  [{ s, h, p: [x, y, ...] }]: s style (1 steel palisade, 2 chain-link mesh, 3 timber, 4 glass, 5 stone
 //           base with a palisade, 6 tubular railing), h height (OSM's `height`, else by style).
+//           pi: masonry piers every pi metres along the run (the fences by hand below).
 //   gates   [x, y, along the line ux, uy, kind, width]: kind 1 a gate in a fence or wall (drawn as taller piers), 2 a
 //           lift gate (a boom across the way it stands on).
+//
+// By hand (HAND), where OSM maps nothing: Customs House's Queen Street frontage. Wikipedia (Customs House, Brisbane,
+// read 20 Dec 2026): "The 1890–91 Moggill sandstone retaining wall carries around the perimeter of the site …
+// and incorporates a wrought iron balustrade, masonry piers, stairs". Its line here is a guess: the back of the
+// Queen Street footpath (about 4.5 m from the kerb, streets.webp), 6 m out from the building's north-west face,
+// round the north corner and 4 m out along the north-east side to the driveway, with an opening in front of the
+// portico. The base's and balustrade's heights and the piers' spacing are guesses too.
 //
 // Lines are cut where they run into a building or a bus shelter, onto a carriageway (streets.webp's kerb field) or over the river
 // (no ground in the DEM), and left out on bridges, podiums and roofs (layer or level above 0). Points every 2 m.
@@ -107,6 +115,19 @@ for (const w of osm.ways.values()) {
     }
   }
 }
+// ---- by hand ----
+const HAND = [
+  { name: "Customs House", s: 5, h: 1.5, pi: 3.6, p: [[1475.0, 297.5], [1491.5, 283.5], [1506.9, 270.0], [1516.0, 277.5]], gates: [[1493.3, 281.7, 3.2]] },
+];
+for (const f of HAND) {
+  for (const r of runs(f.p)) { fences.push({ s: f.s, h: f.h, pi: f.pi, p: r.flatMap(q => [r1(q[0]), r1(q[1])]) }); stats.fence += lineLen(r); }
+  for (const [x, y, w] of f.gates || []) {
+    let best = null;
+    for (let k = 0; k < f.p.length - 1; k++) { const [ax, ay] = f.p[k], [bx, by] = f.p[k + 1], L = Math.hypot(bx - ax, by - ay); const d = Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / L; if (!best || d < best.d) best = { d, ux: (bx - ax) / L, uy: (by - ay) / L }; }
+    gates.push(r1(x), r1(y), r2(best.ux), r2(best.uy), 1, w); stats.gate++;
+  }
+}
+
 // Gates: on a fence or wall, the line's direction there; lift gates across the way they stand on.
 const onWay = new Map();
 for (const w of osm.ways.values()) if (w.tags.highway && !raised(w.tags)) { const c = wayCoords(osm, w); if (c) { const pts = c.map(ll => toLocal(...ll)); w.nds.forEach((id, k) => onWay.set(id, { pts, k })); } }
