@@ -1,0 +1,312 @@
+// The edges of places on the CBD (edges.json, built by tools/cbd/edges.mjs): fences, walls, retaining walls, hedges,
+// guard rails and gates from OpenStreetMap. Scenery: the model never sees them, and water rises past them.
+//
+// Walls are merged into one mesh per 200 m block, hidden from afar. Fences are instanced panels in 100 m blocks:
+// close up (NEAR) every picket, mesh square and board is drawn; farther out (to FAR) only the posts and rails, with
+// a faint fill where the pickets are, which would only shimmer as geometry a pixel wide. Phones: shorter distances,
+// no fence shadows.
+import * as THREE from "three/webgpu";
+import { S } from "../sim/solver.js";
+import { standAt } from "./kerb.js";
+import { city } from "./city.js";
+import { quality } from "../render/engine.js";
+import { hideBeyond, forgetFar, onFar } from "./farview.js";
+import { blocks } from "./facadeparts.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, Fn } from "three/tsl";
+
+let group = null;
+const fenceBlocks = [];   // { near, far, box } switched by distance each frame
+let NEAR = 70, FAR = 240;
+const WALL_FAR = 650;
+
+// Wall colours by material (1 concrete, 2 sandstone, 3 brick) and kind (3 hedge, 4 guard rail, 5 jersey barrier).
+const WALL_COL = { 1: 0x9e9a91, 2: 0xb39d77, 3: 0x8a5040 };
+const KIND_COL = { 3: 0x3e5a2d, 4: 0xa9afb3, 5: 0xb8b3a9 };
+// What the wall pattern draws (an attribute per vertex): 1 concrete panels, 2 coursed stone, 3 brick, 4 hedge, 5 steel.
+const PATTERN = { 1: 1, 2: 2, 3: 3 };
+
+export function buildEdges(scene) {
+  forgetFar(o => o.userData.far === "edges");
+  if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); }); group = null; }
+  fenceBlocks.length = 0;
+  const E = city.data?.edges;
+  if (S.scene !== "cbd" || !E) return;
+  const low = quality === "low";
+  NEAR = low ? 25 : 70; FAR = low ? 120 : 240;
+  group = new THREE.Group(); group.name = "edges";
+  const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
+  const gates = [];
+  for (let k = 0; k < (E.gates || []).length; k += 6) gates.push(E.gates.slice(k, k + 6));
+
+  // ---------- walls, retaining walls, hedges, rails ----------
+  const runs = (E.walls || []).map(w => ({ ...w, pts: Array.from({ length: w.p.length / 3 }, (_, k) => [w.p[3 * k] - ox, w.p[3 * k + 1] - oz, w.p[3 * k + 2]]) }));
+  // Stone bases under the stone fences (style 5): a low wall, the palisade standing on it.
+  for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, 0.5]) });
+  const wallMat = wallMaterial();
+  for (const list of blocks(runs, r => r.pts[0], 200)) {
+    const geos = list.map(r => wallGeometry(r)).filter(Boolean);
+    if (!geos.length) continue;
+    const m = new THREE.Mesh(mergeGeometries(geos), wallMat);
+    geos.forEach(g => g.dispose());
+    m.castShadow = !low; m.receiveShadow = true; m.userData.far = "edges";
+    group.add(m); hideBeyond(m, low ? 320 : WALL_FAR);
+  }
+
+  // ---------- fences: instanced panels, a panel per 2 m step ----------
+  const panels = [];   // { s, x0, z0, y0, x1, z1, y1, h, base }
+  for (const f of E.fences || []) {
+    const n = f.p.length / 2, h = f.s === 5 ? Math.max(0.5, f.h - 0.5) : f.h, base = f.s === 5 ? 0.5 : 0, s = f.s === 5 ? 1 : f.s;
+    for (let k = 0; k < n - 1; k++) {
+      const x0 = f.p[2 * k] - ox, z0 = f.p[2 * k + 1] - oz, x1 = f.p[2 * k + 2] - ox, z1 = f.p[2 * k + 3] - oz;
+      // A gate on this line takes the panels within half its width (its piers are drawn below).
+      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+      if (gates.some(([gx, gy, , , kind, w]) => kind === 1 && Math.hypot(gx - ox - mx, gy - oz - mz) < w / 2 + 0.6)) continue;
+      panels.push({ s, x0, z0, x1, z1, y0: standAt(x0, z0) + base, y1: standAt(x1, z1) + base, h, last: k === n - 2 });
+    }
+  }
+  const mats = fenceMaterials();
+  const M = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
+  for (const list of blocks(panels, p => [p.x0, p.z0], 100)) {
+    const box = new THREE.Box3();
+    for (const p of list) { box.expandByPoint(new THREE.Vector3(p.x0, p.y0, p.z0)); box.expandByPoint(new THREE.Vector3(p.x1, p.y1 + p.h, p.z1)); }
+    const near = new THREE.Group(), far = new THREE.Group();
+    for (const s of [1, 2, 3, 4]) {
+      const ps = list.filter(p => p.s === s); if (!ps.length) continue;
+      const lens = new Float32Array(ps.length);
+      const inst = (geo, mat, shadow) => {
+        const m = new THREE.InstancedMesh(geo.clone(), mat, ps.length);   // its own copy: "len" is per mesh
+        ps.forEach((p, i) => {
+          // The panel's x runs along the step and climbs with the ground; y stays upright (pickets plumb), z across.
+          const dx = p.x1 - p.x0, dz = p.z1 - p.z0, L = Math.hypot(dx, dz) || 1;
+          X.set(dx, p.y1 - p.y0, dz); Y.set(0, p.h, 0); Z.set(-dz / L, 0, dx / L);
+          M.makeBasis(X, Y, Z).setPosition(p.x0, p.y0, p.z0);
+          m.setMatrixAt(i, M); lens[i] = L;
+        });
+        m.geometry.setAttribute("len", new THREE.InstancedBufferAttribute(lens, 1));
+        m.castShadow = shadow && !low; m.receiveShadow = true; m.frustumCulled = true;
+        m.computeBoundingBox(); m.computeBoundingSphere();
+        return m;
+      };
+      near.add(inst(panelGeometry(s, true), mats.near[s], s !== 4));
+      far.add(inst(panelGeometry(s, false), [mats.frame, mats.fill[s]], false));
+    }
+    // A post at the end of each run.
+    const ends = list.filter(p => p.last);
+    if (ends.length) {
+      const m = new THREE.InstancedMesh(postGeometry(), mats.frame, ends.length);
+      ends.forEach((p, i) => { M.makeScale(1, p.h, 1).setPosition(p.x1, p.y1, p.z1); m.setMatrixAt(i, M); });
+      m.castShadow = !low; m.receiveShadow = true; m.computeBoundingBox(); m.computeBoundingSphere();
+      near.add(m);
+      far.add(new THREE.InstancedMesh(m.geometry, m.material, m.count).copy(m));
+    }
+    near.visible = far.visible = false;
+    group.add(near, far);
+    fenceBlocks.push({ near, far, box });
+  }
+
+  // ---------- gates: piers either side of a gate in a fence or wall; a boom across a lift gate ----------
+  const gateGeos = [];
+  for (const [gx, gy, ux, uy, kind, w] of gates) {
+    const x = gx - ox, z = gy - oz, y = standAt(x, z), a = Math.atan2(-uy, ux);
+    if (kind === 1) {
+      for (const s of [-1, 1]) gateGeos.push(new THREE.BoxGeometry(0.42, 1.7, 0.42).translate(0, 0.85, 0).rotateY(a).translate(x + ux * s * (w / 2 + 0.21), y - 0.05, z + uy * s * (w / 2 + 0.21)));
+    } else {
+      const bx = x - ux * w / 2, bz = z - uy * w / 2;
+      gateGeos.push(new THREE.BoxGeometry(0.3, 1.0, 0.3).translate(0, 0.5, 0).rotateY(a).translate(bx, y, bz));
+      gateGeos.push(new THREE.BoxGeometry(w, 0.07, 0.07).translate(w / 2, 0.92, 0).rotateY(a).translate(bx, y, bz));
+    }
+  }
+  if (gateGeos.length) {
+    const g = mergeGeometries(gateGeos.map(g => { g.deleteAttribute("uv"); return g; }));
+    const m = new THREE.Mesh(g, new THREE.MeshStandardNodeMaterial({ color: 0x8f8a80, roughness: 0.8 }));
+    m.castShadow = !low; m.receiveShadow = true; m.userData.far = "edges";
+    group.add(m); hideBeyond(m, 400);
+  }
+  scene.add(group);
+}
+
+// Close-up or far-off panels, by the camera's distance from each block (once a frame, with the grids' choice).
+onFar((p, all) => {
+  for (const b of fenceBlocks) {
+    const d = b.box.distanceToPoint(p);
+    b.near.visible = !!all || d < NEAR;
+    b.far.visible = !!all || (d >= NEAR && d < FAR);   // the warm-up shows both, so both are compiled
+  }
+});
+
+// ---------- geometry ----------
+// A wall along a run of [x, z, h] points (world metres): two faces, a top, end caps. uv: u along the run (m), v up
+// the wall from its foot (m); `pat` picks the pattern.
+function wallGeometry(r) {
+  const P = r.pts; if (P.length < 2) return null;
+  const n = P.length, half = (r.t || 0.3) / 2, pos = [], uvs = [], col = [], pat = [], idx = [];
+  const c = new THREE.Color(KIND_COL[r.k] ?? WALL_COL[r.m] ?? WALL_COL[1]), pt = r.k === 3 ? 4 : r.k === 4 ? 5 : PATTERN[r.m] ?? 1;
+  const L = [], R = [], top = [], bot = [], along = [0];
+  for (let k = 0; k < n; k++) {
+    const a = P[Math.max(0, k - 1)], b = P[Math.min(n - 1, k + 1)], dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const ux = (b[0] - a[0]) / dl, uz = (b[1] - a[1]) / dl, nx = -uz, nz = ux;
+    if (k) along.push(along[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+    const [x, z, h] = P[k];
+    L.push([x + nx * half, z + nz * half]); R.push([x - nx * half, z - nz * half]);
+    if (r.k === 2) {
+      // A retaining wall: its foot on the low side's ground, its top the high side's (a parapet at most 0.6 m
+      // proud of it: the 5 m ground smooths the real step, so the measured height alone could stand far above it).
+      const lowSide = r.s > 0 ? 1 : -1;   // the DEM's low side: right of the way's direction is +n (z south, like the data's y)
+      const gL = standAt(x + nx * lowSide * 1.2, z + nz * lowSide * 1.2), gH = standAt(x - nx * lowSide * 1.2, z - nz * lowSide * 1.2);
+      bot.push(Math.min(gL, gH) - 0.3); top.push(Math.max(gH + 0.15, Math.min(gL + h, gH + 0.6)));
+    } else if (r.k === 4) {
+      const g = standAt(x, z); bot.push(g + 0.45); top.push(g + h);
+    } else {
+      const g0 = standAt(x + nx * half, z + nz * half), g1 = standAt(x - nx * half, z - nz * half);
+      bot.push(Math.min(g0, g1) - 0.25); top.push(Math.max(g0, g1) + h);
+    }
+  }
+  const v = (x, y, z, u, w) => { pos.push(x, y, z); uvs.push(u, w); col.push(c.r, c.g, c.b); pat.push(pt); return pos.length / 3 - 1; };
+  const quad = (a, b, cc, d) => idx.push(a, b, cc, a, cc, d);
+  for (let k = 0; k < n - 1; k++) {
+    for (const [S, flip] of [[L, false], [R, true]]) {
+      const a = v(S[k][0], bot[k], S[k][1], along[k], 0), b = v(S[k + 1][0], bot[k + 1], S[k + 1][1], along[k + 1], 0);
+      const cc = v(S[k + 1][0], top[k + 1], S[k + 1][1], along[k + 1], top[k + 1] - bot[k + 1]), d = v(S[k][0], top[k], S[k][1], along[k], top[k] - bot[k]);
+      flip ? quad(a, d, cc, b) : quad(a, b, cc, d);
+    }
+    const a = v(L[k][0], top[k], L[k][1], along[k], 0), b = v(L[k + 1][0], top[k + 1], L[k + 1][1], along[k + 1], 0);
+    const cc = v(R[k + 1][0], top[k + 1], R[k + 1][1], along[k + 1], 2 * half), d = v(R[k][0], top[k], R[k][1], along[k], 2 * half);
+    quad(a, d, cc, b);
+  }
+  for (const k of [0, n - 1]) {
+    const a = v(L[k][0], bot[k], L[k][1], 0, 0), b = v(R[k][0], bot[k], R[k][1], 2 * half, 0), cc = v(R[k][0], top[k], R[k][1], 2 * half, top[k] - bot[k]), d = v(L[k][0], top[k], L[k][1], 0, top[k] - bot[k]);
+    k === 0 ? quad(a, d, cc, b) : quad(a, b, cc, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute("pat", new THREE.Float32BufferAttribute(pat, 1));
+  g.setIndex(idx);
+  const ng = g.toNonIndexed(); g.dispose();
+  ng.computeVertexNormals();
+  return ng;
+}
+
+// The wall's surface by pattern: concrete panels with joints every 2.4 m, coursed stone, brick, hedge leaves, steel.
+// Each fades to its average before its lines are a pixel or two apart.
+function wallMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
+  m.colorNode = Fn(() => {
+    const base = attribute("color", "vec3"), pat = attribute("pat", "float"), u = uv().x, v = uv().y;
+    const fw = max(fwidth(u), fwidth(v)).max(1e-4);
+    // A joint: 1 within w of a multiple of the period.
+    const joint = (coord, period, w) => { const d = abs(fract(coord.div(period).add(0.5)).sub(0.5)).mul(period); return smoothstep(w.add(fw), w, d).mul(smoothstep(period * 0.25, period * 0.12, fw)); };
+    const hash = (a, b) => fract(sin(a.mul(12.9898).add(b.mul(78.233))).mul(43758.5453));
+    // concrete: panel joints and a slight tone per panel
+    const panel = floor(u.div(2.4)), conc = base.mul(float(0.94).add(hash(panel, float(1)).mul(0.1))).mul(joint(u, 2.4, float(0.012)).mul(0.35).oneMinus());
+    // stone: 0.3 m courses, blocks 0.6 m staggered each course
+    const course = floor(v.div(0.3)), su = u.add(course.mul(0.3)), stoneTone = float(0.88).add(hash(floor(su.div(0.6)), course).mul(0.2));
+    const stone = base.mul(stoneTone).mul(max(joint(v, 0.3, float(0.008)), joint(su, 0.6, float(0.008))).mul(0.3).oneMinus());
+    // brick: 0.086 m courses, 0.23 m bricks, stretcher bond
+    const bc = floor(v.div(0.086)), bu = u.add(bc.mul(0.115)), brickTone = float(0.85).add(hash(floor(bu.div(0.23)), bc).mul(0.25));
+    const brick = mix(base.mul(brickTone), vec3(0.55, 0.52, 0.47), max(joint(v, 0.086, float(0.005)), joint(bu, 0.23, float(0.005))).mul(0.7));
+    // hedge: leafy mottle
+    const leaf = hash(floor(u.div(0.07)), floor(v.div(0.07))), hedge = base.mul(float(0.7).add(leaf.mul(0.5)));
+    const steel = base;
+    return select(pat.lessThan(1.5), conc, select(pat.lessThan(2.5), stone, select(pat.lessThan(3.5), brick, select(pat.lessThan(4.5), hedge, steel))));
+  })();
+  return m;
+}
+
+// A fence panel, in a unit cell: x 0–1 along the step (scaled by the instance to the step's length), y 0–1 up
+// (scaled to the fence's height), z across in metres. near: every picket (16 a cell, about 12 cm apart on a 2 m
+// step), board or mesh; far: the post and the rails, with a fill quad (geometry group 1) where the pickets are.
+const panelCache = new Map();
+function panelGeometry(s, near) {
+  const key = s + (near ? "n" : "f");
+  if (panelCache.has(key)) return panelCache.get(key);
+  const frame = [], fill = [];
+  const box = (x0, x1, y0, y1, t) => new THREE.BoxGeometry(x1 - x0, y1 - y0, t).translate((x0 + x1) / 2, (y0 + y1) / 2, 0);
+  frame.push(box(0, 0.025, 0, 1.03, 0.07));                       // the post at the start
+  if (s === 1) {                                                   // steel palisade
+    frame.push(box(0, 1, 0.86, 0.885, 0.035), box(0, 1, 0.1, 0.125, 0.035));
+    if (near) for (let k = 0; k < 16; k++) { const x = (k + 0.5) / 16; frame.push(box(x - 0.008, x + 0.008, 0.03, 0.97, 0.018)); }
+    else fill.push(new THREE.PlaneGeometry(1, 0.94).translate(0.5, 0.5, 0));
+  } else if (s === 2) {                                            // chain-link mesh on a pipe frame
+    frame.push(box(0, 1, 0.97, 1, 0.045), box(0, 1, 0.02, 0.04, 0.03));
+    fill.push(new THREE.PlaneGeometry(1, 0.95).translate(0.5, 0.5, 0));
+  } else if (s === 3) {                                            // timber paling
+    frame.push(box(0, 1, 0.02, 0.99, 0.022));
+  } else if (s === 4) {                                            // glass balustrade: a top rail and glass
+    frame.push(box(0, 1, 0.97, 1, 0.05));
+    fill.push(new THREE.PlaneGeometry(0.97, 0.9).translate(0.5, 0.5, 0));
+  }
+  for (const g of [...frame, ...fill]) { g.deleteAttribute("normal"); }
+  const parts = [...frame.map(g => g.toNonIndexed()), ...fill.map(g => g.toNonIndexed())];
+  for (const g of parts) g.computeVertexNormals();
+  let geo;
+  if (near && s !== 2 && s !== 4) geo = mergeGeometries(parts);
+  else {
+    // Two groups: the frame (material 0) and the fill (material 1).
+    const f = mergeGeometries(parts.slice(0, frame.length)), q = fill.length ? mergeGeometries(parts.slice(frame.length)) : null;
+    geo = q ? mergeGeometries([f, q], true) : f;
+    if (!q) { geo.clearGroups(); geo.addGroup(0, Infinity, 0); }
+  }
+  panelCache.set(key, geo);
+  return geo;
+}
+const postGeometry = () => new THREE.BoxGeometry(0.06, 1.03, 0.07).translate(0, 0.515, 0);
+
+const FENCE_COL = { 1: 0x24282b, 2: 0x6f7477, 3: 0x7d6b55, 4: 0x6c7377 };
+let matCache = null;
+function fenceMaterials() {
+  if (matCache) return matCache;
+  const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0.3, ...o });
+  // The fill's coverage: how much of the panel the pickets, mesh or boards take, seen from where they are a blur.
+  const fill = (color, opacity, o = {}) => std({ color, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, ...o });
+  const near = {
+    1: std({ color: FENCE_COL[1] }),
+    3: (() => {
+      const m = std({ color: FENCE_COL[3], roughness: 0.9, metalness: 0 });
+      // Boards 0.1 m wide with dark gaps, along the panel by its length.
+      m.colorNode = Fn(() => {
+        const u = uv().x.mul(attribute("len", "float")), f = abs(fract(u.div(0.1)).sub(0.5)), fw = fwidth(u).max(1e-4).mul(10);
+        const gap = smoothstep(0.47, 0.49, f).mul(smoothstep(0.5, 0.25, fw));
+        const tone = float(0.88).add(fract(sin(floor(u.div(0.1)).mul(91.7)).mul(4375.5)).mul(0.22));
+        return vec3(0.49, 0.42, 0.33).mul(tone).mul(gap.mul(0.55).oneMinus());
+      })();
+      return m;
+    })(),
+  };
+  const frame = std({ color: FENCE_COL[1] });
+  // Chain-link: diamond wires about 6 cm apart, cut out where there is no wire; a grey haze when they blur.
+  const meshFill = std({ color: FENCE_COL[2], side: THREE.DoubleSide, transparent: true, depthWrite: false });
+  meshFill.opacityNode = Fn(() => {
+    const u = uv().x.mul(attribute("len", "float")), v = uv().y.mul(1.7), fw = max(fwidth(u), fwidth(v)).max(1e-4);
+    const d1 = abs(fract(u.add(v).div(0.06)).sub(0.5)), d2 = abs(fract(u.sub(v).div(0.06)).sub(0.5));
+    const wire = max(smoothstep(0.42, 0.47, d1), smoothstep(0.42, 0.47, d2));
+    return mix(wire.mul(0.9), float(0.3), smoothstep(0.006, 0.02, fw));
+  })();
+  const glass = std({ color: 0x9fb5bd, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+  near[2] = [frame, meshFill];
+  near[4] = [frame, glass];
+  return (matCache = {
+    near, frame,
+    fill: { 1: fill(FENCE_COL[1], 0.28), 2: meshFill, 3: fill(FENCE_COL[3], 0.9), 4: glass },
+  });
+}
+
+// Footprints walkers keep clear of (people.js), as rings in local metres: a metre-wide band along each fence and
+// wall run (the clearance raster is 1 m, so anything thinner can fall between its squares).
+export function edgeSolids() {
+  const E = city.data?.edges; if (!E) return [];
+  const out = [];
+  const band = (x0, y0, x1, y1, w) => { const L = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / L * w, ny = (x1 - x0) / L * w; out.push([x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny]); };
+  for (const w of E.walls || []) for (let k = 0; k < w.p.length / 3 - 1; k++) band(w.p[3 * k], w.p[3 * k + 1], w.p[3 * k + 3], w.p[3 * k + 4], Math.max(0.5, w.t / 2 + 0.2));
+  const gates = E.gates || [];
+  const inGate = (x, y) => { for (let k = 0; k < gates.length; k += 6) if (gates[k + 4] === 1 && Math.hypot(gates[k] - x, gates[k + 1] - y) < gates[k + 5] / 2 + 0.6) return true; return false; };
+  for (const f of E.fences || []) for (let k = 0; k < f.p.length / 2 - 1; k++) {
+    const x0 = f.p[2 * k], y0 = f.p[2 * k + 1], x1 = f.p[2 * k + 2], y1 = f.p[2 * k + 3];
+    if (!inGate((x0 + x1) / 2, (y0 + y1) / 2)) band(x0, y0, x1, y1, 0.5);
+  }
+  return out;
+}
+// For console checks.
+export const edgesState = () => ({ blocks: fenceBlocks.length, near: fenceBlocks.filter(b => b.near.visible).length, far: fenceBlocks.filter(b => b.far.visible).length });
