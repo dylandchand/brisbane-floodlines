@@ -295,7 +295,7 @@ function draw(t) {
     leftShown = leftShown ? Math.max(0, leftShown - dt) + (est - leftShown) * Math.min(1, dt * 0.8) : est;
     const s = leftShown;
     left = s < 2.5 ? "almost ready" : `about ${s < 12 ? Math.round(s) : Math.round(s / 5) * 5} s left`;
-  } else if (!active) left = $("welcome").hidden ? "" : "The city is ready: pick how to look";
+  } else if (!active) left = $("welcome").hidden ? "" : "The city is ready: pick where to start";
   $("loadLeft").textContent = left;
   // The line at the foot changes every seven seconds, fading out and in.
   if (facts.length && (!factAt || (t || 0) - factAt > 7000)) {

@@ -25,6 +25,7 @@ let simple = true, council = true, ready = false, chosen = null;
 // flood at the usual 3 minutes, with 14 ha already wet and most of the rise (20 to 74 buildings) still to come.
 const LEAD = 20;
 let helpLater = false;   // show the getting-around card once the camera has landed
+let storyLater = false;  // start the flood story once the city is ready and the camera has landed
 export const isSimple = () => simple;
 
 // Before the panel loads, so it never shows the other view first. A first visit asks straight away, while the
@@ -77,13 +78,17 @@ async function pick(year) {
 }
 
 // ---------- the first-visit choice ----------
+// "Follow the 2022 flood" is the simple view with the story started: the story's cards say how to get around
+// and what the pink roofs are, so neither card pops up on top of it.
 // Chosen before the city has loaded: remember it, and initMode finishes the job.
 async function choose(m) {
   $("welcome").hidden = true;
   placeLoader();                                 // still loading: the bar moves out onto the map
+  if (m === "story") { m = "simple"; storyLater = true; }
   if (!ready) { chosen = m; simple = m === "simple"; app.lead = simple ? LEAD : 0; document.body.classList.toggle("simple", simple); return; }
   app.hold = false;
   await setMode(m);
+  if (storyLater) return;                        // the story picks its own moments
   if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(false); document.body.classList.add("cue"); }   // paused at the opening moment: they press Play
   if (simple && !phone.matches) helpLater = true;   // on a phone, drag and pinch need no card; it's in the sheet
 }
@@ -163,6 +168,10 @@ function drawPlay() {
 
 // Once a frame.
 export function updateMode() {
+  if (storyLater && ready && sim.recording && !arriving() && !document.body.classList.contains("loading") && $("welcome").hidden) {
+    storyLater = false;
+    $("sStory").click();
+  }
   if (helpLater && !arriving()) { helpLater = false; if (simple) showNavHelp(true); }
   drawPlay();   // the full view's phone sheet shows the round Play too (styles.css)
   if (!simple) return;

@@ -68,6 +68,7 @@
     <div class="s-pick simple-only">
       <span class="lab" id="sPickL">Pick a flood</span>
       <div class="s-years" id="sYears" role="group" aria-labelledby="sPickL"><button data-y="2022"><b>2022</b><span>February</span></button><button data-y="2011"><b>2011</b><span>January</span></button><button data-y="1974"><b>1974</b><span>January</span></button></div>
+      <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Follow the flood, stop by stop <small>A three-minute story of this flood</small></span></button>
       <label class="switch s-whatif"><input type="checkbox" id="sSea"><span>What if the sea were 0.8 m higher? <small id="sSeaT">For the recorded 2022 and 2011 floods.</small></span></label>
     </div>
     <div class="panel-top">
@@ -167,7 +168,6 @@
           <div class="seg mini" id="sBesideSeg" role="group" aria-labelledby="sBesideL"></div>
           <p class="beside-note" id="sBesideT" aria-live="polite" hidden></p>
         </div>
-        <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span>Follow the flood, stop by stop <small>A two-minute story of this flood</small></span></button>
         <div class="grp">
           <span class="lab">Getting around</span>
           <div class="row s-row"><button class="btn" id="sWalk"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg>Walk the streets</button><button class="btn" id="sPlaces"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg>Find a place</button></div>
@@ -254,8 +254,8 @@
   <section class="card tour" id="tour" hidden aria-label="Guided tour">
     <div class="tour-hd">
       <span class="tour-step" id="tourStep"></span>
-      <span class="dots" id="tourDots" aria-hidden="true"></span>
-      <button class="icon" id="tourClose" aria-label="End the tour"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <span class="dots" id="tourDots"></span>
+      <button class="icon tour-close" id="tourClose" aria-label="End the tour"><span class="story-only">Explore freely</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <h2 id="tourTitle"></h2>
     <p id="tourBody"></p>
@@ -385,9 +385,10 @@
     <h2 id="welcomeT">See where Brisbane floods</h2>
     <p class="lede lede-phone">The 2022, 2011 and 1974 floods, replayed on a 3D model of Brisbane's city centre.</p>
     <p class="lede lede-wide">On 28 February 2022 the Brisbane River rose to 3.85 m above sea level in the city. Watch where the water went, on a 3D model of the CBD, with the 2011 and 1974 floods beside it.</p>
-    <p class="welcome-q">How would you like to look?</p>
+    <p class="welcome-q">Where would you like to start?</p>
     <div class="choices">
-      <button class="choice main" data-view="simple"><b>Just show me the floods</b><span>Watch each flood rise and fall, with a few big buttons.</span></button>
+      <button class="choice main story" data-view="story"><b>Follow the 2022 flood</b><span>A three-minute story, stop by stop: where the water came first, how it got there, and how high it rose.</span></button>
+      <button class="choice" data-view="simple"><b>Just show me the floods</b><span>Watch each flood rise and fall, with a few big buttons.</span></button>
       <button class="choice" data-view="full"><b>Explore the model</b><span>Every control: run it live, build levees, switch the drains, and score it against Council's maps.</span></button>
     </div>
     <p class="small">You can switch at any time in Settings, the sliders button at the bottom right.</p>

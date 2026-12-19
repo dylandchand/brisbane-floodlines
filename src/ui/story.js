@@ -10,6 +10,7 @@ import * as world from "../world/index.js";
 import { orbitPose } from "../camera/tour.js";
 import { milestonesFor } from "./timeline.js";
 import { liveScore } from "./scorecard.js";
+import { roofNoteSaid } from "./explain.js";
 
 const SEP = "|";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -70,7 +71,7 @@ export function storyStations() {
 
   st.push({
     title: `The ${month} flood, replayed`,
-    body: () => `This is Brisbane's CBD on its real ground (the State's 2019 LiDAR), with ${S.houses.length.toLocaleString()} buildings from OpenStreetMap. The river follows the level recorded at the City gauge from ${when(0)}, ${hoursBefore} hours before it peaked at ${hd.peakLevel.toFixed(2)} m. The model ran once, offline, through the whole flood; this is that run, played back.`,
+    body: () => `This is Brisbane's CBD on its real ground (the State's 2019 LiDAR), with ${S.houses.length.toLocaleString()} buildings from OpenStreetMap. The river follows the level recorded at the City gauge from ${when(0)}, ${hoursBefore} hours before it peaked at ${hd.peakLevel.toFixed(2)} m. The model ran once, offline, through the whole flood; this is that run, played back. At any stop, drag to look around and ${matchMedia("(pointer: coarse)").matches ? "pinch" : "scroll"} to zoom: the story waits while you read.`,
     pose: () => world.framePose(),
     at: 0,
     live,
@@ -97,7 +98,8 @@ export function storyStations() {
   if (first) stops.push({
     t: first.t,
     title: "Water gets behind the riverfront",
-    body: () => `At ${when(first.t)}, ${first.detail || "a building"} is the first building more than 25 m back from the river with water at its door: deeper than 15 cm beside it. The model marks a building like this with a magenta roof.`,
+    body: () => `At ${when(first.t)}, ${first.detail || "a building"} is the first building more than 25 m back from the river with water at its door: deeper than 15 cm beside it. A pink roof marks every building with water at its door.`,
+    enter: roofNoteSaid,
     pin: first.at,
     pose: () => near(first.at),
   });
@@ -124,7 +126,7 @@ export function storyStations() {
     pose: () => near(rise.at, 380, 42),
   });
   stops.sort((a, b) => a.t - b.t);
-  for (const s of stops) st.push({ title: s.title, body: s.body, pose: s.pose, mode: s.mode, pin: s.pin, at: s.t, live });
+  for (const s of stops) st.push({ title: s.title, body: s.body, pose: s.pose, mode: s.mode, pin: s.pin, enter: s.enter, at: s.t, live });
 
   st.push({
     title: "The peak",

@@ -27,6 +27,8 @@ let noteFor = null, noteLeft = 0, noteCheck = 0;
 const phone = matchMedia("(max-width: 720px)");
 const seen = () => { try { return localStorage.getItem(NOTE_KEY) === "1"; } catch { return false; } };
 const markSeen = () => { try { localStorage.setItem(NOTE_KEY, "1"); } catch {} };
+// The flood story says what the pink roofs are on its own card, so the note needn't pop up afterwards.
+export const roofNoteSaid = markSeen;
 
 export function initExplain() {
   tip = document.createElement("div");

@@ -140,12 +140,25 @@ function nav(st) {
   btn("Next", "main", () => go(idx + 1));
 }
 
+// Where the tour is: dots on the sample; on the story, one segment per chapter, each a button that jumps there
+// (the story can be read in any order: every stop is a moment of the recording, so going there is a seek).
+const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+function drawChapters() {
+  const d = $("tourDots");
+  if (!story) { d.innerHTML = STATIONS.map((_, k) => `<i class="${k === idx ? "on" : ""}"></i>`).join(""); d.setAttribute("aria-hidden", "true"); return; }
+  d.removeAttribute("aria-hidden");
+  d.innerHTML = STATIONS.map((st, k) => {
+    const t = `${k + 1}. ${esc(st.title)}`;
+    return `<button class="ch${k === idx ? " on" : k < idx ? " done" : ""}" data-k="${k}" title="${t}" aria-label="Chapter ${t}"${k === idx ? ' aria-current="step"' : ""}></button>`;
+  }).join("");
+}
+
 function go(k) {
   idx = Math.max(0, Math.min(STATIONS.length - 1, k));
   const st = STATIONS[idx];
   st.enter?.();
   $("tourStep").textContent = `${idx + 1} of ${STATIONS.length}`;
-  $("tourDots").innerHTML = STATIONS.map((_, k2) => `<i class="${k2 === idx ? "on" : ""}"></i>`).join("");
+  drawChapters();
   $("tourTitle").textContent = st.title;
   $("tourBody").textContent = st.body();
   nav(st);
@@ -254,6 +267,7 @@ function walkHouse() {
 }
 
 export function initTour() {
+  $("tourDots").addEventListener("click", e => { const b = e.target.closest(".ch"); if (b && story) go(+b.dataset.k); });
   $("tourBtn").addEventListener("click", start);
   $("sStory")?.addEventListener("click", start);
   $("tourClose").addEventListener("click", () => end(true));
