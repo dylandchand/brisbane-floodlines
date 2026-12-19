@@ -37,6 +37,14 @@
 // Noticing the walker: within a few metres and in front of them, people glance at you (the head turns, not the body),
 // some nod, children now and then wave, and someone you walk into stops a moment. Gestures and head turns are posed in
 // the shader from a seventh vec4 per figure.
+// Small things on the footpath: spots by office and public buildings' front doors (a phone call, texting, a coffee in
+// hand), a queue of up to three at each mall kiosk that moves up as the front leaves, a drink at a bubbler, two who
+// pass stopping to talk, and now and then a jogger near the river (mornings and evenings, not in heavy rain).
+// Rain and the hour: in the rain those without an umbrella keep to the shopfronts (under the awnings) and hurry, and
+// bus shelters fill; in the evening a few stand outside bars and pubs with drinks; cafés and kiosks are busiest at
+// breakfast and lunch.
+// What they say: one bubble at a time near the walker (ui/bubble.js draws it): mostly an icon, now and then one of a
+// few lines from the model about the water, and a call to get out of water over 0.4 m deep.
 // Decorative: the model never sees them.
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
@@ -68,8 +76,8 @@ const BK = 25;                               // m: spawn buckets
 const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, SIT = 9, WATCH = 10, MODES = 11;
 // Gestures (the shader's act.z): none, a wave, a phone at the ear, texting, a photo with the phone held up, pointing,
 // eating or drinking, arms folded, talking with the hands.
-const G_WAVE = 1, G_EAR = 2, G_TEXT = 3, G_PHOTO = 4, G_POINT = 5, G_EAT = 6, G_FOLD = 7, G_TALK = 8;
-const BENCH = 0, SHELTER = 1, STAND = 2, CAFE = 3;   // kinds of seat
+const G_WAVE = 1, G_EAR = 2, G_TEXT = 3, G_PHOTO = 4, G_POINT = 5, G_EAT = 6, G_FOLD = 7, G_TALK = 8, G_SIP = 9, G_DRINK = 10, G_RUN = 11;
+const BENCH = 0, SHELTER = 1, STAND = 2, CAFE = 3, WALL = 4, QUEUE = 5, BUBBLER = 6, CHAT = 7, PUB = 8;   // kinds of seat (or spot)
 // Share of café tables in use by hour (Brisbane time), made up: breakfast, lunch and dinner.
 const EAT_H = [0, 0, 0, 0, 0, 0.05, 0.25, 0.6, 0.8, 0.5, 0.3, 0.6, 1, 0.9, 0.4, 0.25, 0.25, 0.4, 0.75, 0.9, 0.7, 0.45, 0.25, 0.1];
 // Share of the day's busiest footfall by hour (Brisbane time): a made-up CBD weekday, busiest at lunch.
@@ -264,15 +272,17 @@ function material(buf) {
     const isG = k => inR(k - 0.5, k + 0.5, code);
     const right = step(0.5, arm), lift = clamp(sin(gph).mul(3).sub(2), 0, 1), talk = sin(gph.mul(2.3).add(arm.mul(1.7))).mul(0.3);
     const sum = l => l.reduce((a, [k, v]) => a.add(isG(k).mul(v)), float(0));
-    const rF = sum([[G_WAVE, -2.75], [G_EAR, -1.55], [G_TEXT, -0.42], [G_PHOTO, -1.2], [G_POINT, -1.45], [G_EAT, mix(float(-0.45), float(-0.55), lift)], [G_FOLD, -0.5], [G_TALK, -0.22]]);
-    const rB = sum([[G_WAVE, sin(gph.mul(7)).mul(0.35).sub(0.35)], [G_EAR, -2.4], [G_TEXT, -1.3], [G_PHOTO, -0.85], [G_POINT, -0.08], [G_EAT, mix(float(-1.05), float(-2.35), lift)], [G_FOLD, -1.95], [G_TALK, talk.sub(0.95)]]);
-    const rA = sum([[G_WAVE, 0.2], [G_EAR, 0.62], [G_TEXT, -0.22], [G_PHOTO, -0.32], [G_POINT, 0.05], [G_EAT, lift.mul(-0.3)], [G_FOLD, -0.5], [G_TALK, -0.08]]);
+    const rF = sum([[G_WAVE, -2.75], [G_EAR, -1.55], [G_TEXT, -0.42], [G_PHOTO, -1.2], [G_POINT, -1.45], [G_EAT, mix(float(-0.45), float(-0.55), lift)], [G_FOLD, -0.5], [G_TALK, -0.22], [G_SIP, mix(float(-0.42), float(-0.55), lift)], [G_DRINK, -0.95]]);
+    const rB = sum([[G_WAVE, sin(gph.mul(7)).mul(0.35).sub(0.35)], [G_EAR, -2.4], [G_TEXT, -1.3], [G_PHOTO, -0.85], [G_POINT, -0.08], [G_EAT, mix(float(-1.05), float(-2.35), lift)], [G_FOLD, -1.95], [G_TALK, talk.sub(0.95)], [G_SIP, mix(float(-1.25), float(-2.35), lift)], [G_DRINK, -0.35]]);
+    const rA = sum([[G_WAVE, 0.2], [G_EAR, 0.62], [G_TEXT, -0.22], [G_PHOTO, -0.32], [G_POINT, 0.05], [G_EAT, lift.mul(-0.3)], [G_FOLD, -0.5], [G_TALK, -0.08], [G_SIP, lift.mul(-0.3)], [G_DRINK, -0.1]]);
     const lF = sum([[G_TEXT, -0.42], [G_PHOTO, -1.2], [G_EAT, -0.45], [G_FOLD, -0.5], [G_TALK, -0.22]]);
     const lB = sum([[G_TEXT, -1.3], [G_PHOTO, -0.85], [G_EAT, -1.05], [G_FOLD, -1.95], [G_TALK, talk.sub(0.95)]]);
     const lA = sum([[G_TEXT, -0.22], [G_PHOTO, -0.32], [G_FOLD, -0.5], [G_TALK, -0.08]]);
     const both = isG(G_TEXT).add(isG(G_PHOTO)).add(isG(G_EAT)).add(isG(G_FOLD)).add(isG(G_TALK));
     const gOn = gb.mul(mix(both, step(0.5, code), right)).mul(abs(arm));
-    const armG = mix(armA, mix(lF, rF, right), gOn), bendG = mix(bend, mix(lB, rB, right), gOn), outG = mix(lA, rA, right).mul(gOn);
+    // Running: both arms bent near a right angle, swinging wider than walking's.
+    const run = isG(G_RUN).mul(gb);
+    const armG = mix(mix(armA, mix(lF, rF, right), gOn), swing.mul(1.5), run), bendG = mix(mix(bend, mix(lB, rB, right), gOn), float(-1.5), run), outG = mix(lA, rA, right).mul(gOn);
     const rot = (q, y0, a) => { const dy = q.y.sub(y0), c = cos(a), s = sin(a); return vec3(q.x, dy.mul(c).sub(q.z.mul(s)).add(y0), dy.mul(s).add(q.z.mul(c))); };
     let q = rot(raw, KNEE, kneeA);
     q = rot(q, HIP, hipA);
@@ -436,6 +446,34 @@ export function buildPeople(scene) {
       tbl.seats.push(seat(sx, sz, t + Math.PI, 1, CAFE, 1, sx + Math.sin(t) * 0.55, sz + Math.cos(t) * 0.55, tbl));
     }
   }
+  // Spots to stand at (no seat): by office and public buildings' front doors, a place or two along the wall either
+  // side (on the phone, texting, a coffee in hand); a queue of three in front of each kiosk's counter (kiosks face
+  // their `f`, and the counter is the long side facing it); in front of each bubbler.
+  for (const b of d.buildings || []) {
+    if (!b.door || b.part || b.hidden || !(["off", "civ", "edu", "hotel"].includes(b.use) || (!b.use && b.h >= 20))) continue;
+    const [lx, ly, nx, nz] = b.door, x = lx - Wd / 2, z = ly - Hd / 2, tx = -nz, tz = nx;
+    for (const sg of [-1, 1]) for (const a of [2.4, 4.1]) {
+      const sx = x + nx * 0.5 + tx * sg * a, sz = z + nz * 0.5 + tz * sg * a;
+      if (G(sx, sz) < 0.05 || G(sx + nx * 0.9, sz + nz * 0.9) < 0.3) continue;
+      seat(sx, sz, Math.atan2(nx, nz) + sg * 0.35, 0, WALL, 1, sx + nx * 0.9, sz + nz * 0.9);
+    }
+  }
+  for (const [kind, lx, ly, fx, fy, a, b] of d.footpath?.plaza || []) {
+    if (kind !== 1 && kind !== 6) continue;
+    const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(fx, fy);
+    if (kind === 6) {                                                  // a bubbler: lean over it from the front
+      const sx = x + Math.sin(h) * 0.5, sz = z + Math.cos(h) * 0.5;
+      if (G(sx, sz) > 0) seat(sx, sz, h + Math.PI, 0, BUBBLER, 1, sx + Math.sin(h) * 0.5, sz + Math.cos(h) * 0.5);
+      continue;
+    }
+    const q = [], out = (b || 3) / 2 + 0.55;                         // a kiosk: a queue out from the counter
+    for (let k = 0; k < 3; k++) {
+      const sx = x + Math.sin(h) * (out + k * 0.85), sz = z + Math.cos(h) * (out + k * 0.85);
+      if (G(sx, sz) < 0.1) break;
+      const st = seat(sx, sz, h + Math.PI, 0, QUEUE, 1, sx + Math.sin(h) * 0.5, sz + Math.cos(h) * 0.5);
+      st.q = q; st.qi = k; q.push(st);
+    }
+  }
   SB = new Map();
   for (const st of seats) { const k = Math.floor(st.x / 20) * 4096 + Math.floor(st.z / 20); (SB.get(k) || SB.set(k, []).get(k)).push(st); }
 
@@ -454,6 +492,25 @@ export function buildPeople(scene) {
     if (f.power !== 1) continue;
     const tx = -f.nz, tz = f.nx, ua = f.ax * tx + f.az * tz, ub = f.bx * tx + f.bz * tz, lo = Math.min(ua, ub) + 0.8, hi = Math.max(ua, ub) - 0.8;
     for (let u = Math.ceil((lo - 0.84) / 8) * 8 + 0.84; u <= hi; u += 8) addDoor(f.ax + (u - ua) * tx, f.az + (u - ua) * tz, f.nx, f.nz, 1);
+  }
+  // Outside bars and pubs (OSM names on dining places, buildings.json `sn`, that say bar, pub, hotel, tavern and the
+  // like): a ring of three standing places in front of the nearest shop door within 12 m, for a group with drinks
+  // in the evening.
+  const BAR = /\b(bar|pub|hotel|tavern|brew\w*|lounge|saloon|arms|bier\w*|alehouse|wine|beer\w*)\b/i;
+  for (const b of d.buildings || []) for (const [lx, ly, name, kind] of b.sn || []) {
+    if (kind !== 4 || !BAR.test(name) || /burrito/i.test(name)) continue;
+    const x = lx - Wd / 2, z = ly - Hd / 2;
+    let dr = null, best = 144;
+    for (const q of doors) { const e = (q.x - x) ** 2 + (q.z - z) ** 2; if (q.shop && e < best) { best = e; dr = q; } }
+    if (!dr) continue;
+    const cx = dr.x + dr.nx * 2.2 + dr.nz * 1.4, cz = dr.z + dr.nz * 2.2 - dr.nx * 1.4, tbl = { x: cx, z: cz, seats: [] };
+    for (let k = 0; k < 3; k++) {
+      const a = Math.atan2(dr.nx, dr.nz) + Math.PI + k * Math.PI * 2 / 3 + 0.4, sx = cx + Math.sin(a) * 0.55, sz = cz + Math.cos(a) * 0.55;
+      if (G(sx, sz) < 0.15) continue;
+      tbl.seats.push(seat(sx, sz, a + Math.PI, 0, PUB, 1, sx + Math.sin(a) * 0.5, sz + Math.cos(a) * 0.5, tbl));
+    }
+    if (tbl.seats.length < 2) for (const q of tbl.seats) q.tbl = null, q.kind = -1;   // no room: not used
+    else for (const q of tbl.seats) { const k = Math.floor(q.x / 20) * 4096 + Math.floor(q.z / 20); (SB.get(k) || SB.set(k, []).get(k)).push(q); }
   }
 
   // Two meshes on desktop: the finer figure within FINE m of the camera, the plainer one beyond; phones one coarse one.
@@ -581,7 +638,7 @@ const newPerson = () => ({
   vant: null, sitAmt: 0.5, sitT: 0.5, stage: 0, slow: 0.5, hy: 0.5, hp: 0.5, g: 0, gw: 0, gb: 0.5, gph: 0.5, gT: 0.5, waveT: 0.5,
   walkG: 0, noticed: false, glance: 0.5, nodT: 0.5, bump: 0.5, lookT: 0.5, lookYaw: 0.5, mate: null, lastSeat: -1, seatCool: 0.5,
   lastVant: -1, watchCool: 0.5, acc: 0.5, near: false, lx: 0.5, lz: 0.5, rank: 0, side: 0.5, tx: 0.5, tz: 0.5, ix: 0.5, iz: 0.5,
-  cx: null, cs: 0, jit: 0.5, back: 0.5, goT: 0.5, react: 0.5, resumeH: 0.5, faceH: 0.5, nxD: 0.5, nzD: 0.5, tick: 0, push: 0.5,
+  cx: null, cs: 0, jit: 0.5, back: 0.5, goT: 0.5, react: 0.5, resumeH: 0.5, faceH: 0.5, nxD: 0.5, nzD: 0.5, tick: 0, push: 0.5, jog: false,
 });
 // A person's own ways: pace, how close to the kerb, how deep they'll wade, what they carry.
 function setUp(p, pram) {
@@ -599,7 +656,7 @@ function setUp(p, pram) {
   const hand = p.look[12] === 1 || p.look[12] === 2;
   p.walkG = !kid && !p.look[14] && Math.random() < 0.12 ? (hand || Math.random() < 0.45 ? G_EAR : G_TEXT) : 0;
   p.noticed = false; p.glance = 0; p.nodT = 0; p.bump = 0; p.lookT = 0; p.lookYaw = 0; p.mate = null;
-  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0;
+  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0; p.jog = false;
 }
 // Out of a seat or a place at the water.
 function release(p) {
@@ -645,11 +702,23 @@ function spawn(p, anywhere) {
     putAt(p, px, pz);
     p.h = Math.random() * Math.PI * 2;
     kerbHeading(p);
+    jogger(p);
     return true;
   }
   return false;
 }
 
+// Near the river, now and then a jogger: in running gear (shorts, short sleeves, nothing carried), 2.6–3.3 m/s,
+// mornings and evenings most; not at night or in more than a drizzle.
+const RIVER = [12, 24, 36, 48].flatMap(r => Array.from({ length: 8 }, (_, k) => [Math.sin(k * Math.PI / 4) * r, Math.cos(k * Math.PI / 4) * r]));
+function jogger(p) {
+  if (p.look[3] < KID || p.look[14] || drawnRain() > 2 || HR < 5 || HR >= 21) return;   // drizzle doesn't stop them
+  if (Math.random() > (HR < 9 || (HR >= 16 && HR < 20) ? 0.45 : 0.2)) return;
+  if (!RIVER.some(([dx, dz]) => { const c = cellAt(p.x + dx, p.z + dz); return c >= 0 && S.kind[c] === KIND.CHANNEL; })) return;
+  p.jog = true; p.v = 2.6 + Math.random() * 0.7; p.walkG = G_RUN; p.lim = DRY;
+  const L = p.look;
+  L[7] = 1; L[12] = 0; L[13] = 0; L[18] = 1; if (L[17] >= 2) L[17] -= 2;
+}
 // ---------- groups: a leader and one or two walking beside it ----------
 // Out of a group: a follower walks on alone; a leader's followers do.
 function ungroup(p) {
@@ -658,7 +727,7 @@ function ungroup(p) {
 }
 // About a quarter of new walkers bring one or two others (who share their pace and how deep they'll wade).
 function addGroup(p, room) {
-  if (room < 1 || p.look[14] || Math.random() > 0.27) return 0;
+  if (room < 1 || p.look[14] || p.jog || Math.random() > 0.27) return 0;
   const n = room > 1 && Math.random() < 0.25 ? 2 : 1;
   p.v = Math.min(p.v, 1.15 + Math.random() * 0.15);
   const fx = Math.sin(p.h), fz = Math.cos(p.h);
@@ -733,6 +802,7 @@ function walk(p, dt, v) {
       let tx = -gz, tz = gx;
       if (tx * hx + tz * hz < 0) { tx = -tx; tz = -tz; }
       let want = Math.min(p.pref, d + B(x, z) - 0.8);              // a narrow footpath: between kerb and wall
+      if (raining && !umbrellaUp(p) && B(x, z) < 8) want = d + B(x, z) - 0.8;   // rain, no umbrella: along the shopfronts, under the awnings
       want = Math.max(0.6, want);
       const e = Math.max(-0.7, Math.min(0.7, (want - d) * 0.6));
       ang = Math.atan2(tx + gx * e, tz + gz * e);
@@ -782,8 +852,8 @@ function goIn(p, d, j = 0) {
 function check(p, t) {
   const here = wetAt(p.x, p.z);
   p.wading = here > 0.02;
-  p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1);
-  p.stride = p.wading ? 0.6 : 1;
+  p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1) * (raining && !p.jog && !umbrellaUp(p) ? 1.3 : 1);   // hurrying in the rain
+  p.stride = p.wading ? 0.6 : p.jog ? 1.35 : 1;
   if (p.mode === SIT) { if (here > DRY * 0.5) standUp(p); return; }
   if (p.mode === WATCH) { if (p.stage && (here > DRY * 0.5 || p.vant?.gone)) leaveWatch(p); return; }
   if (p.mode === FOLLOW || p.mode === ENTER || p.mode === EXIT) {
@@ -805,11 +875,14 @@ function check(p, t) {
   }
   p.wetFor = 0;
   if (p.mode === WALK && wetAt(ax, az) > p.lim) {
-    if (!p.looked && Math.random() < 0.35) { p.mode = LOOK; p.timer = 20 + Math.random() * 60; p.looked = true; }
+    if (!p.looked && !p.jog && Math.random() < 0.35) { p.mode = LOOK; p.timer = 20 + Math.random() * 60; p.looked = true; }
     else { p.h += Math.PI; p.goal = null; }
     return;
   }
   if (p.mode !== WALK) return;
+  if (p.jog) return;                                                  // a jogger runs on
+  // Two who pass each other near the walker now and then stop to talk a while.
+  if (p.near && !p.fol.length && !p.walkG && !p.wading && p.look[3] >= KID && t > p.seatCool && Math.random() < 0.05 && chat(p, t)) return;
   // A seat they pass (a bench, a bus stop, a café table for the whole group), or a place to watch the flood from.
   if (!p.wading && !p.look[14] && t > p.seatCool && nSeated < people.length * 0.25) {
     const st = seatNear(p);
@@ -842,6 +915,23 @@ function check(p, t) {
   }
 }
 const sideOf = s => (s ? 1 : -1);
+// Someone coming the other way within a few steps, on their own too: both stop where they are, facing each other.
+function chat(p, t) {
+  const n = near(p.x, p.z, 2.6), hx = Math.sin(p.h), hz = Math.cos(p.h);
+  for (let k = 0; k < n; k++) {
+    const e = NB[k];
+    if (e === p || e.walker || e.mode !== WALK || e.jog || e.fol.length || e.walkG || e.wading || e.look[3] < KID || e.look[14] || p.look[14] || t < e.seatCool) continue;
+    const dx = e.x - p.x, dz = e.z - p.z, d = Math.hypot(dx, dz);
+    if (d < 0.9 || d > 2.6 || dx * hx + dz * hz < 0.5 * d || Math.sin(e.h) * hx + Math.cos(e.h) * hz > -0.6) continue;
+    const dur = 12 + Math.random() * 35, mk = (m, o) => {
+      const st = { id: -1, x: m.x, z: m.z, h: Math.atan2(o.x - m.x, o.z - m.z), sit: 0, kind: CHAT, w: 1, ax: m.x, az: m.z, tbl: null, y: m.y, taken: m };
+      m.mode = SIT; m.seat = st; m.stage = 2; m.sitT = 0.9; m.sitAmt = 0; m.timer = dur; m.seatCool = t + 120; m.gT = 0; m.mate = o; m.gw = 0;
+    };
+    mk(p, e); mk(e, p);
+    return true;
+  }
+  return false;
+}
 function waitPoint(p, s) {
   const c = p.cx, sg = sideOf(s), r = c.r[s] + p.back;
   return [c.x + c.nx * sg * r + c.tx * p.jit, c.z + c.nz * sg * r + c.tz * p.jit];
@@ -918,8 +1008,15 @@ function advance(p, dt, t) {
       }
       if (p.stage === 2) {
         turnTo(p, st.h, 3, dt);
-        p.timer -= dt;
-        if (p.timer < 0 && !(p.lead && p.lead.mode === SIT)) { standUp(p); for (const f of p.fol) if (f.mode === SIT) standUp(f); }
+        if (!(st.q && st.qi)) p.timer -= dt;                          // in a queue, the wait counts at the front
+        if (st.q && st.qi && !st.q[st.qi - 1].taken) {                // the queue moves up a place
+          const nx = st.q[st.qi - 1]; st.taken = null; p.seat = nx; nx.taken = p; p.stage = 0; p.timer = Math.max(p.timer, 6);
+          break;
+        }
+        if (p.timer < 0 && !(p.lead && p.lead.mode === SIT)) {
+          standUp(p); for (const f of p.fol) if (f.mode === SIT) standUp(f);
+          if (st.kind === CHAT && p.mate?.mode === SIT && p.mate.seat?.kind === CHAT) standUp(p.mate);
+        }
         break;
       }
       const k = Math.max(0, (p.sitT -= dt) / 0.9), e = k * k * (3 - 2 * k);
@@ -951,7 +1048,7 @@ function advance(p, dt, t) {
   if (p.mode !== FOLLOW) p.sp = moving ? v : 0;
   const sp = p.sp;
   p.amp += ((moving ? p.stride : 0) - p.amp) * Math.min(1, dt * 5);
-  if (moving) p.phase += dt * Math.PI * 2 * sp / ((p.wading ? 1.0 : 1.5) * p.look[3]);
+  if (moving) p.phase += dt * Math.PI * 2 * sp / ((p.wading ? 1.0 : p.jog ? 2.2 : 1.5) * p.look[3]);
 }
 
 // ---------- seats: benches, bus stops and café tables (smart objects) ----------
@@ -967,7 +1064,8 @@ function seatNear(p) {
       if (free < party || free < st.tbl.seats.length) continue;          // a table to themselves
       return st;
     }
-    if (st.id === p.lastSeat || party > 1) continue;
+    if (st.id === p.lastSeat || party > 1 || p.jog) continue;
+    if (st.q && st.qi && !st.q[st.qi - 1].taken) continue;               // a queue: join at its end
     return st;
   }
   return null;
@@ -977,14 +1075,20 @@ function seatWant(st) {
   if (st.kind === CAFE) return 0.4 * EAT_H[HR];
   if (st.kind === BENCH) return (HR >= 11 && HR < 14 ? 0.3 : 0.14) * (raining ? 0.25 : 1) * (HR < 6 || HR > 21 ? 0.3 : 1);
   if (st.kind === SHELTER) return raining ? 0.5 : 0.25;
+  if (st.kind === WALL) return (HR >= 7 && HR < 19 ? 0.14 : 0.03) * (raining ? 0.3 : 1);
+  if (st.kind === QUEUE) return 0.35 * EAT_H[HR];
+  if (st.kind === BUBBLER) return HR >= 7 && HR < 20 && !raining ? 0.2 : 0;
+  if (st.kind === PUB) return HR >= 17 || HR < 1 ? 0.45 : HR >= 12 && HR < 14 ? 0.08 : 0;
+  if (st.kind < 0) return 0;
   return raining ? 0.05 : 0.12;
 }
-const seatTime = st => st.kind === CAFE ? 90 + Math.random() * 210 : st.kind === BENCH ? 40 + Math.random() * 160 : st.kind === SHELTER ? 30 + Math.random() * 110 : 20 + Math.random() * 70;
+const seatTime = st => st.kind === CAFE ? 90 + Math.random() * 210 : st.kind === BENCH ? 40 + Math.random() * 160 : st.kind === SHELTER ? 30 + Math.random() * 110
+  : st.kind === WALL ? 30 + Math.random() * 90 : st.kind === PUB ? 60 + Math.random() * 180 : st.kind === QUEUE ? 12 + Math.random() * 20 : st.kind === BUBBLER ? 4 + Math.random() * 3 : 20 + Math.random() * 70;
 function takeSeat(p, st, t) {
   const party = [p, ...p.fol], free = st.tbl ? st.tbl.seats.filter(q => !q.taken) : [st], dur = seatTime(st);
   party.forEach((m, k) => {
     const q = free[k];
-    m.mode = SIT; m.seat = q; q.taken = m; m.stage = 0; m.sitT = 0; m.timer = dur; m.seatCool = t + 90; m.gT = 0;
+    m.mode = SIT; m.seat = q; q.taken = m; m.stage = 0; m.sitT = 0; m.timer = dur; m.seatCool = t + 90; m.gT = 0; m.mate = null;
   });
 }
 function standUp(p) {
@@ -1003,6 +1107,11 @@ function seatGesture(p) {
   else if (kid) p.gw = r < 0.25 ? G_EAT : 0;
   else if (st.kind === BENCH) p.gw = r < 0.35 ? G_TEXT : r < 0.5 && HR >= 11 && HR < 14 ? G_EAT : r < 0.57 ? G_EAR : 0;
   else if (st.kind === SHELTER) p.gw = r < 0.4 ? G_TEXT : r < 0.48 ? G_EAR : 0;
+  else if (st.kind === WALL) p.gw = r < 0.4 ? G_EAR : r < (HR < 10 ? 0.6 : 0.8) ? G_TEXT : G_SIP;   // mornings, a coffee more often
+  else if (st.kind === QUEUE) p.gw = r < 0.3 ? G_TEXT : 0;
+  else if (st.kind === BUBBLER) p.gw = G_DRINK;
+  else if (st.kind === CHAT) p.gw = r < 0.75 ? G_TALK : r < 0.9 ? G_SIP : 0;
+  else if (st.kind === PUB) p.gw = kid ? 0 : r < 0.5 ? G_SIP : company && r < 0.9 ? G_TALK : G_TEXT;
   else p.gw = r < 0.4 ? G_TEXT : r < 0.5 ? G_EAR : r < 0.65 ? G_FOLD : 0;
   p.gT = tNow + 15 + Math.random() * 30;
 }
@@ -1203,7 +1312,7 @@ function mind(p, dt, close) {
   if (p.mode === SIT ? p.stage === 2 : p.mode === WATCH ? p.stage === 1 : false) { if (t > p.gT) (p.mode === SIT ? seatGesture : watchGesture)(p); gw = p.gw; }
   else if (p.mode === WAIT) gw = p.walkG === G_TEXT || p.walkG === G_EAR ? p.walkG : 0;
   else if (p.mode === SIT || p.mode === WATCH) gw = 0;
-  else gw = umbrellaUp(p) ? 0 : p.walkG;
+  else gw = umbrellaUp(p) || (p.walkG === G_RUN && !p.sp) ? 0 : p.walkG;
   if (p.waveT > t) gw = G_WAVE;
   if (p.g !== gw) { p.gb -= dt * 3; if (p.gb <= 0) { p.gb = 0; p.g = gw; } }
   else if (p.g) p.gb = Math.min(1, p.gb + dt * 2.5);
@@ -1233,6 +1342,75 @@ function mind(p, dt, close) {
   p.hp += Math.max(-2.5 * dt, Math.min(2.5 * dt, tp - p.hp));
 }
 
+// ---------- what they say ----------
+// One bubble at a time, near the walker only, drawn by ui/bubble.js over the speaker's head. Mostly an icon for what
+// is happening (a wave from someone who noticed you, a start from someone you bumped, the camera of someone filming
+// the water, a cup at a café table, rain); then nothing for 30–60 s. And a few plain lines, all from the model: a
+// bystander on dry ground calls you out of water deeper than 0.4 m; someone watching the water says how deep it is
+// down there, or that it's still coming up or going down (the river at the City gauge over the last half hour).
+export const speech = { p: null, id: 0, icon: "", text: "", t0: 0, t1: 0, seq: 0 };
+let sayNext = 0, sayCheck = 0, callNext = 0;
+const hist = { t: [], s: [] };                          // the river at the gauge, every 5 flood minutes
+const depthWord = d => d < 0.2 ? "ankle" : d < 0.5 ? "knee" : d < 1 ? "waist" : d < 1.5 ? "chest" : null;
+function say(p, icon, text, dur) {
+  speech.p = p; speech.id = p.seed; speech.icon = icon; speech.text = text; speech.t0 = tNow; speech.t1 = tNow + dur; speech.seq++;
+}
+function riverTrend() {
+  if (S.stage == null) return 0;
+  const n = hist.t.length;
+  if (n && (S.time < hist.t[n - 1] || S.time - hist.t[n - 1] > 3600)) { hist.t.length = 0; hist.s.length = 0; }
+  if (!hist.t.length || S.time - hist.t[hist.t.length - 1] >= 300) { hist.t.push(S.time); hist.s.push(S.stage); if (hist.t.length > 12) { hist.t.shift(); hist.s.shift(); } }
+  for (let k = hist.t.length - 1; k >= 0; k--) if (S.time - hist.t[k] >= 1500) { const d = S.stage - hist.s[k]; return d > 0.04 ? 1 : d < -0.04 ? -1 : 0; }
+  return 0;
+}
+function chooseSpeech() {
+  const t = tNow, cur = speech.p;
+  if (cur && (cur.seed !== speech.id || cur.inside || t > speech.t1)) speech.p = null;   // done, or gone from the street
+  if (!meOn) { speech.p = null; return; }
+  const trend = riverTrend();
+  // Out of your depth: the nearest person standing on dry ground within 15 m calls you out, and waves.
+  const deep = wetAt(me.x, me.z);
+  if (deep > 0.4 && t > callNext) {
+    callNext = t + 25;
+    let best = null, bd = 900;
+    const n = near(me.x, me.z, 15);
+    for (let k = 0; k < n; k++) {
+      const e = NB[k];
+      if (e.walker || e.inside || e.mode === SIT || e.look[3] < KID || wetAt(e.x, e.z) > 0.03) continue;
+      const dx = e.x - me.x, dz = e.z - me.z, d2 = dx * dx + dz * dz;
+      const sd = d2 * (dx * camDir.x + dz * camDir.z > 0.5 * Math.sqrt(d2) ? 1 : 4);   // someone in view, if any
+      if (d2 > 4 && sd < bd) { bd = sd; best = e; }
+    }
+    if (best) { say(best, "", "Get out of the water!", 3.5); best.glance = t + 3.5; best.waveT = t + 2.5; sayNext = Math.max(sayNext, t + 12); return; }
+  }
+  if (speech.p || t < sayNext || t < sayCheck) return;
+  sayCheck = t + 0.5;
+  let pick = null, pri = 0, icon = "", text = "";
+  const n = near(me.x, me.z, 6);
+  for (let k = 0; k < n; k++) {
+    const p = NB[k];
+    if (p.walker || p.inside || (p.x - me.x) ** 2 + (p.z - me.z) ** 2 > 36) continue;
+    let q = 0, ic = "", tx = "";
+    if (p.bump > t) { q = 5; ic = "bump"; }
+    else if (p.mode === WATCH && p.stage === 1 && p.vant && p.look[3] >= KID) {
+      const c = cellAt(p.vant.wx, p.vant.wz), w = c >= 0 && S.h ? depthWord(S.h[c]) : null, r = Math.random();
+      if (r < 0.3 && w) { q = 4; tx = w === "ankle" ? "It's ankle deep down there" : `It's ${w} deep down there`; }
+      else if (r < 0.55 && trend) { q = 4; tx = trend > 0 ? "It's still coming up" : "It's going down now"; }
+      else { q = 3; ic = p.g === G_PHOTO ? "photo" : "water"; }
+    } else if (p.waveT > t) { q = 3; ic = "hand"; }
+    else if (p.glance > t) {
+      if (p.mode === SIT && p.seat?.kind === CAFE) { q = 2; ic = "cup"; }
+      else if (raining) { q = 2; ic = "rain"; }
+      else if (Math.random() < 0.35) { q = 1; ic = "hand"; }
+    }
+    if (q > pri) { pri = q; pick = p; icon = ic; text = tx; }
+  }
+  if (!pick) return;
+  say(pick, icon, text, text ? 3.5 : 3);
+  if (text) pick.glance = t + 2.5;
+  sayNext = t + 3 + 30 + Math.random() * 30;
+}
+
 // ---------- filled when the streets come into view ----------
 function seatPerson(st, lead) {
   const p = pool.pop() || newPerson();
@@ -1245,18 +1423,20 @@ function seatPerson(st, lead) {
 }
 function fillSeats(fx, fz, R, budget) {
   let n = 0;
-  const done = new Set();
-  for (const st of seats) {
+  const done = new Set(), N = seats.length, k0 = Math.floor(Math.random() * N);
+  for (let i = 0; i < N; i++) {                                       // from a random place in the list, so no kind of seat starves
+    const st = seats[(k0 + i) % N];
     if (n >= budget) break;
-    if (st.taken || (st.x - fx) ** 2 + (st.z - fz) ** 2 > R * R || wetAt(st.x, st.z) > DRY * 0.5) continue;
+    if (st.taken || st.kind < 0 || (st.x - fx) ** 2 + (st.z - fz) ** 2 > R * R || wetAt(st.x, st.z) > DRY * 0.5) continue;
+    if (st.q && st.qi && !st.q[st.qi - 1].taken) continue;               // a queue fills from the front
     if (st.tbl) {
       if (done.has(st.tbl)) continue;
       done.add(st.tbl);
-      if (Math.random() > EAT_H[HR] * 0.8) continue;
+      if (Math.random() > (st.kind === PUB ? seatWant(st) : EAT_H[HR] * 0.8)) continue;
       const size = Math.min(st.tbl.seats.length, 1 + Math.floor(Math.random() * 3)), lead = seatPerson(st.tbl.seats[0]);
       for (let k = 1; k < size; k++) seatPerson(st.tbl.seats[k], lead);
       n += size;
-    } else if (Math.random() < share * st.w * (st.kind === BENCH ? 1.4 : 1)) { seatPerson(st); n++; }
+    } else if (Math.random() < share * st.w * (st.kind === BENCH ? 1.4 : st.kind >= WALL ? seatWant(st) * 2.5 : 1)) { seatPerson(st); n++; }
   }
   return n;
 }
@@ -1278,7 +1458,7 @@ export function updatePeople(dt, walking) {
   if (!mesh) return;
   const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = walking || camD < SHOW;
   mesh.visible = on; if (fineMesh) fineMesh.visible = on;
-  if (!on) { wasOn = false; stats.drawn = 0; meOn = false; ents.length = 0; return; }
+  if (!on) { wasOn = false; stats.drawn = 0; meOn = false; ents.length = 0; speech.p = null; return; }
   dt = Math.min(dt, 0.1);
   const t = performance.now() / 1000;
   tNow = t;
@@ -1362,6 +1542,7 @@ export function updatePeople(dt, walking) {
     if (close && meOn) notice(p);
     mind(p, step_, close);
   }
+  chooseSpeech();
   // ---------- draw ----------
   const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, far = { m: mesh, d: data, n: 0 }, nearL = fineMesh ? { m: fineMesh, d: fineData, n: 0 } : far;
   const put = (p, sit) => {
@@ -1402,6 +1583,8 @@ export const peopleState = () => ({ ...stats, share, crossEnds: xb ? [...xb.valu
   groups: people.filter(p => p.fol?.length).length, followers: people.filter(p => p.lead).length, wading: people.filter(p => p.wading).length, waders: people.filter(p => p.lim > DRY).length,
   bags: people.filter(p => p.look[12]).length, prams: people.filter(p => p.look[14]).length,
   seats: seats.length, tables: new Set(seats.filter(q => q.tbl).map(q => q.tbl)).size, sitting: people.filter(p => p.mode === SIT && p.stage === 2).length,
+  spots: seats.reduce((a, q) => (a[q.kind] = (a[q.kind] || 0) + 1, a), {}), using: people.reduce((a, p) => (p.mode === SIT && p.seat && (a[p.seat.kind] = (a[p.seat.kind] || 0) + 1), a), {}),
+  joggers: people.filter(p => p.jog).length,
   watching: people.filter(p => p.mode === WATCH).length, places: vants.length, gestures: people.reduce((a, p) => (p.g && (a[p.g] = (a[p.g] || 0) + 1), a), {}) });
 export const watchPlaces = () => vants;
 export const peopleList = () => people;
@@ -1433,4 +1616,4 @@ export function simulatePeople(seconds, t0 = performance.now() / 1000) {
   }
   return out;
 }
-if (import.meta.env.DEV) window.__people = { peopleState, peopleList, watchPlaces, simulatePeople, seatList: () => seats };
+if (import.meta.env.DEV) window.__people = { peopleState, peopleList, watchPlaces, simulatePeople, seatList: () => seats, speech };

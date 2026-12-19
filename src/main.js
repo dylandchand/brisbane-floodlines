@@ -27,6 +27,7 @@ import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
+import { initBubble, updateBubble } from "./ui/bubble.js";
 import { initExplain, updateExplain } from "./ui/explain.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
@@ -64,6 +65,7 @@ try {
   initTour();
   initSettings();
   initLabels();
+  initBubble();
   initScorecard();
   initTimeline();
   initMode();
@@ -205,6 +207,7 @@ function tick(now) {
   lap("render");
   profDrawn();
   updateLabels();
+  updateBubble();
   updateInspect(fdt);
   updateNote(fdt);
   updateExplain(fdt);

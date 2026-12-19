@@ -193,6 +193,13 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .lbl.street{font-size:11px;font-weight:600;color:var(--ink);transform-origin:center}
 body.touring:not(.story) .labels{display:none}
 .labels.night{color-scheme:dark}   /* the theme's colours resolve dark here: light letters, dark halos over the night scene */
+/* a speech bubble over someone in the street (ui/bubble.js): the same light card in either theme, like paper in the scene */
+.bubble{position:fixed;left:0;top:0;pointer-events:none;z-index:1;display:flex;align-items:center;justify-content:center;min-width:30px;min-height:30px;padding:5px 7px;border-radius:12px;background:#fbfbf2;color:#13242e;box-shadow:0 2px 6px rgb(0 0 0/.28);font:600 13.5px/1.15 Inter,system-ui,sans-serif;white-space:nowrap;opacity:0;transition:opacity .25s;margin-top:-9px}
+.bubble::after{content:"";position:absolute;left:50%;top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:#fbfbf2;border-bottom:0}
+.bubble.line{padding:6px 11px}
+.bubble.on{opacity:1}
+body:not(.walking) .bubble{display:none}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* attribution line, bottom right like a web map's */
 .attrib{position:absolute;right:var(--gap);bottom:4px;font-size:11.5px;color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .attrib button{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:2px;cursor:pointer}
