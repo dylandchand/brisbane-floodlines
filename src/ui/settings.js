@@ -1,7 +1,6 @@
 // Display and sound settings: quality level, tilt-shift, sound and volume. Quality, tilt-shift and volume are
-// remembered in localStorage; sound always starts off, because browsers only allow audio after a click.
-// Walking in turns sound on (the click that starts the walk lets the browser play it) unless the visitor turned
-// it off this visit; leaving turns it off again if walking turned it on and nobody touched it since.
+// remembered in localStorage. Sound starts off and only the visitor turns it on (the sound button, Settings, or
+// More in the simple view): nothing on the page starts making noise by itself, walking in included.
 import { settings, setQuality, renderLevel } from "../render/engine.js";
 import { setSound, setVolume, soundOn, updateSound } from "../audio/sound.js";
 import { setPhoto } from "../world/index.js";
@@ -21,18 +20,12 @@ function showQuality() {
   $("qualO").textContent = settings.quality === "auto" ? `now ${renderLevel()}` : "";
 }
 
-let chosen = null, auto = false;                   // the visitor's own last choice this visit; sound turned on by walking
-function sound(on, byVisitor = true) {
+function sound(on) {
   setSound(on);
-  if (byVisitor) { chosen = on; auto = false; }
   $("soundChk").checked = on;
   $("soundBtn").setAttribute("aria-pressed", String(on));
 }
 export const toggleSound = () => sound(!soundOn());
-export function walkSound(entering) {
-  if (entering) { if (!soundOn() && chosen !== false) { sound(true, false); auto = true; } }
-  else if (auto) { auto = false; sound(false, false); }
-}
 
 function open(show) {
   $("settings").hidden = !show;
@@ -67,7 +60,7 @@ export function initSettings() {
   $("siltChk").addEventListener("change", e => { settings.silt = e.target.checked; save(); });
   $("photoChk").addEventListener("change", e => { setPhoto(e.target.checked); save(); });
   $("soundChk").addEventListener("change", e => sound(e.target.checked));
-  $("vol").addEventListener("input", e => { setVolume(+e.target.value); if (!soundOn() && +e.target.value > 0) sound(true); else auto = false; save(); });
+  $("vol").addEventListener("input", e => { setVolume(+e.target.value); if (!soundOn() && +e.target.value > 0) sound(true); save(); });
 
   // Close on Escape or a click outside the card and its button.
   addEventListener("keydown", e => { if (e.key === "Escape" && !$("settings").hidden) open(false); });

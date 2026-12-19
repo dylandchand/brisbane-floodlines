@@ -16,7 +16,7 @@ import { stopFlights } from "./arrival.js";
 import { warmStreet, streetReady } from "../world/warmup.js";
 import { showDetail } from "./loader.js";
 import { rampCells } from "../world/bridges.js";
-import { walkSound, toggleSound } from "./settings.js";
+import { toggleSound } from "./settings.js";
 import { soundOn } from "../audio/sound.js";
 import { streetNear } from "./places.js";
 import { milestonesFor } from "./timeline.js";
@@ -284,7 +284,6 @@ function start(x, z, yaw, fly = true) {
   enterWalk(x, z, yaw ?? openYaw(x, z), fly);
   uWalk.value = 1; uMarks.value = 0; setWaterWalk(true); world.setRoofFlags(false);
   paintMini(); lastText = ""; drawTime();
-  walkSound(true);                                   // the click that brought you here lets the browser play sound
 }
 
 function stop(restoreVex = true) {
@@ -293,7 +292,6 @@ function stop(restoreVex = true) {
   document.body.classList.remove("walking");
   $("walkUi").hidden = true;
   if (restoreVex) setVexSlider(wasVex);
-  walkSound(false);
 }
 
 export function initWalkHud() {

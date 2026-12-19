@@ -11,6 +11,9 @@ import { drawnRain } from "../world/weather.js";
 
 let ctx = null, master, rainG, patterG, white;
 let on = false, volume = 0.7, clock = 0;
+// Quiet on purpose: sound sits in the background under the picture. The loudest setting of the volume slider is
+// this share of full scale, and turning sound on fades it in over about two seconds, never a sudden burst.
+const QUIET = 0.3;
 
 function noise(seconds) {
   const n = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
@@ -37,9 +40,9 @@ export function setSound(enable) {
   if (on && !ctx) build();
   if (!ctx) return;
   if (on) ctx.resume();
-  ease(master.gain, on ? volume : 0, 0.15);
+  ease(master.gain, on ? volume * QUIET : 0, on ? 0.6 : 0.15);
 }
-export function setVolume(v) { volume = v; if (ctx && on) ease(master.gain, v, 0.1); }
+export function setVolume(v) { volume = v; if (ctx && on) ease(master.gain, v * QUIET, 0.1); }
 export const soundOn = () => on;
 
 // One footstep: a burst of filtered noise. Dry, a short scuff; wading, a splash; swimming, a slow stroke.
