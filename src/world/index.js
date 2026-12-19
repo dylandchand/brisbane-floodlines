@@ -121,9 +121,9 @@ function* worldSteps(probe) {
   yield "bridges";
   step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
   yield "streets";
-  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildPeople(scene); setPhoto(settings.photo); });
+  step("street life", () => { buildStreetLife(scene); buildClosures(scene); setPhoto(settings.photo); });
   yield "street life";
-  step("trees", () => buildProps(scene, quality === "low" ? 0.45 : 1));
+  step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildPeople(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
   step("night light", () => nightLight());
   yield "night light";
@@ -168,9 +168,9 @@ export function setVex(v, probe) {
   buildLawnEdge(scene);
   buildStreetLife(scene);
   buildClosures(scene);
-  buildPeople(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
+  buildPeople(scene);
   nightLight();
   buildPlinth(scene);
   buildBackdrop(scene);

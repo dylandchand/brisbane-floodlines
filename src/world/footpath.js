@@ -232,8 +232,10 @@ function plazaFurniture(list, parts, at, ox, oz) {
     } else if (kind === 4) {                // a café table under an umbrella, with chairs round it
       at(parts.ttop, x, z, h, 0, 0, 0.72, 0.38, 0.04, 0.38);
       at(parts.ttop, x, z, h, 0, 0, 0, 0.22, 0.03, 0.22);                          // its foot
-      at(parts.upole, x, z, h, 0, 0, 0, 0.03, 2.45, 0.03);
-      at(parts.canopy, x, z, h, 0, 0, 2.05, 1.25, 0.45, 1.25); col(parts.canopy, UMBRELLA[Math.round(a) % UMBRELLA.length]);
+      if (a < 10) {                         // under an awning (a + 10): no umbrella
+        at(parts.upole, x, z, h, 0, 0, 0, 0.03, 2.45, 0.03);
+        at(parts.canopy, x, z, h, 0, 0, 2.05, 1.25, 0.45, 1.25); col(parts.canopy, UMBRELLA[Math.round(a) % UMBRELLA.length]);
+      }
       const n = b || 3;
       // Bistro chairs (chairGeometry), each turned a little off true, all of one kind per table.
       const cc = CHAIR[Math.floor(hashOf(lx * 5.3 + ly * 1.7) * CHAIR.length)];

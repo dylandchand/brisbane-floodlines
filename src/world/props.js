@@ -115,6 +115,8 @@ function walkLine(p, step, f) {
 }
 
 export let lamps = [];
+// What people on the footpaths walk round (people.js): trunks and lamp poles, [x, z, radius] in world metres.
+export let obstacles = [];
 const std = (o = {}) => new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, ...o });
 
 function instanced(geometry, material, items, coloured = true) {
@@ -133,6 +135,7 @@ export function buildProps(scene, density = 1) {
   forgetFar(o => o.userData.far === "props");
   if (group) { scene.remove(group); group.traverse(o => o.geometry?.dispose()); }
   group = new THREE.Group();
+  obstacles = [];
   const v = (x, y, z) => new THREE.Vector3(x, y, z), r = rng(424242);
 
   // ---------- trees ----------
@@ -192,6 +195,7 @@ export function buildProps(scene, density = 1) {
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
     trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R)) });
+    obstacles.push([px, pz, 0.05 + 0.0085 * H]);
   }
   // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
   // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
@@ -234,6 +238,7 @@ export function buildProps(scene, density = 1) {
     // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
     const Rd = drawnRadius(form, H, R), minBase = Math.max(crownClear(cx, cz, Rd), off > 0.05 ? crownClear(mx, mz, Rd) : 0);
     trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase });
+    obstacles.push([tx, tz, 0.05 + 0.0085 * H]);
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));
@@ -275,6 +280,7 @@ export function buildProps(scene, density = 1) {
   // After dark each lamp throws a pool of light on the ground below it: drawn by the ground from the night light map
   // (nightlight.js), which reads these heads: [x, head height, z, ground].
   lamps = heads.map(([p], k) => [p.x, p.y, p.z, poles[k][0].y]);
+  for (const [p] of poles) obstacles.push([p.x, p.z, 0.1]);
 
   // ---------- cars: on driveways, plus some parked along the kerb ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#c9ccce", "#8d9194", "#2b2e31", "#a32a2a", "#2d4f86", "#e8e2d2"].map(C);
