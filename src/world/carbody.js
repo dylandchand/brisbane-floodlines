@@ -7,14 +7,15 @@
 import * as THREE from "three/webgpu";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
-export const PART = { paint: 0, trim: 1, glass: 2, chrome: 3, red: 4, lens: 5, plate: 6, sign: 7 };
+export const PART = { paint: 0, trim: 1, glass: 2, chrome: 3, red: 4, lens: 5, plate: 6, sign: 7, box: 8, taxi: 9 };
 
 // Stations: [z from the rear (m), bottom of the body, belt (top of the doors), top (roof, bonnet or boot), half
 // width at the belt, half width at the window base, tag of the stretch to the next station]. Half widths are
 // shares of W / 2. Tags: b body, s side windows, p a black pillar, c a painted pillar, W windscreen (top glass
-// sloping down to the bonnet, side glass to the pillar), R rear glass, T a tray under a black cover.
+// sloping down to the bonnet, side glass to the pillar), R rear glass, T a tray under a black cover, X a truck's
+// box body (white, whatever the cab's paint).
 // axles: z of each axle from the rear; r: wheel radius; rail: roof rail over the side windows (m); tumble: how much
-// the cabin narrows per metre up; clad: dark cladding along the lower sides.
+// the cabin narrows per metre up; clad: dark cladding along the lower sides; rails: roof rails; taxi: a roof sign.
 export const SHAPES = {
   hatch: { kind: 0, L: 4.1, W: 1.76, r: 0.31, axles: [0.74, 3.3], rail: 0.07, tumble: 0.2, st: [
     [0.00, 0.40, 0.80, 0.83, 0.90, 0.85, "b"],
@@ -42,7 +43,7 @@ export const SHAPES = {
     [4.52, 0.31, 0.86, 0.90, 0.97, 0.91, "b"],
     [4.64, 0.34, 0.80, 0.83, 0.93, 0.88, "b"],
     [4.70, 0.42, 0.72, 0.75, 0.86, 0.82, "b"]] },
-  suv: { kind: 0, L: 4.6, W: 1.86, r: 0.36, axles: [0.86, 3.6], rail: 0.09, tumble: 0.16, clad: true, st: [
+  suv: { kind: 0, L: 4.6, W: 1.86, r: 0.36, axles: [0.86, 3.6], rail: 0.09, tumble: 0.16, clad: true, rails: true, st: [
     [0.00, 0.50, 0.92, 0.96, 0.90, 0.86, "b"],
     [0.08, 0.42, 1.06, 1.12, 0.99, 0.94, "b"],
     [0.14, 0.41, 1.08, 1.16, 1.00, 0.94, "R"],
@@ -55,6 +56,22 @@ export const SHAPES = {
     [4.44, 0.41, 0.98, 1.03, 0.97, 0.92, "b"],
     [4.55, 0.44, 0.92, 0.96, 0.93, 0.89, "b"],
     [4.60, 0.52, 0.84, 0.87, 0.87, 0.83, "b"]] },
+  // An estate: the roof runs on to a near-upright tailgate, three side windows.
+  wagon: { kind: 0, L: 4.75, W: 1.82, r: 0.32, axles: [0.95, 3.75], rail: 0.07, tumble: 0.2, rails: true, st: [
+    [0.00, 0.41, 0.84, 0.87, 0.89, 0.85, "b"],
+    [0.10, 0.31, 0.95, 0.99, 0.99, 0.93, "b"],
+    [0.16, 0.30, 0.97, 1.03, 1.00, 0.93, "R"],
+    [0.40, 0.30, 0.98, 1.44, 1.00, 0.93, "c"],
+    [0.60, 0.30, 0.98, 1.47, 1.00, 0.93, "s"],
+    [1.38, 0.30, 0.97, 1.48, 1.00, 0.93, "c"],
+    [1.50, 0.30, 0.97, 1.48, 1.00, 0.93, "s"],
+    [2.38, 0.30, 0.96, 1.48, 1.00, 0.93, "p"],
+    [2.48, 0.30, 0.96, 1.48, 1.00, 0.93, "s"],
+    [3.02, 0.30, 0.94, 1.43, 1.00, 0.93, "W"],
+    [3.80, 0.30, 0.91, 0.99, 0.99, 0.93, "b"],
+    [4.56, 0.31, 0.87, 0.91, 0.97, 0.91, "b"],
+    [4.68, 0.34, 0.81, 0.84, 0.93, 0.88, "b"],
+    [4.75, 0.42, 0.73, 0.76, 0.86, 0.82, "b"]] },
   ute: { kind: 1, L: 5.3, W: 1.86, r: 0.38, axles: [1.02, 4.12], rail: 0.09, tumble: 0.14, clad: true, st: [
     [0.00, 0.55, 1.00, 1.02, 0.95, 0.93, "T"],
     [0.06, 0.48, 1.07, 1.09, 1.00, 0.98, "T"],
@@ -69,6 +86,17 @@ export const SHAPES = {
     [5.14, 0.49, 1.00, 1.06, 0.97, 0.92, "b"],
     [5.25, 0.52, 0.94, 0.98, 0.93, 0.89, "b"],
     [5.30, 0.58, 0.86, 0.89, 0.87, 0.83, "b"]] },
+  // A light truck: a cab-over cab in the vehicle's paint before a white box body, dual rear wheels.
+  truck: { kind: 1, L: 5.7, W: 2.0, r: 0.37, axles: [1.15, 4.45], rail: 0.12, tumble: 0.03, clad: true, truck: true, st: [
+    [0.00, 0.78, 2.92, 2.98, 0.98, 0.97, "X"],
+    [0.05, 0.72, 2.96, 3.04, 1.00, 0.99, "X"],
+    [3.60, 0.72, 2.96, 3.04, 1.00, 0.99, "b"],
+    [3.68, 0.58, 1.28, 2.32, 0.97, 0.92, "c"],
+    [3.78, 0.56, 1.30, 2.38, 0.98, 0.93, "s"],
+    [5.32, 0.56, 1.28, 2.36, 0.98, 0.93, "W"],
+    [5.52, 0.56, 1.22, 1.30, 0.98, 0.93, "b"],
+    [5.62, 0.58, 1.10, 1.16, 0.96, 0.91, "b"],
+    [5.70, 0.64, 0.98, 1.02, 0.92, 0.88, "b"]] },
   van: { kind: 1, L: 5.0, W: 1.9, r: 0.33, axles: [0.95, 3.95], rail: 0.2, tumble: 0.03, st: [
     [0.00, 0.40, 1.08, 1.92, 0.95, 0.92, "b"],
     [0.06, 0.36, 1.10, 1.98, 1.00, 0.97, "b"],
@@ -87,6 +115,7 @@ export const SHAPES = {
     [11.90, 0.37, 1.14, 3.10, 0.99, 0.97, "b"],
     [12.00, 0.42, 1.08, 3.00, 0.96, 0.94, "b"]] },
 };
+SHAPES.taxi = { ...SHAPES.sedan, taxi: true };
 // From afar (and for the cheap build): one coarse shape per group, scaled per vehicle to its own size.
 export const FAR = {
   car: { L: 4.5, W: 1.8, H: 1.45, rail: 0.07, tumble: 0.2, st: [
@@ -102,13 +131,19 @@ export const FAR = {
     [3.20, 0.42, 1.07, 1.78, 1.00, 0.93, "W"],
     [4.00, 0.42, 1.03, 1.12, 1.00, 0.93, "b"],
     [5.00, 0.46, 0.92, 0.96, 0.92, 0.88, "b"]] },
+  truck: { L: 5.7, W: 2.0, H: 3.04, rail: 0.12, tumble: 0.03, st: [
+    [0.00, 0.76, 2.94, 3.0, 0.98, 0.97, "X"],
+    [3.60, 0.72, 2.96, 3.04, 1.00, 0.99, "b"],
+    [3.68, 0.56, 1.28, 2.34, 0.97, 0.92, "s"],
+    [5.38, 0.56, 1.26, 2.34, 0.98, 0.93, "W"],
+    [5.70, 0.62, 1.0, 1.04, 0.92, 0.88, "b"]] },
   bus: { L: 12, W: 2.5, H: 3.15, rail: 0.5, tumble: 0.02, st: [
     [0.00, 0.40, 1.14, 3.10, 0.98, 0.96, "b"],
     [0.40, 0.36, 1.16, 3.15, 1.00, 0.98, "s"],
     [11.80, 0.36, 1.16, 3.14, 1.00, 0.98, "b"],
     [12.00, 0.40, 1.10, 3.02, 0.97, 0.95, "b"]] },
 };
-export const FAR_OF = { hatch: "car", sedan: "car", suv: "tall", ute: "tall", van: "tall", bus: "bus" };
+export const FAR_OF = { hatch: "car", sedan: "car", taxi: "car", wagon: "car", suv: "tall", ute: "tall", van: "tall", truck: "truck", bus: "bus" };
 export const heightOf = s => Math.max(...s.st.map(r => r[3]));
 
 // Where the glowing lamps of a moving vehicle go (vehicles.js), over the lenses drawn on the body: [x, y, z,
@@ -117,7 +152,8 @@ export function lampsOf(s) {
   const f = s.st[s.st.length - 1], b = s.st[0], hw = s.W / 2, L = s.L;
   const bus = s.kind === 2;
   const head = bus ? [hw * 0.72, 0.62, L / 2, 0.34, 0.2] : [hw * f[4] * 0.66, f[2] - 0.1, L / 2, hw * f[4] * 0.34, 0.11];
-  const tail = bus ? [hw * 0.84, 1.0, -L / 2, 0.24, 0.5] : [hw * b[4] * 0.74, b[2] - 0.1, -L / 2, hw * b[4] * 0.3, s.kind === 1 ? 0.24 : 0.13];
+  const tail = bus ? [hw * 0.84, 1.0, -L / 2, 0.24, 0.5] : s.truck ? [hw * 0.8, b[1] + 0.22, -L / 2, 0.26, 0.14]
+    : [hw * b[4] * 0.74, b[2] - 0.1, -L / 2, hw * b[4] * 0.3, s.kind === 1 ? 0.24 : 0.13];
   return { head, tail };
 }
 
@@ -138,6 +174,7 @@ function section(s, v, coarse) {
 
 // Which part each segment of a stretch is, by the stretch's tag (see SHAPES) and whether it is at an end (bumpers).
 function partOf(seg, tag, end, clad) {
+  if (tag === "X" && seg !== "under" && seg !== "sill") return PART.box;
   switch (seg) {
     case "under": case "sill": return PART.trim;
     case "low": return clad ? PART.trim : PART.paint;
@@ -187,10 +224,11 @@ export function buildShape(s, coarse = false) {
     }
   }
   // End caps: horizontal bands across the end section, each its segment's part (the lowest dark: bumpers).
-  for (const [R, dir] of [[rows[0], -1], [rows[rows.length - 1], 1]]) {
+  for (const [R, dir, tag] of [[rows[0], -1, st[0][6]], [rows[rows.length - 1], 1, st[st.length - 2][6]]]) {
     const pts = R.pts;
     for (let i = 0; i + 1 < pts.length; i++) {
-      const p = coarse ? (i === 0 && s.clad ? PART.trim : PART.paint) : i < 2 || (i === 2 && s.clad) ? PART.trim : PART.paint;
+      let p = coarse ? (i === 0 && s.clad ? PART.trim : PART.paint) : i < 2 || (i === 2 && s.clad) ? PART.trim : PART.paint;
+      if (tag === "X" && (coarse || i >= 2)) p = PART.box;
       const a = [-pts[i][0], pts[i][1], R.z], b = [pts[i][0], pts[i][1], R.z], c = [pts[i + 1][0], pts[i + 1][1], R.z], d = [-pts[i + 1][0], pts[i + 1][1], R.z];
       if (dir > 0) quad(a, b, c, d, p); else quad(b, a, d, c, p);
     }
@@ -240,6 +278,20 @@ function details(s, tri, quad) {
   // Mirrors at the foot of the windscreen.
   const iw = s.st.findIndex(r => r[6] === "W"), w = s.st[iw + 1], zm = w[0] - L / 2 - 0.25, ym = w[2] + 0.08;
   for (const sx of [1, -1]) box(sx * (hw + 0.06), ym - 0.02, zm, 0.13, 0.1, 0.08, PART.trim);
+  // Roof rails (SUVs, wagons), along the roof's edges from the rear pillar to the windscreen.
+  if (s.rails) {
+    const i0 = s.st.findIndex(r => r[6] === "R") + 1, iw = s.st.findIndex(r => r[6] === "W");
+    const z0 = s.st[i0][0] + 0.1, z1 = s.st[iw][0] - 0.05, v = stationAt(s.st, (z0 + z1) / 2), rx = section(s, v, false)[8][0] - 0.03;
+    for (const sx of [1, -1]) box(sx * rx, v[3] + 0.03, (z0 + z1) / 2 - L / 2, 0.05, 0.05, z1 - z0, PART.trim);
+  }
+  // A taxi's roof sign, over the middle of the roof.
+  if (s.taxi) {
+    const i0 = s.st.findIndex(r => r[6] === "c"), iw = s.st.findIndex(r => r[6] === "W"), zm = (s.st[i0][0] + s.st[iw][0]) / 2;
+    const y = stationAt(s.st, zm)[3];
+    box(0, y + 0.025, zm - L / 2, 0.84, 0.05, 0.34, PART.trim);
+    box(0, y + 0.13, zm - L / 2, 0.76, 0.16, 0.28, PART.taxi);
+  }
+  if (s.truck) return;
   // Door seams: thin dark lines down the sides at the front and back of each door, from the window to the sill.
   const seams = [];
   for (let i = 0; i < s.st.length; i++) {

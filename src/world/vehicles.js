@@ -37,28 +37,53 @@ let fleet = [], pools = [], afloat = [], lastCheck = -Infinity, lastTime = NaN, 
 export function resetVehicles() { fleet = []; pools = []; afloat = []; lastTime = NaN; lastFrame = NaN; lastBands = -Infinity; resetTraffic(); }
 
 // Which shape a vehicle is: by kind (0 car, 1 ute, 2 bus) and a draw from its seed.
+const pickW = (r, table) => { let a = 0; for (const [k, w] of table) { a += w; if (r < a) return k; } return table[table.length - 1][0]; };
 function shapeFor(kind, seed) {
   if (kind === 2) return "bus";
   const r = hash(seed * 7.31 + 1.7);
-  return kind === 1 ? (r < 0.6 ? "ute" : "van") : r < 0.36 ? "hatch" : r < 0.66 ? "sedan" : "suv";
+  return kind === 1 ? pickW(r, [["ute", 0.45], ["van", 0.3], ["truck", 0.25]])
+    : pickW(r, [["hatch", 0.3], ["sedan", 0.25], ["suv", 0.26], ["wagon", 0.12], ["taxi", 0.07]]);
 }
+// Paint by a weighted draw, roughly as Australian traffic runs: mostly white, greys, silver and black, then blues
+// and reds, and now and then something bright. Each car's shade is nudged a little, so two white cars aren't one.
+// Vans and trucks run whiter, utes a little; taxis are white, silver or yellow. (The colour streets.js and props.js
+// pass in is not used; buses are white.)
+const PAINT = [
+  ["#f1f1ee", 24], ["#e6e4dc", 6], ["#bcbfc1", 12], ["#8d9194", 9], ["#5c6064", 9], ["#2b2e32", 6], ["#16171a", 9],
+  ["#1f3352", 5], ["#2f5f9e", 4], ["#5d7d9a", 2], ["#9c2323", 4], ["#5e1a22", 2], ["#33503f", 2], ["#7a6248", 1.5],
+  ["#c8b893", 1.5], ["#d8652a", 1], ["#e1bd2f", 0.6], ["#2b8790", 0.8], ["#7f9b3b", 0.4], ["#c33a6c", 0.3]];
+const PAINT_SUM = PAINT.reduce((a, [, w]) => a + w, 0);
+function paintFor(shape, seed) {
+  const r = hash(seed * 5.13 + 2.9);
+  if (shape === "bus") return new THREE.Color(0xeeeeea);
+  if (shape === "taxi") return new THREE.Color(r < 0.5 ? "#f1f1ee" : r < 0.7 ? "#bcbfc1" : "#e3b72a");
+  const white = { van: 0.7, truck: 0.75, ute: 0.4 }[shape] || 0;
+  if (r < white) return new THREE.Color(r < white * 0.85 ? "#f1f1ee" : "#e6e4dc");
+  let x = hash(seed * 9.7 + 4.1) * PAINT_SUM, hex = PAINT[0][0];
+  for (const [h, w] of PAINT) { if ((x -= w) < 0) { hex = h; break; } }
+  return new THREE.Color(hex).offsetHSL(0, (hash(seed * 3.3) - 0.5) * 0.06, (hash(seed * 4.4) - 0.5) * 0.05);
+}
+// Hubs: silver on most, graphite on some, painted steel on vans and trucks.
+const HUBS = [new THREE.Color("#a9adb0"), new THREE.Color("#3d4044"), new THREE.Color("#cfcfca")];
+const hubFor = (shape, seed) => HUBS[shape === "van" || shape === "truck" || shape === "bus" ? 2 : hash(seed * 6.1) < 0.28 ? 1 : 0];
 
 // Instances of one mesh, `stride` per vehicle, packed from 0: add, remove (the last moves into the gap), and the
 // used part sent to the GPU once a frame.
 class Pool {
   constructor(name, geo, mat, cap, stride, { paint = false, tint = false } = {}) {
     this.name = name; this.stride = stride; this.slots = [];
-    if (paint) geo.setAttribute("paint", new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3));
+    if (paint) geo.setAttribute("paint", new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * stride * 3), 3));
     this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, cap) * stride);
     if (tint) this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * stride * 3), 3);
     this.mesh.frustumCulled = false;          // the instances move: no fixed bounds hold them
+    this.mesh.name = "vehicles " + name;
     this.colours = paint ? geo.attributes.paint : tint ? this.mesh.instanceColor : null;
     this.sync(); pools.push(this);
   }
   add(car, locals, cols) {
     const slot = { pool: this, i: this.slots.length, locals };
     this.slots.push(slot); car.slots.push(slot);
-    if (cols) for (let j = 0; j < cols.length; j++) cols[j].toArray(this.colours.array, (slot.i * (this.colours === this.mesh.instanceColor ? this.stride : 1) + j) * 3);
+    if (cols) for (let j = 0; j < this.stride; j++) cols[Math.min(j, cols.length - 1)].toArray(this.colours.array, (slot.i * this.stride + j) * 3);
     this.sync(); return slot;
   }
   remove(car, slot) {
@@ -66,7 +91,7 @@ class Pool {
     if (last !== slot) {
       const from = this.slots.length, a = this.mesh.instanceMatrix.array;
       a.copyWithin(slot.i * st * 16, from * st * 16, (from + 1) * st * 16);
-      if (this.colours) { const w = this.colours === this.mesh.instanceColor ? st * 3 : 3; this.colours.array.copyWithin(slot.i * w, from * w, (from + 1) * w); }
+      if (this.colours) { const w = st * 3; this.colours.array.copyWithin(slot.i * w, from * w, (from + 1) * w); }
       this.slots[slot.i] = last; last.i = slot.i;
     }
     car.slots.splice(car.slots.indexOf(slot), 1);
@@ -82,7 +107,7 @@ class Pool {
   }
   send() {
     if (this.dirty) sendFirst(this.mesh.instanceMatrix, this.mesh.count);
-    if (this.tinted && this.colours) sendFirst(this.colours, this.colours === this.mesh.instanceColor ? this.mesh.count : Math.max(1, this.slots.length));
+    if (this.tinted && this.colours) sendFirst(this.colours, this.mesh.count);
     this.dirty = this.tinted = false;
   }
 }
@@ -91,12 +116,9 @@ class Pool {
 // length], traffic.js) sets it moving. Returns the meshes to add to the scene.
 export function vehicleMeshes(cars) {
   const first = fleet.length, low = quality === "low";
-  const made = cars.map(([x, z, h, kind, col, parked, lane]) => {
-    const seed = hash(x * 0.37 + z * 1.91), shape = shapeFor(kind, seed);
-    let paint = col ? col.clone() : new THREE.Color(0xeeeeea);
-    if (shape === "van" && hash(seed * 3.7) < 0.65) paint = new THREE.Color(0xefefec);   // vans mostly white
-    const s = SHAPES[shape];
-    return { x, z, h, kind, shape, paint, lane, parked: !!parked, y: groundAt(x, z), slots: [], band: 1, state: -1, lift: 0, seed, front: s.L / 2 + 0.3 };
+  const made = cars.map(([x, z, h, kind, , parked, lane]) => {
+    const seed = hash(x * 0.37 + z * 1.91), shape = shapeFor(kind, seed), s = SHAPES[shape];
+    return { x, z, h, kind, shape, paint: paintFor(shape, seed), hub: hubFor(shape, seed), lane, parked: !!parked, y: groundAt(x, z), slots: [], band: 1, state: -1, lift: 0, seed, front: s.L / 2 + 0.3 };
   });
   // One mesh per near shape, per far group, the wheels and the lamps, sized for every vehicle that could use it.
   const body = bodyMaterial(), wheelMat = wheelMaterial(), lamp = lampMat();
@@ -104,7 +126,7 @@ export function vehicleMeshes(cars) {
   const near = {}, far = {};
   for (const k of Object.keys(SHAPES)) { const n = count(c => c.shape === k); if (n) near[k] = new Pool(k, buildShape(SHAPES[k]), body, n, 1, { paint: true }); }
   for (const k of Object.keys(FAR)) { const n = count(c => FAR_OF[c.shape] === k); if (n) far[k] = new Pool("far " + k, buildShape(FAR[k], true), body, n, 1, { paint: true }); }
-  const wheels = new Pool("wheels", wheelGeometry(), wheelMat, made.length, 4);
+  const wheels = new Pool("wheels", wheelGeometry(), wheelMat, made.length, 4, { paint: true });
   const moving = count(c => c.lane);
   const head = moving ? new Pool("head", new THREE.BoxGeometry(1, 1, 1), lamp, moving, 2, { tint: true }) : null;
   const tail = moving ? new Pool("tail", new THREE.BoxGeometry(1, 1, 1), lamp, moving, 2, { tint: true }) : null;
@@ -117,7 +139,8 @@ export function vehicleMeshes(cars) {
     locals[k] = {
       body: [new THREE.Matrix4()],
       far: [mat(v(0, 0, 0), v(s.W / f.W, heightOf(s) / heightOf(f), s.L / f.L))],
-      wheels: s.axles.flatMap(a => [1, -1].map(sx => mat(v(sx * wx, s.r, a - s.L / 2), v(s.kind === 2 ? 0.3 : 0.24, s.r * 2, s.r * 2)))),
+      // (a truck's rear wheels are twins: one wide wheel stands in for the pair)
+      wheels: s.axles.flatMap((a, k) => [1, -1].map(sx => mat(v(sx * (wx - (s.truck && !k ? 0.08 : 0)), s.r, a - s.L / 2), v(s.kind === 2 ? 0.3 : s.truck && !k ? 0.42 : 0.24, s.r * 2, s.r * 2)))),
       head: [1, -1].map(sx => mat(v(sx * hl[0], hl[1], hl[2] + 0.012), v(hl[3], hl[4], 0.02))),
       tail: [1, -1].map(sx => mat(v(sx * tl[0], tl[1], tl[2] - 0.012), v(tl[3], tl[4], 0.02))),
       beam: [mat(v(0, 0.07, s.L / 2 + 0.3 + BEAM_L / 2), v(BEAM_W, 1, BEAM_L))],
@@ -159,7 +182,7 @@ function place(car, t) {
   for (const [role, p] of want) {
     if (car.slots.some(s => s.pool === p)) continue;
     const L = role === "near" ? car.locals.body : car.locals[role];
-    const cols = role === "near" || role === "far" ? [car.paint] : role === "head" ? [HEAD, HEAD] : role === "tail" ? (car.braking ? [BRAKE, BRAKE] : [TAIL, TAIL]) : null;
+    const cols = role === "near" || role === "far" ? [car.paint] : role === "wheels" ? [car.hub] : role === "head" ? [HEAD, HEAD] : role === "tail" ? (car.braking ? [BRAKE, BRAKE] : [TAIL, TAIL]) : null;
     const slot = p.add(car, L, cols);
     if (role === "beam") slot.beam = true;
     if (role === "tail") car.tail = slot;
@@ -184,18 +207,22 @@ function bodyMaterial() {
     [PART.lens, color(0xc9ccc8), 0.12, 0.3],
     [PART.plate, color(0xe8e6dc), 0.55, 0],
     [PART.sign, color(0x1a1208), 0.5, 0],
+    [PART.box, color(0xe2e2dc), 0.5, 0.05],
+    [PART.taxi, color(0xf2e6b0), 0.35, 0],
   ];
   let col = paint.mul(is(PART.paint)), rough = is(PART.paint).mul(0.32), metal = is(PART.paint).mul(0.3);
   for (const [k, c, r, mt] of tab) { col = col.add(c.mul(is(k))); rough = rough.add(is(k).mul(r)); metal = metal.add(is(k).mul(mt)); }
   m.colorNode = col; m.roughnessNode = rough; m.metalnessNode = metal;
   // A bus's destination sign: amber letters' glow, brighter after dark.
-  m.emissiveNode = vec3(1, 0.55, 0.12).mul(is(PART.sign)).mul(uNight.mul(1.2).add(0.35));
+  // A taxi's roof sign: a warm white glow, stronger after dark.
+  m.emissiveNode = vec3(1, 0.55, 0.12).mul(is(PART.sign)).mul(uNight.mul(1.2).add(0.35))
+    .add(vec3(1, 0.86, 0.45).mul(is(PART.taxi)).mul(uNight.mul(0.9).add(0.12)));
   return reflectGlass(m, is(PART.glass));
 }
 function wheelMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const hub = step(abs(attribute("part", "float").sub(PART.chrome)), 0.5);
-  m.colorNode = mix(color(0x1b1c1e), color(0x8b8f92), hub);
+  m.colorNode = mix(color(0x1b1c1e), attribute("paint", "vec3"), hub);
   m.roughnessNode = float(0.9).sub(hub.mul(0.55)); m.metalnessNode = hub.mul(0.6);
   return m;
 }
