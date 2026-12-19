@@ -316,7 +316,7 @@ export function render(dt) {
   const rt = renderer.getRenderTarget(), mrt0 = renderer.getMRT(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
   if (rt || mrt0) { renderer.setRenderTarget(null); renderer.setMRT(null); }
   for (const f of beforeRender) f();
-  pipeline.render();
+  if (diag.direct) renderer.render(scene, camera); else pipeline.render();   // ?costs: straight to the screen, no post pass
   for (const f of afterRender) f();
   if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); }
   if (BOOT_INFO) {
@@ -328,6 +328,7 @@ export function render(dt) {
   if (acc >= 0.5) { fps = frames / acc; frames = 0; acc = 0; }
 }
 export const currentFps = () => fps;
+export const diag = { direct: false };   // render/costs.js
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 // The camera ray through a pointer event (a THREE.Ray, reused between calls).
