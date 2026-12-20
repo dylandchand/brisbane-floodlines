@@ -35,6 +35,7 @@ import { initTimeline, updateTimeline } from "./ui/timeline.js";
 import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initWatch, updateWatch } from "./ui/watch.js";
+import { initDry, updateDry } from "./ui/dry.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
@@ -75,6 +76,7 @@ try {
   initHud();
   initWalkHud();
   initWatch();
+  initDry();
   initTour();
   initSettings();
   initLabels();
@@ -153,7 +155,7 @@ function tick(now) {
   applyPaint();
   // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
-  if (app.playing && !app.hold && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card and while the camera lands
+  if (app.playing && !app.hold && !sim.dry && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card, while the camera lands and while a normal day shows (ui/dry.js)
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   lap("sim");
   // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).
@@ -174,6 +176,7 @@ function tick(now) {
   updateArrival(fdt);
   updateWalkHud(fdt);
   updateWatch(fdt);                  // watching the water come at a building's door
+  updateDry();                       // See it dry
   lap("ui");
   // The world's own updates wait while the first load builds it a step at a time (world/index.js buildWorldPaced).
   if (!world.building) {

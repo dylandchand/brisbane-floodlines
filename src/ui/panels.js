@@ -158,6 +158,8 @@ function drawSpark() {
 const fmtT = t => { const m = Math.floor(t / 60); return Math.floor(m / 60) + ":" + String(m % 60).padStart(2, "0"); };
 
 export function readouts() {
+  // A normal day showing (ui/dry.js): the figures stay the flood's, the roofs are painted as the view shows them.
+  if (sim.dry) { clockText(); world.updateHouses(); return; }
   const r = summary();
   $("fArea").textContent = r.wetHa.toFixed(1) + " ha";
   $("fDeep").textContent = r.deepest.toFixed(2) + " m";

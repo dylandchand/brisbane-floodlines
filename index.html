@@ -71,6 +71,7 @@
   <aside class="card panel" id="panel" aria-label="Simulation">
     <div class="panel-top">
       <div class="clock" id="clock"><b id="clk">0:00</b><span><span id="clkL">into the event</span><span class="sep full-only" aria-hidden="true">·</span><span id="rate" class="full-only">paused</span></span></div>
+      <button class="btn drybtn" id="fDry" aria-pressed="false" title="Hold to see this view on a normal day, the river at high tide (H)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><span>See it dry</span></button>
       <button class="icon fold" id="foldBtn" aria-controls="panelBody" aria-expanded="true" aria-label="Hide controls">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg>
       </button>
@@ -182,6 +183,7 @@
     <div class="db-play" id="dbPlay"></div>
     <div class="db-clock" id="dbClock"></div>
     <div class="db-line" id="dbLine"></div>
+    <button class="btn drybtn" id="sDry" aria-pressed="false" title="Hold to see this view on a normal day, the river at high tide (H)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><span>See it dry</span></button>
     <button class="btn db-walk" id="sWalk" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg><span>Walk the streets</span></button>
   </div>
   <section class="card morecard simple-only" id="moreCard" hidden aria-labelledby="moreT">
@@ -377,6 +379,7 @@
       <button class="icon wplay" id="wPlay" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4.5v15l12.5-7.5z"/><path class="i-pause" d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/></svg></button>
       <div class="wclock"><b id="wClk">0:00</b><span id="wClkL" class="small"></span></div>
       <button class="btn" id="wPeak">Jump to the peak</button>
+      <button class="btn drybtn" id="wDry" aria-pressed="false" title="Hold to see this view on a normal day, the river at high tide (H)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><span>See it dry</span></button>
       <div class="seg mini" id="wSpeed" role="group" aria-label="Speed while walking"><button data-w="60" title="One simulated minute a second">1 min/s</button><button data-w="600" title="Ten simulated minutes a second">10 min/s</button></div>
       <button class="icon wsound" id="wSound" aria-label="Sound" aria-pressed="false" title="Sound: your steps and splashes, and rain">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg>
@@ -425,6 +428,7 @@
 
   <div class="card detail" id="detail" role="status" hidden><div class="ld-top"><b>Adding street-level detail</b><span id="detailN"></span></div><i><b id="detailBar"></b></i></div>
   <div class="pill status" id="status" aria-live="polite"></div>
+  <div class="pill status drynote" id="dryNote" aria-live="polite" hidden></div>
   <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button><button id="creditLink" class="credit-short" title="Map data © OpenStreetMap contributors, © State of Queensland, © Brisbane City Council: sources and licences">© OpenStreetMap contributors · State of Qld · BCC</button></footer>
 </div>
 

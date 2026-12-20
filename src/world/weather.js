@@ -4,6 +4,7 @@
 // reaches the water. The rain streaks, the wet ground, umbrellas, the sound and the sky read `drawn` (or
 // drawnRain(), which is the larger of it and the live model's own rain, on the sample suburb).
 import { S } from "../sim/solver.js";
+import { sim } from "../sim/client.js";
 
 let rec = null;
 export function setWeatherRecord(json) { rec = json?.events ? json : null; }
@@ -36,8 +37,9 @@ export function updateWeather(year, ms, dt, clock0 = null) {
   drawn.on = !!w;
   return jump;
 }
-// Rain to draw in mm/h: the record's, or the live model's where it has rain of its own (the sample suburb).
-export const drawnRain = () => Math.max(drawn.rain, (S.rain || 0) * 3.6e6);
+// Rain to draw in mm/h: the record's, or the live model's where it has rain of its own (the sample suburb). None on
+// a normal day ("See it dry"): the sky keeps the hour's cloud, but no rain falls on the dry streets.
+export const drawnRain = () => sim.dry ? 0 : Math.max(drawn.rain, (S.rain || 0) * 3.6e6);
 
 // The ground's rain wetness after a jump to the model time t (s), from the record; null with no record showing.
 export const rainWetAt = t => (ctx && drawn.on ? wetAfter(ctx.year, ctx.clock0 + t * 1000) : null);

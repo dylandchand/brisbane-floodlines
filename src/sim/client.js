@@ -2,6 +2,7 @@
 // mirror of the same solver state (terrain, kinds, houses, levees) by running the same deterministic edits,
 // and swaps in the worker's depths each frame. View, collision and readouts all read the mirror `S`.
 import { S, resetWater, raiseLevee, clearLevees, fillChannels, loadState } from "./solver.js";
+import { fillPipes } from "./drains.js";
 import { DEPTH, VEL_STEP } from "./replay.js";
 import { loadSample, loadCbd } from "./terrain.js";
 import { applyDem } from "./dem-import.js";
@@ -45,6 +46,7 @@ worker.onmessage = ({ data: m }) => {
   S.h = m.h; S.time = m.time; S.stage = m.stage; S.slope = m.slope ?? null; flow.vel = m.vel;
   if (m.drains && S.drains?.nn === m.drains.H.length) Object.assign(S.drains, m.drains);
   S.water = m.water;
+  if (dry) keepDry();
   frameHandler(m.done);
 };
 
@@ -108,6 +110,43 @@ function showAt(t) {
     S.water = { river: lerp(H.river[k], H.river[k2], f), rain: 0, drains, created: 0,
       stored: lerp(H.land[k], H.land[k2], f) - H.land[0], error: lerp(H.error[k], H.error[k2], f) };
   } else S.water = null;
+  if (dry) keepDry();
+  return true;
+}
+
+// ---------- a normal day ("See it dry", ui/dry.js) ----------
+// While on, the mirror shows the city on an ordinary day: the river at a high tide of NORMAL m at the City gauge, held
+// along the river's own slope rule (solver.js riverLevel: no slope at that stage, no what-if rise), the land empty,
+// nothing moving, the pipes filled from the outlets to the tide (drains.js fillPipes). What the frame really holds is
+// kept aside, and anything that writes a frame meanwhile (a worker frame in flight, a seek, a new flood) writes into
+// that and the normal day is put back over it, so letting go shows exactly the frame that is current then. Drawing
+// only: the worker and the recording never see it, and a hand-over to the live model (goLive) ends it first.
+export const NORMAL = 1.0;
+let dry = null, dryH = null, dryV = null;
+const DRAIN_KEYS = ["toRiver", "toSurface", "fromSurface"];
+function keepDry() {
+  const D = S.drains;
+  if (S.h !== dryH) {                               // a new real frame: keep it aside
+    dry = { h: S.h, vel: flow.vel, stage: S.stage, slope: S.slope, rise: S.rise, water: S.water,
+      drains: D ? { H: D.H.slice(), V: D.V.slice(), ...Object.fromEntries(DRAIN_KEYS.map(k => [k, D[k]])) } : null };
+  }
+  const n = S.NX * S.NY;
+  if (dryH?.length !== n) { dryH = new Float32Array(n); dryV = new Float32Array(2 * n); }
+  dryH.fill(0);
+  S.h = dryH; S.stage = NORMAL; S.slope = null; S.rise = 0;
+  fillChannels();
+  flow.vel = dryV;
+  if (D) { D.V.fill(0); for (let i = 0; i < D.nn; i++) D.H[i] = D.floor[i]; fillPipes(D, S); for (const k of DRAIN_KEYS) D[k] = 0; }
+}
+function letDry(on) {
+  if (!on === !dry) return false;
+  if (on) { keepDry(); return true; }
+  const k = dry; dry = null;
+  if (S.h === dryH) {
+    S.h = k.h; flow.vel = k.vel; S.stage = k.stage; S.slope = k.slope; S.rise = k.rise; S.water = k.water;
+    const D = S.drains;
+    if (D && k.drains && D.nn === k.drains.H.length) { D.H.set(k.drains.H); D.V.set(k.drains.V); for (const key of DRAIN_KEYS) D[key] = k.drains[key]; }
+  }
   return true;
 }
 function playTick(want) {
@@ -167,6 +206,7 @@ export const sim = {
   // record r (gaugeReplay), so an edit (a levee, rain, the drains) takes effect mid-flood.
   goLive(r) {
     if (!rec) return;
+    letDry(false);
     const h = S.h.slice(), D = S.drains, time = pt;
     const drains = D ? { H: D.H.slice(), toRiver: D.toRiver, toSurface: D.toSurface, fromSurface: D.fromSurface } : null;
     rec = null; ph = pv = peak = null;
@@ -175,6 +215,9 @@ export const sim = {
     tick(0);
   },
   get recording() { return rec; },
+  // A normal day instead of the flood (see letDry); returns whether it changed. `dry` says whether it shows.
+  setDry: letDry,
+  get dry() { return !!dry; },
   // Which solver ran the last tick: "gpu", "cpu", or "recording" while one plays.
   get solver() { return rec ? "recording" : solver; },
   get playTime() { return pt; },

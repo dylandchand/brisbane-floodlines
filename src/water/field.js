@@ -143,7 +143,21 @@ function peakByte(c) {
   return Math.round(128 + v / PEAK * 127);
 }
 let marks = new Int32Array(0), stamp = new Int32Array(0), stampN = 0;
+// A normal day (sim.dry, "See it dry"): ground dry, no mud, no tide line, no rain on it. The wet ground's own state
+// (when each cell was last wet, the deepest water) is left as it was, so the next update after letting go writes
+// the texture the flood had; the rain's wetness is kept aside and put back.
+let rainKept = null;
+function dryWet() {
+  const d = wetTexture().image.data;
+  for (let o = 0; o < d.length; o += 4) { d[o] = d[o + 1] = d[o + 2] = 0; d[o + 3] = 1; }   // A 1: 0.4 m under the edge of any water
+  if (rainKept === null) rainKept = uRainWet.value;
+  uRainWet.value = 0;
+  pkUsed.fill(-1);                                  // the tide line's channel is written whole again after
+  wetTex.needsUpdate = true;
+}
 function updateWet() {
+  if (sim.dry) { dryWet(); return; }
+  if (rainKept !== null) { uRainWet.value = rainKept; rainKept = null; }
   const { NX, NY, h } = S, n = NX * NY, t = S.time, d = wetTexture().image.data;
   if (lastWet.length !== n) {
     lastWet = new Float32Array(n).fill(-1e9); deepest = new Float32Array(n); pkUsed = new Float32Array(n).fill(-1);
