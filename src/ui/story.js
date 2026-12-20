@@ -133,6 +133,10 @@ export function storyStations() {
   const side = s => ({ ...s, isSide: true, live });
   const LONGMON = { 2022: "February", 2011: "January", 1974: "January" }, MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
   const others = EVENTS.filter(e => e.year !== +year);
+  const TIDE = 1;                                  // a normal high tide at the City, m AHD (about mean high water springs)
+  // The published peak where the record replayed here differs (1974: hourly Port Office readings top out at 5.43 m;
+  // the published City peak is 5.45 m).
+  const published = () => { const e = EVENTS.find(x => x.year === +year); return e && Math.abs(e.peak - hd.peakLevel) >= 0.005 ? ` in the hourly readings replayed here (${e.peak.toFixed(2)} m published)` : ""; };
   const most = a => (a?.length ? Math.max(...a) : null);
   const worst = y => most(app.milestones?.events?.[y]?.wet);
 
@@ -165,7 +169,7 @@ export function storyStations() {
     first: true,
     hint: `Drag to look around and ${touch ? "pinch" : "scroll"} to zoom. The story waits while you read.`,
     pose: () => frameWater(0),
-    body: () => `This is Brisbane's city centre today, with the ${month} flood replayed on it by a flood model. At ${when(0)} the river stood at ${metres(stageAt(0))}, ${stageAt(0) > 1.5 ? `${stageAt(0) >= 1.95 ? "about" : "almost"} a metre above a normal high tide, ` : ""}and still rising: ${hoursBefore} hours to the peak.`,
+    body: () => `This is Brisbane's city centre today, with the ${month} flood replayed on it by a flood model. At ${when(0)} the river stood at ${metres(stageAt(0))}, ${stageAt(0) > 1.5 ? `${stageAt(0) - TIDE >= 0.95 ? "a metre" : metres(stageAt(0) - TIDE)} above a normal high tide, ` : ""}and still rising: ${hoursBefore} hours to the peak.`,
     at: 0,
     live,
     more: slope ? [slope] : [],
@@ -270,7 +274,7 @@ export function storyStations() {
     body: () => {
       if (!peakStop.open) return `At ${when(ask)}, two hours before the peak, the river stands at ${metres(fa.stage)} and is still rising. ${fa.wet} buildings have water at the door. The hatching is Council's map of where the ${year} flood reached.`;
       const f = figuresAt(hd.peak);
-      return `At ${when(hd.peak)} the river peaks at ${hd.peakLevel.toFixed(2)} m at the City gauge. ${f.wet} buildings have water at the door and ${ha(f.ha)} of streets and parks are under water. The hatching is Council's map of where it reached.`;
+      return `At ${when(hd.peak)} the river peaks at ${hd.peakLevel.toFixed(2)} m at the City gauge${published()}. ${f.wet} buildings have water at the door and ${ha(f.ha)} of streets and parks are under water. The hatching is Council's map of where it reached.`;
     },
     pose: () => frameWater(hd.peak),
     at: hd.peak,
@@ -350,7 +354,7 @@ export function storyStations() {
   // ---------- 7. what it came to: the flood summed up, then beside the others, and the water going down ----------
   const besideS = side({
     title: "Beside the other floods",
-    body: () => `The purple line shows the furthest another flood reached. How they compare, by the river's peak at the City gauge and the most buildings with water at their doors: ${[{ year: +year, peak: hd.peakLevel }, ...others].map((e, k) => `${MONTHS[e.year]} ${e.year}, ${e.peak.toFixed(2)} m${worst(e.year) ? `, ${worst(e.year)}${k ? "" : " buildings"}` : ""}`).join("; ")}.`,
+    body: () => `The purple line shows the furthest another flood reached. How they compare, by the river's peak at the City gauge and the most buildings with water at their doors: ${[EVENTS.find(e => e.year === +year), ...others].map((e, k) => `${MONTHS[e.year]} ${e.year}, ${e.peak.toFixed(2)} m${worst(e.year) ? `, ${worst(e.year)}${k ? "" : " buildings"}` : ""}`).join("; ")}.`,
     pose: () => frameWater(hd.peak, String(others[0].year)),
     at: hd.peak,
     act: el => {
@@ -396,7 +400,7 @@ export function storyStations() {
     pose: () => frameWater(hd.peak),                   // the whole of this flood at its worst, to find your street in
     at: hd.peak,
     act: (el, c) => {
-      const q = html(el, `<p class="act-q">Floods this size have come three times in 50 years, and ground that went under once can go under again.<span class="act-long"> Find your street to see how deep each flood came there.</span></p>`
+      const q = html(el, `<p class="act-q">The river at the City gauge has passed major flood level (3.5 m) three times since 1974, in 1974, 2011 and 2022, and ground that went under once can go under again.<span class="act-long"> Find your street to see how deep each flood came there.</span></p>`
         + `<div class="act-row"><button class="btn main" data-a="find">Find a place</button><button class="btn" data-a="walk">Walk the streets</button><button class="btn" data-a="next">Try the ${next} story</button></div>`
         + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><span class="sep">·</span><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
       q('[data-a="find"]').addEventListener("click", () => { c.explore(); openPlaces(true); });
