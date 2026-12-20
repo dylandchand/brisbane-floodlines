@@ -8,7 +8,7 @@ import { camera } from "../render/engine.js";
 import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { app } from "./panels.js";
 import { streetNear, placeNear } from "./places.js";
-import { depthWords } from "./inspect.js";
+import { depthWords, meaning, speedAt } from "./depth.js";
 
 const $ = id => document.getElementById(id);
 const v = new THREE.Vector3();
@@ -21,6 +21,8 @@ function words() {
   const p = app.probe, c = p.j * S.NX + p.i, d = S.h[c], x = cellX(p.i), z = cellZ(p.j);
   $("snT").textContent = title || streetNear(x, z, 45) || placeNear(x, z) || "Here";
   $("snS").textContent = S.kind[c] === 1 ? "The river" : d < 0.02 ? "Dry here now" : `${d.toFixed(2)} m of water now, ${depthWords(d)}`;
+  const m = S.kind[c] === 1 ? "" : meaning(d, speedAt(c));
+  $("snM").textContent = m; $("snM").hidden = !m;
 }
 
 export function updateNote(dt) {

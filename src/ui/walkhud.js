@@ -21,29 +21,14 @@ import { soundOn } from "../audio/sound.js";
 import { esc } from "./esc.js";
 import { streetNear } from "./places.js";
 import { milestonesFor } from "./timeline.js";
+import { depthWords, hazard } from "./depth.js";
 
 const $ = id => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)");
 let placing = false, wasVex = 1;
 
 // ---------- how deep, how dangerous ----------
-const DEPTH_WORDS = [[0.02, "Dry"], [0.15, "Ankle-deep"], [0.5, "Knee-deep"], [0.8, "Thigh-deep"], [1.1, "Waist-deep"], [1.4, "Chest-deep"], [Infinity, "Out of your depth"]];
-const word = d => DEPTH_WORDS.find(([lim]) => d < lim)[1];
-
-// Australian Rainfall and Runoff flood hazard classes (Smith et al. 2014): depth D (m), velocity V (m/s), D×V.
-const HAZARD = [
-  [0.3, 2, 0.3, "H1", "Generally safe for people and vehicles", "#5f7f5a"],
-  [0.5, 2, 0.6, "H2", "Unsafe for small vehicles", "#a7832b"],
-  [1.2, 2, 0.6, "H3", "Unsafe for vehicles, children and the elderly", "#c4612a"],
-  [2, 2, 1, "H4", "Unsafe for vehicles and people", "#b3352b"],
-  [4, 4, 4, "H5", "Unsafe for people; buildings need special design", "#80202a"],
-  [Infinity, Infinity, Infinity, "H6", "Unsafe for all; buildings vulnerable to failure", "#4a1024"],
-];
-function hazard(d, v) {
-  if (d < 0.02) return null;
-  return HAZARD.find(([D, V, DV]) => d <= D && v <= V && d * v <= DV);
-}
-
+// The depth words and the hazard class with its line come from depth.js, as on the building card and the story.
 const DOT = '<span class="sep">·</span>';   // a bare middle dot sits tight against the next word
 let lastText = "";
 function updateGauge() {
@@ -54,11 +39,11 @@ function updateGauge() {
   lastText = text;
   $("gWater").setAttribute("y", y); $("gWater").setAttribute("height", 100 - y);
   $("gLine").setAttribute("y1", y); $("gLine").setAttribute("y2", y);
-  $("gDepth").innerHTML = d < 0.02 ? "Dry" : `${d.toFixed(2)} m${DOT}${word(d).toLowerCase()}`;
+  $("gDepth").innerHTML = d < 0.02 ? "Dry" : `${d.toFixed(2)} m${DOT}${depthWords(d)}`;
   $("gFlow").textContent = d < 0.02 ? "No water here" : walker.swimming ? (v < 0.05 ? "Swimming in still water" : `Swimming: the current carries you at ${v.toFixed(1)} m/s`) : v < 0.05 ? "Still water" : `Flowing at ${v.toFixed(1)} m/s`;
   const h = $("gHaz");
   h.hidden = !hz;
-  if (hz) { h.innerHTML = `${hz[3]}${DOT}${hz[4]}`; h.style.setProperty("--hz", hz[5]); }
+  if (hz) { h.innerHTML = `${hz.cls}${DOT}${hz.line}`; h.style.setProperty("--hz", hz.colour); }
 }
 
 // ---------- mini-map ----------
@@ -154,13 +139,13 @@ function resolve(hit) {
 }
 
 function spotWords(s) {
-  const here = s.depth < 0.02 ? "dry" : `${word(s.depth).toLowerCase()} (${s.depth.toFixed(2)} m)`;
+  const here = s.depth < 0.02 ? "dry" : `${depthWords(s.depth)} (${s.depth.toFixed(2)} m)`;
   const street = S.scene === "cbd" ? streetNear(s.x, s.z, 30) : null;
   const m = `${Math.max(5, Math.round(s.dist / 5) * 5)} m away`;
   switch (s.why) {
     case "building": return `<b>Inside ${s.name ? esc(s.name) : "a building"}</b><span>You'll stand at its door, ${here}.</span>`;
     case "river": return `<b>That's the river</b><span>You'll stand on the bank ${m}, ${here}.</span>`;
-    case "deep": return `<b>${s.aimDepth.toFixed(2)} m deep there: ${word(s.aimDepth).toLowerCase()}</b><span>You'll stand ${m}, ${here}.</span>`;
+    case "deep": return `<b>${s.aimDepth.toFixed(2)} m deep there: ${depthWords(s.aimDepth)}</b><span>You'll stand ${m}, ${here}.</span>`;
     case "swim": return `<b>Deep water all around</b><span>You'll be swimming.</span>`;
     default: return `<b>${here[0].toUpperCase() + here.slice(1)}</b>${street ? `<span>${esc(street)}</span>` : ""}`;
   }
@@ -283,13 +268,13 @@ function start(x, z, yaw, fly = true) {
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
   enterWalk(x, z, yaw ?? openYaw(x, z), fly);
-  uWalk.value = 1; uMarks.value = 0; setWaterWalk(true); world.setRoofFlags(false);
+  uWalk.value = 1; uMarks.value = 0; setWaterWalk(true); world.setRoofFlags(false); world.pinWalking(true);
   paintMini(); lastText = ""; drawTime();
 }
 
 function stop(restoreVex = true) {
   exitWalk(restoreVex);                              // a rebuild cuts straight out
-  uWalk.value = 0; uMarks.value = 1; setWaterWalk(false); world.setRoofFlags(true);
+  uWalk.value = 0; uMarks.value = 1; setWaterWalk(false); world.setRoofFlags(true); world.pinWalking(false);
   document.body.classList.remove("walking");
   $("walkUi").hidden = true;
   if (restoreVex) setVexSlider(wasVex);
@@ -396,4 +381,16 @@ export function walkNear(x, z) {
   const i = Math.round(gridI(x)), j = Math.round(gridJ(z)), c = j * S.NX + i;
   const n = open(c) && S.h[c] < WADE ? { i, j } : nearestStand(i, j);
   if (n) start(cellX(n.i), cellZ(n.j)); else start(x, z);
+}
+// Walk to exactly a cell (the flood story's marker), so the walk's depth card reads what the story's card said:
+// anywhere open with water under DEEP; only a building, the river or deeper water moves you, to the nearest open
+// cell under DEEP.
+export function walkExact(i, j) {
+  const c = j * S.NX + i;
+  if (open(c) && S.h[c] < DEEP) { start(cellX(i), cellZ(j)); return; }
+  for (const [di, dj] of offsets()) {
+    const ii = i + di, jj = j + dj, k = jj * S.NX + ii;
+    if (ii > 0 && jj > 0 && ii < S.NX - 1 && jj < S.NY - 1 && open(k) && S.h[k] < DEEP) { start(cellX(ii), cellZ(jj)); return; }
+  }
+  start(cellX(i), cellZ(j));
 }

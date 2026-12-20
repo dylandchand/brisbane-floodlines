@@ -16,6 +16,7 @@ import { walkAt } from "./walkhud.js";
 import { city } from "../world/city.js";
 import * as world from "../world/index.js";
 import { esc } from "./esc.js";
+import { depthWords, meaning, speedAt } from "./depth.js";
 
 const $ = id => document.getElementById(id);
 const v = new THREE.Vector3();
@@ -26,15 +27,9 @@ const m2 = x => x.toFixed(2) + " m";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 
-// Depth in words, for a standing adult.
-export function depthWords(d) {
-  if (d < 0.05) return "dry";
-  if (d < 0.2) return "ankle deep";
-  if (d < 0.5) return "knee deep";
-  if (d < 1.0) return "waist deep";
-  if (d < 1.5) return "chest deep";
-  return "over an adult's head";
-}
+// Depth in words, for a standing adult, and what it means (depth.js, shared with the walk, the tag and the story).
+export { depthWords };
+const means = (d, v) => { const m = meaning(d, v); return m ? ` <span class="mean">${m}</span>` : ""; };
 
 export function initInspect() {
   card = $("inspect");
@@ -77,9 +72,9 @@ function draw() {
   const { NX } = S, hs = spot.house, c = spot.j * NX + spot.i;
   const river = S.kind[c] === 1, cbd = S.scene === "cbd";
   const cells = hs ? hs.ring : [c];
-  let now = 0, peak = 0, ground = Infinity, bits = 0;
+  let now = 0, peak = 0, ground = Infinity, bits = 0, fast = 0;
   for (const k of cells) {
-    now = Math.max(now, S.h[k]); peak = Math.max(peak, peakAt(k) ?? S.h[k]);
+    now = Math.max(now, S.h[k]); if (S.h[k] > 0.02) fast = Math.max(fast, speedAt(k)); peak = Math.max(peak, peakAt(k) ?? S.h[k]);
     ground = Math.min(ground, groundCell(k)); if (S.floods) bits |= S.floods[k];
   }
   const street = streetNear(spot.x, spot.z, hs ? 45 : 30), near = placeNear(spot.x, spot.z);
@@ -109,9 +104,9 @@ function draw() {
     $("inNow").innerHTML = `The river here stands <b>${m2(groundCell(c) + S.h[c])}</b> above sea level.`;
   } else if (hs) {
     const wet = houseWet(hs);
-    $("inNow").innerHTML = wet ? `Water at the door: <b>${m2(now)}</b>, ${depthWords(now)}.` : now >= 0.05 ? `A little water near the door (${m2(now)}), not yet over the step.` : "Dry at the door.";
+    $("inNow").innerHTML = wet ? `Water at the door: <b>${m2(now)}</b>, ${depthWords(now)}.${means(now, fast)}` : now >= 0.05 ? `A little water near the door (${m2(now)}), not yet over the step.` : "Dry at the door.";
   } else {
-    $("inNow").innerHTML = now >= 0.05 ? `<b>${m2(now)}</b> of water here, ${depthWords(now)}.` : "Dry here.";
+    $("inNow").innerHTML = now >= 0.05 ? `<b>${m2(now)}</b> of water here, ${depthWords(now)}.${means(now, fast)}` : "Dry here.";
   }
 
   // Deepest so far, and the ground against the river.

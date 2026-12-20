@@ -50,7 +50,12 @@ function makePin() {
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 9, 10).translate(0, 4.5, 0), mat);
   const head = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 12).translate(0, 9.6, 0), mat);
   stem.castShadow = head.castShadow = true;
-  g.add(stem, head);
+  // On foot the 9 m pole would stand in the view: a small ring on the water marks the spot instead.
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 40).rotateX(-Math.PI / 2).translate(0, 0.04, 0),
+    new THREE.MeshBasicNodeMaterial({ color: 0xd6127e, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }));
+  ring.visible = false;
+  g.add(stem, head, ring);
+  g.userData = { stem, head, ring };
   return g;
 }
 
@@ -141,7 +146,7 @@ function* worldSteps(probe) {
   bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
   controls.maxDistance = tileSpan() * 2.6;
   if (!rain) { buildRain(scene); rain = true; }
-  if (!pin) { pin = makePin(); scene.add(pin); }
+  if (!pin) { pin = makePin(); scene.add(pin); drawPin(); }
   buildStand(scene);
   tops = null;
   frame();
@@ -233,7 +238,20 @@ export function updateKerbView(walking, sync = filmSync) {
   setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }
 
-export function showPin(on) { pin.visible = on; }   // film mode leaves the magenta pin out
+// The marker shows unless something hides it: film mode leaves it out (showPin), the story hides it at stops that
+// don't use it (hidePin), and walking swaps the pole for a ring on the water (pinWalking).
+const pinState = { film: true, story: true, walking: false };
+function drawPin() {
+  if (!pin) return;
+  const { stem, head, ring } = pin.userData;
+  pin.visible = pinState.film && pinState.story;
+  stem.visible = head.visible = !pinState.walking;
+  ring.visible = pinState.walking;
+}
+export function showPin(on) { pinState.film = on; drawPin(); }
+export function hidePin(off) { pinState.story = !off; drawPin(); }
+export function pinWalking(on) { pinState.walking = on; drawPin(); }
+export const pinShown = () => !!pin?.visible;
 export function placePin(probe) {
   const c = probe.j * S.NX + probe.i;
   pin.position.set(cellX(probe.i), (groundCell(c) + S.h[c]) * W.vex, cellZ(probe.j));
