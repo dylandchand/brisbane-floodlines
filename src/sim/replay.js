@@ -148,6 +148,20 @@ export async function openReplay(buf, inflate, keep = 4) {
       const f = k % chunk;
       return { d: c.d[f], u: c.u[f], v: c.v[f], H: c.H[f], peak: c.peak };
     },
+    // The depth codes of a few dynamic cells (indices into `cells`) in every frame: Uint8Array[F × idx.length], frame
+    // by frame. Each chunk is inflated once and only these cells' depth differences summed; the player's cache is
+    // left alone. For a building's door over the whole flood (ui/watch.js): a few milliseconds a chunk.
+    async series(idx) {
+      const n = idx.length, out = new Uint8Array(F * n);
+      for (let ci = 0; ci * chunk < F; ci++) {
+        const r = await inflate(blob(ci + 1)), m = Math.min(chunk, F - ci * chunk);
+        for (let a = 0; a < n; a++) {
+          let d = 0;
+          for (let f = 0; f < m; f++) { d = (d + r[N + f * N + idx[a]]) & 255; out[(ci * chunk + f) * n + a] = d; }
+        }
+      }
+      return out;
+    },
     // Deepest water each dynamic cell saw up to and including frame k (depth codes), or null if not ready.
     peakTo(k) {
       const c = load(Math.floor(k / chunk));

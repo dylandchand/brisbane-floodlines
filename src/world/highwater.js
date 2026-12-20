@@ -52,6 +52,9 @@ export const NIGHT_GLOW = 0.12;                 // linear emissive after dark: t
 export const uLines = uniform(1);               // the "Past flood lines" switch
 export const uPlay = uniform(-1);               // the channel of the real flood playing (0–2), or −1
 export const uPlayHide = uniform(0);            // 1: leave the playing flood's line out (the live model)
+// 1: the playing flood's line shows from the start, faint and dashed, where its water hasn't reached it yet: "where it
+// will stop" (ui/watch.js, watching the water rise at a building's door). Once reached it is the full line as usual.
+export const uPreview = uniform(0);
 
 let hwTex = null, reachTex = null, atlas = null;
 let surf = null, bits = null, src = null, fin = null;   // CPU copies: surfaces (N × 3), bits, each cell's source cell per flood, its final depth
@@ -220,6 +223,8 @@ export function floodLinePaint({ p, n, top, cur, side }) {
       const hw = max(float(LINE / 2), dPy.mul(0.75)), aa = max(dPy, 0.003);
       const strength = clamp(float(LINE / 2).div(hw), 0.75, 1);     // far off the line widens to a pixel or so and dims a little
       const ew = max(float(0.008), dPy.mul(0.6));                    // keyline width, m (about a pixel far off)
+      // the preview's dashes: 0.3 m of paint every 0.5 m along the wall, softened to an even tone far off
+      const dA = max(abs(dux).add(abs(duy)).div(0.5), 0.02), dash = smoothstep(float(0.6).sub(dA), float(0.6).add(dA), fract(u.div(0.5))).oneMinus();
       const lv = [], vis = [];
       let paint = float(0), key = float(0);
       for (let k = 0; k < 3; k++) {
@@ -238,11 +243,13 @@ export function floodLinePaint({ p, n, top, cur, side }) {
         const above = mix(smoothstep(0, 0.03, Sk.sub(cur)), smoothstep(0.03, 0.06, Sk.sub(cur)).mul(reached).mul(uPlayHide.oneMinus()), playing);
         // (No test against the pavement: a line under it lies under the ground mesh, which hides it, and the landmarks'
         // `street` is one level for the whole building, which on a slope cut their lines off.)
-        const v = smoothstep(0.35, 0.65, P).mul(step(y, top.sub(0.1))).mul(above).mul(fadeD);
-        lv.push(y); vis.push(v);
-        const dd = abs(p.y.sub(y));
-        paint = max(paint, smoothstep(hw, hw.add(aa), dd).oneMinus().mul(strength).mul(v));
-        key = max(key, smoothstep(hw.add(ew), hw.add(ew).add(aa), dd).oneMinus().mul(v));
+        const there = smoothstep(0.35, 0.65, P).mul(step(y, top.sub(0.1))).mul(fadeD);
+        const v = there.mul(above);
+        const pre = there.mul(playing).mul(uPreview).mul(smoothstep(0, 0.03, Sk.sub(cur))).mul(reached.oneMinus());   // not reached yet
+        lv.push(y); vis.push(max(v, pre.mul(0.6)));
+        const dd = abs(p.y.sub(y)), vl = max(v, pre.mul(dash).mul(0.6));
+        paint = max(paint, smoothstep(hw, hw.add(aa), dd).oneMinus().mul(strength).mul(vl));
+        key = max(key, smoothstep(hw.add(ew), hw.add(ew).add(aa), dd).oneMinus().mul(max(v, pre.mul(dash).mul(0.5))));
       }
       // The stencil: the three floods take turns along the wall, 5 m apart, each every PERIOD m; centred in its
       // slot, standing TEXT_GAP over its line, reading left to right as you face the wall (u runs to your left).

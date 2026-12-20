@@ -34,6 +34,7 @@ import { initBeside } from "./ui/beside.js";
 import { initTimeline, updateTimeline } from "./ui/timeline.js";
 import { initHud, updateHud } from "./ui/hud.js";
 import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
+import { initWatch, updateWatch } from "./ui/watch.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
@@ -73,6 +74,7 @@ try {
   bootStep("UI ready");
   initHud();
   initWalkHud();
+  initWatch();
   initTour();
   initSettings();
   initLabels();
@@ -171,6 +173,7 @@ function tick(now) {
   updateShare();
   updateArrival(fdt);
   updateWalkHud(fdt);
+  updateWatch(fdt);                  // watching the water come at a building's door
   lap("ui");
   // The world's own updates wait while the first load builds it a step at a time (world/index.js buildWorldPaced).
   if (!world.building) {

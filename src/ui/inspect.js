@@ -13,6 +13,7 @@ import { streetNear, placeNear } from "./places.js";
 import { spotFlood, hasSpots, spotRange } from "./spots.js";
 import { SCENARIOS } from "../sim/terrain.js";
 import { walkAt } from "./walkhud.js";
+import { watchHere, linesHere, canWatch, hasLines } from "./watch.js";
 import { city } from "../world/city.js";
 import * as world from "../world/index.js";
 import { esc } from "./esc.js";
@@ -42,8 +43,12 @@ export function initInspect() {
     closeInspect();
     walkAt(cellX(at.i), cellZ(at.j), yaw);
   });
+  // On foot at the door: watch this flood come up to it, or see the past floods' lines on its walls (ui/watch.js).
+  $("inWatch").addEventListener("click", () => { const s = spot; if (!s?.house) return; closeInspect(); watchHere(s.house, s.door); });
+  $("inLines").addEventListener("click", () => { const s = spot; if (!s?.house) return; closeInspect(); linesHere(s.house, s.door); });
   addEventListener("keydown", e => { if (e.key === "Escape" && spot && $("drawer").hidden) closeInspect(); });
   world.rebuilds.addEventListener("before", closeInspect);
+  if (import.meta.env.DEV) window.__inspect = inspect;   // console checks: open the card on a building
 }
 
 // Open the card on what inspectAt (world/index.js) found, or on a place from the list ({ i, j, x, z, title, kind }).
@@ -155,6 +160,8 @@ function draw() {
     $("inOdd").textContent = odd; $("inOdd").hidden = !odd;
   }
   $("inWalk").hidden = river;
+  $("inWatch").hidden = !(cbd && canWatch(hs));
+  $("inLines").hidden = !(cbd && hasLines(hs));
   $("inNote").hidden = !cbd;
   w = 0;                                             // measure again: the card's height follows its words
 }
