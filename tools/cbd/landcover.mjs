@@ -8,7 +8,10 @@
 //     G  soil under the grass: mulch, leaf litter and bare earth under trees, garden beds and woods, worn lawn;
 //        0 … 1 in 16 steps (on the lawn and 2 m round it; 0 elsewhere). Off the lawn (1.6 m or more), the place
 //        the paving belongs to, for its pattern: 64 · style + bearing (1 mall, 2 square, 3 park paving; see below);
-//        8 on park paving 0.3–1.6 m off the lawn (paths)
+//        8 on park paving 0.3–1.6 m off the lawn (paths). Footpaths take their street's class in Council's
+//        streetscape hierarchy (data-raw/cbd/streetscape.geojson, cbd:fetch streetscape; optional): beside a
+//        Centre street, the square's granite slabs (2) laid along the street; a laneway, the mall's setts (1); a
+//        subtropical boulevard, exposed aggregate (254); neighbourhood and locality streets keep the plain footpath.
 //     B  the bank: 128 none; above 128 rock (seawalls, revetments, cliffs), (128 + 127 · rock); below 128 mud
 //        (the intertidal bank, mangroves), (128 − 128 · mud)
 //   data-raw/cbd/landcover-preview.png  the classes over the tile, to check by eye
@@ -411,6 +414,43 @@ const placeStats = { mall: 0, square: 0, park: 0, path: 0, places: [] };
   }
 }
 
+// ---- Footpaths by Council's streetscape class ----
+// Each footpath square (behind the kerb, inside the footpath's edge: streets.webp R and G) that isn't a place already
+// takes the class of the nearest of Council's street lines within 16 m, laid along that line. Which paving each
+// class gets is a rule after Council's streetscape standards (natural stone in the city centre), not surveyed.
+const ssStats = { centre: 0, lane: 0, boulevard: 0 };
+if (fs.existsSync(new URL("streetscape.geojson", RAW))) {
+  const CLASS = d => /^Centre street/.test(d) ? 2 : /^Laneway/.test(d) ? 1 : /^Subtropical boulevard/.test(d) ? 3 : 0;
+  const segs = new Map(), B = 16, key = (i, j) => j * 1000 + i;
+  for (const ft of JSON.parse(fs.readFileSync(new URL("streetscape.geojson", RAW))).features) {
+    const k = CLASS(ft.properties.OVL2_DESC || ""); if (!ft.geometry) continue;   // every class, so the nearest street decides
+    const lines = ft.geometry.type === "MultiLineString" ? ft.geometry.coordinates : [ft.geometry.coordinates];
+    for (const ln of lines) for (let i = 1; i < ln.length; i++) {
+      const ax = ln[i - 1][0] - AREA.E0, ay = AREA.N0 + AREA.H - ln[i - 1][1], bx = ln[i][0] - AREA.E0, by = AREA.N0 + AREA.H - ln[i][1];
+      const sg = [ax, ay, bx, by, k];
+      for (let j = Math.floor((Math.min(ay, by) - B) / B); j <= Math.floor((Math.max(ay, by) + B) / B); j++)
+        for (let ii = Math.floor((Math.min(ax, bx) - B) / B); ii <= Math.floor((Math.max(ax, bx) + B) / B); ii++) {
+          const kk = key(ii, j); if (!segs.has(kk)) segs.set(kk, []); segs.get(kk).push(sg);
+        }
+    }
+  }
+  for (let q = 0; q < W1 * H1; q++) {
+    if (place1[q] || kerb1(q) <= 0.2 || st.data[q * sc + 1] / 255 * 8 - 4 >= 0) continue;
+    const x = q % W1 + 0.5, y = Math.floor(q / W1) + 0.5, list = segs.get(key(Math.floor(x / B), Math.floor(y / B)));
+    if (!list) continue;
+    let best = null, bd = 16;
+    for (const [ax, ay, bx, by, k] of list) {
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      const d = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+      if (d < bd) { bd = d; best = [k, Math.atan2(dy, dx)]; }
+    }
+    if (!best || !best[0]) continue;
+    const [k, a] = best;
+    place1[q] = k === 3 ? PATH : 64 * k + angCode(a);
+    ssStats[k === 2 ? "centre" : k === 1 ? "lane" : "boulevard"]++;
+  }
+}
+
 // ---- Output at 1 m ----
 const out = Buffer.alloc(W1 * H1 * 3);
 const qz = (v, lo, hi) => Math.max(0, Math.min(255, Math.round((v - lo) / (hi - lo) * 255)));
@@ -444,5 +484,6 @@ await sharp(pv, { raw: { width: W1, height: H1, channels: 3 } }).png().toFile(ne
 
 console.log(`${nGreen} green areas; lawn ${ha(lawn)} ha (of which bank grass ${ha(bankGrass)} ha), photo plazas in parks ${(plazas * P * P / 1e4).toFixed(1)} ha, photo green outside mapped areas ${(photoLawn * P * P / 1e4).toFixed(1)} ha, hard areas ${ha(hard)} ha`);
 console.log(`bank: rock ${(nRock / 1e4).toFixed(2)} ha, mud ${(nMud / 1e4).toFixed(2)} ha (land only)`);
+console.log(`footpaths by Council's streetscape class: centre streets ${(ssStats.centre / 1e4).toFixed(2)} ha, laneways ${(ssStats.lane / 1e4).toFixed(2)} ha, subtropical boulevards ${(ssStats.boulevard / 1e4).toFixed(2)} ha`);
 console.log(`places: malls ${(placeStats.mall / 1e4).toFixed(2)} ha, squares ${(placeStats.square / 1e4).toFixed(2)} ha, park paving ${(placeStats.park / 1e4).toFixed(2)} ha, of it paths ${(placeStats.path / 1e4).toFixed(2)} ha (${placeStats.places.join(", ")})`);
 console.log(`landcover.webp: ${(fs.statSync(new URL("landcover.webp", OUT)).size / 1024).toFixed(0)} KB`);
