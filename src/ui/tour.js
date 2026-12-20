@@ -123,8 +123,12 @@ const SAMPLE = [
 let STATIONS = SAMPLE, story = null;
 // The moment a story stop goes to: its own, or for the guess (gate) before it's answered, the moment it asks at.
 const target = st => (st.gate && !st.open ? st.ask : st.at);
-const stepLabel = st => `${idx + 1} of ${STATIONS.length}` + (story && idx ? ` · ${story.when(target(st)).replace(" on ", ", ")}` : "");
+// "3 of 7 · 17:50, 27 Feb" on a main stop; "More on this · 20:10, 27 Feb" on a side trip, which isn't counted.
+const stepLabel = st => (st.isSide ? "More on this" : `${idx + 1} of ${STATIONS.length}`) + (story && (idx || st.isSide) ? ` · ${story.when(target(st)).replace(" on ", ", ")}` : "");
 let active = false, idx = 0, phase = "hold", runFrom = 0, saved = null, liveClock = 0;
+// The story's side trip showing (story.js `more`), or null on a main stop. idx stays on the main stop it came from.
+let trip = null;
+const cur = () => trip || STATIONS[idx];
 let seeking = null;   // the story stop whose moment the recording is jumping to (its frames may still be decoding)
 let walkLater = null; // a walk asked for before the stop's moment had loaded: { st, go }
 
@@ -136,10 +140,11 @@ function nav(st) {
   const n = $("tourNav");
   n.innerHTML = "";
   const btn = (text, cls, fn) => { const b = document.createElement("button"); b.className = "btn" + (cls ? " " + cls : ""); b.textContent = text; b.addEventListener("click", fn); n.append(b); return b; };
+  if (st.isSide) { btn("Back to the story", "main", () => go(idx)).focus({ preventScroll: true }); return; }
   if (idx === 0) { btn(story ? "Start the story" : "Start the tour", "main", () => go(1)).focus({ preventScroll: true }); return; }
   if (st.last) {
-    if (!story) btn("Walk this street", "main", walkHouse);
-    else if (st.walk) btn("Walk here", "main", walkStory);
+    if (story) { btn("Back", "", () => go(idx - 1)); btn("Start again", "", () => go(0)); return; }   // the card's own buttons lead on
+    btn("Walk this street", "main", walkHouse);
     btn("Explore on your own", "", () => end(true));
     btn("Replay", "", start);
     return;
@@ -161,23 +166,48 @@ function drawChapters() {
   }).join("");
 }
 
+// A story stop's hint and its side trips: "More on this: a river that slopes →", each opening that card. The guess
+// keeps its side trip back until it has been answered (it stands at the peak).
+function drawMore(st) {
+  const el = $("tourMore"), more = story && !st.isSide && (!st.gate || st.open) ? st.more || [] : [];
+  el.replaceChildren();
+  if (story && st.hint) { const p = document.createElement("p"); p.className = "tour-hint"; p.textContent = st.hint; el.append(p); }
+  if (more.length) {
+    const p = document.createElement("p"); p.className = "more-row";
+    p.innerHTML = `<span class="more-l">More on this:</span>`;
+    for (const s of more) {
+      const b = document.createElement("button");
+      b.className = "linkbtn more";
+      b.innerHTML = `${esc(s.title.charAt(0).toLowerCase() + s.title.slice(1))} <i aria-hidden="true">→</i>`;
+      b.setAttribute("aria-label", `More on this: ${s.title}`);
+      b.addEventListener("click", () => openTrip(s));
+      p.append(b);
+    }
+    el.append(p);
+  }
+  el.hidden = !el.childElementCount;
+}
+
 // A story stop can give the visitor something to do (story.js `act`): it draws into #tourAct with these.
 let actOff = null;
 const actCtx = {
   setWaterMode,
   compare: y => compareWith(y),
   // move the recording, then refresh the readouts and the card
-  seek: t => sim.seek(t).then(() => { readouts(); const st = STATIONS[idx]; if (story && st) $("tourBody").textContent = st.body(); }),
+  seek: t => sim.seek(t).then(() => { readouts(); const st = cur(); if (story && st) $("tourBody").textContent = st.body(); }),
   explore: () => end(true),                         // leave the story for the map, as Explore freely does
+  walkStreets: () => walkStory(),                   // the ending: step into the street where the flood rose fastest
+  story: y => { end(false); startStory(y); },       // the ending: another flood's story, from its start
+  share: () => $("shareBtn")?.click(),              // the ending: copy a link to this moment and view (share.js)
   // a stop that waits for the visitor (the guess before the peak) goes on to its moment
-  release: () => { const st = STATIONS[idx]; st.open = true; $("tourStep").textContent = stepLabel(st); $("tourBody").textContent = st.body(); drawAct(st); goStory(st); },
+  release: () => { const st = cur(); st.open = true; $("tourStep").textContent = stepLabel(st); $("tourBody").textContent = st.body(); drawAct(st); drawMore(st); goStory(st); },
   // step into the street on a cell (the stop's marker), so the walk's depth reads what the card said; the card
   // comes back when you climb out (walking hides it)
   // A cell can be a function of the moment (the deepest spot at the peak): asked before the stop's moment has loaded,
   // the walk waits for it.
   walk: cell => {
     const go = () => { const c = typeof cell === "function" ? cell() : cell; endFlights(); clearLift(); walkExact(c.i, c.j); };
-    if (story && (seeking || phase === "run")) walkLater = { st: STATIONS[idx], go }; else go();
+    if (story && (seeking || phase === "run")) walkLater = { st: cur(), go }; else go();
   },
   // open the building card on the building at a spot (the stop's own), as a tap on its roof would
   inspectNear: at => {
@@ -200,7 +230,13 @@ function drawAct(st) {
 
 function go(k) {
   idx = Math.max(0, Math.min(STATIONS.length - 1, k));
-  const st = STATIONS[idx];
+  trip = null;
+  show(STATIONS[idx]);
+}
+// Open a side trip from the main stop showing: its own card, moment and view; "Back to the story" returns.
+function openTrip(s) { trip = s; show(s); }
+
+function show(st) {
   if (story) closeInspect();
   st.enter?.();
   $("tourStep").textContent = stepLabel(st);
@@ -210,8 +246,10 @@ function go(k) {
   $("tourBody").textContent = st.body();
   $("tourLim").hidden = !(story && (st.first || st.last));   // the model's limits, on the story's first and last cards
   $("tourLim").classList.toggle("last", !!st.last);
+  $("tour").classList.toggle("end", !!(story && st.last));   // the story's ending: phones leave out its run and live lines
   nav(st);
   drawAct(st);
+  drawMore(st);
   setWaterMode(st.mode || "real");
   if (story) { goStory(st); return; }
   const watching = st.watch && wetAt === null;
@@ -229,7 +267,7 @@ function goStory(st) {
   if (st.pin) setProbe(st.pin);
   world.hidePin(!st.pin);                            // a stop that doesn't use the marker doesn't show it
   const pose = st.pose();                            // a view that frames the water waits for the recording's frame
-  if (pose.then) pose.then(p => { if (active && STATIONS[idx] === st) flyTo(p); });
+  if (pose.then) pose.then(p => { if (active && cur() === st) flyTo(p); });
   else flyTo(pose);
   const at = target(st), now = sim.playTime, gap = at - now;
   if (gap > 60 && idx > 0) { phase = "run"; runFrom = now; app.speed = gap / HOP; setPlaying(true); }
@@ -246,7 +284,7 @@ function jumpTo(st) {
 // The recording has reached a story stop's moment: let the stop look at the water now (`arrive`, e.g. to put the
 // pin where it is deepest), then write its card and its thing to do with the figures of that moment.
 function landed(st) {
-  if (STATIONS[idx] !== st) return;
+  if (cur() !== st) return;
   const p = st.arrive?.();
   if (p) setProbe(p);
   readouts();
@@ -257,7 +295,7 @@ function landed(st) {
 
 function hold() {
   phase = "hold"; setPlaying(false);
-  const st = STATIONS[idx];
+  const st = cur();
   if (story) { jumpTo(st); return; }
   if (st.last) $("tourBody").textContent = st.body();   // the peak figures are final now
 }
@@ -284,8 +322,8 @@ const until = (ok, ms = 20000) => new Promise(res => {
   const t0 = performance.now(), tick = () => (ok() ? res(true) : performance.now() - t0 > ms ? res(false) : requestAnimationFrame(tick));
   tick();
 });
-async function startStory() {
-  const year = app.replayYear || comparingYear() || 2022;
+async function startStory(pick) {
+  const year = pick || app.replayYear || comparingYear() || 2022;
   if (!active) saved = { folded: $("panel").classList.contains("folded"), speed: app.speed, mode: waterMode(), compare: comparingYear(), probe: app.probe };
   // The story is of the real flood (its cards speak of Council's map), so a what-if gives way to it.
   if (app.whatif) { $("tourBtn").disabled = true; await setWhatIf(""); drawWhatIf(); $("tourBtn").disabled = false; }
@@ -299,8 +337,9 @@ async function startStory() {
   }
   const sc = storyStations();
   if (!sc) { saved = null; return; }
-  story = sc; STATIONS = sc.stations;
+  story = sc; STATIONS = sc.stations; trip = null;
   active = true;
+  watchSeen(true);
   document.body.classList.add("touring", "story");
   view.story = true;                                 // no tilt-shift: at story distances it blurs half the frame
   $("tour").hidden = false;
@@ -316,7 +355,7 @@ function end(resume = true) {
   clearLift();
   document.body.classList.remove("touring", "story");
   $("tour").hidden = true;
-  if (story) { drawAct({}); closeInspect(); sceneNote(null); world.hidePin(false); view.story = false; }
+  if (story) { drawAct({}); closeInspect(); sceneNote(null); world.hidePin(false); view.story = false; watchSeen(false); trip = null; }
   setFold(saved.folded);
   if (story) { app.speed = saved.speed; compareWith(saved.compare); if (resume) setProbe(saved.probe); readouts(); }
   else setSpeed(saved.speed);
@@ -327,7 +366,7 @@ function end(resume = true) {
 
 // The story's last stop: step into the street where the flood rose fastest.
 function walkStory() {
-  const p = story.spot(STATIONS[idx].walk);
+  const p = story.spot(STATIONS[STATIONS.length - 1].walk || STATIONS[idx].walk);
   end(false);
   walkNear(p.x, p.z);
 }
@@ -340,15 +379,31 @@ function walkHouse() {
   walkAt(cellX(hs.i + side * 3), cellZ(hs.j), side < 0 ? -Math.PI / 2 : Math.PI / 2);
 }
 
+// The building the visitor opens a card on during the story (a tap on a roof, or "Show me this one"), for the
+// ending's line about it: the card's pin is at the building's door, so its cell is the probe's.
+let seenObs = null;
+function watchSeen(on) {
+  seenObs?.disconnect(); seenObs = null;
+  if (!on) return;
+  let was = document.body.classList.contains("inspecting");
+  seenObs = new MutationObserver(() => {
+    const now = document.body.classList.contains("inspecting");
+    if (now && !was && story) story.seen = { ...app.probe };
+    was = now;
+  });
+  seenObs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+}
+
 export function initTour() {
   $("tourDots").addEventListener("click", e => { const b = e.target.closest(".ch"); if (b && story) go(+b.dataset.k); });
-  $("tourBtn").addEventListener("click", start);
-  $("sStory")?.addEventListener("click", start);
+  $("tourBtn").addEventListener("click", () => start());
+  $("sStory")?.addEventListener("click", () => start());
   $("tourClose").addEventListener("click", () => end(true));
   addEventListener("keydown", e => {
     if (!active || isWalking() || e.target.closest?.("input, textarea, select")) return;   // walking, the keys move you
     if (e.key === "Escape" && $("drawer").hidden) end(true);
-    else if (e.key === "ArrowRight" && !STATIONS[idx].last) go(idx + 1);
+    else if (e.key === "ArrowRight" && !STATIONS[idx].last) go(idx + 1);      // main stop to main stop
+    else if (e.key === "ArrowLeft" && trip) go(idx);                          // out of a side trip, back to its stop
     else if (e.key === "ArrowLeft" && idx > 0) go(idx - 1);
   }, true);                                          // capture: decide before hud.js closes the drawer on Esc
   // The tour knows the sample suburb and the CBD's recordings; a dropped DEM hides it (and ends a tour in progress).
@@ -370,12 +425,14 @@ async function storyCheck(years = [2022, 2011, 1974]) {
     await until(() => sim.recording && !sim.recording.header.key && String(sim.recording.header.event) === String(y) && app.replayKey === String(y), 60000);
     await startStory();
     if (!story) continue;
-    for (let k = 0; k < STATIONS.length; k++) {
-      const st = STATIONS[k];
-      idx = k;                                       // the card as it would be at this stop, for its height
+    // every main stop and each of its side trips (a side trip is judged with its own card)
+    const all = STATIONS.flatMap((st, k) => [[st, k], ...(st.more || []).map(s => [s, k])]);
+    for (const [st, k] of all) {
+      idx = k; trip = st.isSide ? st : null;         // the card as it would be at this stop, for its height
       $("tourTitle").textContent = st.title; $("tourBody").textContent = st.body();
-      $("tourLim").hidden = !(st.first || st.last);
-      nav(st); drawAct(st); drawChapters();
+      $("tourLim").hidden = !(st.first || st.last); $("tourLim").classList.toggle("last", !!st.last);
+      $("tour").classList.toggle("end", !!st.last);
+      nav(st); drawAct(st); drawMore(st); drawChapters();
       const pose = await st.pose();
       const pts = await wetPoints(sim.recording, target(st), 0.3), all = placeOnScreen(pts, pose);
       let marker = "none", near = null;
@@ -386,7 +443,7 @@ async function storyCheck(years = [2022, 2011, 1974]) {
         near = close.length ? placeOnScreen(close, pose).free : null;
       }
       const pass = st.pin ? marker === "free" && (near === null || near >= 0.4) : !pts.length || all.free >= 0.4;
-      rows.push({ flood: y, stop: k + 1, title: st.title, wetCells: pts.length, onScreen: pc(all.on), underCard: pc(all.under), free: pc(all.free), nearMarker: pc(near), marker, pass });
+      rows.push({ flood: y, stop: st.isSide ? `${k + 1}+` : k + 1, title: st.title, words: st.body().split(/\s+/).length, wetCells: pts.length, onScreen: pc(all.on), underCard: pc(all.under), free: pc(all.free), nearMarker: pc(near), marker, pass });
     }
     end(false);
   }
@@ -402,7 +459,7 @@ export function updateTour(dt) {
   // the card covers only the middle of the bottom edge, so a smaller nudge is enough.
   liftView(cardLift());
   updateFlight(dt);
-  const st = STATIONS[idx];
+  const st = cur();
   if (story) { if (phase === "run" && (sim.playTime >= target(st) - 1 || !app.playing)) hold(); }
   else if (phase === "run" && S.time >= st.until) hold();
   if (phase === "watch") {
@@ -420,7 +477,7 @@ export function updateTour(dt) {
   }));
   let run, frac;
   if (story) {
-    run = phase === "run" ? `Playing to ${story.when(target(st))}` : idx === 0 ? "Paused at the start of the recording" : `Paused at ${story.when(sim.playTime)} while you read`;
+    run = phase === "run" ? `Playing to ${story.when(target(st))}` : idx === 0 && !trip ? "Paused at the start of the recording" : `Paused at ${story.when(sim.playTime)} while you read`;
     frac = phase === "run" ? (sim.playTime - runFrom) / Math.max(1, target(st) - runFrom) : 1;
   } else if (phase === "run") { run = `Running the model to ${fmtT(st.until)}`; frac = (S.time - runFrom) / Math.max(1, st.until - runFrom); }
   else if (phase === "watch") { run = app.playing ? "Running at 1 minute a second" : "Starting when the camera lands"; frac = Math.min(1, S.time / st.until); }

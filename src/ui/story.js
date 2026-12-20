@@ -5,9 +5,9 @@
 // moment, from the recording's header and milestones.json (`figuresAt`), so they are right before it lands; the
 // live line under the card says what is showing now as the recording plays toward it.
 import * as THREE from "three/webgpu";
-import { S, KIND, summary } from "../sim/solver.js";
+import { S, KIND, summary, riverLevel } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
-import { groundAt } from "../world/layout.js";
+import { groundAt, groundCell, cellX, cellZ } from "../world/layout.js";
 import * as world from "../world/index.js";
 import { orbitPose, framePoints, placeOnScreen } from "../camera/tour.js";
 import { milestonesFor } from "./timeline.js";
@@ -18,7 +18,8 @@ import { EVENTS } from "../sim/validate.js";
 import { app } from "./panels.js";
 import { drawBeside } from "./beside.js";
 import { depthWords, meaning, speedAt } from "./depth.js";
-import { spotPeaks } from "./spots.js";
+import { spotPeaks, spotFlood } from "./spots.js";
+import { FLOODS, uLines, highwater, lineAt } from "../world/highwater.js";
 import { DEPTH } from "../sim/replay.js";
 import { openPlaces } from "./places.js";
 
@@ -125,34 +126,53 @@ export function storyStations() {
     for (let n = 0; n < 10; n++) { pose = make(1.12 ** n, 3 * n); if (!pts.length || placeOnScreen(pts, pose).free >= 0.45) break; }
     return pose;
   };
-  const st = [];
+  // The story is seven main stops, in the order the flood did them. A main stop can offer side trips ("More on
+  // this", `more`): cards with their own moment and view that the visitor opens from it and comes back from, not
+  // counted in the story's progress (tour.js). Main cards keep to about 45 words, side cards to about 70.
+  const out = { stations: null, year, sep: SEP, when, spot, figuresAt, seen: null };
+  const side = s => ({ ...s, isSide: true, live });
+  const LONGMON = { 2022: "February", 2011: "January", 1974: "January" }, MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
+  const others = EVENTS.filter(e => e.year !== +year);
+  const most = a => (a?.length ? Math.max(...a) : null);
+  const worst = y => most(app.milestones?.events?.[y]?.wet);
 
-  // ---------- before the water gets in ----------
-  st.push({
-    title: `The ${month} flood`,
-    first: true,
-    pose: () => frameWater(0),
-    body: () => `This is Brisbane's city centre as it stands today: the ground from the State's laser survey, and ${S.houses.length.toLocaleString()} buildings from OpenStreetMap. On a normal day a high tide brings the river to about 1 m above sea level here. At ${when(0)} it stood at ${metres(stageAt(0))} and was still rising, ${hoursBefore} hours from its peak. Everything you'll see was worked out by a flood model and played back. Drag to look around and ${touch ? "pinch" : "scroll"} to zoom: the story waits while you read.`,
-    at: 0,
-    live,
-  });
-
+  // ---------- 1. the flood, and how the river slopes ----------
   const g = gauge(), slopeAt = Math.round((m?.marks[0]?.t ?? hd.peak / 2) * 0.6 / 600) * 600;
-  if (g) st.push({
+  // How far the river falls across the map at the peak, and over how many km of river (the held cells' ends).
+  const fall = stage => {
+    let hi = -Infinity, lo = Infinity, k0 = Infinity, k1 = -Infinity;
+    for (const c of S.held || []) {
+      const v = riverLevel(stage, c), k = S.riverKm?.[c] ?? 0;
+      hi = Math.max(hi, v); lo = Math.min(lo, v); k0 = Math.min(k0, k); k1 = Math.max(k1, k);
+    }
+    return { drop: hi - lo, km: k1 - k0 };
+  };
+  const slope = g && side({
     title: "A river that slopes",
-    body: () => "A flood doesn't lie flat. Upstream, to the west, the river stands higher than at the City gauge, and downstream it stands lower. The model tilts its river to match levels recorded along it in past floods. The riverbanks start full, so a few riverside buildings are wet from the start.",
+    body: () => {
+      const f = fall(stageAt(slopeAt)), p = fall(hd.peakLevel);
+      return `A flood doesn't lie flat: the river runs downhill to the sea. Now it stands ${metres(f.drop)} higher where it enters this map than where it leaves, ${f.km.toFixed(1)} km downstream, and at the peak ${metres(p.drop)}. The model tilts its river to match levels recorded along it in past floods. The banks start full, so a few riverside buildings are wet from the start.`;
+    },
     pose: () => {
       // looking upstream along the river from downstream of the gauge, high enough to see both banks
       const t = spot(g.at), u = spot(g.up), az = THREE.MathUtils.radToDeg(Math.atan2(t.x - u.x, t.z - u.z));
       return wideFit(slopeAt, (k, e) => orbitPose(u, az, 30 + e, 1700 * k));
     },
     at: slopeAt,
-    live,
   });
+  const opening = {
+    title: `The ${month} flood`,
+    first: true,
+    hint: `Drag to look around and ${touch ? "pinch" : "scroll"} to zoom. The story waits while you read.`,
+    pose: () => frameWater(0),
+    body: () => `This is Brisbane's city centre today, with the ${month} flood replayed on it by a flood model. At ${when(0)} the river stood at ${metres(stageAt(0))}, ${stageAt(0) > 1.5 ? `${stageAt(0) >= 1.95 ? "about" : "almost"} a metre above a normal high tide, ` : ""}and still rising: ${hoursBefore} hours to the peak.`,
+    at: 0,
+    live,
+    more: slope ? [slope] : [],
+  };
 
-  // ---------- the rise, in the order it happened ----------
-  const stops = [];
-  if (first) stops.push({
+  // ---------- 2–4. the rise: behind the riverfront, up through the drains, the fastest hour ----------
+  const firstS = first && {
     at: first.t,
     title: "Water gets behind the riverfront",
     body: () => `At ${when(first.t)} water reaches ${first.detail || "a building"}, the first building more than 25 m back from the river: over 15 cm deep at its door. Every building with water at its door gets a pink roof.`,
@@ -164,23 +184,23 @@ export function storyStations() {
     pin: first.at,
     note: () => first.detail || "",
     pose: () => nearFit(first.at, first.t),
-  });
-  if (drain) stops.push({
+  };
+  const drainS = drain && {
     at: drain.t,
     title: "Up through the drains",
-    body: () => `This hollow${drain.detail ? " " + inPlace(drain.detail) : ""} has filled, though nothing joins it to the river over the ground. The river has backed up the stormwater pipes and is coming up out of the street drains. This view shows the model's own 5 m squares by depth, and the pipes shaded by how full they are.`,
+    body: () => `This hollow${drain.detail ? " " + inPlace(drain.detail) : ""} has filled, though nothing joins it to the river over the ground. The river has backed up the stormwater pipes and is coming up out of the street drains. The pipes are shaded by how full they are.`,
     pin: drain.at,
     pose: () => nearFit(drain.at, drain.t, 520, 62),
     mode: "depth",
     act: (el, c) => {
-      html(el, `<p class="act-q">Switch between the model's own view and the street as you'd see it.</p>${seg([["depth", "Pipes and depths"], ["real", "As it looks"]], "depth")}`);
+      html(el, `<p class="act-q">Switch between the model's own view (its 5 m squares by depth, and the pipes) and the street as you'd see it.</p>${seg([["depth", "Pipes and depths"], ["real", "As it looks"]], "depth")}`);
       onSeg(el, v => c.setWaterMode(v));
     },
-  });
-  if (road) stops.push({
+  };
+  const roadS = road && side({
     at: road.t,
     title: "The first main road goes under",
-    body: () => `By ${when(road.t)} ${road.detail} has more than 15 cm of water along it: the first main road to go under. Moving water 15 cm deep can float a small car.`,
+    body: () => `By ${when(road.t)} ${road.detail} has more than 15 cm of water along it: the first main road to go under. Water that deep hides kerbs, holes and open drains, and moving water 15 cm deep can float a small car.`,
     pin: road.at,
     pose: () => nearFit(road.at, road.t),
     act: (el, c) => {
@@ -188,28 +208,10 @@ export function storyStations() {
       q("button").addEventListener("click", () => c.walk(pinAt(road.at)));
     },
   });
-  // The darkest moment between the first road going under and the peak, if the flood rose through a night.
-  const from = road?.t ?? first?.t ?? 0, place = road?.at ?? rise?.at ?? first?.at;
-  let dark = null, low = -0.15;
-  for (let t = from + hd.step; t < hd.peak - hd.step && place; t += hd.step) {
-    const a = sunPosition(hd.clock0 + t * 1000).alt;
-    if (a < low) { low = a; dark = t; }
-  }
-  if (dark !== null) stops.push({
-    at: dark,
-    title: "The city empties overnight",
-    body: () => `Through the night the river keeps rising: ${metres(stageAt(dark))} at ${when(dark)}. Where the water crosses a road, the road is closed (the red and white barriers), and the city empties. The cars and people are drawn for the look, fewer as the river rises; the model doesn't count them.`,
-    pin: place,
-    pose: () => nearFit(place, dark, 320, 40),
-    act: (el, c) => {
-      const q = html(el, `<p class="act-q">Stand in the street at night, with the water and the barriers.</p><div class="act-row"><button class="btn">Stand here</button></div>`);
-      q("button").addEventListener("click", () => c.walk(pinAt(place)));
-    },
-  });
-  if (rise) stops.push({
+  const riseS = rise && {
     at: rise.t,
     title: "The fastest hour",
-    body: () => `From ${when(rise.t)}, ${rise.detail.replace(" wet in an hour", "")} get water at the door in a single hour, the fastest rise of the flood${rise.where ? `, many of them ${inPlace(rise.where)}` : ""}. The ground here sits just under the peak, so a few more centimetres of river reach a whole street at once.`,
+    body: () => `From ${when(rise.t)}, ${rise.detail.replace(" wet in an hour", "")} get water at the door in a single hour, the fastest of the flood${rise.where ? `, many ${inPlace(rise.where)}` : ""}. The ground here sits just under the peak, so a few centimetres more river reaches whole streets at once.`,
     pin: rise.at,
     pose: () => frameWater(rise.t, "", rise.at, 450),
     act: (el, c) => {
@@ -220,13 +222,31 @@ export function storyStations() {
       draw();
       rg.addEventListener("input", () => { out.textContent = hhmm(local(hd.clock0 + +rg.value * 1000)); c.seek(+rg.value).then(draw); });
     },
+  };
+  // The darkest moment between the first road going under and the peak, if the flood rose through a night.
+  const from = road?.t ?? first?.t ?? 0, place = road?.at ?? rise?.at ?? first?.at;
+  let dark = null, low = -0.15;
+  for (let t = from + hd.step; t < hd.peak - hd.step && place; t += hd.step) {
+    const a = sunPosition(hd.clock0 + t * 1000).alt;
+    if (a < low) { low = a; dark = t; }
+  }
+  const darkS = dark !== null && side({
+    at: dark,
+    title: "The city empties overnight",
+    body: () => `Through the night the river keeps rising: ${metres(stageAt(dark))} at ${when(dark)}. Where the water crosses a road, the road is closed (the red and white barriers), and the city empties. The cars and people are drawn for the look, fewer as the river rises; the model doesn't count them.`,
+    pin: place,
+    pose: () => nearFit(place, dark, 320, 40),
+    act: (el, c) => {
+      const q = html(el, `<p class="act-q">Stand in the street at night, with the water and the barriers.</p><div class="act-row"><button class="btn">Stand here</button></div>`);
+      q("button").addEventListener("click", () => c.walk(pinAt(place)));
+    },
   });
-  stops.sort((a, b) => a.at - b.at);
-  for (const s of stops) st.push({ ...s, live });
+  const mids = [firstS, drainS, riseS].filter(Boolean).sort((a, b) => a.at - b.at).map(s => ({ ...s, live, more: [] }));
 
-  // ---------- the peak ----------
+  // ---------- 5. the peak (the guess), and where the model and Council disagree ----------
   // The guess: whichever way the visitor arrives (Next, a chapter, Back), the stop first goes to a fixed moment two
-  // hours before the peak and asks there, then plays on to the peak once they've answered.
+  // hours before the peak and asks there, then plays on to the peak once they've answered. Its side trip shows only
+  // once it has been answered, so it can't give the answer away.
   const ask = Math.max(0, Math.round((hd.peak - 7200) / hd.step) * hd.step), fa = figuresAt(ask);
   const peakStop = {
     title: "The peak",
@@ -248,7 +268,7 @@ export function storyStations() {
       q("button").addEventListener("click", () => { s.guess = +rg.value; c.release(); });
     },
     body: () => {
-      if (!peakStop.open) return `At ${when(ask)}, two hours before the peak, the river stands at ${metres(fa.stage)} at the City gauge and is still rising. ${fa.wet} buildings have water at the door. The hatching is Council's map of where the ${year} flood reached at its worst.`;
+      if (!peakStop.open) return `At ${when(ask)}, two hours before the peak, the river stands at ${metres(fa.stage)} and is still rising. ${fa.wet} buildings have water at the door. The hatching is Council's map of where the ${year} flood reached.`;
       const f = figuresAt(hd.peak);
       return `At ${when(hd.peak)} the river peaks at ${hd.peakLevel.toFixed(2)} m at the City gauge. ${f.wet} buildings have water at the door and ${ha(f.ha)} of streets and parks are under water. The hatching is Council's map of where it reached.`;
     },
@@ -256,9 +276,30 @@ export function storyStations() {
     at: hd.peak,
     compare: year,
     live,
+    more: [],
   };
-  st.push(peakStop);
+  const missS = miss && side({
+    title: "Where the model and Council disagree",
+    body: () => {
+      // The overall score is the model's deepest water so far against Council's map, so it is said only once the
+      // recording stands at this stop's moment.
+      const sc = Math.abs(sim.playTime - hd.peak) < 60 ? liveScore() : null;
+      const overall = sc ? ` Overall, the model's water covers ${Math.round(100 * sc.hits / sc.mapped)}% of the land Council mapped, and wets ${sc.falseAlarms.toFixed(1)} ha it didn't.` : "";
+      return `Council mapped these ${miss.ha.toFixed(1)} ha ${miss.where} under water in ${year}; the model keeps them dry. ${miss.why === "above"
+        ? "Here the real flood stood higher than the model's river, which slopes evenly between gauges."
+        : "The ground is below the river's peak, but no path over the ground or filled pipe reaches it: a leaking valve or rain on the day might explain it."}${overall}`;
+    },
+    pin: miss.at,
+    pose: () => nearFit(miss.at, hd.peak, 420, 52),
+    at: hd.peak,
+    compare: year,
+    act: (el, c) => {
+      html(el, `<p class="act-q">Turn Council's map off and on to see the patch the model leaves dry.</p>${seg([["on", "Council's map on"], ["off", "Off"]], "on")}`);
+      onSeg(el, v => c.compare(v === "on" ? year : 0));
+    },
+  });
 
+  // ---------- 6. standing in it ----------
   const stand = rise || road || first;
   // Where to stand at the peak: the open ground within 80 m of the fastest-rise street whose water is nearest
   // waist deep (deep enough to see, shallow enough to stand in), found when the recording gets there.
@@ -275,14 +316,24 @@ export function storyStations() {
     wade = best;
     return best;
   };
-  if (stand) st.push({
+  // The past flood lines (world/highwater.js) at the marker, while they're switched on: which of the other floods'
+  // lines stand above the water there now, or that they are all under it.
+  const linesHere = c => {
+    if (!uLines.value || !highwater.ready) return "";
+    const x = cellX(c % S.NX), z = cellZ((c / S.NX) | 0), top = groundCell(c) + S.h[c];
+    const k = FLOODS.map((f, n) => ({ f, l: f.year !== +year && lineAt(n, x, z) })).filter(q => q.l);
+    const up = k.filter(q => q.l.level > top + 0.05).map(q => q.f.year).sort((a, b) => b - a);
+    if (up.length) return ` The line${up.length > 1 ? "s" : ""} on the walls show${up.length > 1 ? "" : "s"} where the ${up.join(" and ")} flood${up.length > 1 ? "s" : ""} reached here.`;
+    return k.length ? ` The other floods' lines on the walls are under the water here.` : "";
+  };
+  const standS = stand && {
     title: "Standing in it",
     arrive: findWade,
     body: () => {
       const where = rise?.where ? ` ${inPlace(rise.where)}` : "";
-      if (!wade) return `At the peak the water${where} has spread through the streets around the magenta marker. From the map it looks shallow; from the footpath it doesn't.`;
+      if (!wade) return `At the peak the water${where} has spread through the streets around the marker. It looks shallow from the map, not from the footpath.`;
       const c = wade.j * S.NX + wade.i, d = S.h[c];
-      return `At the peak the water${where} is ${metres(d)} deep at the magenta marker: ${depthWords(d)}. ${meaning(d, speedAt(c))} From the map it looks shallow; from the footpath it doesn't.`;
+      return `At the peak the water${where} is ${metres(d)} at the marker, ${depthWords(d)}. ${meaning(d, speedAt(c))} It looks shallow from the map, not from the footpath.${linesHere(c)}`;
     },
     pin: stand.at,
     pose: () => nearFit(stand.at, hd.peak, 260, 36),
@@ -293,36 +344,11 @@ export function storyStations() {
       q("button").addEventListener("click", () => c.walk(() => wade || pinAt(stand.at)));   // onto the marker itself, once found
     },
     live,
-  });
+    more: [],
+  };
 
-  if (miss) st.push({
-    title: "Where the model and Council disagree",
-    body: () => {
-      // The overall score is the model's deepest water so far against Council's map, so it is said only once the
-      // recording stands at this stop's moment.
-      const sc = Math.abs(sim.playTime - hd.peak) < 60 ? liveScore() : null;
-      const overall = sc ? ` Across the whole map, the model's water covers ${Math.round(100 * sc.hits / sc.mapped)}% of the land Council mapped, and wets ${sc.falseAlarms.toFixed(1)} ha Council didn't.` : "";
-      return `Council mapped these ${miss.ha.toFixed(1)} ha ${miss.where} under water in ${year}; in the model they stay dry. ${miss.why === "above"
-        ? "Here the real flood stood higher than the model's river, which slopes evenly between gauges."
-        : "The ground is below the river's peak, but nothing joins it to the river over the ground, and the pipes that reach it don't fill it. A leaking valve or rain on the day might explain it; the model can't say which."}${overall}`;
-    },
-    pin: miss.at,
-    pose: () => nearFit(miss.at, hd.peak, 420, 52),
-    at: hd.peak,
-    compare: year,
-    act: (el, c) => {
-      html(el, `<p class="act-q">Turn Council's map off and on to see the patch the model leaves dry.</p>${seg([["on", "Council's map on"], ["off", "Off"]], "on")}`);
-      onSeg(el, v => c.compare(v === "on" ? year : 0));
-    },
-    live,
-  });
-
-  // ---------- beside the other floods ----------
-  const others = EVENTS.filter(e => e.year !== +year);
-  const MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
-  const most = a => (a?.length ? Math.max(...a) : null);
-  const worst = y => most(app.milestones?.events?.[y]?.wet);
-  st.push({
+  // ---------- 7. what it came to: the flood summed up, then beside the others, and the water going down ----------
+  const besideS = side({
     title: "Beside the other floods",
     body: () => `The purple line shows the furthest another flood reached. How they compare, by the river's peak at the City gauge and the most buildings with water at their doors: ${[{ year: +year, peak: hd.peakLevel }, ...others].map((e, k) => `${MONTHS[e.year]} ${e.year}, ${e.peak.toFixed(2)} m${worst(e.year) ? `, ${worst(e.year)}${k ? "" : " buildings"}` : ""}`).join("; ")}.`,
     pose: () => frameWater(hd.peak, String(others[0].year)),
@@ -335,38 +361,67 @@ export function storyStations() {
       pick(String(others[0].year));
       return () => { app.beside = was; drawBeside(); };
     },
-    live,
   });
-
-  // ---------- after ----------
   const after = rise || road || first;
-  st.push({
+  const downS = side({
     title: "The water goes down",
     body: () => `By ${when(end)} the river is down to ${metres(stageAt(end))}. Water still stands in hollows the drains can't empty, and where it has gone it leaves mud. The mud is drawn for the look: the model follows the water, not the silt. The recording ends here, ${Math.round((end - hd.peak) / 3600)} hours after the peak.`,
     pin: after?.at,
     pose: () => (after ? nearFit(after.at, end, 320, 42) : world.framePose()),
     at: end,
-    live,
   });
-
-  st.push({
-    title: "Your street",
-    body: () => "Search for a street or a building to see how deep the water came there in each flood, and when. This is a model of the city, not a property report: for a real address, Council's FloodWise report is the authority.",
-    pose: () => frameWater(hd.peak),           // the whole of this flood, to find your street in
-    at: end,
+  // The next flood's story: 2022 → 2011 → 1974 → 2022, so going on from each reaches all three.
+  const NEXT = { 2022: 2011, 2011: 1974, 1974: 2022 }, next = NEXT[year] || 2022;
+  // The building the visitor opened a card on along the way (tour.js sets `out.seen` to its door cell), at its worst.
+  const seenLine = () => {
+    const c = out.seen && out.seen.j * S.NX + out.seen.i, hs = c != null && S.houses.find(h => h.ring.includes(c));
+    const f = hs && spotFlood(String(year), hs.ring);
+    if (!f) return "";
+    const name = hs.name || "The building you looked at";
+    return f.peak >= 0.05 ? ` ${name}${hs.name ? ", which you looked at," : ""} had ${metres(f.peak)} at its door.` : ` ${name}${hs.name ? ", which you looked at," : ""} stayed dry at its door.`;
+  };
+  const ending = {
+    title: "What it came to",
+    last: true,
+    body: () => {
+      const w = most(m?.wet), land = most(m?.land);
+      const sum = w != null
+        ? `At its worst the ${month} flood put water at the door of ${w} buildings in this part of the city, with ${ha(land / 10)} of streets and parks under water.`
+        : `The ${month} flood peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
+      const rest = others.filter(e => worst(e.year) != null);
+      const cmp = rest.length ? ` ${rest.map((e, k) => `${k ? "in" : "In"} ${LONGMON[e.year]} ${e.year}${k ? "," : " it was"} ${worst(e.year)}${k ? "" : " buildings"}`).join("; ")}.` : "";
+      const guess = peakStop.guess != null ? ` You guessed ${peakStop.guess.toFixed(2)} m for the peak; it reached ${hd.peakLevel.toFixed(2)} m.` : "";
+      return sum + cmp + seenLine() + guess;
+    },
+    pose: () => frameWater(hd.peak),                   // the whole of this flood at its worst, to find your street in
+    at: hd.peak,
     act: (el, c) => {
-      const q = html(el, `<div class="act-row"><button class="btn main">Find a place</button><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report</a></div>`);
-      q("button").addEventListener("click", () => { c.explore(); openPlaces(true); });
+      const q = html(el, `<p class="act-q">Floods this size have come three times in 50 years, and ground that went under once can go under again.<span class="act-long"> Find your street to see how deep each flood came there.</span></p>`
+        + `<div class="act-row"><button class="btn main" data-a="find">Find a place</button><button class="btn" data-a="walk">Walk the streets</button><button class="btn" data-a="next">Try the ${next} story</button></div>`
+        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><span class="sep">·</span><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
+      q('[data-a="find"]').addEventListener("click", () => { c.explore(); openPlaces(true); });
+      q('[data-a="walk"]').addEventListener("click", () => c.walkStreets());
+      q('[data-a="next"]').addEventListener("click", () => c.story(next));
+      q('[data-a="share"]').addEventListener("click", () => c.share());
     },
     live,
-    last: true,
-  });
+    more: [besideS, downS],
+  };
 
-  // where "Walk here" puts you: the fastest-rise street if there is one
+  // Side trips belong to their stop, or to the nearest main stop there is when a flood has no such mark.
+  const host = (...c) => c.find(Boolean);
+  const hostOf = s => mids.find(x => x.title === s?.title);
+  if (roadS) host(hostOf(drainS), hostOf(firstS), hostOf(riseS), peakStop).more.push(roadS);
+  if (darkS) host(hostOf(riseS), peakStop).more.push(darkS);
+  if (missS) peakStop.more.push(missS);
+
+  const st = [opening, ...mids, peakStop, standS, ending].filter(Boolean);
+  // where "Walk the streets" puts you: the fastest-rise street if there is one
   const walkTo = (rise || first || road)?.at;
-  for (const s of st) if (s.last && !s.walk && walkTo) s.walk = walkTo;
-  for (const s of st) if (s.pin) s.pin = pinAt(s.pin);
-  return { stations: st, year, sep: SEP, when, spot, figuresAt };
+  if (walkTo) ending.walk = walkTo;
+  for (const s of st) for (const x of [s, ...(s.more || [])]) if (Array.isArray(x.pin)) x.pin = pinAt(x.pin);
+  out.stations = st;
+  return out;
 }
 
 // Land cells over `min` m deep at moment t of recording r (and, with `extra`, over `min` in that recording's deepest

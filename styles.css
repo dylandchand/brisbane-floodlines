@@ -907,3 +907,23 @@ body.story .tour p.limits{font-size:var(--fs-xs);line-height:1.4}
   .dt-chips{gap:4px;flex-wrap:nowrap}
   .dt-chips button{height:28px;padding:0 10px;font-size:13px;gap:6px}
 }
+
+/* The story's side trips (story.js `more`, tour.js drawMore): a quiet "More on this: … →" link under a main card's
+   text, and the first card's hint on getting around; the ending's row of quiet links under its buttons. */
+.tour-more{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
+.tour-more[hidden]{display:none}
+body.story .tour .tour-more .tour-hint{flex:1 1 100%;font-size:var(--fs-s);color:var(--mute);line-height:1.4}
+.tour-more .more-row{margin:0;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:var(--fs-s);line-height:1.35}
+.tour-more .more-l{color:var(--mute);font-weight:500}
+.tour-more .linkbtn.more{font-size:inherit;font-weight:600;text-align:left;line-height:inherit}
+.tour-more .linkbtn.more i{font-style:normal;text-decoration:none;display:inline-block;margin-left:2px}
+.tour-act .act-links{margin:0;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:var(--fs-s)}
+.tour-act .act-links .sep{color:var(--mute)}
+@media (max-width:720px){
+  .tour-more{gap:2px 12px}
+  body.story .tour .tour-more .tour-hint{font-size:13px}
+  /* the ending holds the most, and the flood it sums up should still show above it */
+  #tour.end .tour-run,#tour.end .tour-live,#tour.end .act-long{display:none}
+  #tour.end .tour-act{padding:8px 10px;gap:6px}
+  #tour.end .tour-act .btn{min-height:34px;padding:4px 10px;font-size:13.5px}
+}
