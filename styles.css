@@ -204,6 +204,7 @@ body:not(.walking) .bubble{display:none}
 .attrib{position:absolute;right:var(--gap);bottom:4px;font-size:11.5px;color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .attrib button{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:2px;cursor:pointer}
 .attrib #perf:empty,.attrib #perf:empty+.sep{display:none}
+.attrib .credit-short{display:none}
 
 /* ---------- walk mode ---------- */
 .walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
@@ -595,14 +596,19 @@ body.loading .dock{visibility:hidden}
   .fold svg{transform:rotate(180deg)}
   .panel.folded .fold svg{transform:none}
   .fg b,.probe b{font-size:18px}
-  .dock{left:var(--gap);right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--sheet-h) + var(--gap))}
+  .dock{left:var(--gap);right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--sheet-h) + var(--gap) + 14px)}   /* room for the map credit under it */
   .toolset button{font-size:13px;padding:6px 8px}
   .toolset button svg{display:none}
   .crest{grid-template-columns:auto minmax(0,1fr) auto;border-left:0;border-top:1px solid var(--line);padding:6px 4px 2px;width:100%}
   .mapctl{bottom:calc(var(--sheet-h) + var(--gap))}
   .zoom{display:none}
   .status{top:calc(var(--gap) + 104px)}
-  .attrib{display:none}
+  /* Phones: the long line doesn't fit, but the map's data still needs its credit on the map: a short one, which opens
+     the drawer's credits. */
+  .attrib{left:var(--gap);right:auto;bottom:calc(var(--sheet-h) + 4px);font-size:10.5px;padding:1px 6px;max-width:calc(100vw - var(--gap) - 64px)}   /* clear of the compass */
+  body.simple .attrib{bottom:calc(var(--bar-h) + 4px)}
+  .attrib>:not(.credit-short){display:none}
+  .attrib .credit-short{display:inline;color:var(--mute);text-decoration:none}
   .layers li,.credits li{grid-template-columns:minmax(0,1fr);gap:2px}
   .gauge{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;max-width:none;width:auto;gap:10px;padding:8px 10px 8px 8px}
   .gauge .btn{padding:6px 10px;font-size:13px;white-space:nowrap;margin-left:auto;flex-shrink:0}   /* long swimming and hazard lines wrap instead of squeezing the button */

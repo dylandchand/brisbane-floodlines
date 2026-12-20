@@ -1,5 +1,15 @@
 // Entry point: start the renderer, sky and controls, then run the frame loop. The solver runs in a worker;
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
+// The fonts are served from the site itself (Fontsource's packages, SIL Open Font License), not Google Fonts: no
+// visitor's address goes to a third party, and the security headers (public/_headers) allow fonts from the site only.
+// Vite puts this CSS in a <link> in the built page's head. Each weight loads only the scripts (Latin, Greek...) used.
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource/inter/700.css";
+import "@fontsource/source-serif-4/400.css";
+import "@fontsource/source-serif-4/400-italic.css";
+import "@fontsource/source-serif-4/600.css";
 import { bootStep, bootTime, boot } from "./render/boot.js";
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";

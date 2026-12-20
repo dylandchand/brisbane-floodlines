@@ -261,7 +261,14 @@ for (const w of osm.ways.values()) {
 }
 
 const out = { v: 1, arbour: arbour.map(flat), promenade: promenade.map(flat), wall: walls.map(r => r.flat()), lagoon, lagoonLevel, beach, sand, ponds, woods, paths };
-fs.writeFileSync(new URL("southbank.json", OUT), JSON.stringify(out));
+// What the photo traced (the lagoon's water, and the sand grown over it) is CC BY-NC like the photo, so it goes in
+// lagoon.json; southbank.json keeps the OSM and LiDAR parts (ODbL). The page puts them back together (ui/panels.js).
+fs.writeFileSync(new URL("southbank.json", OUT), JSON.stringify({ ...out, lagoon: undefined, lagoonLevel: undefined, sand: undefined }));
+fs.writeFileSync(new URL("lagoon.json", OUT), JSON.stringify({
+  sources: "Streets Beach's water and sand traced off the State of Queensland's Brisbane CBD 2022 orthophoto (the sand grown from OpenStreetMap's beach), with the water level from the State's 2019 LiDAR (tools/cbd/southbank.mjs)",
+  licence: "CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only. © State of Queensland; © OpenStreetMap contributors",
+  lagoon, lagoonLevel, sand,
+}));
 console.log(`arbour ${arbour.map(a => a.length)} points, promenade ${promenade.length} lines, river wall ${walls.length} runs (${walls.reduce((n, r) => n + r.length, 0)} points), lagoon ${lagoon.length} rings (${trace(keep, lw, lh, S2, LB[0], LB[1], 0.25).map(r => Math.abs(r.area).toFixed(0)).join(", ")} m²) at ${lagoonLevel} m AHD (${lz.length} returns), ${beach.length} beaches, ${ponds.length} ponds, ${woods.length} woods, ${paths.length} paths`);
 console.log(`southbank.json ${(fs.statSync(new URL("southbank.json", OUT)).size / 1024).toFixed(1)} KB`);
 

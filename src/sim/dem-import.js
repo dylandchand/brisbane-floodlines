@@ -2,7 +2,6 @@
 // No DOM beyond the File API; the drop zone itself is wired in ui.js.
 import { S } from "./solver.js";
 
-const GEOTIFF_URL = "https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js";
 
 // ESRI ASCII grid → { w, h, res, nodata, data }
 export function parseAsc(txt) {
@@ -21,23 +20,13 @@ export function parseAsc(txt) {
   return { w, h, res, nodata: hd.nodata_value ?? null, data };
 }
 
-// geotiff.js is loaded only when a .tif is dropped.
-function loadGeoTiffLib() {
-  return new Promise((ok, no) => {
-    if (window.GeoTIFF) return ok();
-    const s = document.createElement("script");
-    s.src = GEOTIFF_URL;
-    s.onload = ok;
-    s.onerror = () => no(new Error("the GeoTIFF reader could not load"));
-    document.head.appendChild(s);
-  });
-}
-
+// geotiff.js (pinned in package.json) is bundled as its own chunk and loaded only when a .tif is dropped: no
+// third-party script runs on the site.
 async function parseTiff(buf, status) {
   status("Loading the GeoTIFF reader…");
-  await loadGeoTiffLib();
+  const { fromArrayBuffer } = await import("geotiff");
   status("Decoding…");
-  const tiff = await window.GeoTIFF.fromArrayBuffer(buf), img = await tiff.getImage();
+  const tiff = await fromArrayBuffer(buf), img = await tiff.getImage();
   return {
     w: img.getWidth(), h: img.getHeight(), res: Math.abs(img.getResolution()[0]),
     nodata: img.getGDALNoData(), data: (await img.readRasters({ samples: [0] }))[0],

@@ -35,7 +35,7 @@
 //       grass running down to the water elsewhere, unless it is paved or built on.
 //     The bank type is carried 6 m into river cells (the drawn slope down to the model's made-up bed), as mud
 //     where the land above is grass.
-// Sources: OpenStreetMap (ODbL); Queensland Digital Orthophoto, Brisbane CBD 2022 (via surface.webp, CC BY-NC 4.0);
+// Sources: OpenStreetMap (ODbL); Queensland Digital Orthophoto, Brisbane CBD 2022 (via data-raw/cbd/surface.webp, CC BY-NC 4.0);
 // the State's Brisbane 2019 LiDAR DEM. Run after cbd:build, cbd:survey and cbd:streets.
 import fs from "fs";
 import sharp from "sharp";
@@ -119,8 +119,8 @@ for (let p = 0; p < N; p++) {
   if (dK < 0 || dF < 0) paved[p] = 1;
   if (st.data[q + 2] === 0) rail[p] = 1;
 }
-// The photo survey's shares (1 m): R lawn, G canopy, B asphalt, A read.
-const sv = await sharp(fileURL("surface.webp")).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+// The photo survey's shares (1 m): R lawn, G canopy, B asphalt, A read. survey.mjs writes them to data-raw (not shipped).
+const sv = await sharp(new URL("surface.webp", RAW).pathname.slice(1)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const PH = { lawn: new Float32Array(W1 * H1), can: new Float32Array(W1 * H1), hard: new Float32Array(W1 * H1), read: new Float32Array(W1 * H1) };
 for (let q = 0; q < W1 * H1; q++) {
   const a = sv.data[q * 4 + 3] / 255; PH.read[q] = a;

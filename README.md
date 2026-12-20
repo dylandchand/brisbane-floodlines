@@ -220,10 +220,12 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 
 - Ground: Queensland LiDAR Data, Brisbane 2019 and SE Queensland 2014 projects. © State of Queensland, CC BY 4.0.
 - Aerial photo (CBD trees, roof colours, the roofs themselves, lawns outside the mapped parks, and an optional ground drape): Queensland Digital Orthophoto, Brisbane CBD 2022, 10 cm. © State of Queensland, CC BY-NC 4.0 (non-commercial use only).
-- Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0. The CBD files derived from them (`public/data/cbd/`) are shared under the ODbL; see [their licence note](public/data/cbd/LICENCE.md).
+- Buildings, roads, parks, bridges and trees: © OpenStreetMap contributors, ODbL 1.0.
+- Each file in `public/data/cbd/` is under one licence, listed file by file in [its licence note](public/data/cbd/LICENCE.md): the files derived from OpenStreetMap are shared under the ODbL; what is read from the State's photo or imagery (the photo and roof textures, tree crowns, photo wall colours in `wallcolours.json`, Streets Beach in `lagoon.json`, the land cover map, the backdrop's colour) is CC BY-NC 4.0, non-commercial only.
 - Flood extents: Brisbane City Council, Flood Awareness, Historic, Brisbane River floods (2022, 2011, 1974), CC BY 4.0.
 - Gauge peaks: Brisbane City Council (2022), Queensland Reconstruction Authority (2011), Bureau of Meteorology (1974).
 - Stormwater network: Brisbane City Council, stormwater pipes, gullies, manholes, junctions and end structures (existing), CC BY 4.0. Backflow valve locations: Council's "Backflow devices and dams" map (December 2020).
+- Bicycle racks (drawing only): Brisbane City Council, Bicycle Rack locations, CC BY 4.0. Footpath paving by street class (drawing only): Brisbane City Council, City Plan 2014 streetscape hierarchy overlay, CC BY 4.0.
 - Kerb markings (no-stopping lines, zones, parallel parking bays; drawing only): Brisbane City Council, Parking, Line locations, CC BY 4.0.
 - Heritage facades (drawing only): Brisbane City Council, City Plan 2014 heritage, commercial character and pre-1911 building overlays, CC BY 4.0; building years, floors and materials from Wikidata, CC0. Facade glass share and storeys from the State's 2019 LiDAR (CC BY 4.0), wall colours from its 2022 aerial photo (CC BY-NC 4.0); Wikimedia Commons photos read by eye as reference only. Landmark forms (drawing only): Wikidata, CC0, and Wikipedia's descriptions.
 - Footpath detail (drawing only): awnings from the State's Brisbane 2019 LiDAR (CC BY 4.0); bus stops, kerb ramps, benches, bins, bollards, traffic signals and street names from OpenStreetMap (ODbL).
@@ -232,5 +234,6 @@ three.js (r187) is installed from npm and bundled. geotiff.js loads from a CDN o
 - Gauge records: Feb 2022 and Jan 2011, gauge 143838A Brisbane River at Brisbane City, through the Bureau of Meteorology's Water Data Online; © Queensland Bulk Water Supply Authority (Seqwater), CC BY 3.0 AU. Jan 1974, Port Office tide gauge 046006B; Maritime Safety Queensland, CC BY 4.0. Benchmark PSM 10210 from the State's survey control register; © State of Queensland, CC BY 4.0.
 - Weather (drawing only): half-hourly reports (1974: synoptic reports) from Brisbane Airport and daily rainfall at Brisbane (040913) and Brisbane Regional Office (040214); © Commonwealth of Australia, Bureau of Meteorology, through NOAA NCEI's Integrated Surface Database and GHCN-Daily. Data from outside the US in those archives is shared under WMO Resolution 40, which allows no commercial redistribution.
 - River slope and bridge distances: Brisbane River Catchment Flood Study, Milestone Report 3: Detailed Model Development and Calibration (BMT WBM for the State of Queensland, 2015).
+- Renders of the scene (`public/og.jpg`, `public/still*.jpg`, `public/loader/*.mp4`): images of the model, which show the photo-cut roofs and the imagery beyond the tile, so CC BY-NC 4.0; they contain data © OpenStreetMap contributors, © State of Queensland and © Brisbane City Council.
 
-The code is under the [MIT licence](LICENSE).
+The code is under the [MIT licence](LICENSE). That covers the code only, not the data and renders under `public/`, which carry the licences above. The fonts, Inter and Source Serif 4, are under the SIL Open Font License and are served from the site (Fontsource's packages).

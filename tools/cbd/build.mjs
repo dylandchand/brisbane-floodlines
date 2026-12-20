@@ -719,8 +719,18 @@ const keep = [...outlines, ...parts].map(b => {
   if (b.kind === "roof") o.open = 1;     // a canopy: water passes under
   for (const k of ["use", "lv", "mat", "col", "her", "yr", "shop", "door"]) if (b[k] != null) o[k] = b[k];   // facades (facades() above)
   for (const k of ["wc", "gs", "win", "st", "bal"]) if (b[k] != null) o[k] = b[k];                       // facade facts (facadeFacts())
+  // Wall colours read off the 2022 aerial photo are CC BY-NC like the photo, so they go in a file of their own
+  // (wallcolours.json below): buildings.json is ODbL, and an ODbL file can't carry non-commercial data.
+  if (b.fsrc?.wc === "aerial photo") delete o.wc;
   return o;
 });
+const photoWalls = {};
+[...outlines, ...parts].forEach((b, i) => { if (b.fsrc?.wc === "aerial photo") photoWalls[i] = b.wc; });
+fs.writeFileSync(new URL("wallcolours.json", OUT), JSON.stringify({
+  sources: "Wall colours read off the State of Queensland's Brisbane CBD 2022 orthophoto (tools/cbd/walls.mjs), keyed by index in buildings.json",
+  licence: "CC BY-NC 4.0 (https://creativecommons.org/licenses/by-nc/4.0/): non-commercial use only. © State of Queensland",
+  wc: photoWalls,
+}));
 // Shop names (`sn`), for the signs over the shopfronts: OSM's named shops on the building drawn where they stand.
 log(`shop names: ${assignShopNames(shopPois(osm), keep)} named shops and the like inside a drawn building`);
 fs.writeFileSync(new URL("buildings.json", OUT), JSON.stringify(keep));

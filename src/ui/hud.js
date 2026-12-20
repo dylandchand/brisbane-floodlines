@@ -16,8 +16,8 @@ function openDrawer(hash) {
   lastFocus = document.activeElement;
   $("drawer").hidden = $("scrim").hidden = false;
   $("menuBtn").setAttribute("aria-expanded", "true");
+  $("drawerClose").focus({ preventScroll: true });   // focusing the close button had scrolled the drawer back to the top
   if (hash) document.querySelector(hash)?.scrollIntoView({ block: "start" });
-  $("drawerClose").focus();
 }
 function closeDrawer() {
   if ($("drawer").hidden) return;
@@ -79,6 +79,7 @@ function wireDrop() {
 export function initHud() {
   $("menuBtn").addEventListener("click", () => openDrawer());
   $("aboutLink").addEventListener("click", () => openDrawer("#lim"));
+  $("creditLink").addEventListener("click", () => openDrawer("#data"));
   $("drawerClose").addEventListener("click", closeDrawer);
   $("scrim").addEventListener("click", closeDrawer);
   addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });

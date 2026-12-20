@@ -6,3 +6,18 @@
 # check each file on every visit; an unchanged file costs a 304 against its ETag, not a download.
 /data/*
   Cache-Control: public, no-cache
+
+# Security headers for every file. The site loads nothing from other hosts (the fonts and the GeoTIFF reader are
+# bundled), so the Content-Security-Policy allows only this site:
+#   script-src 'wasm-unsafe-eval'  the GeoTIFF reader's LERC decoder compiles WebAssembly (dropped LERC .tifs only)
+#   style-src-attr 'unsafe-inline' style="" attributes in index.html and in markup built by the UI
+#   img-src data: blob:            images three.js and the canvases make in the page
+#   media-src blob:                the loading film plays from a blob URL (ui/loader.js: the host serves no ranges)
+#   frame-ancestors 'self'         no other site may frame this one; loosen it to embed the site elsewhere
+# Anything new from another host (an analytics script, a CDN, an API) needs adding here, or the browser blocks it.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin

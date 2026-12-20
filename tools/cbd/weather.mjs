@@ -83,7 +83,7 @@ function synop(r) {
   return { cloud: cover <= 8 ? cover : cover === 9 ? 8 : null, vis: v > 0 && v < 999999 ? Math.min(15000, v) : null, rain: r.MW1 ? ww(mw) : null };
 }
 
-const out = { version: 1, step: STEP, sources: "Brisbane Airport observations (Bureau of Meteorology, via NOAA NCEI Integrated Surface Database); daily rainfall from the Bureau via NCEI GHCN-Daily", events: {} };
+const out = { version: 1, step: STEP, sources: "Brisbane Airport observations (Bureau of Meteorology, via NOAA NCEI Integrated Surface Database); daily rainfall from the Bureau via NCEI GHCN-Daily", licence: "© Bureau of Meteorology; non-US data in NCEI's archives is shared under WMO Resolution 40: no commercial redistribution", events: {} };
 for (const year of [2022, 2011, 1974]) {
   const e = gauge.events[year], t0 = Date.parse(e.start), t1 = t0 + e.levels.length * e.step * 1000;
   // Reports, by UTC ms.
