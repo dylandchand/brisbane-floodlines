@@ -17,7 +17,8 @@ import { keepOffPeople } from "../world/people.js";
 
 const EYE = 1.65, RADIUS = 0.35, WALK = 1.4, RUN = 4, SWIM_DEPTH = 1.3, LOOK = 0.0045;
 
-export const walker = { active: false, flying: false, x: 0, z: 0, yaw: 0, pitch: 0, depth: 0, u: 0, v: 0, swimming: false };
+// held: look around but don't move (ui/watch.js, watching the water rise at a door): no steps, no drift.
+export const walker = { active: false, flying: false, held: false, x: 0, z: 0, yaw: 0, pitch: 0, depth: 0, u: 0, v: 0, swimming: false };
 export const stick = { x: 0, y: 0 };            // touch stick: x strafe, y forward, each −1…1
 const keys = new Set();
 let saved = null, eyeY = 0;
@@ -129,7 +130,7 @@ export function enterWalk(x, z, yaw, fly_ = true) {
 // fly: rise over the spot and fly back to the view walking started from (false cuts back).
 export function exitWalk(fly_ = true) {
   if (!walker.active) return;
-  walker.active = false; walker.flying = false; keys.clear(); stick.x = stick.y = 0;
+  walker.active = false; walker.flying = false; walker.held = false; keys.clear(); stick.x = stick.y = 0;
   swoop = null;
   const back = () => {
     camera.fov = saved.fov; camera.near = 0.5; camera.updateProjectionMatrix();
@@ -169,6 +170,7 @@ export function updateWalk(dt) {
   const k = c => keys.has(c);
   let fwd = (k("KeyW") || k("ArrowUp") ? 1 : 0) - (k("KeyS") || k("ArrowDown") ? 1 : 0) + stick.y;
   let side = (k("KeyD") || k("ArrowRight") ? 1 : 0) - (k("KeyA") || k("ArrowLeft") ? 1 : 0) + stick.x;
+  if (walker.held) fwd = side = 0;
   const len = Math.hypot(fwd, side);
   if (len > 1) { fwd /= len; side /= len; }
 
@@ -179,12 +181,14 @@ export function updateWalk(dt) {
   const sy = Math.sin(walker.yaw), cy = Math.cos(walker.yaw);
   walker.x += (-sy * fwd + cy * side) * speed * dt;
   walker.z += (-cy * fwd - sy * side) * speed * dt;
-  if (walker.swimming) { walker.x += walker.u * 0.8 * dt; walker.z += walker.v * 0.8 * dt; }   // swept along
+  if (walker.swimming && !walker.held) { walker.x += walker.u * 0.8 * dt; walker.z += walker.v * 0.8 * dt; }   // swept along
   collide(); sense();
 
   // Eyes stay 1.65 m above the ground; out of your depth they ride just above the surface instead.
   const ground = groundAt(walker.x, walker.z), surface = ground + walker.depth * W.vex, under = standAt(walker.x, walker.z);
-  const want = walker.depth > EYE - 0.3 ? surface + 0.3 : under + EYE;
+  // Held (watching the water rise at a door), the eyes stay at least 0.9 m above the water, so the wall and the line on
+  // it stay in view as the water passes head height.
+  const want = walker.held ? Math.max(under + EYE, surface + 0.9) : walker.depth > EYE - 0.3 ? surface + 0.3 : under + EYE;
   eyeY += (want - eyeY) * Math.min(1, dt * 8);
   place();
 }

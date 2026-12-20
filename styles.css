@@ -275,6 +275,25 @@ body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlot
 .gtext .lab{font-size:12px;font-weight:600;color:var(--mute)}
 .gtext b{font-size:22px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
 .haz{justify-self:start;margin-top:4px;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;color:#fff;background:var(--hz,#6b7a80)}
+/* watching the water come at a door (ui/watch.js): the readout where the gauge sits; no walking, so no stick,
+   mini-map or walking hint, and the clock is the watch's own (no peak jump, speeds or scrubbing) */
+body.watching .gauge,body.watching .stick,body.watching .minimap,body.watching .walkhint,body.watching #wPeak,body.watching #wSpeed,body.watching #wBar{display:none!important}
+.watch{position:absolute;bottom:calc(var(--gap) + 22px);left:50%;transform:translateX(-50%);width:min(460px,calc(100vw - var(--gap) * 2));padding:14px 16px 14px;display:grid;gap:4px}
+.watch p{margin:0}
+.wt-what{font-size:var(--fs-xs,12px);font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.wt-what b{color:var(--ink);font-weight:700}
+.wt-big{display:flex;align-items:baseline;gap:10px;line-height:1}
+.wt-big b{font-size:46px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.wt-big span{font-size:17px;font-weight:600;color:var(--mute)}
+.wt-rate{font-size:16px;font-weight:600}
+.wt-mean{font-size:13.5px;line-height:1.4;color:var(--mute)}
+.wt-mean .haz{margin:0 4px 0 0;display:inline-block}
+.wt-end{display:grid;gap:4px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
+.wt-end #wtSay{font:400 var(--fs-m,16px)/1.4 var(--serif,Georgia,serif)}
+.wt-end #wtOthers{font-size:13.5px;color:var(--mute)}
+.wt-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.wt-act .btn{min-height:36px;padding:6px 14px}
+.wt-act #wtAgain{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .minimap{position:absolute;top:var(--gap);right:var(--gap);padding:6px;line-height:0}
 .minimap canvas{width:180px;height:180px;border-radius:7px;cursor:pointer;display:block}
 .walkhint{position:absolute;bottom:calc(var(--gap) + 22px + 112px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);white-space:nowrap}
@@ -430,6 +449,7 @@ body.walking .maptip,body.walking .roofnote{display:none}
 .in-tab tr.what th{font-weight:600;font-style:italic}
 .in-tab .cm{display:inline-block;font-size:11.5px;font-weight:700;padding:0 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute)}
 .in-tab .cm.on{color:var(--ink);border-color:var(--ink);background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--ink) 14%,transparent) 3px 5px)}
+.in-act{display:flex;flex-wrap:wrap;gap:6px}
 .in-act .btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px}
 .in-act svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round}
 .in-note{margin:0;font-size:12px;color:var(--mute)}
@@ -630,6 +650,16 @@ body.loading .dock{visibility:hidden}
   .wclock b{font-size:18px}
   .wclock span{white-space:normal;font-size:12px;line-height:1.25}
   body.walking .minimap{bottom:calc(var(--wt-h,0px) + var(--gap))}
+  body.walking .attrib{bottom:calc(var(--wt-h,0px) + 4px)}   /* the map credit above the time bar, not over its date */
+  .watch{bottom:calc(var(--wt-h,0px) + var(--gap) + 16px);left:var(--gap);right:var(--gap);transform:none;width:auto;padding:10px 12px;gap:2px}   /* compact, above the time bar */
+  .wt-big b{font-size:32px}
+  .wt-big span{font-size:15px}
+  .wt-rate{font-size:14.5px}
+  .wt-mean{font-size:12.5px}
+  .wt-end #wtSay{font-size:14.5px}
+  .wt-end #wtOthers{font-size:12.5px}
+  .wt-act{margin-top:6px}
+  .wt-act .btn{min-height:38px;font-size:13.5px;padding:4px 12px}
   body.walking .stick{bottom:calc(var(--wt-h,0px) + 24px)}
   .standtip{max-width:min(260px,calc(100vw - 16px))}
   .tourbtn{min-height:34px;padding:4px 10px 4px 8px}
