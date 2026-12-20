@@ -22,7 +22,8 @@ import { liftOff, arrivalReady } from "./arrival.js";
 import { warmFirst, warmedFirst, warmRest, warmCovered, asyncAlways } from "../world/warmup.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
-import { setSpots, setRanges, allRanges } from "./spots.js";
+import { setSpots, setRanges, allRanges, spotPeaks } from "./spots.js";
+import { buildHighwater, FLOODS } from "../world/highwater.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
 import { parseRoofShapes, loadRoofPhoto } from "../world/city.js";
 import { loadBackdrop } from "../world/backdrop.js";
@@ -603,6 +604,7 @@ function loadExtras(meta) {
     loadRoofPhoto(DATA);   // the aerial photo on the roofs (city.js), drawing only
     loadBackdrop(DATA);    // the land beyond the tile, seen at eye level (world/backdrop.js)
     await setSpots(spots, meta.NX, meta.NY).catch(e => console.warn("spots not loaded:", e));
+    buildHighwater(Object.fromEntries(FLOODS.map(f => [f.key, spotPeaks(f.key)])));   // past flood lines on the walls
     await setRanges(ranges, meta.NX, meta.NY).catch(e => console.warn("ranges not loaded:", e));
     setDoubt(allRanges(), code => DEPTH[code]);
   })();
