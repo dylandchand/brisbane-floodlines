@@ -1,6 +1,7 @@
 // Past flood lines (world/highwater.js) on the page: the "Past flood lines" switch (in More, and in Display settings
 // for the full view; on by default, remembered), the playing flood handed to the shader each frame, and one label per
-// flood on the nearest wall in view that carries its line ("1974: 2.38 m above the footpath here"), placed as the map
+// flood on the nearest wall in view that carries its line ("1974: 2.38 m above the ground here", from the model's ground
+// in front of the wall, as the building card measures water at a door), placed as the map
 // labels are (ui/labels.js): an HTML tag projected each frame onto a point in the scene.
 import * as THREE from "three/webgpu";
 import { camera } from "../render/engine.js";
@@ -12,7 +13,7 @@ import { standAt } from "../world/kerb.js";
 import { fieldTex } from "../water/field.js";
 import { walker } from "../camera/walk.js";
 import * as HW from "../world/highwater.js";
-import { FLOODS, lineAt, highwater, uLines, playHighwater, reachedAt } from "../world/highwater.js";
+import { FLOODS, wallLine, OUT, highwater, uLines, playHighwater, reachedAt } from "../world/highwater.js";
 import { app } from "./panels.js";
 
 const KEY = "flood-a-street:floodLines";          // the project's old prefix, as the other saved choices
@@ -30,6 +31,7 @@ function setOn(x, keep = true) {
 
 export function initFloodLines() {
   if (import.meta.env.DEV) window.__lines = HW;   // console checks
+  if (import.meta.env.DEV) window.__lineWalls = () => { if (builtFor !== city.data) build(); return pts; };
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
   setOn(saved !== "0", false);
@@ -40,7 +42,7 @@ export function initFloodLines() {
   tags = FLOODS.map(f => {
     const el = document.createElement("span");
     el.className = "fl-lbl";
-    el.innerHTML = `<b>${f.year}:</b> <span></span> above the footpath here<small>the model's highest water, not a surveyed mark</small>`;
+    el.innerHTML = `<b>${f.year}:</b> <span></span> above the ground here<small>the model's highest water, not a surveyed mark</small>`;
     el.hidden = true;
     layer.append(el);
     return { el, txt: el.querySelector("span"), at: null, w: 0, h: 0 };
@@ -149,18 +151,18 @@ function choose(walking, pl) {
     const i = near[o + 1], x = pts[i], z = pts[i + 1], nx = pts[i + 2], nz = pts[i + 3];
     let street = null;
     for (const k of want) {
-      const la = lineAt(k, x, z);
+      const la = wallLine(k, x, z, nx, nz);
       if (!la || la.carry < 0.65) continue;
       street ??= Math.max(standAt(x + nx * 0.4, z + nz * 0.4), standAt(x + nx * 1.5, z + nz * 1.5)) + 0.03;
       const y = la.level * W.vex;
       if (y < street + 0.04) continue;
       const cur = waterAt(x + nx * 2, z + nz * 2);
-      if (k === pl.play) { if (pl.live || la.level - cur < 0.06 || !reachedAt(x, z)) continue; }
+      if (k === pl.play) { if (pl.live || la.level - cur < 0.06 || !reachedAt(x + nx * OUT, z + nz * OUT)) continue; }
       else if (la.level - cur < 0.03) continue;
       v.set(x, y, z).project(camera);
       if (v.z > 1 || Math.abs(v.x) > lim.x || v.y < -lim.y || v.y > 0.7) continue;   // clear of the screen's edges, where the cards sit
       if (hidden(x + nx * 0.3, y, z + nz * 0.3)) continue;
-      found[k] = { x: x + nx * 0.05, y, z: z + nz * 0.05, above: (y - (street - 0.03)) / W.vex };
+      found[k] = { x: x + nx * 0.05, y, z: z + nz * 0.05, above: la.ground != null ? la.level - la.ground : (y - (street - 0.03)) / W.vex };
       want.delete(k);
     }
   }

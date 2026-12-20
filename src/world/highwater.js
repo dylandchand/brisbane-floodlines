@@ -5,7 +5,7 @@
 // them), never on the ground (its shader is at WebGPU's 16 sampled textures, and the tide line marks the ground).
 //
 // One texture per tile (RGBA float, one texel per model cell, read with textureLoad): R, G, B the highest surface of
-// 2022, 2011 and 1974 (m AHD), A which of the three reach the cell (bits 1, 2, 4). A cell carries a flood when:
+// 2022, 2011 and 1974 (m AHD), A which of the three reach the cell (bits 1, 2, 4), plus 8 on building cells. A cell carries a flood when:
 // - water stood 5 cm or more on it at that flood's worst (its own surface), or it is river (the held river's peak
 //   along the slope, validate.js peakSurface: recordings don't store the held cells);
 // - else it is a building (the model's walls are never wet) with such a cell within 10 m: the highest of them, so the
@@ -14,7 +14,12 @@
 //   under its footpath, which the shader leaves out); dry ground below it was never reached (a pocket the water
 //   didn't get into) and carries nothing, so no wall beside it claims a flood it never saw.
 // Read bilinearly over the cells that carry the flood (renormalised), so the line follows the water's own small slope
-// and an edge fades over a cell instead of pulling the line to a made-up height.
+// and an edge fades over a cell instead of pulling the line to a made-up height. A wall reads the cells round a point
+// OUT m in front of it (its own street), not round the wall itself: a building cell carries the highest water within
+// 10 m on any side, so read at the wall a line could come from water round a corner or behind the building and stand
+// over dry ground it never reached (about 4% of walls did, by up to 2.6 m). So in front of a wall the open cells decide
+// on their own (a dry one below the water lowers the share that carries the line), and building cells count only where
+// no open cell is near (a lane narrower than a cell).
 //
 // The flood that plays shows as water; its own line appears where the water has been at its worst there and has since
 // dropped below it (a second texture, R8: per cell 1 once the recording's running peak has reached that flood's peak,
@@ -34,6 +39,7 @@ export const FLOODS = [
   { key: "1974", year: 1974, text: "JAN 1974" },
 ];
 const WET = 0.05, REACH = 2;                    // m of water to count; cells (10 m at 5 m) a wall takes the water from
+export const OUT = 3;                           // m in front of a wall where its line is read (about the middle of the next cell)
 // How it is drawn (decided 21 Dec 2026 from eye-level views; see CLAUDE.md "Flood lines on the walls"):
 export const LINE = 0.04;                       // the painted line's width, m (±2 cm round the flood's surface)
 export const TEXT_H = 0.2, TEXT_GAP = 0.03;     // stencil cell height and its gap above the line, m
@@ -128,7 +134,7 @@ export function buildHighwater(peaks) {
       d[c * 4 + k] = s;
     }
   });
-  for (let c = 0; c < n; c++) d[c * 4 + 3] = bits[c];
+  for (let c = 0; c < n; c++) d[c * 4 + 3] = bits[c] + (S.kind[c] === KIND.BUILDING ? 8 : 0);
   tex.needsUpdate = true;
   ready = true;
   lastK = -2;
@@ -158,6 +164,17 @@ export function reachedAt(x, z) {
   return i >= 0 && j >= 0 && i < S.NX && j < S.NY && reachTex.image.data[j * S.NX + i] > 127;
 }
 
+// CPU: the flood k's line on a wall at world (x, z) facing (nx, nz), as the shader reads it (OUT m in front), and the
+// model's ground there: the open cell nearest that point, the ground the building card measures a door's water from.
+export function wallLine(k, x, z, nx, nz) {
+  const la = lineAt(k, x + nx * OUT, z + nz * OUT); if (!la) return null;
+  const i = Math.round((x + nx * OUT) / S.DX + (S.NX - 1) / 2), j = Math.round((z + nz * OUT) / S.DX + (S.NY - 1) / 2);
+  const c = Math.min(S.NY - 1, Math.max(0, j)) * S.NX + Math.min(S.NX - 1, Math.max(0, i));
+  const kd = S.kind[c];
+  la.ground = kd === KIND.BUILDING || kd === KIND.CHANNEL ? null : groundCell(c);
+  return la;
+}
+
 // CPU: the flood k's line height at world (x, z), m AHD, and how much the cells there carry it (0–1), as the shader
 // reads it. Null before the data is in.
 export function lineAt(k, x, z) {
@@ -165,12 +182,14 @@ export function lineAt(k, x, z) {
   const { NX, NY, DX } = S;
   const gx = Math.min(NX - 1, Math.max(0, x / DX + (NX - 1) / 2)), gy = Math.min(NY - 1, Math.max(0, z / DX + (NY - 1) / 2));
   const i0 = Math.floor(gx), j0 = Math.floor(gy), fx = gx - i0, fy = gy - j0, i1 = Math.min(i0 + 1, NX - 1), j1 = Math.min(j0 + 1, NY - 1);
-  let P = 0, s = 0;
+  let P = 0, s = 0, T = 0, Pb = 0, sb = 0;             // open cells: carrying weight, sum, all weight; building cells
   for (const [i, j, w] of [[i0, j0, (1 - fx) * (1 - fy)], [i1, j0, fx * (1 - fy)], [i0, j1, (1 - fx) * fy], [i1, j1, fx * fy]]) {
-    const c = j * NX + i;
-    if (bits[c] >> k & 1) { P += w; s += w * surf[c * 3 + k]; }
+    const c = j * NX + i, has = bits[c] >> k & 1;
+    if (S.kind[c] === KIND.BUILDING) { if (has) { Pb += w; sb += w * surf[c * 3 + k]; } continue; }
+    T += w; if (has) { P += w; s += w * surf[c * 3 + k]; }
   }
-  return P > 1e-4 ? { level: s / P, carry: P } : null;
+  if (T > 1e-4) return P > 1e-4 ? { level: s / P, carry: P / T } : null;
+  return Pb > 1e-4 ? { level: sb / Pb, carry: Pb } : null;
 }
 
 // TSL: vec2(paint, keyline) for this wall pixel, each 0–1: how much is cream paint, and how much is the thin dark
@@ -190,10 +209,12 @@ export function floodLinePaint({ p, n, top, cur, side }) {
     const out = vec2(0).toVar();
     If(gate.greaterThan(0.5), () => {
       const topC = vec2(NX - 1, NY - 1);
-      const g = clamp(vec2(p.x.div(DX).add((NX - 1) / 2), p.z.div(DX).add((NY - 1) / 2)), vec2(0), topC);
+      const o = p.xz.add(n.xz.mul(OUT));                             // in front of the wall, in its own street
+      const g = clamp(vec2(o.x.div(DX).add((NX - 1) / 2), o.y.div(DX).add((NY - 1) / 2)), vec2(0), topC);
       const g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), topC);
       const t = [textureLoad(tex, ivec2(g0)), textureLoad(tex, ivec2(vec2(g1.x, g0.y))), textureLoad(tex, ivec2(vec2(g0.x, g1.y))), textureLoad(tex, ivec2(g1))];
       const w = [f.x.oneMinus().mul(f.y.oneMinus()), f.x.mul(f.y.oneMinus()), f.x.oneMinus().mul(f.y), f.x.mul(f.y)];
+      const bo = t.map(x => step(x.w, 7.5));                         // 1 on open cells, 0 on buildings
       const reached = texture(reach, g.add(0.5).div(vec2(NX, NY))).level(0).r;
       const fadeD = smoothstep(NEAR, FAR, dist).oneMinus();
       const hw = max(float(LINE / 2), dPy.mul(0.75)), aa = max(dPy, 0.003);
@@ -203,8 +224,15 @@ export function floodLinePaint({ p, n, top, cur, side }) {
       let paint = float(0), key = float(0);
       for (let k = 0; k < 3; k++) {
         const b = t.map(x => mod(floor(x.w.div(1 << k).add(0.01)), 2));
-        const P = b.reduce((a, bk, i) => a.add(w[i].mul(bk)), float(0));
-        const Sk = b.reduce((a, bk, i) => a.add(w[i].mul(bk).mul(t[i]["xyz"[k]])), float(0)).div(max(P, 1e-4));
+        // open cells decide on their own; building cells only where no open cell is in reach (see the header)
+        const T = bo.reduce((a, o, i) => a.add(w[i].mul(o)), float(0));
+        const Po = b.reduce((a, bk, i) => a.add(w[i].mul(bk).mul(bo[i])), float(0));
+        const So = b.reduce((a, bk, i) => a.add(w[i].mul(bk).mul(bo[i]).mul(t[i]["xyz"[k]])), float(0));
+        const Pb = b.reduce((a, bk, i) => a.add(w[i].mul(bk).mul(bo[i].oneMinus())), float(0));
+        const Sb = b.reduce((a, bk, i) => a.add(w[i].mul(bk).mul(bo[i].oneMinus()).mul(t[i]["xyz"[k]])), float(0));
+        const useOpen = step(1e-4, T);
+        const P = mix(Pb, Po.div(max(T, 1e-4)), useOpen);
+        const Sk = mix(Sb.div(max(Pb, 1e-4)), So.div(max(Po, 1e-4)), useOpen);
         const y = Sk.mul(vex);
         const playing = step(abs(uPlay.sub(k)), 0.5);
         const above = mix(smoothstep(0, 0.03, Sk.sub(cur)), smoothstep(0.03, 0.06, Sk.sub(cur)).mul(reached).mul(uPlayHide.oneMinus()), playing);
