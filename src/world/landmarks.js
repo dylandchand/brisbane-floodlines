@@ -1,6 +1,6 @@
 // The CBD's landmarks, modelled by hand in code: Brisbane City Hall (clock tower, portico, auditorium dome), Treasury,
 // Customs House (dome), Parliament House (mansards), St Stephen's Cathedral (twin spires), Brisbane Square,
-// 1 William Street, Riparian Plaza, Queen's Wharf's towers and Sky Deck, QPAC and GOMA.
+// 1 William Street, Riparian Plaza, Queen's Wharf's towers and Sky Deck, QPAC, GOMA and The Mansions (arcades).
 //
 // Each landmark stands on its real OSM outline (buildings.json) and takes its proportions from facts: heights and
 // positions of towers, domes, spires and roof ridges read off the State's 2019 LiDAR roof surface
@@ -37,6 +37,7 @@ const SPECS = [
   { key: "wharf", name: "Queen's Wharf", with: ["Rosewood and Dorsett", "Queen's Wharf Residences", "The Star Grand"] },
   { key: "qpac", name: "Queensland Performing Arts Centre" },
   { key: "goma", name: "Gallery of Modern Art" },
+  { key: "mansions", name: "The Mansions" },
 ];
 
 export function setLandmarkData(d) {
@@ -224,6 +225,22 @@ function kit(ground) {
           }
         }
       }
+    },
+    // A wall slab L long and from y0 to y1 high along a line from `at` in direction `d` (x east, y south), `thick`
+    // deep toward its left (x east, y south: (−d.y, d.x)), with arched openings: holes [[s0, s1, yb, spring], …]
+    // (round heads, radius half the width).
+    arcade(at, d, L, y0, y1, thick, holes, o) {
+      const sh = new THREE.Shape([new THREE.Vector2(0, y0), new THREE.Vector2(L, y0), new THREE.Vector2(L, y1), new THREE.Vector2(0, y1)]);
+      for (const [a, b2, yb, ys] of holes) {
+        const r = (b2 - a) / 2, p = new THREE.Path();
+        p.moveTo(a, yb); p.lineTo(a, ys); p.absarc(a + r, ys, r, Math.PI, 0, true); p.lineTo(b2, yb); p.lineTo(a, yb);
+        sh.holes.push(p);
+      }
+      const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false, curveSegments: 8 });
+      const Lw = Math.hypot(d[0], d[1]), X = new THREE.Vector3(d[0] / Lw, 0, d[1] / Lw), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3().crossVectors(X, Y);
+      g.applyMatrix4(new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(P(at[0], at[1], 0)));
+      g.computeVertexNormals();
+      add(g, o);
     },
     roof, rest,
   };
@@ -531,6 +548,62 @@ const BUILD = {
     K.prism(grow(b.rings[0], 1.06), 20.5, 23.2, { col: WHITE, cap: C("#d7d6d0") });
     const F = K.frame([146, 840], [-54, 45]);
     K.box(F, 0, -6, 70, 6, 23.2, 26.8, { col: C("#8fa4ab"), style: FACADE.glass, storey: 3.6, cap: C("#d7d6d0"), capRoof: false, top: 26.8 });
+  },
+
+  // The Mansions (1889, G. H. M. Addison; QHR 600119): a row of six terrace houses at George and Margaret Streets,
+  // three storeys with the top one partly in the roof, face brick "relieved with Oomaroo stone" (Addison, 1890: Oamaru
+  // limestone from New Zealand), unified by arcades on the ground and first floors along both street fronts, entries
+  // in alternating pairs under triangular pediments, a decorative parapet with two sculpted limestone cats on the
+  // George Street side, octagonal bays carried up as hipped roofs at right angles to the main roof, and a painted
+  // corrugated steel roof (Wikipedia). Five houses face George Street (the outline's 43 m front), the larger corner
+  // house Margaret Street (its 22 m front); the rear wings are the outline's. A guess: the loggia's depth (2.2 m), the
+  // arch sizes and spacing, the storey heights, the pediments' and bay roofs' places, the cats' places, the chimneys,
+  // and every colour (red brick, white limestone, a dark red roof).
+  mansions(K, b) {
+    const BRICK = C("#7f4332"), STONE = C("#e3dccb"), ROOFC = C("#5e3a33");
+    const o = [1047.9, 1262.5], F = K.frame(o, [27, 33.6]);          // u along George Street from the Margaret corner, v into the block
+    const LG = 43.1, LM = 22.1, deep = 2.2, eaves = 7.6, g1 = 3.95;
+    // The body behind the loggias: the outline with both street fronts set back.
+    const uv = [[deep, LM], [deep, deep], [LG, deep], [43, 12.1], [41.1, 12.1], [41, 22.6], [30.3, 22.5], [30.2, 15.7], [26.5, 15.7], [26.5, 22.9], [16.3, 23], [16.2, 15.9], [12, 15.9], [12, 23.6], [2.9, 23.7], [2.9, 22.1]];
+    K.prism(uv.flatMap(([u, v]) => F.at(u, v)), -4, eaves, { col: BRICK, style: FACADE.heritage, storey: 3.75, flags: FLAG.arched | 8, cap: ROOFC, top: eaves });
+    // The arcades: on each street front, a brick wall with round-headed openings on two floors, a balustrade under the
+    // first-floor ones, limestone bands at the floor and under the parapet.
+    const fronts = [[F.at(0, 0), [F.ux, F.uy], LG, 15], [F.at(0, LM), [F.uy, -F.ux], LM, 8]];
+    for (const [at, d, L, n] of fronts) {
+      const bay = L / n, w = bay - 0.62, holes = [];
+      for (let i = 0; i < n; i++) { const a = i * bay + (bay - w) / 2; holes.push([a, a + w, -0.29, 2.15], [a, a + w, g1 + 1.0, g1 + 1.75]); }
+      K.arcade(at, d, L, -0.3, eaves, 0.42, holes, { col: BRICK, top: eaves });
+      const fr = K.frame(at, d);
+      for (const [h0, h1] of [[g1 - 0.2, g1 + 0.05], [g1 + 0.9, g1 + 1.02], [eaves - 0.25, eaves]]) K.box(fr, -0.05, -0.12, L + 0.05, 0.5, h0, h1, { col: STONE, cap: STONE, capRoof: false });
+      // Keystones over every arch.
+      for (let i = 0; i < n; i++) for (const ys of [2.15 + w / 2, g1 + 1.75 + w / 2]) { const u = (i + 0.5) * bay; K.box(fr, u - 0.18, -0.06, u + 0.18, 0.44, ys - 0.05, ys + 0.4, { col: STONE, cap: STONE, capRoof: false }); }
+      // The parapet with its coping.
+      K.box(fr, 0, 0, L, 0.4, eaves, eaves + 1.0, { col: BRICK, cap: STONE, capRoof: false });
+      K.box(fr, -0.06, -0.06, L + 0.06, 0.46, eaves + 1.0, eaves + 1.18, { col: STONE, cap: STONE, capRoof: false });
+    }
+    // The loggias' first floor, and the end wall closing the George Street loggia.
+    K.box(F, 0, 0.3, LG, deep, g1 - 0.2, g1, { col: STONE, cap: STONE, capRoof: false });
+    K.box(F, 0.3, 0, deep, LM, g1 - 0.2, g1, { col: STONE, cap: STONE, capRoof: false });
+    K.box(F, LG - 0.45, 0, LG, deep, -0.3, eaves, { col: BRICK, cap: BRICK, capRoof: false });
+    // Pediments over the entries, in pairs, and one over the corner house's door on Margaret Street.
+    for (const uc of [8.6, 17.2, 25.9, 34.5]) K.roofOver(F, uc - 1.9, -0.1, uc + 1.9, 0.5, eaves + 1.18, eaves + 2.6, { gable: "v", col: STONE, wall: STONE, roof: false });
+    K.roofOver(F, -0.1, 9.2, 0.5, 13.0, eaves + 1.18, eaves + 2.6, { gable: "u", col: STONE, wall: STONE, roof: false });
+    // The roof: a steep hip over the front range, the corner house's own along Margaret Street, and the bays' hipped
+    // roofs at right angles to it, one per house.
+    K.roofOver(F, deep, deep, LG, 12.1, eaves, 13.7, { col: ROOFC, inset: 4.95 });
+    K.roofOver(F, deep, deep, 12, LM, eaves, 13.2, { col: ROOFC, inset: 4.9 });
+    for (const uc of [16.6, 25.2, 33.8, 39.4]) {
+      K.box(F, uc - 1.6, deep, uc + 1.6, 6, eaves, eaves + 1.6, { col: BRICK, style: FACADE.heritage, storey: 3.75, flags: FLAG.arched | 8, cap: null, top: eaves + 1.6 });
+      K.roofOver(F, uc - 1.8, deep - 0.2, uc + 1.8, 6.4, eaves + 1.6, eaves + 3.8, { col: ROOFC, inset: 1.8 });
+    }
+    // Chimneys on the party walls.
+    for (const u of [12.4, 21, 29.6, 38.2]) { K.box(F, u - 0.45, 9.6, u + 0.45, 10.6, eaves, 14.6, { col: BRICK, cap: null }); K.box(F, u - 0.55, 9.5, u + 0.55, 10.7, 14.6, 14.9, { col: STONE, cap: STONE, capRoof: false }); }
+    // The two limestone cats on the George Street parapet, facing the street.
+    for (const uc of [12.9, 30.2]) {
+      K.box(F, uc - 0.32, 0.05, uc + 0.32, 0.38, eaves + 1.18, eaves + 1.5, { col: STONE, cap: STONE, capRoof: false });
+      K.box(F, uc - 0.14, 0.02, uc + 0.14, 0.26, eaves + 1.45, eaves + 1.72, { col: STONE, cap: STONE, capRoof: false });
+      for (const s2 of [-1, 1]) K.cyl(...F.at(uc + s2 * 0.08, 0.1), 0.05, 0.001, eaves + 1.72, eaves + 1.84, { col: STONE, sides: 4 });
+    }
   },
 };
 

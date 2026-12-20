@@ -24,11 +24,16 @@ import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
+import { buildEdges } from "./edges.js";
+import { buildPits } from "./pits.js";
+import { buildKit } from "./kit.js";
+import { buildDoors, doorLamps } from "./doors.js";
+import { buildCycle, setCyclePaint } from "./cycle.js";
 import { buildPeople, updatePeople } from "./people.js";
 import { settings, params } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
-export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); }
+export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); setCyclePaint(!on); }
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildPlinth, updatePlinth } from "./plinth.js";
 import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
@@ -121,7 +126,7 @@ function* worldSteps(probe) {
   yield "bridges";
   step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
   yield "streets";
-  step("street life", () => { buildStreetLife(scene); buildClosures(scene); setPhoto(settings.photo); });
+  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildEdges(scene); buildPits(scene); buildKit(scene); buildDoors(scene); buildCycle(scene); setPhoto(settings.photo); });
   yield "street life";
   step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildPeople(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
@@ -148,7 +153,7 @@ function* worldSteps(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...doorLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -168,6 +173,11 @@ export function setVex(v, probe) {
   buildLawnEdge(scene);
   buildStreetLife(scene);
   buildClosures(scene);
+  buildEdges(scene);
+  buildPits(scene);
+  buildKit(scene);
+  buildDoors(scene);
+  buildCycle(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildPeople(scene);
@@ -187,7 +197,7 @@ let roofFlags = true;
 export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on); setPipesShown(on); }
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
-export function setCityData(d) { setCity(d); setLandmarkData(d); setSouthBankData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta); }
+export function setCityData(d) { setCity(d); setLandmarkData(d); setSouthBankData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta, d?.kerbside); }
 export { updateVehicles, updatePeople };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.

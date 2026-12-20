@@ -3,7 +3,8 @@
 // or the map camera within 400 m), a skin of 1 m triangles lies 15 cm over the ground wherever the street layout
 // (streets.webp R: distance behind the kerb line) is positive, clipped exactly at the kerb line, with a vertical
 // kerb face down to the road. It uses the ground's own material (world-position based), so it is painted the
-// same. Kerb ramps (OSM kerb=lowered or flush, and both ends of every marked crossing) slope down to the road.
+// same. Kerb ramps (OSM kerb=lowered or flush, and both ends of every marked crossing) slope down to the road, and so
+// do driveway crossovers (kerbside.json: where driveways and car park entrances cross the kerb), wider and shorter.
 // The rise fades out between 6 and 11 m behind the kerb, so parks and plazas far from a road keep the ground,
 // and toward the skin's edge. `standAt` is the drawn surface a thing stands on: props, the walker and the paint
 // use it. Scenery: the model doesn't see the kerb.
@@ -33,14 +34,18 @@ export function riseNode(xz) {
 let skin = null, face = null, last = null, lastAt = 0, mat = null, matOf = null;
 
 // streets.webp decoded on the main thread (fetchCbd), plus the ramps from footpath.json and features.json.
-export function setKerbData(field, footpath, features, meta) {
+export function setKerbData(field, footpath, features, meta, kerbside) {
   F = null;
   if (!field || !meta) return;
   const { width: Wd, height: Hd } = meta, ramps = new Map();
-  const add = (lx, ly, tx, tz) => {
+  // A ramp: centre on the kerb line, (tx, tz) along the kerb, its flat bottom hw either side of the centre, rising
+  // to the footpath over `run` m behind the kerb.
+  const add = (lx, ly, tx, tz, hw = 0.6, run = 1.5) => {
     const x = lx - Wd / 2, z = ly - Hd / 2, k = Math.floor(x / 8) * 4096 + Math.floor(z / 8);
-    (ramps.get(k) || ramps.set(k, []).get(k)).push([x, z, tx, tz]);
+    (ramps.get(k) || ramps.set(k, []).get(k)).push([x, z, tx, tz, hw, run]);
   };
+  const X = kerbside?.cross || [];
+  for (let i = 0; i < X.length; i += 5) add(X[i], X[i + 1], X[i + 2], X[i + 3], X[i + 4], 0.9);
   for (const [lx, ly, ux, uy] of footpath?.ramps || []) add(lx, ly, -uy, ux);
   for (const [lx, ly, dx, dy, k, kind] of features?.crossings || []) {
     if (!kind) continue;
@@ -59,7 +64,8 @@ function kerbDist(x, z) {
 }
 const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // How much of the full rise stands at (x, z), d behind the kerb: the fade far from the road, rails, the river,
-// and the ramps (a 1.2 m wide flat-bottomed ramp rising over 1.5 m, its sides flared over 0.6 m).
+// and the ramps (a kerb ramp 1.2 m wide and flat-bottomed, rising over 1.5 m, its sides flared over 0.6 m; driveway
+// crossovers as wide as the driveway, rising over 0.9 m).
 function riseAt(x, z, d) {
   if (d <= 0) return 0;
   const p = Math.floor(z + F.H / 2) * F.W + Math.floor(x + F.W / 2);
@@ -68,11 +74,11 @@ function riseAt(x, z, d) {
   let f = 1 - ss(6, 11, d);
   if (d < 1.6) {
     const bx = Math.floor(x / 8), bz = Math.floor(z / 8);
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [rx, rz, tx, tz] of F.ramps.get((bx + a) * 4096 + bz + b) || []) {
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [rx, rz, tx, tz, hw, run] of F.ramps.get((bx + a) * 4096 + bz + b) || []) {
       const along = Math.abs((x - rx) * tx + (z - rz) * tz), off = Math.hypot(x - rx, z - rz);
-      if (off > 3) continue;
-      const core = 1 - ss(0.6, 1.2, along);
-      f = Math.min(f, 1 - core + core * Math.min(1, d / 1.5));
+      if (off > hw + 2.4) continue;
+      const core = 1 - ss(hw, hw + 0.6, along);
+      f = Math.min(f, 1 - core + core * Math.min(1, d / run));
     }
   }
   return f;

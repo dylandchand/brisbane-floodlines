@@ -53,6 +53,8 @@ import { plazaSolids } from "./footpath.js";
 import { southbankSolids } from "./southbank.js";
 import { drawnRain } from "./weather.js";
 import { obstacles as propObstacles } from "./props.js";
+import { edgeSolids } from "./edges.js";
+import { kitSolids } from "./kit.js";
 import { cellX, cellZ } from "./layout.js";
 
 const DRY = 0.03, WADE = 0.15;               // m of water over the footpath: most turn back at DRY, waders at WADE
@@ -360,7 +362,7 @@ export function buildPeople(scene) {
   // round the trunks, posts, bins, benches and bus shelters on the footpaths.
   const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}`;
   if (clFor !== d.buildings || CL?.key !== key) {
-    CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
+    CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids(), ...edgeSolids(), ...kitSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
     CL.key = key; clFor = d.buildings; lowDecks = new Map();
   }
   const low = quality === "low";

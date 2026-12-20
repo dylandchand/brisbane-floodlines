@@ -9,6 +9,9 @@
 //   parking  Brisbane City Council kerbside pavement markings (Parking_Line_locations: no-stopping lines, loading
 //            zones, bus bays, parking bay corners), in EPSG:7856 with 50 m to spare; drawn only (streets.mjs); and
 //            the parking signs (Parking_Sign_locations: restriction type, direction), drawn only (footpath.mjs)
+//   bikeracks Brisbane City Council bicycle racks (Bicycle_Rack_locations), in EPSG:7856; drawn only (kit.mjs)
+//   streetscape Brisbane City Council City Plan 2014 streetscape hierarchy overlay (Streetscape_hierarchy: each
+//            street's class, which sets its footpath treatment), polylines in EPSG:7856; drawn only (landcover.mjs)
 //   heritage Brisbane City Council City Plan heritage and character overlays (State and local heritage places,
 //            commercial character and pre-1911 buildings): lot polygons, for building facades only
 //   wikidata the year each building OSM links to Wikidata was built (inception or opening), for facades only
@@ -153,6 +156,37 @@ if (part("parking") || part("signs")) {
   }
   fs.writeFileSync(new URL("parking-signs.geojson", OUT), JSON.stringify({ type: "FeatureCollection", features }));
   console.log(`parking-signs.geojson: ${features.length} features`);
+}
+
+// Council's bicycle racks (points), for the footpath kit (kit.mjs).
+if (part("bikeracks")) {
+  const q = new URLSearchParams({
+    geometry: JSON.stringify({ xmin: AREA.E0 - PAD, ymin: AREA.N0 - PAD, xmax: AREA.E0 + AREA.W + PAD, ymax: AREA.N0 + AREA.H + PAD }),
+    geometryType: "esriGeometryEnvelope", inSR: 7856, outSR: 7856, spatialRel: "esriSpatialRelIntersects",
+    outFields: "*", resultRecordCount: 2000, f: "geojson",
+  });
+  const url = `${FS}/Bicycle_Rack_locations/FeatureServer/0/query?${q}`, res = await fetch(url, { headers: HEAD });
+  if (!res.ok) throw new Error(`${res.status} for ${url}`);
+  const page = await res.json();
+  if (page.error) throw new Error(`bike racks: ${JSON.stringify(page.error)}`);
+  fs.writeFileSync(new URL("bike-racks.geojson", OUT), JSON.stringify(page));
+  console.log(`bike-racks.geojson: ${page.features.length} features`);
+}
+
+// Council's streetscape hierarchy (City Plan 2014 overlay): street centrelines with their class (CAT_DESC), for the
+// footpath paving (landcover.mjs).
+if (part("streetscape")) {
+  const q = new URLSearchParams({
+    geometry: JSON.stringify({ xmin: AREA.E0 - PAD, ymin: AREA.N0 - PAD, xmax: AREA.E0 + AREA.W + PAD, ymax: AREA.N0 + AREA.H + PAD }),
+    geometryType: "esriGeometryEnvelope", inSR: 7856, outSR: 7856, spatialRel: "esriSpatialRelIntersects",
+    outFields: "CAT_DESC,OVL_CAT,OVL2_DESC,OVL2_CAT,DESCRIPTION", resultRecordCount: 2000, f: "geojson",
+  });
+  const url = `${FS}/City_Plan_2014_Streetscape_hierarchy_overlay_Streetscape_hierarchy/FeatureServer/0/query?${q}`, res = await fetch(url, { headers: HEAD });
+  if (!res.ok) throw new Error(`${res.status} for ${url}`);
+  const page = await res.json();
+  if (page.error) throw new Error(`streetscape: ${JSON.stringify(page.error)}`);
+  fs.writeFileSync(new URL("streetscape.geojson", OUT), JSON.stringify(page));
+  console.log(`streetscape.geojson: ${page.features.length} features`);
 }
 
 // Council's City Plan 2014 heritage and character overlays: lot polygons of State and local heritage places, commercial
