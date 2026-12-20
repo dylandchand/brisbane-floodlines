@@ -18,6 +18,7 @@ import { showDetail } from "./loader.js";
 import { rampCells } from "../world/bridges.js";
 import { toggleSound } from "./settings.js";
 import { soundOn } from "../audio/sound.js";
+import { esc } from "./esc.js";
 import { streetNear } from "./places.js";
 import { milestonesFor } from "./timeline.js";
 
@@ -157,11 +158,11 @@ function spotWords(s) {
   const street = S.scene === "cbd" ? streetNear(s.x, s.z, 30) : null;
   const m = `${Math.max(5, Math.round(s.dist / 5) * 5)} m away`;
   switch (s.why) {
-    case "building": return `<b>Inside ${s.name || "a building"}</b><span>You'll stand at its door, ${here}.</span>`;
+    case "building": return `<b>Inside ${s.name ? esc(s.name) : "a building"}</b><span>You'll stand at its door, ${here}.</span>`;
     case "river": return `<b>That's the river</b><span>You'll stand on the bank ${m}, ${here}.</span>`;
     case "deep": return `<b>${s.aimDepth.toFixed(2)} m deep there: ${word(s.aimDepth).toLowerCase()}</b><span>You'll stand ${m}, ${here}.</span>`;
     case "swim": return `<b>Deep water all around</b><span>You'll be swimming.</span>`;
-    default: return `<b>${here[0].toUpperCase() + here.slice(1)}</b>${street ? `<span>${street}</span>` : ""}`;
+    default: return `<b>${here[0].toUpperCase() + here.slice(1)}</b>${street ? `<span>${esc(street)}</span>` : ""}`;
   }
 }
 
@@ -300,7 +301,10 @@ export function initWalkHud() {
   world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
     if (e.key !== "Escape" || !$("drawer").hidden) return;   // Esc with the drawer open only closes the drawer
-    if (placing) setPlacing(false); else if (walker.active) stop();
+    if (!placing && !walker.active) return;
+    if (placing) setPlacing(false); else stop();
+    // Handled: the story's own Esc (ui/tour.js) mustn't also end it, since walking has just ended by now.
+    e.stopImmediatePropagation();
   }, true);
 
   const cv = renderer.domElement;

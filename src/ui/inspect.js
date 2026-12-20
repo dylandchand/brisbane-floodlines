@@ -15,6 +15,7 @@ import { SCENARIOS } from "../sim/terrain.js";
 import { walkAt } from "./walkhud.js";
 import { city } from "../world/city.js";
 import * as world from "../world/index.js";
+import { esc } from "./esc.js";
 
 const $ = id => document.getElementById(id);
 const v = new THREE.Vector3();
@@ -24,7 +25,6 @@ const BITS = [[2022, 1], [2011, 2], [1974, 4]];
 const m2 = x => x.toFixed(2) + " m";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
-const esc = s => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 
 // Depth in words, for a standing adult.
 export function depthWords(d) {

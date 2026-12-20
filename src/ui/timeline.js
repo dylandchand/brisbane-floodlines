@@ -6,6 +6,7 @@
 // keys step ten minutes (Shift: an hour), Home and End go to the ends.
 import { sim } from "../sim/client.js";
 import { app, setPlaying } from "./panels.js";
+import { esc } from "./esc.js";
 
 const $ = id => document.getElementById(id);
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -24,7 +25,7 @@ function realFor(r) {
   const m = r?.header.key && app.milestones?.events?.[r.header.event];
   return m && m.frames === r.header.frames ? m : null;
 }
-const sentence = m => `${m.label}${m.detail ? `: ${m.detail}` : ""}`;
+const sentence = m => esc(`${m.label}${m.detail ? `: ${m.detail}` : ""}`);
 
 let box, cv, tip, drawn = "", dragging = false, nextMark = null, nextKey = "", hoverX = -1;
 
@@ -34,7 +35,7 @@ function showTip(r, t, x, mark) {
   const ms = milestonesFor(r), k = Math.min(r.header.frames - 1, Math.round(t / r.header.step));
   const real = realFor(r);
   const wet = ms ? ` · ${ms.wet[Math.min(ms.wet.length - 1, k)]} buildings wet${real ? ` (real flood ${real.wet[Math.min(real.wet.length - 1, k)]})` : ""}` : "";
-  tip.innerHTML = mark ? `<b>${short(r, mark.t)}</b> · ${mark.label}` : `<b>${short(r, t)}</b> · river ${r.header.stage[k].toFixed(2)} m${wet}`;
+  tip.innerHTML = mark ? `<b>${short(r, mark.t)}</b> · ${esc(mark.label)}` : `<b>${short(r, t)}</b> · river ${r.header.stage[k].toFixed(2)} m${wet}`;
   tip.hidden = false;
   const w = box.clientWidth, half = tip.offsetWidth / 2;
   tip.style.left = `${Math.max(half, Math.min(w - half, x))}px`;

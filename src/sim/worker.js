@@ -38,8 +38,15 @@ async function gpuAdvance(want) {
   return done;
 }
 
+// A message that throws is reported to the page rather than dropped: a tick that posts no frame would leave the
+// page waiting for it for good (client.js inFlight), with the model stopped and nothing said.
 let queue = Promise.resolve();
-self.onmessage = ({ data: m }) => { queue = queue.then(() => handle(m), () => handle(m)); };
+self.onmessage = ({ data: m }) => {
+  queue = queue.then(() => handle(m)).catch(e => {
+    console.error(`Flood model: the worker failed on "${m.type}"`, e);
+    self.postMessage({ type: "error", during: m.type, epoch: m.epoch ?? epoch, message: String(e?.message || e) });
+  });
+};
 
 async function handle(m) {
   if (m.epoch !== undefined) epoch = m.epoch;

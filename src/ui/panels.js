@@ -75,6 +75,9 @@ function loaded() {
   warmedFirst().then(() => { bootStep("GPU benchmark"); return benchGpu(); })   // auto quality's starting level, timed while the card still shows
   // Desktop with WebGPU: street level's shaders too, under the stage (ui/loader.js STREET).
   .then(() => { partProgress("shaders", 1); return street ? warmCovered(f => partProgress("street", f)) : partProgress("street", 1); })
+  // A step that fails (a lost GPU device, a shader that won't compile) mustn't keep the loading stage up for good:
+  // the page goes on, and anything not warmed compiles when first drawn.
+  .catch(e => console.warn("preparing the first view failed:", e))
   .then(() => {
     finishLoading(); arrivalReady(); bootDone();
     if (afterFirst) { const f = afterFirst; afterFirst = null; f(); }
@@ -85,8 +88,8 @@ function loaded() {
     // (world/warmup.js asyncAlways). Not on WebGL 2 either: there each large shader stops the page while it links
     // (8 s at a time in Chrome), so it waits until the visitor comes near the ground or walks in (main.js).
     if (quality === "low") { asyncAlways(); boot.restSkipped = true; }
-    else if (gpu && !street) setTimeout(() => warmRest(f => showDetail(f)).then(() => showDetail(1)), 1500);
-  });
+    else if (gpu && !street) setTimeout(() => warmRest(f => showDetail(f)).catch(e => console.warn("street-level warm-up failed:", e)).then(() => showDetail(1)), 1500);
+  }).catch(e => console.warn("after the first view:", e));
 }
 
 const SAMPLE_EVERY = 60, SAMPLE_COUNT = 180;   // sparkline: one sample a simulated minute, three hours wide
@@ -252,6 +255,7 @@ async function applyRecord(from = 0) {
         if (app.replayKey !== key) return;
         const at = from ? null : takeSharedTime(r);   // a shared link opens paused at its moment
         await sim.play(r, from || (at ?? leadIn(r)));
+        if (app.replayKey !== key) return;            // another flood was picked meanwhile; its load carries on
         if ($("status").textContent.startsWith("Loading")) status(cleared ? "Levees cleared: the recording was made without them." : "");
         // The first load opens paused, so the visitor starts the flood (the Play button pulses once the camera
         // has landed); a shared link opens paused at its moment; later picks play.
@@ -676,6 +680,10 @@ function showScene(name) {
 export async function initUI() {
   $("crestO").textContent = "6.0 m AHD";
   $("vexO").textContent = "true scale";
+  sim.onError((msg, kind) => {
+    if (kind === "recording") { setPlaying(false); status("Part of this recording couldn't be read, so it has stopped here. Pick the flood again or reload the page."); }
+    else status("The live flood model stopped after an error. Recorded floods still play; reload the page to restart it.");
+  });
   wireControls();
   $("sceneSeg").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b || b.getAttribute("aria-pressed") === "true") return;

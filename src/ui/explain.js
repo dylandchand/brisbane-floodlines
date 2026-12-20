@@ -15,10 +15,10 @@ import { depthWords } from "./inspect.js";
 import { streetNear } from "./places.js";
 import { unsureAt } from "../world/doubt.js";
 import { inReach, reachKey } from "../world/reach.js";
+import { esc } from "./esc.js";
 
 const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
 const v = new THREE.Vector3();
-const esc = s => s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const m2 = d => d.toFixed(2) + " m";
 let tip, note, ev = null, dirty = false, since = 0;

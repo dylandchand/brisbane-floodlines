@@ -8,6 +8,10 @@
 // window.__boot holds it in any case.
 const T0 = performance.timeOrigin;
 const params = new URLSearchParams(location.search);
+// ?bootreport only from a page served locally (the dev server or vite preview), and only to a numbered port: on the
+// live site a link carrying it would have visitors' browsers post to their own machines.
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const reportPort = LOCAL && /^\d{2,5}$/.test(params.get("bootreport") || "") ? params.get("bootreport") : null;
 export const boot = { steps: [], work: [], gaps: [], files: [], errors: [], done: null, ua: navigator.userAgent, cpuMs: 0, renderMs: 0 };
 // Console errors and warnings go into the report too (three's shader and pipeline errors among them), so a
 // browser that can't be inspected (?bootreport) still says what went wrong.
@@ -77,7 +81,7 @@ if (params.has("boot") && typeof document !== "undefined") {
 
 // The first flood is ready (the card has gone): stop watching a little later, so the first frames after count too.
 // ?bootreport: still not ready after two minutes, send what there is (where it got stuck).
-if (params.get("bootreport")) setTimeout(() => { if (!boot.done) { boot.stuck = step; fetch(`http://127.0.0.1:${params.get("bootreport")}/`, { method: "POST", body: JSON.stringify(boot) }).catch(() => {}); } }, 120000);
+if (reportPort) setTimeout(() => { if (!boot.done) { boot.stuck = step; fetch(`http://127.0.0.1:${reportPort}/`, { method: "POST", body: JSON.stringify(boot) }).catch(() => {}); } }, 120000);
 export function bootDone() {
   if (boot.done) return;
   boot.done = Math.round(performance.now());
@@ -105,8 +109,7 @@ function report() {
   }
   if (window.__prof) boot.builds = window.__prof.builds().map(b => [Math.round(b.t), Math.round(b.ms), b.kind, b.what]);
   if (params.has("boot")) showCard();
-  const port = params.get("bootreport");
-  if (port) fetch(`http://127.0.0.1:${port}/`, { method: "POST", body: JSON.stringify(boot) }).catch(() => {});
+  if (reportPort) fetch(`http://127.0.0.1:${reportPort}/`, { method: "POST", body: JSON.stringify(boot) }).catch(() => {});
 }
 export const bootOrigin = T0;
 

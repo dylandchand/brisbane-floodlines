@@ -9,6 +9,16 @@ import { applyDem } from "./dem-import.js";
 const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
 
 let epoch = 0, inFlight = false, owed = 0, frameHandler = () => {};
+// A worker that throws, or fails to start, stops the live model; the page is told once (onError) and stops asking
+// for ticks until a new scene is loaded. Recordings play on the main thread and carry on.
+let failed = false, errorHandler = () => {};
+function fail(msg) {
+  inFlight = false;
+  if (failed) return;
+  failed = true;
+  errorHandler(msg);
+}
+const LOADS = new Set(["sample", "cbd", "dem"]);
 
 // Drawing-only fields from the worker (not model state): cell-centred velocity in m/s, interleaved u, v.
 export const flow = { vel: new Float32Array(0) };
@@ -16,6 +26,7 @@ export const flow = { vel: new Float32Array(0) };
 // Any change that invalidates water already in flight bumps the epoch; stale frames are dropped.
 function send(msg, bump = false) {
   if (bump) epoch++;
+  if (LOADS.has(msg.type)) failed = false;
   worker.postMessage({ ...msg, epoch });
 }
 
@@ -26,6 +37,7 @@ if (!new URLSearchParams(globalThis.location?.search || "").has("cpu")) worker.p
 
 worker.onmessage = ({ data: m }) => {
   if (m.type === "gpu") { console.info(m.on ? "Flood model: WebGPU compute" : "Flood model: WebGPU compute unavailable, CPU"); return; }
+  if (m.type === "error") { if (m.epoch !== epoch) { inFlight = false; tick(0); return; } fail(`the worker failed on "${m.during}": ${m.message}`); return; }
   if (m.type !== "frame") return;
   solver = m.solver;
   inFlight = false;
@@ -36,10 +48,14 @@ worker.onmessage = ({ data: m }) => {
   frameHandler(m.done);
 };
 
+worker.onerror = e => { e.preventDefault?.(); console.error("Flood model: the worker could not run", e.message); fail(e.message || "the worker could not run"); };
+worker.onmessageerror = () => fail("a message from the worker could not be read");
+
 // Ask for `want` simulated seconds. Only one request is in flight; time owed meanwhile is batched.
 // While a recording plays, the worker sits idle and the player advances instead.
 function tick(want) {
   if (rec) { playTick(want); return; }
+  if (failed) return;
   owed += want;
   if (inFlight) return;
   inFlight = true;
@@ -53,6 +69,14 @@ function tick(want) {
 // holds the river cells from the recorded stage as the model does. Everything that draws or reads the water
 // works unchanged.
 let rec = null, pt = 0, ph = null, pv = null, peakK = -1, peak = null;
+// Part of a recording that can't be decoded stops playback where it is; the page is told once per recording.
+const told = new WeakSet();
+function recordingFailed(r, e) {
+  if (told.has(r)) return;
+  told.add(r);
+  console.error("Flood recording: a part of it could not be read", e);
+  errorHandler(String(e?.message || e), "recording");
+}
 const lerp = (a, b, f) => a + (b - a) * f;
 
 // Show playback time t if its frames are decoded (returns false, and starts decoding, if not).
@@ -88,7 +112,11 @@ function showAt(t) {
 }
 function playTick(want) {
   const t = Math.min(rec.duration, pt + want);
-  if (!showAt(t)) return;                           // still decoding: hold the last frame, don't advance
+  if (!showAt(t)) {                                 // still decoding: hold the last frame, don't advance
+    const k = Math.min(rec.header.frames - 1, Math.floor(t / rec.header.step)), e = rec.failure(k) || rec.failure(k + 1);
+    if (e) recordingFailed(rec, e);
+    return;
+  }
   const done = t - pt; pt = t;
   frameHandler(done);
 }
@@ -97,12 +125,13 @@ export const sim = {
   // A recording can be showing before the page hands over its handler (the first one is fetched early and may be
   // ready before main.js gets here): give the handler that frame, or a paused first view never reaches it.
   onFrame(fn) { frameHandler = fn; if (rec && ph && S.h === ph) fn(0); },
+  onError(fn) { errorHandler = fn; },
   tick,
   loadSample() { loadSample(); send({ type: "sample" }, true); tick(0); },
   loadCbd(meta, buf, buildings, target, drains = null) {
     loadCbd(meta, buf, buildings, drains); S.target = target; resetWater();
     const copy = buf.slice(0);
-    epoch++;
+    epoch++; failed = false;
     worker.postMessage({ type: "cbd", meta, buf: copy, target, drains, epoch }, [copy]);
     tick(0);
   },
@@ -131,7 +160,7 @@ export const sim = {
     await r.ready(Math.floor(pt / r.header.step));
     await r.ready(Math.min(r.header.frames - 1, Math.floor(pt / r.header.step) + 1));
     if (rec !== r) return;
-    showAt(pt); frameHandler(0);
+    if (showAt(pt)) frameHandler(0);
   },
   stopPlay() { rec = null; ph = pv = peak = null; S.rise = 0; },
   // Hand the recording's current moment to the live model, which carries on from there following the gauge
@@ -155,7 +184,12 @@ export const sim = {
     const r = rec; if (!r) return;
     const T = Math.max(0, Math.min(t, r.duration)), k = Math.floor(T / r.header.step);
     pt = T;
-    if (!showAt(T)) { await r.ready(k); await r.ready(Math.min(r.header.frames - 1, k + 1)); if (rec !== r || pt !== T) return; showAt(T); }
+    if (!showAt(T)) {
+      try { await r.ready(k); await r.ready(Math.min(r.header.frames - 1, k + 1)); }
+      catch (e) { if (rec === r) recordingFailed(r, e); return; }
+      if (rec !== r || pt !== T || !showAt(T)) return;
+    }
+    told.delete(r);                                 // it reads again: a later failure is worth saying
     frameHandler(0);
   },
   // Deepest water each cell has seen up to the playback time (m, full grid), from the recorded frames and the

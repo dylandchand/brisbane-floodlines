@@ -93,7 +93,7 @@ export async function openReplay(buf, inflate, keep = 4) {
   const base = 8 + hl, blob = i => bytes.subarray(base + header.blobs[i][0], base + header.blobs[i][0] + header.blobs[i][1]);
   const raw = await inflate(blob(0));
   const cells = new Uint32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
-  const { cells: N, nn, chunk, frames: F } = header, cache = new Map(), pending = new Map();
+  const { cells: N, nn, chunk, frames: F } = header, cache = new Map(), pending = new Map(), failed = new Map();
 
   async function decode(ci) {
     const r = await inflate(blob(ci + 1)), m = Math.min(chunk, F - ci * chunk);
@@ -113,14 +113,22 @@ export async function openReplay(buf, inflate, keep = 4) {
     }
     return { peak, d, u, v, H };
   }
+  // A chunk that fails to decode (a damaged or cut-short file) isn't tried again on every frame: it is kept in
+  // `failed` until ready() asks for it again (failure(k) says so for frame k).
   function load(ci) {
     if (ci < 0 || ci * chunk >= F) return null;
-    if (cache.has(ci)) return cache.get(ci);
-    if (!pending.has(ci)) pending.set(ci, decode(ci).then(c => {
-      pending.delete(ci); cache.set(ci, c);
-      while (cache.size > keep) cache.delete(cache.keys().next().value);
-      return c;
-    }));
+    if (cache.has(ci)) {                            // least recently used goes first: refresh this one
+      const c = cache.get(ci); cache.delete(ci); cache.set(ci, c); return c;
+    }
+    if (!pending.has(ci) && !failed.has(ci)) {
+      const p = decode(ci).then(c => {
+        pending.delete(ci); cache.set(ci, c);
+        while (cache.size > keep) cache.delete(cache.keys().next().value);
+        return c;
+      }, e => { pending.delete(ci); failed.set(ci, e); throw e; });
+      p.catch(() => {});                            // frame() and prefetch() don't wait on it; ready() does
+      pending.set(ci, p);
+    }
     return null;
   }
   return {
@@ -128,8 +136,10 @@ export async function openReplay(buf, inflate, keep = 4) {
     duration: (F - 1) * header.step,
     // The decoded chunk holding frame k, or null while it decodes (it starts decoding now).
     chunkFor(k) { return load(Math.floor(k / chunk)); },
-    // Resolves when frame k's chunk is ready.
-    async ready(k) { const ci = Math.floor(k / chunk); load(ci); if (pending.has(ci)) await pending.get(ci); return cache.get(ci); },
+    // Resolves when frame k's chunk is ready; rejects if it can't be decoded (after one more try).
+    async ready(k) { const ci = Math.floor(k / chunk); failed.delete(ci); load(ci); if (pending.has(ci)) await pending.get(ci); return cache.get(ci); },
+    // Why frame k's chunk couldn't be decoded, or null.
+    failure(k) { return failed.get(Math.floor(k / chunk)) || null; },
     prefetch(k) { load(Math.floor(k / chunk)); },
     // Frame k's codes: { d, u, v, H } (typed arrays over the dynamic cells and drain nodes), or null if not ready.
     frame(k) {
