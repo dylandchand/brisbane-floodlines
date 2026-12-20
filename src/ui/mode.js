@@ -152,11 +152,14 @@ function drawSimple() {
   $("sWalk").lastElementChild.textContent = walk ? "Pick a spot to stand" : "Walk the streets";
   if (S.scene !== "cbd") { $("sHead").textContent = ""; $("sKey").textContent = ""; return; }
   const r = summary(), rp = app.replay;
+  if (sim.dry) { $("sHead").innerHTML = `${moment()}On a normal day the river stands about <b>1.0 m</b> above sea level at high tide, and these streets are dry.`; }
+  else {
   let trend = "";
   if (rp) { const to = rp.peak - S.time; trend = Math.abs(to) < 1800 ? " and at its peak" : to > 0 ? " and rising" : " and falling"; }
   const wet = r.housesWet;
   $("sHead").innerHTML = `${moment()}The river is <b>${S.stage.toFixed(2)} m</b> above sea level${trend}. ` +
     (wet ? `<b class="wet">${n(wet)} ${wet === 1 ? "building has" : "buildings have"}</b> water at the door.` : "No building has water at the door yet.");
+  }
   const c = app.probe.j * S.NX + app.probe.i, d = S.h[c];
   const line = (sw, html, cls = "") => `<p${cls && ` class="${cls}"`}><span class="sw ${sw}"></span><span>${html}</span></p>`;
   const depth = $("legend").dataset.mode === "depth";
