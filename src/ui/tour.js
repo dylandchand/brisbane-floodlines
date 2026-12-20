@@ -195,6 +195,7 @@ const actCtx = {
   compare: y => compareWith(y),
   // move the recording, then refresh the readouts and the card
   seek: t => sim.seek(t).then(() => { readouts(); const st = cur(); if (story && st) $("tourBody").textContent = st.body(); }),
+  art: state => art?.update(state),                  // the stop's drawing, with a control's own value
   explore: () => end(true),                         // leave the story for the map, as Explore freely does
   walkStreets: () => walkStory(),                   // the ending: step into the street where the flood rose fastest
   story: y => { end(false); startStory(y); },       // the ending: another flood's story, from its start
@@ -220,12 +221,22 @@ const actCtx = {
     if (best) inspect({ i: best.i, j: best.j, x: cellX(best.i), z: cellZ(best.j), house: best });
   },
 };
+// A story stop's drawing (story.js `art`, ui/storyart.js): above the thing to do ("card"), inside it ("act") or
+// beside it ("side"). It redraws with the moment showing (updateTour) and with the stop's own controls (actCtx.art).
+let art = null;
 function drawAct(st) {
   actOff?.(); actOff = null;
+  art?.el.remove(); art = null;
   const el = $("tourAct");
   el.replaceChildren();
+  el.className = "tour-act";
+  if (story && st.art) art = st.art() || null;
   el.hidden = !(story && st.act);
   if (!el.hidden) actOff = st.act(el, actCtx) || null;
+  if (!art) return;
+  if (art.place === "card" || el.hidden) el.before(art.el);
+  else { el.classList.add(art.place === "side" ? "side" : "with-art"); el.prepend(art.el); }
+  art.update({});
 }
 
 function go(k) {
@@ -355,7 +366,7 @@ function end(resume = true) {
   clearLift();
   document.body.classList.remove("touring", "story");
   $("tour").hidden = true;
-  if (story) { drawAct({}); closeInspect(); sceneNote(null); world.hidePin(false); view.story = false; watchSeen(false); trip = null; }
+  if (story) { drawAct({}); art?.el.remove(); art = null; closeInspect(); sceneNote(null); world.hidePin(false); view.story = false; watchSeen(false); trip = null; }
   setFold(saved.folded);
   if (story) { app.speed = saved.speed; compareWith(saved.compare); if (resume) setProbe(saved.probe); readouts(); }
   else setSpeed(saved.speed);
@@ -450,7 +461,19 @@ async function storyCheck(years = [2022, 2011, 1974]) {
   console.table(rows);
   return rows;
 }
-if (import.meta.env.DEV) window.__storyCheck = storyCheck;
+if (import.meta.env.DEV) {
+  window.__storyCheck = storyCheck;
+  // __storyGo(k) shows main stop k (0-based), __storyGo(k, n) its side trip n; returns the card's title.
+  window.__storyGo = (k, n) => { go(k); if (n != null) openTrip(STATIONS[idx].more[n]); return cur().title; };
+  // __storyOpen(year, k, n): that flood's story, at main stop k (0-based) or its side trip n.
+  window.__storyOpen = async (y, k = 0, n) => {
+    if (active) end(false);
+    await playEvent(y);
+    await until(() => sim.recording && !sim.recording.header.key && String(sim.recording.header.event) === String(y) && app.replayKey === String(y), 60000);
+    await startStory();
+    return window.__storyGo(k, n);
+  };
+}
 
 // Once a frame.
 export function updateTour(dt) {
@@ -469,6 +492,7 @@ export function updateTour(dt) {
   liveClock += dt;
   if (liveClock < 0.25) return;
   liveClock = 0;
+  art?.update({});
   const live = $("tourLive");
   live.replaceChildren(...(story && seeking === st ? `Going to ${story.when(target(st))}` : st.live()).split(SEP).flatMap((t, k) => {
     if (!k) return [t];

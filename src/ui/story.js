@@ -22,6 +22,7 @@ import { spotPeaks, spotFlood } from "./spots.js";
 import { FLOODS, uLines, highwater, lineAt } from "../world/highwater.js";
 import { DEPTH } from "../sim/replay.js";
 import { openPlaces } from "./places.js";
+import { riverArt, drainArt, hoursArt, gaugeArt } from "./storyart.js";
 
 const SEP = "|";
 const touch = matchMedia("(pointer: coarse)").matches;
@@ -163,6 +164,7 @@ export function storyStations() {
       return wideFit(slopeAt, (k, e) => orbitPose(u, az, 30 + e, 1700 * k));
     },
     at: slopeAt,
+    art: () => riverArt({ peakLevel: hd.peakLevel }),
   });
   const opening = {
     title: `The ${month} flood`,
@@ -196,6 +198,7 @@ export function storyStations() {
     pin: drain.at,
     pose: () => nearFit(drain.at, drain.t, 520, 62),
     mode: "depth",
+    art: () => drainArt({ at: drain.at }),
     act: (el, c) => {
       html(el, `<p class="act-q">Switch between the model's own view (its 5 m squares by depth, and the pipes) and the street as you'd see it.</p>${seg([["depth", "Pipes and depths"], ["real", "As it looks"]], "depth")}`);
       onSeg(el, v => c.setWaterMode(v));
@@ -218,13 +221,14 @@ export function storyStations() {
     body: () => `From ${when(rise.t)}, ${rise.detail.replace(" wet in an hour", "")} get water at the door in a single hour, the fastest of the flood${rise.where ? `, many ${inPlace(rise.where)}` : ""}. The ground here sits just under the peak, so a few centimetres more river reaches whole streets at once.`,
     pin: rise.at,
     pose: () => frameWater(rise.t, "", rise.at, 450),
+    art: () => m?.wet && hoursArt({ wet: m.wet, step: m.step || hd.step, rise: rise.t, peak: hd.peak, clock: t => hhmm(local(hd.clock0 + t * 1000)), day: t => { const d = local(hd.clock0 + t * 1000); return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; } }),
     act: (el, c) => {
       const lo = Math.max(0, rise.t - 1800), hi = Math.min(hd.peak, rise.t + 3600);
       const q = html(el, `<p class="act-q">Drag through the hour and watch the pink roofs spread.</p><div class="act-row"><input type="range" min="${lo}" max="${hi}" step="600" value="${rise.t}" aria-label="Time"><output></output></div><p class="act-out"></p>`);
       const rg = q("input"), out = q("output"), line = q(".act-out");
       const draw = () => { out.textContent = hhmm(local(hd.clock0 + +rg.value * 1000)); line.innerHTML = `<b>${figuresAt(+rg.value).wet}</b> buildings with water at the door`; };
       draw();
-      rg.addEventListener("input", () => { out.textContent = hhmm(local(hd.clock0 + +rg.value * 1000)); c.seek(+rg.value).then(draw); });
+      rg.addEventListener("input", () => { out.textContent = hhmm(local(hd.clock0 + +rg.value * 1000)); c.art({ t: +rg.value }); c.seek(+rg.value).then(draw); });
     },
   };
   // The darkest moment between the first road going under and the peak, if the flood rose through a night.
@@ -256,6 +260,7 @@ export function storyStations() {
     title: "The peak",
     gate: true,
     ask,
+    art: () => gaugeArt({ peakLevel: hd.peakLevel, year, open: () => !!peakStop.open, guess: () => peakStop.guess }),
     act: (el, c) => {
       const s = peakStop;
       if (s.open) {
@@ -266,7 +271,7 @@ export function storyStations() {
       const from = Math.min(6, Math.max(2, fa.stage)).toFixed(2);   // the slider starts at the river now
       const q = html(el, `<p class="act-q">At ${hhmm(local(hd.clock0 + ask * 1000))} the river is ${metres(fa.stage)} and rising. How high will it go at the City gauge?</p><div class="act-row"><input type="range" min="2" max="6" step="0.01" value="${s.guess ?? from}" aria-label="Your guess, metres above sea level"><output></output><button class="btn main">Show me</button></div>`);
       const rg = q("input"), out = q("output");
-      const draw = () => { out.textContent = `${(+rg.value).toFixed(2)} m`; };
+      const draw = () => { out.textContent = `${(+rg.value).toFixed(2)} m`; c.art({ guess: +rg.value }); };
       draw();
       rg.addEventListener("input", draw);
       q("button").addEventListener("click", () => { s.guess = +rg.value; c.release(); });
