@@ -16,8 +16,8 @@ function openDrawer(hash) {
   lastFocus = document.activeElement;
   $("drawer").hidden = $("scrim").hidden = false;
   $("menuBtn").setAttribute("aria-expanded", "true");
+  $("drawerClose").focus({ preventScroll: true });   // focusing first, so it doesn't scroll the drawer back to the top
   if (hash) document.querySelector(hash)?.scrollIntoView({ block: "start" });
-  $("drawerClose").focus();
 }
 function closeDrawer() {
   if ($("drawer").hidden) return;

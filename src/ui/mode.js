@@ -13,7 +13,7 @@ import { placeLoader, pickedEarly } from "./loader.js";
 import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { sharedLink } from "./share.js";
-import { depthWords } from "./inspect.js";
+import { depthWords, meaning, speedAt } from "./depth.js";
 
 const $ = id => document.getElementById(id);
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
@@ -112,7 +112,7 @@ async function choose(m) {
   $("welcome").hidden = true;
   pickedEarly(m);                                // still loading: a line on the card says what happens next
   placeLoader();                                 // still loading: the bar moves out onto the map
-  if (m === "story") { m = "simple"; storyLater = true; }
+  if (m === "story") { m = "simple"; storyLater = true; app.storyFirst = true; }   // the recording opens where the story starts
   if (!ready) { chosen = m; simple = m === "simple"; app.lead = simple ? LEAD : 0; document.body.classList.toggle("simple", simple); placeShared(); return; }
   app.hold = false;
   await setMode(m);
@@ -164,7 +164,7 @@ function drawSimple() {
     line("river", "The river") +
     line("roof", "Pink roof: water at the door", "k-roof") +
     line(depth ? "ramp" : "water", depth ? `Depth on land: pale shallow, dark deep (${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha)` : `Water on streets and parks: <b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha</b>`) +
-    line("pin", S.kind[c] === 1 ? "Marker: on the river. Tap anywhere to move it." : d < 0.02 ? "Marker: dry here. Tap anywhere to move it." : `Marker: <b>${d.toFixed(2)} m</b> of water, ${depthWords(d)}`, "k-pin");
+    line("pin", S.kind[c] === 1 ? "Marker: on the river. Tap anywhere to move it." : d < 0.02 ? "Marker: dry here. Tap anywhere to move it." : `Marker: <b>${d.toFixed(2)} m</b> of water, ${depthWords(d)}. ${meaning(d, speedAt(c))}`, "k-pin");
 }
 
 // ---------- More: everything one level down ----------
@@ -210,6 +210,8 @@ export function initMode() {
   $("navOk").addEventListener("click", () => showNavHelp(false));
   $("navClose").addEventListener("click", () => showNavHelp(false));
   $("sFull").addEventListener("click", () => { more(false); setMode("full"); });
+  // "Limits" under the headline and on the story's first and last cards: the drawer's section on what the model isn't.
+  document.addEventListener("click", e => { if (e.target.closest("[data-lim]")) $("aboutLink").click(); });
 
   ready = true;
   if (chosen) choose(chosen);
@@ -230,7 +232,7 @@ function drawPlay() {
 // Once a frame.
 export function updateMode() {
   if (storyLater && ready && sim.recording && !arriving() && !document.body.classList.contains("loading") && $("welcome").hidden) {
-    storyLater = false;
+    storyLater = false; app.storyFirst = false;
     $("sStory").click();
   }
   if (helpLater && !arriving()) { helpLater = false; if (simple) showNavHelp(true); }

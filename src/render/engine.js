@@ -34,7 +34,7 @@ camera.layers.enable(FAR_LAYER);
 export let renderer, controls, pipeline, quality;
 // orbit: false while walking or flying the tour, so OrbitControls stops steering the camera.
 // tilt: false while walking (no miniature effect at eye level).
-export const view = { orbit: true, tilt: true };
+export const view = { orbit: true, tilt: true, story: false };   // story: the flood story is running (no tilt-shift)
 // The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low" | "lite", tilt-shift.
 export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true, silt: false };   // clock: daylight follows a recording's time; weather: its sky and rain from the record; silt: brown floodwater on the map in flood
 // The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
@@ -281,7 +281,7 @@ function judgeFrame(now) {
 
 // Tilt-shift strength: fades in as the camera pulls back past street-block distances.
 function updateTilt(dt) {
-  const on = settings.tilt && view.tilt && level !== "low" && level !== "lite";
+  const on = settings.tilt && view.tilt && !view.story && level !== "low" && level !== "lite";
   const want = on ? THREE.MathUtils.smoothstep(camera.position.distanceTo(controls.target), 260, 720) * 0.9 : 0;
   uTilt.value += (want - uTilt.value) * Math.min(1, dt * 3);
   if (want === 0 && uTilt.value < 0.01) uTilt.value = 0;

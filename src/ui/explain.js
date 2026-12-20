@@ -11,7 +11,7 @@ import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { city } from "../world/city.js";
 import * as world from "../world/index.js";
 import { app } from "./panels.js";
-import { depthWords } from "./inspect.js";
+import { depthWords, meaning, speedAt } from "./depth.js";
 import { streetNear } from "./places.js";
 import { unsureAt } from "../world/doubt.js";
 import { inReach, reachKey } from "../world/reach.js";
@@ -58,15 +58,17 @@ function describe(hit) {
     const name = b?.name || (st ? `Building on ${st}` : "Building");
     let d = 0;
     for (const k of hs.ring) d = Math.max(d, S.h[k]);
+    let v = 0;
+    for (const k of hs.ring) if (S.h[k] > 0.02) v = Math.max(v, speedAt(k));
     return houseWet(hs)
-      ? { title: name, line: `<span class="sw roof"></span>Water at the door · ${m2(d)}` }
+      ? { title: name, line: `<span class="sw roof"></span>Water at the door · ${m2(d)}`, mean: meaning(d, v) }
       : { title: name, line: "Dry at the door" };
   }
   if (S.kind[c] === KIND.CHANNEL) return S.scene === "cbd" ? { title: "Brisbane River", line: `${m2(riverLevel(S.stage, c))} above sea level here` } : { title: "River", line: "" };
   const d = S.h[c], st = S.scene === "cbd" ? streetNear(hit.x, hit.z) : null;
   const t = d < 0.05
     ? { title: st || "Dry ground", line: st ? "Dry" : "" }
-    : { title: st || "Floodwater", line: `<span class="sw water"></span>${cap(depthWords(d))} · ${m2(d)}` };
+    : { title: st || "Floodwater", line: `<span class="sw water"></span>${cap(depthWords(d))} · ${m2(d)}`, mean: meaning(d, speedAt(c)) };
   // On the unsure edge (shown): say so, since the dots answer "might it have flooded here?"
   if (document.getElementById("unsure")?.checked && unsureAt(app.replayKey, c))
     t.extra = `<span class="sw unsure"></span>Floods in some runs, not others`;
@@ -80,7 +82,7 @@ function drawTip() {
   if (!ev || b.contains("walking") || b.contains("placing") || app.tool === "levee") { tip.hidden = true; return; }
   const hit = world.aimAt(ev), t = hit && describe(hit);
   if (!t) { tip.hidden = true; return; }
-  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}<small>Click for more</small>`;
+  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.mean ? `<span class="mean">${t.mean}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}<small>Click for more</small>`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let x = ev.clientX + 16, y = ev.clientY + 18;

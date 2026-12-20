@@ -45,6 +45,7 @@ export const app = {
   len: 180,                    // a recording plays the whole flood in this many seconds
   handoff: false,              // an edit took a recording live: the live model carries on from that moment
   hold: false,                 // the first-visit choice (ui/mode.js) is up: the clock waits behind it
+  storyFirst: false,           // the visitor chose the story first: the recording opens at its start, where the story begins
   lead: 0,                     // a recording opens this many seconds of playback before its peak (the simple view), or at its start
   milestones: null,            // public/data/cbd/milestones.json: per recording, buildings wet by frame and the moments marked on the timeline
   walkSpeed: 60,               // walking, a recording plays at most this many simulated seconds a second (the walk time bar sets it)
@@ -57,6 +58,7 @@ export const app = {
 // the nearest moment in daylight, before the peak if there is one (2011 peaked before dawn: the evening before).
 const DAYLIGHT = 20 * Math.PI / 180;
 export function leadIn(r) {
+  if (app.storyFirst) return 0;
   const want = app.lead ? Math.max(0, r.header.peak - app.lead * r.duration / app.len) : 0;
   const day = t => sunPosition(r.header.clock0 + t * 1000).alt > DAYLIGHT;
   if (day(want)) return want;

@@ -168,6 +168,7 @@
   <section class="card desk-top simple-only" id="deskTop" aria-label="The flood on screen">
     <h1 class="dt-brand">Brisbane Floodlines</h1>
     <p class="dt-head" id="sHead" aria-live="off"></p>
+    <p class="limits dt-lim" id="sLimits">A model of the city centre, replaying recorded river levels. Not a forecast or a property report. <button class="linkbtn" data-lim>Limits</button></p>
     <div class="dt-pick">
       <div class="s-years" id="sYears" role="group" aria-label="Pick a flood"><button data-y="2022"><b>2022</b><span>February</span></button><button data-y="2011"><b>2011</b><span>January</span></button><button data-y="1974"><b>1974</b><span>January</span></button></div>
       <button class="btn s-story" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg><span><b>Follow the flood</b><span class="st-more">, stop by stop</span><small>A five-minute story of this flood</small></span></button>
@@ -285,7 +286,7 @@
     </div>
   </div>
 
-  <div class="scene-note" id="sceneNote" hidden aria-hidden="true"><i class="sn-line" id="snLine"></i><div class="sn-box"><b id="snT"></b><span id="snS"></span></div></div>
+  <div class="scene-note" id="sceneNote" hidden aria-hidden="true"><i class="sn-line" id="snLine"></i><div class="sn-box"><b id="snT"></b><span id="snS"></span><small id="snM" hidden></small></div></div>
 
   <section class="card tour" id="tour" hidden aria-label="Guided tour">
     <div class="tour-hd">
@@ -295,6 +296,7 @@
     </div>
     <h2 id="tourTitle"></h2>
     <p id="tourBody"></p>
+    <p class="limits" id="tourLim" hidden>A model of the city centre, replaying recorded river levels. Not a forecast or a property report. <button class="linkbtn" data-lim>Limits</button></p>
     <p class="tour-live" id="tourLive" aria-live="polite"></p>
     <div class="tour-act" id="tourAct" hidden></div>
     <div class="tour-run"><span id="tourRun"></span><i><b id="tourBar"></b></i></div>
@@ -601,6 +603,7 @@
         <li>Trees, fences, cars, driveways and street lights are scenery. They are drawn finer than the model's cells and do not change how water flows.</li>
         <li>The realistic water is drawn for looks: smoothed between cells, with ripples, foam and rain that the model doesn't compute in that detail. Switch the legend to Depth map to see exactly what the model computed, cell by cell.</li>
         <li>5 and 6 m cells smooth away kerbs and gutters. We ran all three floods again on 2 m cells (a million of them, on the GPU), and they matched Council's maps exactly as well as on 5 m: 0.79, 0.85 and 0.73. These floods back up from the river, so the river's level and the lie of the ground set where the water stops, and finer cells don't move it. The 2 m runs counted 15 to 20% more buildings with water at the door, partly because the strip of ground around each building is drawn differently on the finer grid. No record says which count is right. So the site stays on 5 m cells.</li>
+        <li>What a depth means for a person (on a spot's card, the tag under the mouse, the marker and in walk mode) is general guidance, not a safety assessment of a place: the hazard classes of Australian Rainfall and Runoff, from the model's depth and speed there (an average over a 5 m cell), and the RACV's warning that about 15 cm of moving water can float a small car and 30 cm most cars.</li>
         <li>In walk mode, depth and speed at your feet are blended from the nearest cells: an average over the cell, not the current at one spot. Walls stop you; fences, trees and cars don't. Swimming drift is a rough nudge along the modelled flow, not a model of a person in water.</li>
         <li>The sound and the miniature focus (tilt-shift) are presentation only. Sound loudness follows the rain drawn and the water at your feet, but the sound itself is generated noise, not a recording or a model of real floodwater; the footsteps and the low city hum in walk mode are scenery. The camera's swoop into and out of the street is presentation too. Daylight follows the real sun at each hour of a recorded flood, but the sky is always clear: it rained during these floods and the model's recorded runs have no rain. After dark the lit floors and windows, the pools of lamplight, the glow and the stars are scenery, not a record of the power staying on, and floodwater is given a faint sheen so it shows against dark streets. The plinth the tile stands on is presentation too: the model ends at the tile edge, and nothing outside it floods.</li>
         <li>The walk gauge's hazard classes (H1–H6) are the Australian Rainfall and Runoff guideline (Smith and others, 2014), from depth, speed and the two multiplied. They describe the water, not whether you would be safe in it. Never walk or drive into floodwater.</li>
