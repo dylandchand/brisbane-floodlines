@@ -27,7 +27,7 @@ import { buildClosures } from "./closures.js";
 import { buildEdges } from "./edges.js";
 import { buildPits } from "./pits.js";
 import { buildKit } from "./kit.js";
-import { buildDoors } from "./doors.js";
+import { buildDoors, doorLamps } from "./doors.js";
 import { buildCycle, setCyclePaint } from "./cycle.js";
 import { buildPeople, updatePeople } from "./people.js";
 import { settings, params } from "../render/engine.js";
@@ -153,7 +153,7 @@ function* worldSteps(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...doorLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).

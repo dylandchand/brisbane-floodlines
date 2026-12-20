@@ -38,7 +38,7 @@ export function buildFootpath(scene) {
 
   // ---------- bus stops, benches, bins: instanced boxes ----------
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const parts = { roof: [], glass: [], post: [], seat: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [], prop: [], rod: [],
+  const parts = { roof: [], glass: [], post: [], seat: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [], prop: [], rod: [], ad: [], adframe: [],
     kiosk: [], kglass: [], kroof: [], kband: [], mpole: [], mhead: [], planter: [], rplanter: [], soil: [], shrub: [], ttop: [], chair: [], upole: [], canopy: [],
     plinth: [], bronze: [], steel: [], phone: [], stage: [],
     kint: [], kshelf: [], counter: [], khouse: [], shutter: [], awning: [], ksign: [], grate: [], rgrate: [], bedwall: [], ring: [], mulch: [], rmulch: [], groundcover: [] };
@@ -87,6 +87,9 @@ export function buildFootpath(scene) {
       at(parts.glass, x, z, h, 0, -0.8, 0.15, 3.6, 2.3, 0.05);
       at(parts.glass, x, z, h, -1.85, -0.2, 0.15, 0.05, 2.3, 1.2);
       for (const a of [-1.85, 1.85]) at(parts.post, x, z, h, a, -0.8, 0, 0.1, 2.5, 0.1);
+      // An advertising panel at the open end (as Brisbane's shelters carry): a lit poster in a dark frame.
+      at(parts.adframe, x, z, h, 1.85, -0.2, 0.3, 0.16, 1.9, 1.28);
+      at(parts.ad, x, z, h, 1.85, -0.2, 0.38, 0.18, 1.74, 1.12);
       at(parts.seat, x, z, h, 0.4, -0.55, 0.42, 2.0, 0.06, 0.4);                         // the bench, on two legs
       for (const a of [-0.45, 1.25]) at(parts.post, x, z, h, a, -0.55, 0, 0.06, 0.42, 0.34);
     } else {
@@ -123,6 +126,18 @@ export function buildFootpath(scene) {
   // Shelter glass: see-through, a faint grey-green tint; it neither casts shadows nor hides what's behind it.
   make(parts.glass, std({ color: 0xa9c2c4, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false }), false);
   make(parts.post, std({ color: 0x3a3f44, roughness: 0.5, metalness: 0.4 }));
+  // Shelter posters: a picture in the top two thirds (its colours by panel) over a pale strip, backlit, brighter after
+  // dark. Made up: no source says what each shelter advertises.
+  make(parts.adframe, std({ color: 0x2f3438, roughness: 0.5, metalness: 0.3 }));
+  const ad = std({ color: 0x202224, roughness: 0.25, metalness: 0 });
+  ad.emissiveNode = Fn(() => {
+    const k = fract(floor(positionWorld.x.mul(0.37)).mul(0.713).add(floor(positionWorld.z.mul(0.37)).mul(0.291)).mul(13.7)), y = uv().y;
+    const hue = mix(mix(vec3(0.95, 0.42, 0.22), vec3(0.22, 0.55, 0.95), smoothstep(0.3, 0.35, k)), vec3(0.95, 0.8, 0.25), smoothstep(0.65, 0.7, k));
+    const pic = mix(hue, hue.mul(0.45), smoothstep(0.55, 0.9, fract(uv().x.mul(1.7).add(y.mul(1.3)).add(k))));
+    const face = mix(vec3(0.92, 0.94, 0.96), pic, smoothstep(0.3, 0.33, y));
+    return face.mul(uNight.mul(1.4).add(0.22));
+  })();
+  make(parts.ad, ad, false);
   make(parts.prop, std({ color: 0x3b4441, roughness: 0.55, metalness: 0.3 }));
   // Tie rods: a thin box from the wall to the fascia, turned along the rod. Too thin to matter to the sun's shadows.
   if (parts.rod.length) {

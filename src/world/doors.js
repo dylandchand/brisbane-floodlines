@@ -12,8 +12,12 @@ import { hideBeyond, forgetFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { canvas2d } from "../render/canvas2d.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { uNight } from "../render/sky.js";
+import { vec3 } from "three/tsl";
 
 let group = null, atlas = null;
+// Downlights under the canopies, for the night light map (nightlight.js): [x, y, z, ground, strength], world metres.
+export const doorLamps = [];
 const c = new THREE.Color();
 function paint(g, col) {
   g.deleteAttribute("uv");
@@ -56,6 +60,8 @@ export function buildDoors(scene) {
   const low = quality === "low";
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   const list = [];   // { x, z, geos(), plaque? }
+  doorLamps.length = 0;
+  const glows = [];
   const M = new THREE.Matrix4(), N = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), T = new THREE.Vector3();
   const frame = (x, z, nx, nz, y) => { N.set(nx, 0, nz); T.set(-nz, 0, nx); return M.makeBasis(N, UP, T).setPosition(x, y, z).clone(); };
   for (let i = 0; i < D.canopies.length; i += 7) {
@@ -67,6 +73,12 @@ export function buildDoors(scene) {
       geos.push(box(0.1, y + 3.3 - py, 0.1, CANOPY[kind][1], d - 0.15, py - y, s * (w / 2 - 0.2)));
     }
     list.push({ x, z, m: frame(x, z, nx, nz, y), geos });
+    // Two downlights under it, lit after dark.
+    for (const s of [-1, 1]) {
+      const t = s * w / 4, lx = x + nx * d / 2 - nz * t, lz = z + nz * d / 2 + nx * t;
+      doorLamps.push([lx, y + 3.2, lz, y, 0.45]);
+      glows.push(new THREE.PlaneGeometry(0.3, 0.3).rotateX(Math.PI / 2).translate(lx, y + 3.215, lz));
+    }
   }
   for (let i = 0; i < D.carparks.length; i += 5) {
     const [x0, y0, nx, nz, w] = D.carparks.slice(i, i + 5), x = x0 - ox, z = y0 - oz;
@@ -81,6 +93,14 @@ export function buildDoors(scene) {
     geos.forEach(g => g.dispose());
     m.castShadow = !low; m.receiveShadow = true; m.userData.far = "doors";
     group.add(m); hideBeyond(m, low ? 100 : 240);
+  }
+
+  if (glows.length) {
+    const gm = new THREE.MeshStandardNodeMaterial({ color: 0xe8e6e0, roughness: 0.4 });
+    gm.emissiveNode = vec3(1, 0.86, 0.66).mul(uNight.mul(4));
+    const m = new THREE.Mesh(mergeGeometries(glows), gm);
+    glows.forEach(g => g.dispose());
+    group.add(m);
   }
 
   // Street numbers: a dark plaque 1.7 m to the right of the door (seen from the street), 2.3 m up.

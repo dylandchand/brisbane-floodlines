@@ -533,6 +533,13 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const nl = nightLightAt(p.xz.add(n.xz.mul(0.8)));
   const wallLit = col.mul(win.oneMinus()).mul(side).mul(step(street.sub(0.2), p.y)).mul(
     vec3(1, 0.76, 0.5).mul(nl.lamp).mul(smoothstep(2, 13, ys).oneMinus()).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(smoothstep(0.5, 4.5, ys).oneMinus()).mul(0.6))).mul(0.4);
+  // Floodlit heritage: about three heritage buildings in five (and every landmark drawn in the heritage style) are
+  // washed with warm light from fittings at their feet after dark, brightest low down and between the bays, fading
+  // up the wall. A rule: which buildings Council floodlights isn't published.
+  const lit = isHer.mul(step(hash(bid.add(13.1)), 0.6));
+  const pool = cos(hU.mul(Math.PI * 2)).mul(0.3).add(0.7);
+  const floodLit = col.mul(win.oneMinus()).mul(side).mul(lit).mul(smoothstep(-0.2, 0.8, ys)).mul(
+    smoothstep(0, 24, ys).oneMinus().mul(0.75).add(0.12)).mul(pool).mul(vec3(1, 0.82, 0.62)).mul(0.34);
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
   const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).toVar();
@@ -566,6 +573,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   m.emissiveNode = light.mul(winR).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground)).add(closedShop.mul(0.07))), fade))   // linear light: 0.1 already reads clearly
     .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(isHer).mul(0.1)).mul(fade).mul(side))
     .add(wallLit)
+    .add(floodLit.mul(fade.mul(0.6).add(0.4)))
     .add(crownCol.mul(crownLine).mul(1.6))
     .mul(uNight)
     .add(vec3(1, 0.93, 0.82).mul(room).mul(winR).mul(openDay).mul(mix(float(DAY_SHOP()), float(DAY_SHOP() * 1.4), seeIn)))
