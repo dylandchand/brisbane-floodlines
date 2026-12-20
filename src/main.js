@@ -37,6 +37,7 @@ import { initWalkHud, updateWalkHud } from "./ui/walkhud.js";
 import { initTour, updateTour } from "./ui/tour.js";
 import { initSettings, updateSettings } from "./ui/settings.js";
 import { initLabels, updateLabels } from "./ui/labels.js";
+import { initFloodLines, updateFloodLines } from "./ui/floodlines.js";
 import { initBubble, updateBubble } from "./ui/bubble.js";
 import { initExplain, updateExplain } from "./ui/explain.js";
 import { initScorecard, trackFrame } from "./ui/scorecard.js";
@@ -75,6 +76,7 @@ try {
   initTour();
   initSettings();
   initLabels();
+  initFloodLines();
   initBubble();
   initScorecard();
   initTimeline();
@@ -217,6 +219,7 @@ function tick(now) {
   lap("render");
   profDrawn();
   updateLabels();
+  updateFloodLines(fdt);
   updateBubble();
   updateInspect(fdt);
   updateNote(fdt);
