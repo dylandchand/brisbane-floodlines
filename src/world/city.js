@@ -163,6 +163,7 @@ function farWindows({ f, gU, winTop, winH, winW, gs }) {
 // own colour survives under the mark: the shaders take it back (wetDecode) and lay pink over the roof as it is drawn
 // (photo, rule texture, the landmark's colour), keeping its light and dark (wetPink), so a big roof reads as a pink
 // roof with its plant, pool and trees, not a flat magenta slab. Strong enough to read as pink from 2 km.
+const SHEEN = +(params.get("sheen") ?? 1) || 0;   // the far glass's sky sheen, scaled (?sheen=0.5 to compare)
 const WET_SHIFT = 2;
 const PINK_EASE = 0.08, PINK_MIX = 0.8;          // how far toward pale rose, and how much of the roof stays under the pink
 const wetDecode = w => { const on = step(w.r, -0.5); return { on, wall: w.add(on.mul(WET_SHIFT)) }; };
@@ -625,7 +626,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // so curtain walls read as glass, not dark paint. By day; faint after dark. Drawn for the look.
   const sunXZ = vec2(uSun.x, uSun.z), toSun = dot(n.xz, sunXZ.div(max(sunXZ.length(), 0.01))).mul(0.25).add(0.75);
   const sheen = vec3(0.36, 0.41, 0.47).mul(winR).mul(afar).mul(max(isGlass, smoothstep(0.55, 0.85, gs))).mul(side).mul(upper)
-    .mul(hash(bid.add(3.3)).pow(1.6).mul(0.16).add(0.015)).mul(toSun).mul(uNight.mul(0.85).oneMinus());
+    .mul(hash(bid.add(3.3)).pow(1.6).mul(0.16).add(0.015)).mul(toSun).mul(uNight.mul(0.85).oneMinus()).mul(SHEEN);
   const cw = max(float(0.35), dY.mul(1.5)), crownLine = span(top.sub(0.2).sub(cw), top.sub(0.2), p.y, dY.mul(0.5)).mul(crown).mul(side).mul(float(0.35).div(cw));
   const ch = hash(bid.add(9.7)), crownCol = mix(mix(vec3(0.9, 0.95, 1), vec3(0.45, 0.7, 1), step(0.6, ch)), vec3(1, 0.72, 0.4), step(0.8, ch));
   m.emissiveNode = light.mul(winR).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground)).add(closedShop.mul(0.07))), fade))   // linear light: 0.1 already reads clearly
