@@ -300,7 +300,7 @@ const NCEI = "https://www.ncei.noaa.gov/access/services/data/v1";
 const WEATHER = { 1974: ["1974-01-23", "1974-02-01"], 2011: ["2011-01-07", "2011-01-21"], 2022: ["2022-02-23", "2022-03-07"] };
 if (part("weather")) {
   fs.mkdirSync(new URL("weather/", OUT), { recursive: true });
-  const ISD = "REM,GA1,GA2,GA3,GA4,GF1,AA1,AA2,MW1,MW2,MW3,AW1,VIS";
+  const ISD = "REM,GA1,GA2,GA3,GA4,GF1,AA1,AA2,MW1,MW2,MW3,AW1,VIS,WND";
   for (const [year, [from, to]] of Object.entries(WEATHER)) {
     await get(`${NCEI}?dataset=global-hourly&stations=94578099999&startDate=${from}T00:00:00&endDate=${to}T23:59:59&dataTypes=${ISD}&format=csv`, `weather/isd-ybbn-${year}.csv`);
     await get(`${NCEI}?dataset=daily-summaries&stations=ASN00040913,ASN00040214,ASN00040842&startDate=${from}&endDate=${to}&dataTypes=PRCP&format=csv`, `weather/ghcn-${year}.csv`);

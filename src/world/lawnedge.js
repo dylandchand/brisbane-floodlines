@@ -21,9 +21,10 @@ import { raiseAt } from "./kerb.js";
 import { quality, isLite } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
 import { uRainWet } from "../water/field.js";
-import { positionWorld, positionGeometry, normalWorld, transformNormalToView, normalize, vec3, color, mix, smoothstep, mx_noise_float, mx_fractal_noise_float } from "three/tsl";
+import { positionWorld, positionLocal, positionGeometry, float, normalWorld, transformNormalToView, normalize, vec3, color, mix, smoothstep, mx_noise_float, mx_fractal_noise_float } from "three/tsl";
 import { camera } from "../render/engine.js";
 import { BED, bedAt } from "./grounddetail.js";
+import { lowSway } from "./wind.js";
 
 const RANGE = 22, MOVE = 6, MAX = 14000, BUDGET = 3;   // m round the viewer, m moved before a rebuild, tufts, ms a frame
 let mesh = null, field = null, loading = null, last = null, job = null, stage = null;
@@ -72,6 +73,8 @@ function tuftMaterial() {
   // A little darker than the lawn's flat colour (blades shade each other), and darker again in the rain, as the
   // lawn under them is (field.js uRainWet: no texture read).
   m.colorNode = col.mul(mix(vec3(0.62, 0.66, 0.6), vec3(0.92, 0.94, 0.85), smoothstep(0, 1, t))).mul(uRainWet.mul(0.2).oneMinus());
+  // The wind (wind.js): blades bend downwind by height, with waves running over the lawn. (Tufts cast no shadow.)
+  m.positionNode = positionLocal.add(lowSway(t, float(0.09), 1));
   return m;
 }
 
@@ -98,6 +101,8 @@ function shrubMaterial() {
   // (three multiplies the instance's colour in itself.)
   m.colorNode = vec3(n1.mul(0.22).add(mx_noise_float(q.mul(17)).mul(0.14)).add(1)).mul(uRainWet.mul(0.2).oneMinus());
   m.normalNode = transformNormalToView(normalize(normalWorld.add(vec3(n1, n2.mul(0.5), n2).mul(0.7))));
+  // The wind (wind.js): the top of the shrub moves a little, its foot stays (its shadow moves with it).
+  m.positionNode = positionLocal.add(lowSway(positionGeometry.y.clamp(0, 1), float(0.45), 0.5));
   return m;
 }
 
