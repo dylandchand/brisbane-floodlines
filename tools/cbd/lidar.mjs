@@ -45,18 +45,19 @@ function header(buf) {
 
 // The highest point per 1 m square among the given ASPRS classes (the lowest with `lowest`), moved to GDA2020 (the
 // ICSM seven-parameter transformation, about 1.5 m here): a surface (NaN where there are none), cached in
-// data-raw/cbd/<cache> (delete it to read the tiles again; about 2 minutes for the 9 tiles).
-export async function surface(classes, cache, label, lowest = false) {
-  const CACHE = new URL(cache, RAW);
+// data-raw/cbd/<cache> (delete it to read the tiles again; about 2 minutes for the 9 tiles). `per` squares per metre
+// (2: 0.5 m squares, W1 × 2 by H1 × 2; roofs carry about 25 points per m², so 5–6 in a 0.5 m square).
+export async function surface(classes, cache, label, lowest = false, per = 1) {
+  const CACHE = new URL(cache, RAW), GW = W1 * per, GH = H1 * per;
   if (fs.existsSync(CACHE)) {
     const b = fs.readFileSync(CACHE);
-    return new Float32Array(b.buffer, b.byteOffset, W1 * H1);
+    return new Float32Array(b.buffer, b.byteOffset, GW * GH);
   }
   const files = fs.readdirSync(LIDAR).filter(f => /\.laz$/i.test(f));
   if (!files.length) { console.log("no .laz files in data-raw/cbd/lidar/: order the Brisbane 2019 point cloud from ELVIS"); process.exit(2); }
   const [dE, dN] = gda94to2020Shift(AREA.E0 + AREA.W / 2, AREA.N0 + AREA.H / 2);
   console.log(`GDA94 → GDA2020 here: ${dE.toFixed(3)} m east, ${dN.toFixed(3)} m north`);
-  const top = new Float32Array(W1 * H1).fill(NaN), want = new Uint8Array(256);
+  const top = new Float32Array(GW * GH).fill(NaN), want = new Uint8Array(256);
   for (const c of classes) want[c] = 1;
   const L = await createLazPerf();
   for (const f of files) {
@@ -73,9 +74,9 @@ export async function surface(classes, cache, label, lowest = false) {
       if (!want[dv.getUint8(clsAt) & clsMask]) continue;
       const E = dv.getInt32(0, true) * hd.scale[0] + hd.offset[0] + dE;
       const N = dv.getInt32(4, true) * hd.scale[1] + hd.offset[1] + dN;
-      const x = Math.floor(E - AREA.E0), y = Math.floor(AREA.N0 + AREA.H - N);
-      if (x < 0 || y < 0 || x >= W1 || y >= H1) continue;
-      const z = dv.getInt32(8, true) * hd.scale[2] + hd.offset[2], c = y * W1 + x;
+      const x = Math.floor((E - AREA.E0) * per), y = Math.floor((AREA.N0 + AREA.H - N) * per);
+      if (x < 0 || y < 0 || x >= GW || y >= GH) continue;
+      const z = dv.getInt32(8, true) * hd.scale[2] + hd.offset[2], c = y * GW + x;
       if (lowest ? !(top[c] <= z) : !(top[c] >= z)) top[c] = z;
       kept++;
     }

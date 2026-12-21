@@ -14,8 +14,11 @@
 //      leftovers kept as a smoothed surface; each grid corner takes the mean of its cells' surfaces, so planes meet in
 //      ridges and valleys and a step becomes a near-vertical face one cell wide. Kept only when at least half the roof
 //      slopes or curves and no level plane covers over 55% of it (a flat roof with plant keeps the flat extrusion and
-//      city.js's roof kit). On smaller footprints such a roof is mostly the points' noise, and on heritage
-//      buildings (balustrades, pavilions, light wells) it comes out lumpy: both stay flat;
+//      roofplant.mjs's measured plant). Smaller footprints (200 m² and up) and heritage roofs under 40 m tall are tried
+//      the same way but kept only as clean planes (at most 8% curved, no plane under 6 m², few planes): a pub's cross
+//      gables or a heritage roof's wings, not the lumps their balustrades and light wells made of a free mesh. On a
+//      tower (40 m and up) planes grow looser (0.5 m, 15°, 40 m² at least): a crown that still won't split cleanly
+//      stays flat, with its plant from roofplant.mjs;
 //   4. the height field is meshed with Delatin (a greedy TIN, ISC licence), each triangle clipped to the footprint
 //      (walls stand where OSM draws them), and a skirt stands along the walls from the eave (the walls' new top: the
 //      roof edge's 5th percentile, at most the building's height) up to the roof edge: gable ends, a hall's high side.
@@ -224,7 +227,15 @@ function roof(k) {
   // saddles): on small ones the free mesh is mostly the noise of the points, and the flat extrusion reads better.
   // Nor on heritage buildings: their roofs (balustrades, pavilions, lanterns, light wells) come out as lumps, and they
   // read better as the flat extrusion until they are drawn by hand.
-  if (!simple && (sq.own.size < +(process.env.FREE_MIN || 1500) || b.her)) return null;
+  // Smaller roofs (200 m² and up, under 40 m tall) and heritage roofs that fit no simple form are tried as planes too (a pub's cross
+  // gables, a terrace of hips, a heritage roof's wings), and kept only when clean planes hold nearly all of it
+  // (relaxed, below): the curved patches are where they turned to lumps.
+  const relaxed = !simple && (sq.own.size < +(process.env.FREE_MIN || 1500) || b.her);
+  // A tower's crown (40 m and up) is a few big faces and a plant level: there the points' noise and the plant broke it
+  // into many small planes and lumps, so planes there are grown looser (0.5 m, 15°), none under 40 m², and the curved
+  // patches are smoothed further (eight passes).
+  const tower = b.h >= 40, near = tower ? 0.5 : NEAR, bend = tower ? 15 * Math.PI / 180 : BEND, minPlane = tower ? 40 : MIN_PLANE;
+  if (relaxed && (sq.own.size < +(process.env.RELAX_MIN || 200) || b.h >= 40)) return null;   // not towers' crowns
   if (simple) {
     form = simple.form; tolZ = 0.03; nPlanes = 1;
     for (let j = 0; j < NR; j++) for (let i = 0; i < NC; i++) Z[j * NC + i] = simple.z(u0 + i * s, v0 + j * s);
@@ -275,14 +286,14 @@ function roof(k) {
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= NU || jj >= NV) continue;
         const e = jj * NU + ii; if (lab[e] !== -1 || !valid[e]) continue;
-        if (Math.abs(G[e] - zPlane(p, cu(ii), cv(jj))) > NEAR) continue;
-        if (res[e] < 0.15 && angle(A[e], B[e], p.pa, p.pb) > BEND) continue;
+        if (Math.abs(G[e] - zPlane(p, cu(ii), cv(jj))) > near) continue;
+        if (res[e] < 0.15 && angle(A[e], B[e], p.pa, p.pb) > bend) continue;
         lab[e] = id; cells.push(e);
         if (cells.length >= refit) { p = fitPlane(cells) || p; refit = Math.ceil(cells.length * 1.5); }
       }
     }
     p = fitPlane(cells) || p;
-    if (cells.length * s * s < MIN_PLANE) { for (const c of cells) { lab[c] = -1; tried[c] = 1; } planes.push(null); continue; }
+    if (cells.length * s * s < minPlane) { for (const c of cells) { lab[c] = -1; tried[c] = 1; } planes.push(null); continue; }
     planes.push({ ...p, cells, kind: "plane" });
   }
   // Neighbouring planes that are one plane (same slope within 4°, within 0.12 m along their meeting) merge.
@@ -352,7 +363,12 @@ function roof(k) {
     if (level >= +(process.env.FLATSHARE || 0.55) * nv) return null;
     // and only roofs that mostly slope or curve: pitched, hipped, domed, saddled (not a flat roof in many pieces)
     const sloped = live.filter(p => p.kind === "tin" || Math.hypot(p.pa, p.pb) >= 0.1).reduce((m, p) => m + p.cells.filter(c => valid[c]).length, 0);
-    if (sloped < +(process.env.SLOPED || 0.5) * nv) return null; }
+    if (sloped < +(process.env.SLOPED || 0.5) * nv) return null;
+    if (relaxed) {                     // planes only: at most 8% of the roof curved, no plane under 6 m², and few planes
+      const curved = live.filter(p => p.kind === "tin").reduce((m, p) => m + p.cells.filter(c => valid[c]).length, 0);
+      const small = live.filter(p => p.kind === "plane" && p.cells.length * s * s < 6).length;
+      if (curved > 0.08 * nv || small > 0 || nPlanes > Math.max(4, sq.own.size / 60)) return null;
+    } }
   // Labels reach the rest of the footprint (no points, or under what stands on it) and 1.5 m past the walls, from the
   // nearest labelled cell, so traced planes overshoot the walls and are clipped to them exactly.
   {
@@ -397,7 +413,7 @@ function roof(k) {
     for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { w.length = 0; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < NU && jj < NV) w.push(Q[jj * NU + ii]); } w.sort((x, y) => x - y); Gs[j * NU + i] = w[w.length >> 1]; }
     // then three passes of a 5 × 5 mean (close to a Gaussian of 1.2 m): a dome or a saddle is smooth, and smooth
     // takes few triangles
-    for (let pass = 0; pass < +(process.env.BLUR ?? 3); pass++) {
+    for (let pass = 0; pass < (tower ? 8 : +(process.env.BLUR ?? 3)); pass++) {
       const Q2 = Gs.slice();
       for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { let sum = 0, cnt = 0; for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < NU && jj < NV) { sum += Q2[jj * NU + ii]; cnt++; } } Gs[j * NU + i] = sum / cnt; }
     }

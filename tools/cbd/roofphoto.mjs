@@ -20,11 +20,13 @@
 //      shadow takes the photo's typical lit-to-shaded ratio;
 //   5. plant doubled: a ring 1.2 m wide round each measured plant box (roofplant.json), which the page draws standing,
 //      takes the roof's colour round it;
-//   6. the photo's light softened: brightness at 1.5–10 m scales pulled 35% toward the roof's broad tone, so the
-//      scene's sun and night carry the roof, not the morning sun the photo was taken in; the fine pattern stays;
-//   7. tones lifted as photo.mjs lifts the ground photo (c' = 1 − (1 − c)^1.5, saturation ×1.1): the scene lights it
-//      again.
-// Output (WebP quality 70): public/data/cbd/roofphoto.webp (0.5 m, 4000 × 4200, RGBA: alpha 255 on roofs, 0 elsewhere; colours spread
+//   6. the photo's light softened a little: brightness at 1.5–10 m scales pulled 12% toward the roof's broad tone, so
+//      the morning sun the photo was taken in doesn't fight the scene's own (the LiDAR relief, roofrelief.mjs, shades
+//      what stands on the roof); the fine pattern stays;
+//   7. tones lifted a little (c' = 1 − (1 − c)^1.1) with a little contrast (×1.12 round 0.45) and saturation ×1.1:
+//      the scene lights it again. (Until 21 Dec 2026 the lift was the ground photo's, ^1.5, the softening 35% and
+//      the quality 70: roofs read as pale sheets, snow at night.)
+// Output (WebP quality 84, 78 at 1 m): public/data/cbd/roofphoto.webp (0.5 m, 4000 × 4200, RGBA: alpha 255 on roofs, 0 elsewhere; colours spread
 // a few metres past each roof's edge so mipmaps don't fade roofs into black) and roofphoto-low.webp (1 m, phones);
 // data-raw/cbd/roofphoto-preview.png (1 m, blanks dark red). Drawing only: the model never reads it.
 // Photo: the State's 2022 Brisbane CBD capture, CC BY-NC 4.0, © State of Queensland.
@@ -172,7 +174,7 @@ log("shadows on the roofs");
 
 // ---- 4. Cut the roofs ----
 const LUT = new Uint8Array(256);
-for (let v = 0; v < 256; v++) LUT[v] = Math.round(255 * (1 - (1 - v / 255) ** 1.5));
+for (let v = 0; v < 256; v++) LUT[v] = Math.round(255 * Math.min(1, Math.max(0, ((1 - (1 - v / 255) ** 1.1) - 0.45) * 1.12 + 0.45)));
 const out = new Uint8Array(N2 * 4), shaded = new Uint8Array(N2), valid = new Uint8Array(N2);
 const col = new Float32Array(N2 * 3);
 const sample = (x, y, o) => {                                    // 0.5 m square at (x, y) from the 0.25 m photo: 2 × 2 mean
@@ -370,8 +372,8 @@ for (const R of roofs) {
 log(`plant: ${boxes} measured boxes, ${ringFilled} pixels round them take the roof's colour`);
 
 // c. The photo's light, softened: it was taken in the morning sun, and what stands on a roof shows a lit and a shaded
-// side and soft shading a few metres across. The brightness at 1.5–10 m scales is pulled 35% toward the roof's broad
-// tone (the ratio of a 10 m mean to a 1.5 m mean, to the power 0.35), so the scene's own light carries the roof; the
+// side and soft shading a few metres across. The brightness at 1.5–10 m scales is pulled 12% toward the roof's broad
+// tone (the ratio of a 10 m mean to a 1.5 m mean, to the power 0.12), so the scene's own light carries the roof; the
 // fine pattern (seams, panels, gravel) stays.
 for (const R of roofs) {
   if (R.pix.length < 16) continue;
@@ -379,7 +381,7 @@ for (const R of roofs) {
   const f = Float32Array.from(R.pix, (c, p) => {
     const a = (0.3 * fine[p * 4] + 0.59 * fine[p * 4 + 1] + 0.11 * fine[p * 4 + 2]) / fine[p * 4 + 3];
     const b = (0.3 * broad[p * 4] + 0.59 * broad[p * 4 + 1] + 0.11 * broad[p * 4 + 2]) / broad[p * 4 + 3];
-    return Math.max(0.7, Math.min(1.5, (Math.max(4, b) / Math.max(4, a)) ** 0.35));
+    return Math.max(0.85, Math.min(1.25, (Math.max(4, b) / Math.max(4, a)) ** 0.12));
   });
   R.pix.forEach((c, p) => { for (let ch = 0; ch < 3; ch++) col[c * 3 + ch] = Math.min(255, col[c * 3 + ch] * f[p]); });
 }
@@ -430,7 +432,7 @@ if (PEEK) for (const [n, [x0, y0, w, h]] of PEEK.entries()) {
 if (STATS) B.forEach((b, k) => drawn[k] && console.log(k, (b.name || "").slice(0, 28).padEnd(28), b.h.toFixed(1).padStart(6), D[k] ? `${D[k].how} ${D[k].dx.toFixed(1)} ${D[k].dy.toFixed(1)}` : "blank"));
 if (!DRY) {
   const raw = { raw: { width: W2, height: H2, channels: 4 }, limitInputPixels: false };
-  for (const [name, w, q] of [["roofphoto.webp", W2, 70], ["roofphoto-low.webp", AREA.W, 70]]) {
+  for (const [name, w, q] of [["roofphoto.webp", W2, 84], ["roofphoto-low.webp", AREA.W, 78]]) {
     let img = sharp(Buffer.from(out.buffer), raw);
     if (w !== W2) img = sharp(await img.resize(w, Math.round(w * H2 / W2), { kernel: "linear" }).raw().toBuffer(), { raw: { width: w, height: Math.round(w * H2 / W2), channels: 4 }, limitInputPixels: false });
     const buf = await img.webp({ quality: q, alphaQuality: 100, effort: 6, smartSubsample: true }).toBuffer();

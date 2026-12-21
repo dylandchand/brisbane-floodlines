@@ -6,7 +6,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, cameraPosition, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, cos, atan } from "three/tsl";
+import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, normalView, cameraPosition, cameraViewMatrix, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, cos, atan } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
@@ -206,7 +206,9 @@ function phoneFacade({ names = null } = {}) {
   const base = fa.x, top = fa.y, style = fa.z, storey = fb.x;
   const gs = fc.x, bayW = fc.y, winW = clamp(fc.z, 0.1, 0.96), winH = clamp(fc.w, 0.12, 0.84);
   const p = positionWorld, n = normalWorld;
-  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : plainRoof(wallA)).toVar();
+  const rv = names ? reliefVars() : null;
+  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style, rv }) : plainRoof(wallA)).toVar();
+  if (rv) useRelief(m, rv);
   const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
   const band = (lo, hi, x, dX) => { const w = max(dX, 0.03); return smoothstep(lo.sub(w), lo, x).mul(smoothstep(hi, hi.add(w), x).oneMinus()); };
   const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
@@ -259,7 +261,9 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const p = positionWorld, n = normalWorld, v3 = c => vec3(c.r, c.g, c.b);
   // The city's roofs (roofLook): the aerial photo where it shows the roof, else a roof's own texture by rule; louvres
   // on plant, fans on cooling towers. Landmarks keep their colours.
-  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : plainRoof(wallA)).toVar();
+  const rv = names ? reliefVars() : null;
+  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style, rv, near: !plain }) : plainRoof(wallA)).toVar();
+  if (rv) useRelief(m, rv);
   // A band from lo to hi of a repeating coordinate x = fract(X), its edges softened by at least e and by one
   // pixel (dX = fwidth of the unwrapped X; fwidth of x itself jumps at the wrap), so window edges don't stair-step
   // or crawl at middle distance.
@@ -679,8 +683,36 @@ export function loadRoofPhoto(dir) {
     Object.assign(tex, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, flipY: false, anisotropy: 4, needsUpdate: true });
     roofPhoto.value = tex;
     uRoofOn.value = 1;
+    // The LiDAR relief (tools/cbd/roofrelief.mjs), 2 m on phones. Linear, not colour.
+    const rr = await fetch(dir + (quality !== "low" ? "roofrelief.webp" : "roofrelief-2m.webp"));
+    if (rr.ok) {
+      const rb = await createImageBitmap(await rr.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+      const rt = new THREE.Texture(rb);
+      Object.assign(rt, { colorSpace: THREE.NoColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, flipY: false, anisotropy: 4, needsUpdate: true });
+      roofRelief.value = rt;
+      uReliefOn.value = 1;
+    }
   })().catch(e => { roofLoad = null; console.warn("roof photo not loaded:", e); });
   return roofLoad;
+}
+
+// What stands on the roofs, from the 2019 LiDAR at 0.5 m (tools/cbd/roofrelief.mjs; roofrelief.webp, 2 m on phones):
+// RG the surface's normal (x, z), B its ambient occlusion, A its height above the drawn cap as 128 + 5 cm steps
+// from −0.45 m (0 off the roofs it serves; never low on a roof, where the browser's premultiplying would spoil RGB). A blank (flat, open, no roof) until it loads, the same format, so swapping it in
+// builds no new shader. roofLook samples it on flat roof caps only: the normal and occlusion light the photo as the
+// roof's own relief (air-conditioning units, skylights, ducts, upstands, plant under 2.5 m: GEO_MIN, which isn't drawn
+// as boxes), and near the camera the photo shifts by each point's height (parallax) and the surface is marched toward
+// the sun or moon for small shadows. Plant 2.5 m and taller stays geometry (measuredPlant) and is flat in the relief.
+const blankRelief = new THREE.DataTexture(new Uint8Array([128, 128, 255, 0]), 1, 1);
+Object.assign(blankRelief, { colorSpace: THREE.NoColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, flipY: false, needsUpdate: true });
+const roofRelief = texture(blankRelief), uReliefOn = uniform(0);
+const GEO_MIN = 2.5;                                   // as tools/cbd/roofrelief.mjs
+// The relief's results, set in roofLook's branch (variables of the fragment shader) and read by the lighting.
+const reliefVars = () => ({ n: vec3(0, 1, 0).toVar(), on: float(0).toVar(), sun: float(1).toVar(), ao: float(1).toVar() });
+function useRelief(m, rv) {
+  m.normalNode = mix(normalView, cameraViewMatrix.mul(vec4(rv.n, 0)).xyz, rv.on).normalize();
+  m.aoNode = mix(float(1), rv.ao, rv.on);
+  m.receivedShadowNode = Fn(([sh]) => sh.mul(mix(float(1), rv.sun, rv.on)));
 }
 // facade3 on roof faces (buildCity): x −2 on a roof cap or a shaped roof's upper faces (y: the building's main wall
 // direction, rad), −1 on a parapet's coping; on plant boxes (style −2 measured, −3 made up) the box's centre (x, z,
@@ -689,7 +721,7 @@ const ROOF_CAP = -2, COPING = -1, PLANT = { measured: -2, made: -3 };
 // Only roof caps and plant run it (If): the walls, most of the facade's pixels, skip the photo and the rules. So the
 // derivatives are taken first (WGSL allows them only in uniform control flow), and the inputs made variables, so
 // nothing first built inside the branch is used outside it.
-function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0 }) {
+function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0, rv = null, near = false }) {
   return Fn(() => {
     const wd = wetDecode(w0), wetOn = wd.on.toVar();
     const p = p0.toVar(), n = n0.toVar(), wall = wd.wall.toVar(), fa = fa0.toVar(), fb = fb0.toVar(), fc = fc0.toVar(), style = s0.toVar();
@@ -701,7 +733,40 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       const up = smoothstep(0.3, 0.55, n.y), side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
       const madeUp = step(style, -2.5);
       const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
-      const ph = roofPhoto.sample(uv).grad(dUx, dUy);
+      // The relief: near the camera (under 450 m, the desktop's full facade) the photo is shifted by the height of what
+      // stands at each point (damped steps of parallax, to 1.2 m: it stands up as the eye moves), then the normal and
+      // occlusion are read there; within 900 m the small shadows march 8 m toward the light over the relief's heights
+      // (each relative to its own roof's cap; a neighbour's tower is the shadow map's).
+      const relOn = cap.mul(up).mul(uReliefOn).toVar(), uvR = uv.toVar();
+      if (rv) {
+        const rel = q => roofRelief.sample(vec2(q.x.add(uRoofTile.x).mul(uRoofTile.z), q.y.add(uRoofTile.y).mul(uRoofTile.w))).level(0).a;
+        const relH = a => a.mul(255).sub(128).mul(0.05).sub(0.45).mul(step(127.5 / 255, a));   // 128 + 5 cm steps from −0.45 m; under 128 off the roof (0)
+        if (near) {
+          const dist = cameraPosition.sub(p).length(), pl = smoothstep(250, 450, dist).oneMinus().mul(relOn).toVar();
+          const sh = smoothstep(700, 900, dist).oneMinus().mul(relOn).mul(step(0.02, uSun.y)).toVar();
+          If(sh.greaterThan(0.001), () => {
+            const xz = p.xz.toVar();
+            // Parallax only to 1.2 m, each step taken half way: at a chimney's sharp side the full steps bounced between
+            // its top and the roof beside it and drew a ring of photo round it.
+            If(pl.greaterThan(0.001), () => {
+              const V = p.sub(cameraPosition).normalize(), vy = min(V.y, -0.2);
+              for (let k = 0; k < 4; k++) xz.assign(mix(xz, p.xz.add(V.xz.mul(clamp(relH(rel(xz)), -0.45, 1.2).div(vy)).mul(pl)), 0.5));
+              uvR.assign(vec2(xz.x.add(uRoofTile.x).mul(uRoofTile.z), xz.y.add(uRoofTile.y).mul(uRoofTile.w)));
+            });
+            const L = uSun, horiz = L.xz.normalize(), tanE = L.y.div(max(L.xz.length(), 0.05)), h0 = relH(rel(xz)).add(0.12);
+            const occ = float(0).toVar();
+            for (const sd of [0.5, 1, 1.6, 2.4, 3.4, 4.6, 6, 8]) occ.assign(max(occ, smoothstep(-0.05, 0.25, relH(rel(xz.add(horiz.mul(sd)))).sub(h0.add(tanE.mul(sd))))));
+            rv.sun.assign(mix(float(1), occ.oneMinus(), sh));
+          });
+        }
+        const rr = roofRelief.sample(uvR).grad(dUx, dUy);
+        const on = relOn.mul(smoothstep(100 / 255, 128 / 255, rr.a));
+        const nx = rr.r.mul(2).sub(1), nz = rr.g.mul(2).sub(1);
+        rv.n.assign(vec3(nx, max(float(1).sub(nx.mul(nx)).sub(nz.mul(nz)), 0.02).sqrt(), nz).normalize());
+        rv.ao.assign(rr.b);
+        rv.on.assign(on);
+      }
+      const ph = roofPhoto.sample(uvR).grad(dUx, dUy);
       // Pale membranes picked up the sky in the photo: take the blue cast out, as roofColour does for the survey colours.
       const pl = dot(ph.rgb, vec3(0.3, 0.59, 0.11)), cool = clamp(ph.b.sub(ph.r.add(ph.g).mul(0.5)).mul(8), 0, 0.7);
       const photo = mix(ph.rgb, vec3(pl), cool);
@@ -725,6 +790,7 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       const patch = cellV(7, 0.37).mul(0.7).add(cellV(2.3, 5.1).mul(0.3)).sub(0.5).mul(0.16).add(1);
       const rule = mix(float(1).sub(seam.mul(0.06)).add(seam.mul(0.05).mul(step(0.5, fract(sq.mul(0.5))))), float(1).sub(rib.mul(0.14)), metal).mul(patch);
       const c = mix(wall, photo, share).mul(mix(float(1), rule, ruleOn)).toVar();
+      if (rv) c.mulAssign(mix(float(1), rv.ao, rv.on.mul(0.75)));
       // Plant: louvred sides (slats every 0.14 m, a frame post every 1.8 m, a pale capping), and on cooling towers' tops a
       // grid of fans about 3 m apart: a dark opening behind a guard with blades and a hub, in a pale rim.
       If(plant.greaterThan(0.5), () => {
@@ -732,6 +798,11 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
         const uu = dot(p.xz, vec2(n.z.negate(), n.x)).div(1.8), fwU = abs(n.z).mul(fw.x).add(abs(n.x).mul(fw.z)).div(1.8);
         const post = smoothstep(0.03, 0.06, abs(fract(uu).sub(0.5)).mul(-1).add(0.5)).oneMinus().mul(smoothstep(0.1, 0.3, fwU).oneMinus());
         const capBand = smoothstep(0.12, 0.16, fa.y.sub(p.y)).oneMinus();
+        // A measured box's sides in the photo's colour round it (its top, as the photo shows it, averaged over about
+        // 8 m by a coarse mipmap), a shade darker than its top: a box in one flat grey read as a cube dropped on.
+        const under = roofPhoto.sample(vec2(fc.x.add(uRoofTile.x).mul(uRoofTile.z), fc.y.add(uRoofTile.y).mul(uRoofTile.w))).level(4);
+        const sideCol = mix(under.rgb, vec3(dot(under.rgb, vec3(0.3, 0.59, 0.11))), 0.35).mul(0.82);
+        c.assign(mix(c, sideCol, side.mul(smoothstep(0.3, 0.7, under.a)).mul(madeUp.oneMinus()).mul(uRoofOn)));
         const louvre = float(1).sub(slat.mul(0.32)).sub(smoothstep(0.2, 0.45, dSl).mul(0.1)).sub(post.mul(0.25)).add(capBand.mul(0.18));
         c.mulAssign(mix(float(1), louvre, side));
         const fanOn = step(0.5, fc.w).mul(up).mul(share.oneMinus());
@@ -1360,10 +1431,10 @@ function relief(b, k, st, a, ref, ground, top, shaped, feet, out, deck = top) {
   }
 }
 
-// Roof clutter on flat roofs: on towers (24 m and up) a plant room near the middle and a lift overrun; on
-// most roofs over 8 m a scatter of air-conditioning units; now and then a water tank on mid-rise roofs. Every
-// piece must fit inside the footprint. Returns [{ g, top, tone, col }] (col: own colour, else the roof's).
-const UNIT = C("#d9d7d0"), TANK = C("#b9b6ad");
+// Pale grey for small air-conditioning units. (Until 21 Dec 2026 roofs the LiDAR didn't measure flat got plant made
+// up by rule here, roofKit: a plant room and lift overrun on towers, units at random spots, now and then a tank. They
+// didn't match the photo under them and read as random cubes; the photo and the LiDAR relief carry those roofs now.)
+const UNIT = C("#d9d7d0");
 // Roof shapes from the LiDAR (tools/cbd/roofshapes.mjs; roofshapes.bin, gzip inflated by the loader): per
 // building, the eave its walls stop at and a mesh of its roof surface (clipped to the footprint, with a skirt down
 // to the eave along the walls: gable ends, a dome's drum, a parapet), and for parts or tiers standing on such a
@@ -1434,33 +1505,55 @@ function shapedRoof(sh, ground, ox, oz, roof, wall) {
 // drawn roof up to their measured tops. A block of 150 m² or more and 3 m or more tall is a setback storey or a plant
 // room clad like the building, so it takes the building's facade; the rest are plant, a tone darker than the roof (the
 // small ones the pale grey of air-conditioning units). On a tower with a plant screen (articulate), blocks 2.5 m or
-// more tall are wrapped in louvres instead of standing bare. Returns roofKit's list.
-function measuredPlant(b, [lid, boxes], ox, oz, top, wall, st, art, rel) {
+// more tall are wrapped in louvres instead of standing bare. Returns [{ g, top, tone, col, styled, style, frame }].
+// A traced outline (local metres, x east, y south) as a prism from y0 to y1, its faces as a box's (non-indexed, uv).
+function prism(ring, ox, oz, y0, y1) {
+  const pts = [];
+  for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i] - ox, -(ring[i + 1] - oz)));
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 });
+  g.rotateX(-Math.PI / 2);                                        // shape (x, −z) to the ground plane, extruded up
+  g.translate(0, y0, 0);
+  const ng = g.index ? g.toNonIndexed() : g;
+  ng.clearGroups();
+  return ng;
+}
+function measuredPlant(b, [lid, boxes, shapes = []], ox, oz, top, wall, st, art, rel) {
   const out = [], base = b.base * W.vex;
-  for (const [x, y, hu, hv, ang, h] of boxes) {
-    const t = base + lid + h, hh = t - top;
-    if (hh < 0.4) continue;
-    const g = new THREE.BoxGeometry(hu * 2, hh, hv * 2).toNonIndexed();
-    g.rotateY(-ang);
-    g.translate(x - ox, top + hh / 2, y - oz);
+  const traced = new Map(shapes.map(sh => [sh[0], sh]));         // boxes drawn as their 0.5 m outlines (roofplant.mjs)
+  boxes.forEach(([x, y, hu, hv, ang, h], bi) => {
+    if (h < GEO_MIN) return;                                      // in the relief (roofrelief.mjs flattens only the rest)
+    const sh = traced.get(bi);
+    const t = base + lid + (sh ? sh[2] : h), hh = t - top;
+    if (hh < 0.4) return;
+    let g;
+    if (sh) {
+      g = prism(sh[1], ox, oz, top, t);
+      if (sh[3] && sh[4] > sh[2] + 0.5) {                         // a lift overrun or tank standing on it
+        const tu = base + lid + sh[4], gu = prism(sh[3], ox, oz, t - 0.05, tu);
+        g = mergeGeometries([g, gu]);
+      }
+    } else {
+      g = new THREE.BoxGeometry(hu * 2, hh, hv * 2).toNonIndexed();
+      g.rotateY(-ang);
+      g.translate(x - ox, top + hh / 2, y - oz);
+    }
     const area = 4 * hu * hv, styled = area >= 150 && hh >= 3 && st.style !== FACADE.plain;
-    // A box of plant 1.2–6 m tall and 6–150 m² is a cooling tower about half the time (fans on its top where the
-    // photo doesn't show it; see roofLook).
-    const fan = area >= 6 && area <= 150 && hh >= 1.2 && hh <= 6 && fract1(x * 12.9898 + y * 78.233) < 0.5 ? 1 : 0;
-    out.push({ g, top: t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1, col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled,
-      style: PLANT.measured, frame: [x, y, ang, hu, hv, fan] });
-    if (art.screen && hh >= 2.5 && !styled) {
+    // Fans only where a source shows a cooling tower: none yet (the 0.5 m roof photo doesn't resolve fans reliably;
+    // half these boxes used to get fans by chance). roofLook still draws them for a box whose frame says so.
+    const fan = 0;
+    out.push({ g, top: sh && sh[3] ? base + lid + Math.max(sh[2], sh[4]) : t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1,
+      col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled, style: PLANT.measured, frame: [x, y, ang, hu, hv, fan] });
+    if (art.screen && hh >= 2.5 && !styled && !sh) {
       const c = art.screen.col, cs = Math.cos(ang), sn = Math.sin(ang);
       for (const [su, sv, L] of [[1, 0, hv], [-1, 0, hv], [0, 1, hu], [0, -1, hu]]) {
         const nx = su * cs - sv * sn, ny = su * sn + sv * cs, d = su ? hu : hv;       // out of this face (local x, y)
         rel.screens.push([x - ox + nx * d, y - oz + ny * d, -ny, nx, nx, ny, 2 * L + 0.32, top, t + 0.3, c.r, c.g, c.b, art.lit ? 1 : 0]);
       }
     }
-  }
+  });
   return out;
 }
 
-const fract1 = v => { const s = Math.sin(v) * 43758.5453; return s - Math.floor(s); };
 // A plant box's frame for the shader (roofLook): its centre in world metres, angle and fans in facade3, its half
 // length and width in facade2.y and z.
 function plantFrame(g, [x, y, ang, hu, hv, fan], ox, oz) {
@@ -1532,56 +1625,6 @@ function parapetGeometry(rings, ox, oz, y0, y1, wall) {
   return g;
 }
 
-function roofKit(b, ox, oz, top, r) {
-  if (b.open || b.h < 8) return [];
-  const ring = b.rings[0];
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, a = 0;
-  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-    const x0 = ring[j], y0 = ring[j + 1], x1 = ring[i], y1 = ring[i + 1], cr = x0 * y1 - x1 * y0;
-    a += cr; cx += (x0 + x1) * cr; cy += (y0 + y1) * cr;
-    minX = Math.min(minX, x1); maxX = Math.max(maxX, x1); minY = Math.min(minY, y1); maxY = Math.max(maxY, y1);
-  }
-  if (Math.abs(a) < 120) return [];
-  cx /= 3 * a; cy /= 3 * a;
-  const pts = []; for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i], ring[i + 1]));
-  const fits = (x, y, w, d) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([sx, sy]) => pointIn(new THREE.Vector2(x + sx * (w / 2 + 0.6), y + sy * (d / 2 + 0.6)), pts));
-  const out = [], boxes = [];
-  const clash = (x, y, w, d) => boxes.some(([bx, by, bw, bd]) => Math.abs(bx - x) < (bw + w) / 2 + 0.5 && Math.abs(by - y) < (bd + d) / 2 + 0.5);
-  const box = (x, y, w, d, hh, tone, col, fan = -1) => {
-    const g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
-    g.translate(x - ox, top + hh / 2, y - oz);
-    boxes.push([x, y, w, d]);
-    // fan −1: a plain block (a lift overrun); else louvred plant, with fans on top when 1.
-    out.push({ g, top: top + hh, tone, col, ...(fan >= 0 ? { style: PLANT.made, frame: [x, y, 0, w / 2, d / 2, fan] } : {}) });
-  };
-  if (b.h >= 24 && r() < 0.8) {
-    const s = 0.16 + r() * 0.12;
-    let w = Math.min(12, Math.max(3, s * (maxX - minX))), d = Math.min(12, Math.max(3, s * (maxY - minY)));
-    if (!fits(cx, cy, w, d)) { w /= 2; d /= 2; }
-    if (fits(cx, cy, w, d)) {
-      box(cx, cy, w, d, 2 + r() * 2, 0.86, null, r() < 0.5 ? 1 : 0);
-      // Lift overrun: a taller, narrower block beside it.
-      const lx = cx + (w / 2 + 2.2) * (r() < 0.5 ? -1 : 1), lw = 3 + r() * 1.5, ld = 3 + r() * 2;
-      if (fits(lx, cy, lw, ld) && !clash(lx, cy, lw, ld)) box(lx, cy, lw, ld, 3.5 + r() * 2, 0.8);
-    }
-  }
-  // Air-conditioning units: a few tries at random spots.
-  const n = Math.min(8, Math.floor(Math.abs(a) / 2 / 150)) + (r() < 0.5 ? 1 : 0);
-  for (let k = 0, made = 0; k < n * 3 && made < n; k++) {
-    const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), w = 1.2 + r() * 1.6, d = 1 + r() * 1.2;
-    if (!fits(x, y, w, d) || clash(x, y, w, d)) continue;
-    box(x, y, w, d, 0.9 + r() * 0.6, 1, UNIT, 1); made++;
-  }
-  if (b.h < 30 && r() < 0.12) {
-    const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), rad = 1.4 + r() * 0.8;
-    if (fits(x, y, rad * 2, rad * 2) && !clash(x, y, rad * 2, rad * 2)) {
-      const g = new THREE.CylinderGeometry(rad, rad, 2.6, 12).toNonIndexed();
-      g.translate(x - ox, top + 1.3, y - oz);
-      out.push({ g, top: top + 2.6, tone: 1, col: TANK });
-    }
-  }
-  return out;
-}
 
 // Roof colour: from the aerial photo survey where it could read one (median inside the footprint), else the
 // default greys. Photo colours carry the day's light and haze, so they are lifted a little and pulled a third
@@ -1687,7 +1730,7 @@ export function buildCity(scene) {
       offset += rg.attributes.position.count;
       parts.push(rg);
     }
-    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top - pd, wall, st, art, rel) : roofKit(b, ox, oz, top - pd, r)) {
+    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top - pd, wall, st, art, rel) : []) {
       const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = (plant.col || roof).clone().multiplyScalar(plant.tone);
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
