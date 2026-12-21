@@ -22,6 +22,7 @@ export const uBounce = uniform(0), uGain = uniform(1.9), uFill = uniform(1.8);
 const uBox = uniform(new THREE.Vector4()), uNear = uniform(0), uTint = uniform(new THREE.Vector3(1, 1, 1)), uOrg = uniform(new THREE.Vector2());
 const EDGE = 20;                          // m over which the near grid gives way to the far one, inside its square
 let tex = null, gpu = null, job = null, grid = null, clock = 0, stats = {}, run = 0;
+export const bounceGpu = () => gpu;        // for console checks
 export const bounceStats = () => ({ ...stats, on: uBounce.value, near: uNear.value, box: uBox.value.toArray(), gpu: gpu && { ...gpu.stats } });
 
 function volume() {
@@ -64,7 +65,8 @@ class StreetHemisphereNode extends THREE.HemisphereLightNode {
         const g = cell.div(FAR.step).toVar(), nx = S.NX * S.DX / CELL / FAR.step, nz = S.NY * S.DX / CELL / FAR.step;
         add(FAR, clamp(g.x, 0.5, nx - 0.5), clamp(g.y, 0.5, nz - 0.5), 3 * NEAR.ny, kn.oneMinus());
       });
-      const v = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1);
+      // (Never quite dark: under a wide deck or deep in a lane the eye opens up, which one exposure for the frame can't do.)
+      const v0 = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1), v = v0.add(v0.oneMinus().pow(4).mul(0.16)).toVar();
       const lit = b.mul(uTint).mul(Math.PI).mul(max(d.dot(n).mul(2 / 3).add(1), 0.12)).mul(uGain);
       E.assign(mix(open, this.colorNode.mul(vec3(1, 0.985, 0.95)).mul(v).mul(uFill).add(lit), k));
       // Against what an open field would see facing the same way.
