@@ -10,7 +10,10 @@ import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { setProbe, app } from "./panels.js";
 import { peakAt } from "./scorecard.js";
 import { streetNear, placeNear } from "./places.js";
-import { spotFlood, hasSpots, spotRange } from "./spots.js";
+import { spotFlood, hasSpots, onSpotsLoaded } from "./spots.js";
+import { takeSharedBuilding } from "./share.js";
+import { drawChart, runsLine } from "./doorchart.js";
+import { shareBuilding } from "./sharecard.js";
 import { SCENARIOS } from "../sim/terrain.js";
 import { walkAt } from "./walkhud.js";
 import { watchHere, linesHere, canWatch, hasLines } from "./watch.js";
@@ -46,9 +49,13 @@ export function initInspect() {
   // On foot at the door: watch this flood come up to it, or see the past floods' lines on its walls (ui/watch.js).
   $("inWatch").addEventListener("click", () => { const s = spot; if (!s?.house) return; closeInspect(); watchHere(s.house, s.door); });
   $("inLines").addEventListener("click", () => { const s = spot; if (!s?.house) return; closeInspect(); linesHere(s.house, s.door); });
+  // A picture of this building's floods to send on (ui/sharecard.js).
+  $("inShare").addEventListener("click", () => { if (spot) shareBuilding(spot, $("inShare")); });
   addEventListener("keydown", e => { if (e.key === "Escape" && spot && $("drawer").hidden) closeInspect(); });
   world.rebuilds.addEventListener("before", closeInspect);
-  if (import.meta.env.DEV) window.__inspect = inspect;   // console checks: open the card on a building
+  // A shared link to a building (ui/sharecard.js) opens its card once every flood's figures are in.
+  onSpotsLoaded(() => { const b = takeSharedBuilding(); if (b != null && S.scene === "cbd") inspectBuilding(b); });
+  if (import.meta.env.DEV) { window.__inspect = inspect; window.__inspectBuilding = inspectBuilding; }   // console checks: open the card on a building
 }
 
 // Open the card on what inspectAt (world/index.js) found, or on a place from the list ({ i, j, x, z, title, kind }).
@@ -68,6 +75,12 @@ export function inspect(hit) {
   card.hidden = false; w = 0;
   document.body.classList.add("inspecting");
   clock = 0; draw();
+}
+
+// Open the card on building k (its index in buildings.json), at its middle.
+export function inspectBuilding(k) {
+  const hs = S.houses?.find(h => h.b === k);
+  if (hs) inspect({ i: hs.i, j: hs.j, x: cellX(hs.i), z: cellZ(hs.j), house: hs });
 }
 
 export function closeInspect() { spot = null; if (card) card.hidden = true; document.body.classList.remove("inspecting"); }
@@ -136,22 +149,17 @@ function draw() {
     for (const r of rows) {
       const f = model ? spotFlood(r.key, cells) : null;
       if (r.what && !f) continue;                    // a what-if shows only once its recording is in
-      // The spread of the uncertainty runs beside the recorded figure, when it is worth a word: the deepest
-      // anywhere from lo to hi, or "maybe wet" where the recording stayed dry but a run didn't.
-      const g = f && spotRange(r.key, cells);
-      let rg = "";
-      if (g) {
-        const lo = Math.min(g.lo, f.peak), hi = Math.max(g.hi, f.peak);
-        if (f.peak >= 0.05 && hi - lo >= 0.05) rg = `<span class="rg"> (${lo < 0.05 ? "dry" : lo.toFixed(2)}–${hi.toFixed(2)})</span>`;
-        else if (f.peak < 0.05 && hi >= 0.05) rg = `<span class="rg"> (up to ${m2(hi)})</span>`;
-        if (rg) ranged = true;
-      }
-      const depth = !model ? "" : !f ? "–" : f.peak >= 0.05 ? `${m2(f.peak)}${rg}, ${depthWords(f.peak)}${f.first ? `<small>water from ${when(f.first)}</small>` : ""}` : `stayed dry${rg}`;
+      const depth = !model ? "" : !f ? "–" : f.peak >= 0.05 ? `${m2(f.peak)}, ${depthWords(f.peak)}${f.first ? `<small>water from ${when(f.first)}</small>` : ""}` : "stayed dry";
       const cm = r.what ? `<span class="cm" title="Council has no map of a what-if">–</span>` : `<span class="cm${bits & r.bit ? " on" : ""}" aria-label="${bits & r.bit ? "mapped under water" : "not mapped"}">${bits & r.bit ? "wet" : "dry"}</span>`;
-      html += `<tr class="${r.key === playing ? "now" : ""}${r.what ? " what" : ""}"><th scope="row">${esc(r.label)}</th><td>${depth}</td><td>${cm}</td></tr>`;
+      const cls = `${r.key === playing ? "now" : ""}${r.what ? " what" : ""}`;
+      html += `<tr class="${cls}"><th scope="row">${esc(r.label)}</th><td>${depth}</td><td>${cm}</td></tr>`;
+      // The uncertainty runs (2022 and 2011), counted at this door, under the recorded figure (ui/doorchart.js).
+      const runs = f && !r.what ? runsLine(r.key, cells, !!hs) : "";
+      if (runs) { ranged = true; html += `<tr class="runs ${cls}"><td colspan="3">${runs}</td></tr>`; }
     }
     $("inFloods").innerHTML = html;
     $("inRange").hidden = !ranged;
+    drawChart($("inChart"), { id: hs ? hs.b ?? `h${hs.i},${hs.j}` : `c${c}`, cells, door: !!hs });
     // Where this flood's recording is past its peak and the two disagree, say so plainly.
     const yr = app.replay ? app.replayYear : 0, bit = BITS.find(([y]) => y === yr)?.[1], past = app.replay && S.time > app.replay.peak + 1800;
     let odd = "";
@@ -162,6 +170,7 @@ function draw() {
   $("inWalk").hidden = river;
   $("inWatch").hidden = !(cbd && canWatch(hs));
   $("inLines").hidden = !(cbd && hasLines(hs));
+  $("inShare").hidden = !(cbd && hs && hasSpots());
   $("inNote").hidden = !cbd;
   w = 0;                                             // measure again: the card's height follows its words
 }

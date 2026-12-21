@@ -60,7 +60,13 @@ export async function setRanges(buf, NX, NY) {
   const N = NX * NY, base = 8 + len, out = [];
   for (const k of head.keys) {
     const raw = await inflate(u8.subarray(base + k.at, base + k.at + k.len));
-    if (raw.length === N * 2) out.push({ key: k.key, runs: k.runs, lo: raw.subarray(0, N), hi: raw.subarray(N) });
+    const R = k.runs.length, K = k.differ ?? -1;
+    if (raw.length === N * 2) out.push({ key: k.key, runs: k.runs, lo: raw.subarray(0, N), hi: raw.subarray(N), at: null, per: null });
+    else if (K >= 0 && raw.length === N * 2 + R * K) {
+      const lo = raw.subarray(0, N), hi = raw.subarray(N, 2 * N), at = new Int32Array(K);
+      for (let c = 0, n = 0; c < N; c++) if (lo[c] !== hi[c]) at[n++] = c;
+      out.push({ key: k.key, runs: k.runs, lo, hi, at, per: raw.subarray(2 * N) });
+    }
   }
   ranges = out;
 }
@@ -75,3 +81,25 @@ export function spotRange(key, cells) {
   for (const c of cells) { lo = Math.max(lo, DEPTH[r.lo[c]]); hi = Math.max(hi, DEPTH[r.hi[c]]); }
   return { lo, hi, runs: r.runs.length };
 }
+
+// Each run's deepest water over `cells` (a spot, or a building's ring: its deepest cell), in m, in the order of
+// `runs` (base first), or null where the runs weren't shipped one by one. For counting the runs in which water
+// reached a door.
+export function spotRuns(key, cells) {
+  const r = ranges?.find(q => q.key === key);
+  if (!r?.per) return null;
+  const R = r.runs.length, K = r.at.length, out = new Float32Array(R);
+  for (const c of cells) {
+    let lo = 0, hi = K - 1, n = -1;                  // r.at is sorted: binary search
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (r.at[m] < c) lo = m + 1; else if (r.at[m] > c) hi = m - 1; else { n = m; break; } }
+    for (let k = 0; k < R; k++) out[k] = Math.max(out[k], DEPTH[r.lo[c] + (n < 0 ? 0 : r.per[k * K + n])]);
+  }
+  return { runs: r.runs, depth: out };
+}
+
+// Called once spots.bin and ranges.bin have been read (panels.js loadExtras), for whatever waits on them: a shared
+// link that opens a building's card (ui/inspect.js).
+const waiting = [];
+let loadedAll = false;
+export function onSpotsLoaded(f) { if (loadedAll) f(); else waiting.push(f); }
+export function spotsLoaded() { loadedAll = true; for (const f of waiting.splice(0)) f(); }

@@ -8,7 +8,10 @@
 //    dry in others.
 // With --write it also writes public/data/cbd/ranges.bin for the inspect card (src/ui/spots.js): "FLRG", Uint32
 // header length, header JSON { NX, NY, made, keys: [{ key, runs, at, len }] }, then per event one gzip blob of
-// Uint8[N] lowest and Uint8[N] highest deepest-water codes (replay.js DEPTH) over the runs that stand for doubt.
+// Uint8[N] lowest and Uint8[N] highest deepest-water codes (replay.js DEPTH) over the runs that stand for doubt,
+// then (since 21 Dec 2026, `differ` in the key) each run's own code at the cells where the runs differ (lo ≠ hi), in
+// cell order: per run in `runs` order, Uint8[differ] of code − lo. Elsewhere every run is lo. So the building card can
+// count runs ("water reached this door in 6 of 8 runs") rather than give a range; about 70 KB more than lo and hi.
 // Run: npm run cbd:spread [-- --write] (seconds), after the runs finish.
 import fs from "fs";
 import zlib from "zlib";
@@ -63,7 +66,10 @@ for (const year of [2022, 2011]) {
     for (const r of doubt) { lo = Math.min(lo, r.pk[c]); hi = Math.max(hi, r.pk[c]); }
     lo8[c] = depthCode(lo); hi8[c] = depthCode(hi);
   }
-  blobs.push({ key: String(year), runs: doubt.map(r => r.v), gz: zlib.gzipSync(Buffer.concat([lo8, hi8]), { level: 9 }) });
+  const codes = doubt.map(r => Uint8Array.from(r.pk, depthCode)), differ = [];
+  for (let c = 0; c < N; c++) if (lo8[c] !== hi8[c]) differ.push(c);
+  const planes = codes.map(p => Uint8Array.from(differ, c => p[c] - lo8[c]));
+  blobs.push({ key: String(year), runs: doubt.map(r => r.v), differ: differ.length, gz: zlib.gzipSync(Buffer.concat([lo8, hi8, ...planes]), { level: 9 }) });
   for (let c = 0; c < N; c++) {
     if (!open(c) || B.pk[c] <= 0.05) continue;
     let lo = Infinity, hi = -Infinity;
@@ -85,7 +91,7 @@ for (const year of [2022, 2011]) {
 
 if (write && blobs.length) {
   let at = 0;
-  const keys = blobs.map(b => { const k = { key: b.key, runs: b.runs, at, len: b.gz.length }; at += b.gz.length; return k; });
+  const keys = blobs.map(b => { const k = { key: b.key, runs: b.runs, differ: b.differ, at, len: b.gz.length }; at += b.gz.length; return k; });
   const head = Buffer.from(JSON.stringify({ NX: S.NX, NY: S.NY, made: new Date().toISOString().slice(0, 10), keys }));
   const len = Buffer.alloc(4); len.writeUInt32LE(head.length);
   const file = Buffer.concat([Buffer.from("FLRG"), len, head, ...blobs.map(b => b.gz)]);

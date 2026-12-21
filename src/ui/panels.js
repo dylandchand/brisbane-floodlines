@@ -22,7 +22,7 @@ import { liftOff, arrivalReady } from "./arrival.js";
 import { warmFirst, warmedFirst, warmRest, warmCovered, asyncAlways } from "../world/warmup.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
-import { setSpots, setRanges, allRanges, spotPeaks } from "./spots.js";
+import { setSpots, setRanges, allRanges, spotPeaks, spotsLoaded } from "./spots.js";
 import { buildHighwater, FLOODS } from "../world/highwater.js";
 import { setDoubt, showDoubt } from "../world/doubt.js";
 import { parseRoofShapes, loadRoofPhoto } from "../world/city.js";
@@ -235,6 +235,8 @@ function loadRecording(year, onFrac) {
   }
   return recordings.get(year);
 }
+// A recording by key ("2022", "2011-sea80"), fetched once and kept: the building card's chart reads other floods'.
+export const recordingFor = key => loadRecording(key);
 // Play the recording when it is on and the preset is a historic event; otherwise the live model. Switching
 // to live starts the water again from the preset's start.
 // from: where a recording starts playing (back from a live hand-off, the live run's moment).
@@ -620,6 +622,7 @@ function loadExtras(meta) {
     buildHighwater(Object.fromEntries(FLOODS.map(f => [f.key, spotPeaks(f.key)])));   // past flood lines on the walls
     await setRanges(ranges, meta.NX, meta.NY).catch(e => console.warn("ranges not loaded:", e));
     setDoubt(allRanges(), code => DEPTH[code]);
+    spotsLoaded();
   })();
 }
 
