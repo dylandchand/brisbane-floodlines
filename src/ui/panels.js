@@ -20,7 +20,7 @@ import { bootStep, bootTime, bootDone, boot } from "../render/boot.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
 import { warmFirst, warmedFirst, warmRest, warmCovered, asyncAlways } from "../world/warmup.js";
-import { beforeBuild, builtStep, openFirst, prepareStreet } from "../world/prepare.js";
+import { beforeBuild, builtStep, openFirst, prepareStreet, planStreet } from "../world/prepare.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges, spotPeaks, spotsLoaded } from "./spots.js";
@@ -81,6 +81,7 @@ function loaded() {
   (splitOpening() ? opened : warmedFirst()).then(() => { bootStep("GPU benchmark"); return benchGpu(); })   // auto quality's starting level, timed while the card still shows
   // Desktop with WebGPU: street level's shaders too, under the stage (ui/loader.js STREET).
   .then(() => { partProgress("shaders", 1); return street ? warmCovered(f => partProgress("street", f)) : partProgress("street", 1); })
+  .then(() => splitOpening() ? planStreet() : null)   // ready to be prepared, and a few real frames drawn, before anyone looks
   // A step that fails (a lost GPU device, a shader that won't compile) mustn't keep the loading stage up for good:
   // the page goes on, and anything not warmed compiles when first drawn.
   .catch(e => console.warn("preparing the first view failed:", e))
