@@ -10,7 +10,8 @@
 // When: it shows as the camera comes down to the ground, fully below 150 m and gone above 350 m (camera height
 // above sea level), thinning into the haze in between (blended, see haze and fadeOut). Walking it is always there; through the swoop
 // down it fades in over the last few hundred metres and out again on the climb; in the map view it comes in only
-// when the camera goes down near the streets. From the map's usual heights the plinth stays as it is.
+// when the camera goes down near the streets. From the map's usual heights the tile stands on its plinth with, on
+// desktop, a ring of the nearby blocks round it and a circle of the suburbs under the pointer (MAP_MODE below).
 //
 // Cheap: one grid (about 95,000 vertices, 20 m beside the tile to 250 m at its edge), the river's triangles of it
 // drawn again as water, one instanced draw of boxes (14 triangles each), no shadows cast or taken, no new shader mid-walk (the meshes are in the scene from the
@@ -26,11 +27,32 @@ import { W, groundCell } from "./layout.js";
 import { uNight } from "../render/sky.js";
 import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
 import { sendRange } from "../render/upload.js";
-import { quality, scene, params } from "../render/engine.js";
+import { quality, scene, params, isLite, renderer } from "../render/engine.js";
 
 const NEAR = 150, FAR = 350;                       // camera heights (m) between which it fades out
 const OFF = params.has("noback");                  // ?noback: the plinth's edge as before, to compare
+// From the map, on desktop, part of it stays in view so the tile reads in its city (Dylan chose the ring and the
+// pointer's circle, 21 Dec 2026): a ring of the blocks within RING m of the tile's edge at RING_A, and a circle of
+// SPOT m under the pointer at SPOT_A, both fading at their edges. Phones and the lite level keep the plinth alone
+// (the cost on desktop: about 0.6 M triangles and 3 draw calls, no frame time measurable at the opening view).
+// To try others: ?bdmode=all|ring|spot|both, ?bdmap=0.4 (one strength for all), ?bdring=, ?bdspot= (m); ?bdmap=0 off.
+const MAP_MODE = ["all", "ring", "spot", "both"].indexOf(params.get("bdmode") || "both");
+const STRENGTH = params.has("bdmap") ? Math.max(0, Math.min(1, +params.get("bdmap") || 0)) : null;
+const RING_A = STRENGTH ?? 0.18, SPOT_A = STRENGTH ?? 0.7, ALL_A = STRENGTH ?? 0.3;
+const RING = +params.get("bdring") || 400, SPOT = +params.get("bdspot") || 450;
 const uShow = uniform(1);                          // 0 … 1, dithered
+const uMap = uniform(0);                           // 1: some of it shows from the map (desktop), by the mask below
+const uSpot = uniform(new THREE.Vector3(0, 0, -1)); // the pointer on the ground (x, z) and whether it is there (z ≥ 0)
+const uHalf = uniform(new THREE.Vector2(1000, 1050)); // the tile's half extents, m
+// What shows at this fragment: everything at eye level (uShow), from the map uMap where the mode lets it.
+const showNode = (() => {
+  const p = positionWorld.xz;
+  const out = max(abs(p).sub(uHalf), vec2(0)).length();
+  const ring = smoothstep(RING * 0.55, RING, out).oneMinus().mul(RING_A);
+  const spot = smoothstep(SPOT * 0.6, SPOT, p.sub(vec2(uSpot.x, uSpot.y)).length()).oneMinus().mul(step(0, uSpot.z)).mul(SPOT_A);
+  const mask = MAP_MODE === 1 ? ring : MAP_MODE === 2 ? spot : MAP_MODE === 3 ? max(ring, spot) : float(ALL_A);
+  return max(uShow, uMap.mul(mask));
+})();
 const uLev = uniform(new THREE.Vector4(1, 1, 1, 1));   // the river's level at each crossing (× vex)
 const uVex = uniform(1);
 // Until the photo arrives a blank stands in with the same type and filters (as city.js's roof photo), so swapping it
@@ -53,13 +75,20 @@ let ground = null, houses = null, river = null, group = null, data = null, loadP
 // speckle there).
 function haze(col) {
   const d = positionWorld.sub(cameraPosition).length();
-  const a = exp(d.div(-14000)).oneMinus().mul(0.85).oneMinus().mul(uShow).oneMinus();
+  // Toward the backdrop's own edge (12 km out) the land goes wholly to the haze, so it doesn't end in a darker band
+  // against the sky at low angles (Dylan, 21 Dec 2026).
+  const edge = smoothstep(7000, 11500, max(abs(positionWorld.x), abs(positionWorld.z)));
+  const a = max(exp(d.div(-14000)).oneMinus().mul(0.85).oneMinus().mul(max(uShow, uMap)).oneMinus(), edge);   // from the map it keeps its colours and fades by opacity alone (fading into the haze's colour, the ring read as a pale band over the plinth's dark floor and vanished against the haze beyond)
   return { color: col.mul(a.oneMinus()), emissive: vec3(fogCol).mul(a) };
 }
 // Faded by blending, drawn before the tile's own see-through things (the water, rain, glass), writing depth.
-function fadeOut(m, alpha = uShow) {
+// Where nothing of it shows (from the map, outside the ring and the pointer's circle) its fragments are dropped, so
+// they write no depth: ambient occlusion read the hidden suburbs' depth and drew them as grey shapes on the plinth's
+// floor, with a hard line across the screen where its sampling ran out.
+function fadeOut(m, alpha = showNode) {
   m.transparent = true; m.depthWrite = true;
   m.opacityNode = alpha;
+  m.alphaTestNode = float(0.004);
 }
 
 function groundMaterial() {
@@ -113,7 +142,7 @@ function riverMaterial() {
   m.roughnessNode = mix(float(0.07), float(0.3), far).add(gone(0.45).mul(0.12));
   m.specularIntensityNode = mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
   m.envMapIntensity = 1.1;
-  fadeOut(m, uShow.mul(0.95));
+  fadeOut(m, showNode.mul(0.95));
   return m;
 }
 // colourMap.value is replaced when the texture arrives: the node keeps its own reference.
@@ -434,11 +463,29 @@ export function updateBackdropWater() {
 // Each frame: how much of it shows, from the camera's height.
 export function updateBackdrop(camera) {
   if (!group) return;
-  const t = Math.min(1, Math.max(0, (camera.position.y - NEAR) / (FAR - NEAR))), v = 1 - t * t * (3 - 2 * t);
+  const t = Math.min(1, Math.max(0, (camera.position.y - NEAR) / (FAR - NEAR)));
+  const v = 1 - t * t * (3 - 2 * t);
   uShow.value = v;
-  group.visible = !OFF && !hold && S.scene === "cbd" && v > 0.002;
+  uMap.value = quality !== "low" && !isLite() && STRENGTH !== 0 ? 1 : 0;
+  uHalf.value.set(S.NX * S.DX / 2, S.NY * S.DX / 2);
+  if (!spotOn) { spotOn = true; listenSpot(camera); }
+  group.visible = !OFF && !hold && S.scene === "cbd" && Math.max(v, uMap.value) > 0.002;
 }
-let hold = false;
+let hold = false, spotOn = false;
+// The pointer's place on the ground (a level plane at 5 m), for the "spot" mode.
+function listenSpot(camera) {
+  if (MAP_MODE < 2) return;
+  const el = renderer.domElement, ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -5);
+  el.addEventListener("pointermove", e => {
+    const r = el.getBoundingClientRect();
+    ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    uSpot.value.z = ray.ray.intersectPlane(plane, hit) ? 1 : -1;
+    if (uSpot.value.z > 0) uSpot.value.set(hit.x, hit.z, 1);
+  });
+  el.addEventListener("pointerleave", () => { uSpot.value.z = -1; });
+}
 // For measuring: hide it whatever the camera (console: backdrop off and on in one page load).
 export function holdBackdrop(off) { hold = !!off; }
 export const backdropShown = () => (group?.visible ? uShow.value : 0);

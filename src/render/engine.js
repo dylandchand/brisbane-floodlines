@@ -1,7 +1,7 @@
 // Render engine: WebGPU renderer (WebGL2 fallback), camera, orbit controls, post pipeline, frame timing.
 // Knows nothing about floods; world, water and sky modules add themselves to `scene`.
 import * as THREE from "three/webgpu";
-import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, uniform, smoothstep, abs, dot, convertToTexture, renderOutput } from "three/tsl";
+import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, uniform, smoothstep, abs, max, dot, convertToTexture, renderOutput, getViewPosition } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
@@ -152,6 +152,17 @@ function pipelineFor(key) {
 export const outputPipelines = () => quality === "low" ? [pipes.plain] : ["ao", "aoTilt", "plain", "plainTilt", "lite"].map(pipelineFor);
 const outputFor = (l, tilt) => quality === "low" ? "plain" : l === "lite" ? "lite" : (l === "low" ? "plain" : "ao") + (tilt ? "Tilt" : "");
 
+// Ambient occlusion only over the tile (bounds, plus up to 300 m): kilometres out GTAO misread the plinth's floor (a
+// huge flat plane at a grazing angle), darkened it to a dark grey and drew a hard line across the screen where it gave
+// up. Fading it by view depth instead drew its own line across everything at that depth, so it fades by where the
+// pixel is in the world. ?aoall keeps it everywhere, to compare.
+const uAoBox = uniform(new THREE.Vector2(1e9, 1e9));   // set in render() from bounds
+function onTile(scenePass) {
+  // The scene camera's own matrices (in a post pass cameraProjectionMatrixInverse is the full-screen quad's).
+  const v = getViewPosition(screenUV, scenePass.getTextureNode("depth").sample(screenUV).r, uniform(camera.projectionMatrixInverse));
+  const w = uniform(camera.matrixWorld).mul(vec4(v, 1)).xyz;
+  return smoothstep(0, 300, max(abs(w.x).sub(uAoBox.x), abs(w.z).sub(uAoBox.y))).oneMinus();
+}
 function buildPipeline() {
   const scenePass = scenePassNode = pass(scene, camera);
   if (quality === "low") { outputs.plain = params.has("nofxaa") ? grade(scenePass) : fxaa(grade(scenePass)); pipeline = pipelineFor("plain"); return; }   // phones
@@ -164,7 +175,7 @@ function buildPipeline() {
   aoPass.radius.value = 1.2;
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
-  const occl = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, scenePass.getTextureNode("aoMask").r);
+  const occl = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, scenePass.getTextureNode("aoMask").r.mul(onTile(scenePass)));
   const lit = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)).add(glow.rgb), color.a);
   const plain = vec4(color.rgb.add(glow.rgb), color.a);
   outputs.ao = grade(lit);
@@ -304,6 +315,7 @@ const shift = new THREE.Vector3();
 // shader at once and froze the page for 11–16 s; the warm-up compiles them first, one at a time.
 export const drawHold = { on: false };
 export function render(dt) {
+  if (!params.has("aoall")) uAoBox.value.set(bounds.hx, bounds.hz);
   if (drawHold.on) return;
   if (view.orbit) {
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate

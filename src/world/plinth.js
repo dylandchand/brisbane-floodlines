@@ -4,7 +4,7 @@
 // falling with it), and the block sits on a dark base on a plain floor that fades into the haze. It owns the
 // edge instead of pretending the city carries on. Scenery only: the model ends at the tile edge.
 import * as THREE from "three/webgpu";
-import { attribute, positionWorld, color, vec3, vec2, float, mix, smoothstep, floor, fract, sin, dot, abs, uniform, mx_noise_float } from "three/tsl";
+import { attribute, positionWorld, color, vec3, vec2, float, mix, smoothstep, floor, fract, sin, dot, abs, max, uniform, mx_noise_float } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "./layout.js";
 import { uNight } from "../render/sky.js";
@@ -54,11 +54,16 @@ function sideMaterial() {
 
 // The base under the block and the floor around it. The floor darkens toward the block (a soft contact
 // shadow) and the fog fades it into the horizon.
-function floorMaterial() {
+// Far out (past the backdrop's land, 7–11.5 km from the middle) it goes wholly to the fog's colour, lit or not, so
+// at low angles it meets the sky without a darker band along the horizon (the scene's fog alone left it about a
+// fifth its own grey there).
+function floorMaterial(fogColour) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
   const p = positionWorld;
   const out = vec2(abs(p.x).sub(uHalf.x), abs(p.z).sub(uHalf.y)).max(0).length();
-  m.colorNode = color(0x8e979c).mul(smoothstep(0, 260, out).mul(0.45).add(0.55));
+  const far = smoothstep(7000, 11500, max(abs(p.x), abs(p.z)));
+  m.colorNode = color(0x8e979c).mul(smoothstep(0, 260, out).mul(0.45).add(0.55)).mul(far.oneMinus());
+  m.emissiveNode = vec3(uniform(fogColour)).mul(far);
   return m;
 }
 
@@ -112,7 +117,7 @@ export function buildPlinth(scene) {
   slab.position.y = base - LIP_H / 2;
   slab.receiveShadow = slab.castShadow = true;
 
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), floorMaterial());
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), floorMaterial(scene.fog.color));
   fl.position.y = base - LIP_H;
   fl.receiveShadow = true;
 
