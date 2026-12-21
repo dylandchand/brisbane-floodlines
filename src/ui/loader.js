@@ -322,6 +322,9 @@ export function showDetail(f) {
   const c = $("detail");
   if (f >= 1) { if (!c.hidden) { c.classList.add("done"); clearTimeout(detailT); detailT = setTimeout(() => { c.hidden = true; c.classList.remove("done"); }, 600); } return; }
   c.hidden = false; c.classList.remove("done");
+  // Walking (the split opening adds detail while you walk): top left, clear of the depth card and its hazard line.
+  const walking = document.body.classList.contains("walking") && innerWidth > 720;
+  Object.assign(c.style, walking ? { left: "16px", top: "16px", bottom: "auto", transform: "none" } : { left: "", top: "", bottom: "", transform: "" });
   $("detailBar").style.transform = `scaleX(${Math.max(0.02, f).toFixed(3)})`;
   $("detailN").textContent = `${Math.round(f * 100)}%`;
 }
