@@ -700,7 +700,10 @@ export function buildBridges(scene) {
     for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
       // Two walkways that only meet each other at their ends (the City Botanic Gardens Riverwalk's two arms) land
       // there together, as a free end would.
-      const j = joints[si]?.[side], endToEnd = j && segs[j[0]] && !segs[j[0]].merged && (j[1] <= 1 || j[1] >= segs[j[0]].N - 2);
+      // So do two that run side by side to the street (Victoria Bridge's busway carriageways at North Quay): one end
+      // joined within 10 m of the other's free end.
+      const j = joints[si]?.[side], t = j && segs[j[0]], live = t && !t.merged;
+      const endToEnd = live && (j[1] <= 1 || j[1] >= t.N - 2 || (t.s[j[1]] < 10 && t.free0) || (t.len - t.s[j[1]] < 10 && t.free1));
       if (j ? !endToEnd : !(side ? g.free1 : g.free0)) continue;
       const ge = gAt(g.xs[e], g.ys[e]), d = g.deck[e] - ge;
       if (!(d > 0.01 && d < 1.5)) continue;
