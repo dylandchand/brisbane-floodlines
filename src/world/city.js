@@ -143,6 +143,43 @@ function colourOf(s, wall) {
 }
 const flatPts = r => { const v = []; for (let k = 0; k < r.length; k += 2) v.push(new THREE.Vector2(r[k], r[k + 1])); return v; };
 
+// Windows from afar. A pulse from a to b repeating every 1 in x, averaged over a pixel's width w (in periods) by its
+// running integral: the exact share of the pixel the window covers, so the rhythm of floors and mullions stays as
+// a soft pattern however small, and settles to its average (b − a) once w passes a period, without shimmer. Each
+// axis eases to its average from w 0.5 to 1 as well (the pixel's footprint isn't a box along the wall), so floor
+// lines outlast mullions, as they are taller than bays are wide. → the wall's share of glass at this pixel, from the
+// glass share gs (the far tone it had) give or take the pattern.
+const pulseSum = (x, a, b) => floor(x).mul(b.sub(a)).add(clamp(fract(x), a, b).sub(a));
+const boxPulse = (x, a, b, w) => pulseSum(x.add(w.mul(0.5)), a, b).sub(pulseSum(x.sub(w.mul(0.5)), a, b)).div(w);
+function farWindows({ f, gU, winTop, winH, winW, gs }) {
+  const wy = max(fwidth(f), 0.001), wx = max(fwidth(gU), 0.001);
+  const ya = winTop.sub(winH), xa = winW.mul(-0.5).add(0.5), xb = winW.mul(0.5).add(0.5);
+  const fy = mix(winH, boxPulse(f, ya, winTop, wy), smoothstep(0.5, 1, wy).oneMinus());
+  const fx = mix(winW, boxPulse(gU, xa, xb, wx), smoothstep(0.5, 1, wx).oneMinus());
+  return clamp(gs.add(fy.mul(fx)).sub(winH.mul(winW)), 0, 1);
+}
+
+// Wet roofs. paintCity marks a roof with water at the door by writing its colour less 2 (WET_SHIFT), so the roof's
+// own colour survives under the mark: the shaders take it back (wetDecode) and lay pink over the roof as it is drawn
+// (photo, rule texture, the landmark's colour), keeping its light and dark (wetPink), so a big roof reads as a pink
+// roof with its plant, pool and trees, not a flat magenta slab. Strong enough to read as pink from 2 km.
+const SHEEN = +(params.get("sheen") ?? 0.5) || 0;   // the far glass's sky sheen, scaled (?sheen=1 to compare with the first, stronger try)
+const WET_SHIFT = 2;
+const PINK_EASE = 0.08, PINK_MIX = 0.8;          // how far toward pale rose, and how much of the roof stays under the pink
+const wetDecode = w => { const on = step(w.r, -0.5); return { on, wall: w.add(on.mul(WET_SHIFT)) }; };
+// The pink is the legend's magenta eased a little toward pale rose (by day: after dark, in dim light, the full
+// magenta, as the photo's light and dark would turn it grey); a roof of one even colour (a landmark's deck)
+// gets a faint mottle of its own, metres across, so it isn't a flat slab either.
+function wetPink(c, on) {
+  const P = mix(vec3(WET.r, WET.g, WET.b), vec3(0.9, 0.75, 0.82), uNight.oneMinus().mul(PINK_EASE)), lum = dot(c, vec3(0.3, 0.59, 0.11));
+  const q = positionWorld.xz.div(9), i = floor(q), f = fract(q), sm = f.mul(f).mul(f.mul(-2).add(3));
+  const h = (x, y) => fract(sin(i.x.add(x).mul(127.1).add(i.y.add(y).mul(311.7))).mul(43758.5));
+  const mottle = mix(mix(h(0, 0), h(1, 0), sm.x), mix(h(0, 1), h(1, 1), sm.x), sm.y).sub(0.5).mul(0.16).add(1);
+  const tint = P.mul(clamp(lum.mul(2).add(0.5), 0.55, 1.25)).mul(mottle);   // the roof's light and dark, in pink
+  return mix(c, tint, on.mul(uNight.mul(0.94 - PINK_MIX).add(PINK_MIX)));   // after dark nearer the full magenta, so it still reads
+}
+const plainRoof = w => { const d = wetDecode(w); return wetPink(d.wall, d.on); };
+
 // Facades are painted in the shader, so windows, doors and trim cost no geometry. Each vertex carries `facade` =
 // (ground height, roof height, style) and `facade2` = (storey height, door position along the wall, door width,
 // flags). Rows follow the storeys from the ground, the ground storey taller (groundStorey); a parapet stays solid.
@@ -169,7 +206,7 @@ function phoneFacade({ names = null } = {}) {
   const base = fa.x, top = fa.y, style = fa.z, storey = fb.x;
   const gs = fc.x, bayW = fc.y, winW = clamp(fc.z, 0.1, 0.96), winH = clamp(fc.w, 0.12, 0.84);
   const p = positionWorld, n = normalWorld;
-  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : wallA).toVar();
+  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : plainRoof(wallA)).toVar();
   const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
   const band = (lo, hi, x, dX) => { const w = max(dX, 0.03); return smoothstep(lo.sub(w), lo, x).mul(smoothstep(hi, hi.add(w), x).oneMinus()); };
   const side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
@@ -181,7 +218,7 @@ function phoneFacade({ names = null } = {}) {
   const inWall = side.mul(step(-0.5, style)).mul(step(p.y, top.sub(1.1))).mul(step(base.add(0.5), p.y));
   const sharp = band(winTop.sub(winH), winTop, fy, dF).mul(band(winW.mul(-0.5).add(0.5), winW.mul(0.5).add(0.5), fract(gU), dU));
   const far = smoothstep(0.25, 0.6, max(dF, dU));                     // a window under a few pixels: its share of the wall
-  const win = mix(sharp, gs, far).mul(inWall).toVar();               // from afar as much pane as the wall has glass (as the full shader)
+  const win = mix(sharp, farWindows({ f, gU, winTop, winH, winW, gs }), far).mul(inWall).toVar();   // from afar the rows of floors, softly, round the wall's glass share (as the full shader)
   const pane = mix(vec3(0.13, 0.15, 0.17), wall.mul(0.42), isGlass);   // the full shader's panes: glass tinted by its wall
   const cur = surfaceAt(p).toVar(), over = p.y.sub(cur.mul(W.vex));
   const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
@@ -222,7 +259,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const p = positionWorld, n = normalWorld, v3 = c => vec3(c.r, c.g, c.b);
   // The city's roofs (roofLook): the aerial photo where it shows the roof, else a roof's own texture by rule; louvres
   // on plant, fans on cooling towers. Landmarks keep their colours.
-  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : wallA).toVar();
+  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style }) : plainRoof(wallA)).toVar();
   // A band from lo to hi of a repeating coordinate x = fract(X), its edges softened by at least e and by one
   // pixel (dX = fwidth of the unwrapped X; fwidth of x itself jumps at the wrap), so window edges don't stair-step
   // or crawl at middle distance.
@@ -419,7 +456,10 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     cornerMul = runOK.mul(smoothstep(0.12, aU.add(0.12), cd).oneMinus()).mul(isGlass).mul(upper).mul(below).toVar();
   }
   const raw = upperWin.mul(upper).mul(louv.oneMinus()).mul(max(max(pier, quoin), cornerMul).oneMinus()).add(groundWin.mul(ground)).mul(clear.oneMinus());
-  const avg = gs;                                // the far tone: as much pane as the wall has glass
+  // The far tone: as much pane as the wall has glass, but in the building's rhythm of floors and mullions, averaged
+  // over each pixel (farWindows), so towers keep their floors as a soft pattern out to 3 km and more instead of
+  // turning to one flat tone past 1,500 m. The ground storey keeps the plain share.
+  const avg = mix(gs, farWindows({ f, gU, winTop, winH: clamp(winH0, 0.12, winTop.sub(0.06)), winW: clamp(winW0, 0.1, 0.96), gs }), upper);
   const winOpen = mix(avg, raw, fade).mul(side).mul(below).mul(step(-0.5, style)).mul(step(street, p.y));
   const win = winOpen.mul(dep.x).toVar(), reveal = winOpen.mul(dep.x.oneMinus());   // glass seen, and the opening's sides
   // Each pane a slightly different tone (blinds, lights, reflections).
@@ -457,7 +497,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const blindCol = mix(vec3(0.5, 0.48, 0.43), vec3(0.36, 0.37, 0.39), step(0.83, tenant)).mul(mix(float(1), float(0.42), isGlass));
   const curtainCol = mix(mix(vec3(0.62, 0.59, 0.52), vec3(0.42, 0.44, 0.46), step(0.5, hp3)), vec3(0.5, 0.4, 0.3), step(0.85, hp3));
   const paneC = mix(mix(mix(mix(paneDark, glassTint, isGlass), vec3(0.15, 0.19, 0.22), isFlats).mul(tone).mul(mix(vec3(1), tintD, glassy)), blindCol, blind), curtainCol, curtain);
-  const pane = mix(paneC, vec3(0.03, 0.027, 0.024), opened).mul(mix(float(1), float(0.35), isPark)).mul(mix(float(1), float(0.7), shopDoor.mul(ground).mul(shop)));
+  // From afar each tower's glass a shade of its own (lighter or darker, a little cooler or warmer, by building), as
+  // real glazing differs from tower to tower, so the skyline isn't one tone. Not near the street (afar).
+  const afar = smoothstep(350, 1100, dist).toVar(), gh = hash(bid.add(21.7)), gh2 = hash(bid.mul(1.7).add(3.9));
+  const glassVar = mix(vec3(1), mix(vec3(0.93, 0.99, 1.1), vec3(1.08, 1, 0.9), step(0.55, gh2)).mul(gh.mul(0.5).add(0.78)), afar.mul(max(isGlass, smoothstep(0.55, 0.85, gs))));
+  const pane = mix(paneC.mul(glassVar), vec3(0.03, 0.027, 0.024), opened).mul(mix(float(1), float(0.35), isPark)).mul(mix(float(1), float(0.7), shopDoor.mul(ground).mul(shop)));
   // Trim on old buildings: cream render on brick and render, a paler stone on stone.
   const her = isHer.mul(fade).mul(side), trim = mix(v3(TRIM), wall.mul(1.18), ashlar.mul(0.6));
   const trimMask = max(max(hframe, ledge), max(course.mul(0.8), cornice)).mul(her).mul(clear.oneMinus());
@@ -577,6 +621,12 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
   // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
   // instead it widens to at least a pixel and a half far off, dimmed to keep its brightness, so it can't break up.
+  // Glass from afar: a little of the sky's light in the panes (the reflection of a bright sky and haze that the
+  // scene's dim fill leaves out from a distance), more on faces toward the sun and more on some towers than others,
+  // so curtain walls read as glass, not dark paint. By day; faint after dark. Drawn for the look.
+  const sunXZ = vec2(uSun.x, uSun.z), toSun = dot(n.xz, sunXZ.div(max(sunXZ.length(), 0.01))).mul(0.25).add(0.75);
+  const sheen = vec3(0.36, 0.41, 0.47).mul(winR).mul(afar).mul(max(isGlass, smoothstep(0.55, 0.85, gs))).mul(side).mul(upper)
+    .mul(hash(bid.add(3.3)).pow(1.6).mul(0.16).add(0.015)).mul(toSun).mul(uNight.mul(0.85).oneMinus()).mul(SHEEN);
   const cw = max(float(0.35), dY.mul(1.5)), crownLine = span(top.sub(0.2).sub(cw), top.sub(0.2), p.y, dY.mul(0.5)).mul(crown).mul(side).mul(float(0.35).div(cw));
   const ch = hash(bid.add(9.7)), crownCol = mix(mix(vec3(0.9, 0.95, 1), vec3(0.45, 0.7, 1), step(0.6, ch)), vec3(1, 0.72, 0.4), step(0.8, ch));
   m.emissiveNode = light.mul(winR).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground)).add(closedShop.mul(0.07))), fade))   // linear light: 0.1 already reads clearly
@@ -587,6 +637,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     .mul(uNight)
     .add(vec3(1, 0.93, 0.82).mul(room).mul(winR).mul(openDay).mul(mix(float(DAY_SHOP()), float(DAY_SHOP() * 1.4), seeIn)))
     .add(vec3(0.92, 0.96, 1).mul(room).mul(winR).mul(dayUp).mul(mix(float(0.035), float(0.09), opened)))
+    .add(sheen)
     .mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW)).mul(uNight));   // paint over a lit window hides it
   m.roughnessNode = mix(mix(mix(float(0.82), float(0.18), winR), float(0.5), sign), float(0.75), paint);
   m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(seeIn, max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus());
@@ -640,7 +691,8 @@ const ROOF_CAP = -2, COPING = -1, PLANT = { measured: -2, made: -3 };
 // nothing first built inside the branch is used outside it.
 function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0 }) {
   return Fn(() => {
-    const p = p0.toVar(), n = n0.toVar(), wall = w0.toVar(), fa = fa0.toVar(), fb = fb0.toVar(), fc = fc0.toVar(), style = s0.toVar();
+    const wd = wetDecode(w0), wetOn = wd.on.toVar();
+    const p = p0.toVar(), n = n0.toVar(), wall = wd.wall.toVar(), fa = fa0.toVar(), fb = fb0.toVar(), fc = fc0.toVar(), style = s0.toVar();
     const plant = step(style, -1.5).toVar(), cap = step(fc.x, -1.5).mul(plant.oneMinus()).toVar();
     const uv = vec2(p.x.add(uRoofTile.x).mul(uRoofTile.z), p.z.add(uRoofTile.y).mul(uRoofTile.w)).toVar();
     const dUx = dFdx(uv).toVar(), dUy = dFdy(uv).toVar(), fw = fwidth(p).toVar();
@@ -649,13 +701,11 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       const up = smoothstep(0.3, 0.55, n.y), side = smoothstep(0.2, 0.35, abs(n.y)).oneMinus();
       const madeUp = step(style, -2.5);
       const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
-      // Roofs turned magenta (paintCity: water at the door) stay magenta.
-      const wet = step(wall.g, 0.03).mul(step(0.3, wall.r));
       const ph = roofPhoto.sample(uv).grad(dUx, dUy);
       // Pale membranes picked up the sky in the photo: take the blue cast out, as roofColour does for the survey colours.
       const pl = dot(ph.rgb, vec3(0.3, 0.59, 0.11)), cool = clamp(ph.b.sub(ph.r.add(ph.g).mul(0.5)).mul(8), 0, 0.7);
       const photo = mix(ph.rgb, vec3(pl), cool);
-      const share = smoothstep(0.3, 0.7, ph.a).mul(up).mul(max(cap, plant.mul(madeUp.oneMinus()))).mul(wet.oneMinus()).mul(uRoofOn);
+      const share = smoothstep(0.3, 0.7, ph.a).mul(up).mul(max(cap, plant.mul(madeUp.oneMinus()))).mul(uRoofOn);
       // A roof the photo can't serve: sheets of membrane with lapped seams every 1.8 m, or ribbed metal decking (one roof
       // in three), along the building's main wall, and a broad patchy tone (weathering, repairs). Each fades to its
       // average before it is a few pixels across (pixel sizes from fw, the world position's).
@@ -671,7 +721,7 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       const cellV = (sc, o) => { const q = p.xz.div(sc).add(o), i = floor(q), f = fract(q), u = f.mul(f).mul(f.mul(-2).add(3));
         const h = (dx, dy) => hash(i.x.add(dx).mul(127.1).add(i.y.add(dy).mul(311.7)).add(bid));
         return mix(mix(h(0, 0), h(1, 0), u.x), mix(h(0, 1), h(1, 1), u.x), u.y); };
-      const ruleOn = cap.mul(up).mul(share.oneMinus()).mul(wet.oneMinus()).mul(smoothstep(500, 900, dist).oneMinus());
+      const ruleOn = cap.mul(up).mul(share.oneMinus()).mul(smoothstep(500, 900, dist).oneMinus());
       const patch = cellV(7, 0.37).mul(0.7).add(cellV(2.3, 5.1).mul(0.3)).sub(0.5).mul(0.16).add(1);
       const rule = mix(float(1).sub(seam.mul(0.06)).add(seam.mul(0.05).mul(step(0.5, fract(sq.mul(0.5))))), float(1).sub(rib.mul(0.14)), metal).mul(patch);
       const c = mix(wall, photo, share).mul(mix(float(1), rule, ruleOn)).toVar();
@@ -702,7 +752,8 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       });
       out.assign(c);
     });
-    return out;
+    // Water at the door (paintCity): pink over the roof as drawn, photo and all.
+    return wetPink(out, wetOn);
   })();
 }
 
@@ -2215,7 +2266,8 @@ function inFlat(x, y, r) {
   return c;
 }
 
-// Roofs of buildings with water at the door turn magenta (a map annotation; walk mode turns it off).
+// Roofs of buildings with water at the door turn pink (a map annotation; walk mode turns it off): marked in the
+// colour attribute (WET_SHIFT), drawn pink over the roof's own look by the shaders (wetPink).
 export function paintCity(on) {
   if (!mesh) return;
   const col = mesh.geometry.attributes.color, a = col.array;
@@ -2225,8 +2277,8 @@ export function paintCity(on) {
     if ((shown.get(hs.b) || false) === wet) continue;
     shown.set(hs.b, wet);
     for (const d of drawnFor.get(hs.b) || []) {
-      const r = roofs.get(d), c = wet ? WET : r.col, ra = r.attr ? r.attr.array : a;
-      for (let v = r.start; v < r.start + r.count; v++) { ra[v * 3] = c.r; ra[v * 3 + 1] = c.g; ra[v * 3 + 2] = c.b; }
+      const r = roofs.get(d), c = r.col, o = wet ? WET_SHIFT : 0, ra = r.attr ? r.attr.array : a;   // wet: the roof's colour less 2 (wetDecode)
+      for (let v = r.start; v < r.start + r.count; v++) { ra[v * 3] = c.r - o; ra[v * 3 + 1] = c.g - o; ra[v * 3 + 2] = c.b - o; }
       if (r.attr) r.attr.needsUpdate = true;
     }
     changed = true;
