@@ -8,13 +8,15 @@
 // leafy rather than faceted (they thin out from 50 m to 85 m, so they don't pop in). Limbs are darker than the
 // trunk and end inside the clumps. A crown over a carriageway is lifted to clear it by 4.5 m, over a footpath by 3 m
 // (props.js says which): its underside rises and its measured top stays, the trunk taller to suit.
+// Everything near the camera sways in the wind (wind.js): each instance carries its tree's foot and height ("sway").
 // The crown's centre, size and colour come from the caller (props.js: the photo survey, or a tree type).
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
-import { positionWorld, vec3, float, varying, mx_noise_float, texture, texture3D, uniform, uv, smoothstep, mix, distance,
+import { positionWorld, positionLocal, vec3, float, varying, mx_noise_float, texture, texture3D, uniform, uv, smoothstep, mix, distance,
   cameraPosition, normalWorld, normalWorldGeometry, normalize, attribute, floor, mod, length, dot, abs, transformNormalToView } from "three/tsl";
 import { rng } from "./layout.js";
 import { FAR_LAYER, isLite, camera, renderer } from "../render/engine.js";
+import { treeSway, leafSway, frondSway } from "./wind.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 // A shade of a crown's colour. offsetHSL works in linear light, where a dark crown's lightness is a few hundredths, so
@@ -188,8 +190,8 @@ function noiseTexture() {
 
 // Where in its crown a fragment lies (r: 0 at the centre, 1 on the crown's bounding ellipsoid, from the instance's
 // "crown" attribute), and the shade that gives: the inside of a crown darker than its outer shell, its top lighter.
-function crownTone() {
-  const cr = attribute("crown", "vec4"), R = floor(cr.w.div(1000)).div(20), Ry = mod(cr.w, 1000).div(20), d = positionWorld.sub(cr.xyz);
+function crownTone(p = positionWorld) {
+  const cr = attribute("crown", "vec4"), R = floor(cr.w.div(1000)).div(20), Ry = mod(cr.w, 1000).div(20), d = p.sub(cr.xyz);
   const r = length(vec3(d.x.div(R), d.y.div(Ry), d.z.div(R)));
   const inner = mix(float(0.6), float(1.04), smoothstep(0.3, 0.92, r)).mul(mix(float(0.9), float(1.04), smoothstep(-0.8, 0.8, d.y.div(Ry))));
   return { R, Ry, d, r, inner };
@@ -205,10 +207,11 @@ function crownTone() {
 //     in the shadow pass (its own mask is a constant).
 // Each size fades to its average before it is about 3 pixels across, so nothing shimmers from afar.
 // low (the phone tier) and the far bands: the darker undersides only, no texture or crown.
-function foliage(m, lumps, { low = false, base = null } = {}) {
+// rest: the position before the wind's sway (sway() below), so the lumps stay on the leaves as they move.
+function foliage(m, lumps, { low = false, base = null, rest = positionWorld } = {}) {
   const N = normalWorldGeometry, ao = mix(float(0.7), float(1.04), smoothstep(-0.75, 0.6, N.y));
   if (low) { m.colorNode = vec3(base ? base.mul(ao) : ao); return m; }
-  const tex = noiseTexture(), p = positionWorld, toEye = cameraPosition.sub(p), dist = length(toEye), pix = dist.mul(uPix);
+  const tex = noiseTexture(), p = rest, toEye = cameraPosition.sub(p), dist = length(toEye), pix = dist.mul(uPix);
   let bend = vec3(0), tone = float(1), dens = float(0), wsum = float(0);
   for (const [lump, amp] of lumps) {
     const s = texture3D(tex, p.div(lump * 8)), w = float(1).sub(smoothstep(lump * 0.13, lump * 0.38, pix));
@@ -217,7 +220,7 @@ function foliage(m, lumps, { low = false, base = null } = {}) {
     if (lump >= 0.8) { dens = dens.add(s.a.sub(0.5).mul(w)); wsum = wsum.add(w); }   // the outline: the larger lumps only
   }
   m.normalNode = transformNormalToView(normalize(N.add(bend)));
-  const { R, Ry, d, r, inner } = crownTone();
+  const { R, Ry, d, r, inner } = crownTone(p);
   const t = tone.mul(ao).mul(inner);
   m.colorNode = vec3(base ? base.mul(t) : t);
   // How far the surface faces away from the eye (0 facing it, 1 edge on): each clump's rim on the crown's outer shell
@@ -231,13 +234,20 @@ function foliage(m, lumps, { low = false, base = null } = {}) {
   return m;
 }
 // Bark: ridges running up the trunk (the noise stretched along y), darker in the furrows, fading out with distance.
-function barkLook(m, low) {
+function barkLook(m, low, rest = positionWorld) {
   if (low) return m;
-  const s = texture3D(noiseTexture(), positionWorld.mul(vec3(1.6, 0.18, 1.6))), pix = distance(positionWorld, cameraPosition).mul(uPix);
+  const s = texture3D(noiseTexture(), rest.mul(vec3(1.6, 0.18, 1.6))), pix = distance(positionWorld, cameraPosition).mul(uPix);
   const w = float(1).sub(smoothstep(0.03, 0.09, pix));
   const fur = smoothstep(0.3, 0.62, s.a);
   m.colorNode = vec3(mix(float(1), fur.mul(0.26).add(0.8).mul(s.r.mul(0.16).add(0.92)), w));
   return m;
+}
+// The wind: a material's vertices moved by disp (from wind.js, per vertex after instancing; the shadow pass takes the
+// same positionNode, so shadows sway too). Returns where a fragment stood before it moved, for patterns that should
+// stay put on the surface.
+function sway(m, disp) {
+  m.positionNode = positionLocal.add(disp);
+  return positionWorld.sub(varying(disp));
 }
 // A palm's head: twelve fronds radiating from the top, rising a little and then drooping, each a strip folded
 // into a shallow V along its midrib, reach 1. Drawn from both sides.
@@ -326,6 +336,7 @@ function lodMesh(geometry, material, cap, crowned = false) {
   m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * 3), 3);
   m.count = 0; m.frustumCulled = false;                // instances change; they span the tile anyway
   if (crowned) geometry.setAttribute("crown", new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * 4), 4));
+  geometry.setAttribute("sway", new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * 4), 4));   // wind.js
   m.castShadow = m.receiveShadow = true;
   return m;
 }
@@ -466,6 +477,13 @@ export function treeMaker(low) {
       fit(crownB, f => { for (let k = t.b0; k < blobs.length; k++) f(blobs[k]); });
       t.tn = trunks.length - t.t0; t.bn = blobs.length - t.b0; t.cn = clumps.map((l, v) => l.length - t.c0[v]);
       t.ln = limbs.length - t.l0; t.rn = roots.length - t.r0; t.fn = fronds.length - t.f0;
+      // For the wind (wind.js): the tree's height from its foot to its highest leaves, and how freely it bends.
+      let hi = t.y;
+      for (let k = t.b0; k < blobs.length; k++) hi = Math.max(hi, blobs[k][0].y + blobs[k][2].y);
+      clumps.forEach((l, v) => { for (let k = t.c0[v]; k < l.length; k++) hi = Math.max(hi, l[k][0].y + l[k][2].y); });
+      for (let k = t.f0; k < fronds.length; k++) hi = Math.max(hi, fronds[k][0].y);
+      t.H = Math.max(1, hi - y);
+      t.flex = { fig: 0.4, conifer: 0.75, umbrella: 0.8, palm: 1.3, eucalypt: 1.1 }[form] ?? 1;
     };
 
     if (form === "palm" || form === "conifer") t.straight = true;
@@ -647,12 +665,22 @@ export function treeMaker(low) {
   function meshes(instanced, std) {
     // Bark with ridges near the camera; crowns from afar (230–600 m) with leafy lumps of 2 and 0.8 m and a ragged
     // rim; farther (and on phones) only darker undersides, on a material of their own so the far bands sample nothing.
-    const bark = barkLook(std({ roughness: 0.95 }), low), barkFar = std({ roughness: 0.95 });
-    const crowns = foliage(std({ roughness: 0.9 }), [[2, 0.35], [0.8, 0.4]], { low });
+    const barkM = std({ roughness: 0.95 }), bark = barkLook(barkM, low, sway(barkM, treeSway().disp)), barkFar = std({ roughness: 0.95 });
+    const crownM = std({ roughness: 0.9 }), crowns = foliage(crownM, [[2, 0.35], [0.8, 0.4]], { low, rest: sway(crownM, leafSway(0.25)) });
     const crownsFar = low ? crowns : foliage(std({ roughness: 0.9 }), [], { low: true });
     const near = blobGeometry(11, low ? 1 : 2);
     const far = m => { m.layers.set(FAR_LAYER); return m; };
-    const tsrc = pack(trunks), bsrc = pack(blobs);
+    // Each instance's tree for the wind: foot (x, y, z) and height × 10 + flexibility / 2 (wind.js treeSway).
+    const swayOf = (list, at) => {
+      const W = new Float32Array(list.length * 4);
+      for (const t of trees) {
+        const [a, n] = at(t), w = Math.round(t.H * 10) + t.flex / 2;
+        for (let k = a; k < a + n; k++) { W[k * 4] = t.fx; W[k * 4 + 1] = t.fy; W[k * 4 + 2] = t.fz; W[k * 4 + 3] = w; }
+      }
+      return W;
+    };
+    const withSway = (src, list, at) => Object.assign(src, { W: swayOf(list, at) });
+    const tsrc = withSway(pack(trunks), trunks, t => [t.t0, t.tn]), bsrc = withSway(pack(blobs), blobs, t => [t.b0, t.bn]);
     lod = {
       trunk: { mesh: lodMesh(trunkGeometry(low ? 5 : 8), bark, trunks.length), src: tsrc },
       trunkFar: { mesh: far(lodMesh(farTrunkGeometry(), barkFar, trunks.length)), src: tsrc },
@@ -668,23 +696,25 @@ export function treeMaker(low) {
     // Lighter and darker patches of leaves across each clump, from a noise taken at the clump's corners (per
     // vertex: per pixel it cost a third of the frame in the Botanic Gardens); then leafy lumps of 0.8 and 0.32 m
     // and a ragged rim (foliage(), one texture fetch a size).
-    const dapple = varying(float(1).add(mx_noise_float(positionWorld.mul(0.9)).mul(0.2)));
-    const leaves = foliage(std({ roughness: 0.88 }), [[0.8, 0.4], [0.32, 0.35]], { base: dapple });
+    const leafM = std({ roughness: 0.88 }), leafRest = sway(leafM, leafSway(0.4));
+    const dapple = varying(float(1).add(mx_noise_float(leafRest.mul(0.9)).mul(0.2)));
+    const leaves = foliage(leafM, [[0.8, 0.4], [0.32, 0.35]], { base: dapple, rest: leafRest });
     // Leaf cards: the canvas's leaves times the crown's colour (the instance colour), cut out where the canvas is
     // clear; the cut rises with distance from the camera, so cards thin away between 50 and 85 m. Undersides darker.
-    const cards = std({ roughness: 0.82 }), tc = texture(leafTexture(), uv());
+    const cards = std({ roughness: 0.82 }), tc = texture(leafTexture(), uv()), cardRest = sway(cards, leafSway(1));
     // Shaded as the clumps are (undersides, the crown's inside), and no brighter overall: brighter cards made the
     // nearest crowns lime against the clumps behind them.
-    cards.colorNode = tc.rgb.mul(dapple).mul(crownTone().inner).mul(mix(float(0.84), float(1.24), smoothstep(-0.7, 0.6, normalWorld.y)));
+    cards.colorNode = tc.rgb.mul(dapple).mul(crownTone(cardRest).inner).mul(mix(float(0.84), float(1.24), smoothstep(-0.7, 0.6, normalWorld.y)));
     cards.maskNode = tc.a.greaterThan(mix(float(0.42), float(1.01), smoothstep(50, 85, distance(positionWorld, uEye))));
-    const packs = clumps.map(l => pack(l));
+    const packs = clumps.map((l, v) => withSway(pack(l), l, t => [t.c0[v], t.cn[v]]));
+    const frondM = std({ roughness: 0.8, side: THREE.DoubleSide }); sway(frondM, frondSway());
     Object.assign(lod, {
-      limb: { mesh: lodMesh(limbGeometry(5), bark, limbs.length), src: pack(limbs) },
-      root: { mesh: lodMesh(rootGeometry(), bark, roots.length), src: pack(roots) },
+      limb: { mesh: lodMesh(limbGeometry(5), bark, limbs.length), src: withSway(pack(limbs), limbs, t => [t.l0, t.ln]) },
+      root: { mesh: lodMesh(rootGeometry(), bark, roots.length), src: withSway(pack(roots), roots, t => [t.r0, t.rn]) },
       clump: clumps.map((l, v) => ({ mesh: lodMesh(clumpGeometry(11 + v * 12, 1), leaves, l.length, true), src: packs[v] })),
       fine: clumps.map((l, v) => ({ mesh: lodMesh(clumpGeometry(11 + v * 12, 2, 0.86), leaves, l.length, true), src: packs[v] })),
       card: clumps.map((l, v) => ({ mesh: lodMesh(cardGeometry(11 + v * 12, 72), cards, l.length, true), src: packs[v] })),
-      frond: { mesh: lodMesh(frondGeometry(31), std({ roughness: 0.8, side: THREE.DoubleSide }), fronds.length), src: pack(fronds) },
+      frond: { mesh: lodMesh(frondGeometry(31), frondM, fronds.length), src: withSway(pack(fronds), fronds, t => [t.f0, t.fn]) },
     });
     out.push(lod.limb.mesh, lod.root.mesh, lod.frond.mesh, ...lod.clump.map(c => c.mesh), ...lod.fine.map(c => c.mesh), ...lod.card.map(c => c.mesh));
     return out;
@@ -721,6 +751,7 @@ export function treeMaker(low) {
       q.mesh.instanceColor.array.set(q.src.C.subarray(a * 3, (a + n) * 3), q.n * 3);
       const K = q.mesh.geometry.attributes.crown;
       if (K && q.src.K) K.array.set(q.src.K.subarray(a * 4, (a + n) * 4), q.n * 4);
+      if (q.src.W) q.mesh.geometry.attributes.sway.array.set(q.src.W.subarray(a * 4, (a + n) * 4), q.n * 4);
       q.n += n;
     };
     trees.forEach((t, i) => {
@@ -739,7 +770,7 @@ export function treeMaker(low) {
     for (const q of parts) {
       q.mesh.count = q.n;
       if (!q.n) continue;
-      sendFirst(q.mesh.instanceMatrix, q.n); sendFirst(q.mesh.instanceColor, q.n); sendFirst(q.mesh.geometry.attributes.crown, q.n);
+      sendFirst(q.mesh.instanceMatrix, q.n); sendFirst(q.mesh.instanceColor, q.n); sendFirst(q.mesh.geometry.attributes.crown, q.n); sendFirst(q.mesh.geometry.attributes.sway, q.n);
     }
     lod.ms = performance.now() - t0;
   }
