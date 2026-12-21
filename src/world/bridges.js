@@ -264,7 +264,7 @@ export function buildBridges(scene) {
     const clr = Array.from(deck, (d, k) => d - Math.max(g[k], HAT)).sort((a, b) => a - b);
     const board = chain.kind === "foot" && !cross.some(Boolean) && (low || (wet.some(Boolean)
       && clr[N >> 1] <= 4.5 && clr[Math.floor(N * 0.8)] <= 5));
-    segs.push({ chain, xs, ys, s, N, len, deck, Y, w: wide, kind: chain.kind, mz, ground: g, free0, free1, wet, board });
+    segs.push({ chain, xs, ys, s, N, len, deck, Y, w: wide, kind: chain.kind, mz, measured: seen.length >= N / 3, ground: g, free0, free1, wet, board });
   }
 
   // Deck tops along each drivable road bridge, from the nearest point of the chain it is drawn in (run again once
@@ -462,7 +462,149 @@ export function buildBridges(scene) {
     });
     segs.forEach((g, i) => { const D = shift[i]; if (D) for (let k = 0; k < g.N; k++) { g.deck[k] += D[k]; g.Y[k] += D[k] * W.vex; } });
   };
-  level(true); level(false); roadHeights();
+  level(true); level(false);
+
+  // How the decks meet, in height. Where a deck's end lies on another deck (a footbridge branching off one at QUT,
+  // a ramp joining a viaduct), the two are brought to one height there: OSM joins them, but `chains()` joins only two
+  // ways that run on from each other, so a branch was its own structure at its own height, a step of up to 3.6 m in
+  // mid-air. A measured point stays where the LiDAR saw it and the other deck comes to it; else the deck that ends
+  // there moves to the one it meets. The change eases out along the deck that moves over 8 m per metre of it (10–30
+  // m), so a footbridge doesn't climb steeper than about 1 in 8. Three rounds settle chains of joins.
+  const joints = segs.map(() => [null, null]);       // per seg end: [other seg, its point] once joined
+  const sAt = (g, k) => g.s[k];
+  const bump = (g, s0, c, L) => {
+    for (let k = 0; k < g.N; k++) {
+      const u = Math.abs(g.s[k] - s0) / L; if (u >= 1) continue;
+      const f = 1 - u * u * (3 - 2 * u); g.deck[k] += c * f; g.Y[k] += c * f * W.vex;
+    }
+  };
+  const walkable = g => g.kind !== "rail";
+  const compatible = (a, b) => walkable(a) === walkable(b);
+  for (let round = 0; round < 3; round++) for (const [si, g] of segs.entries()) {
+    if (g.merged) continue;
+    for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
+      const ge = gAt(g.xs[e], g.ys[e]);
+      const free = side ? g.free1 : g.free0;
+      if (free && Math.abs(g.deck[e] - ge) < 0.3) continue;            // it lands on the street
+      let best = null;
+      near(g.xs[e], g.ys[e], ([ti, m]) => {
+        const t = segs[ti]; if (ti === si || t.merged || !compatible(g, t)) return;
+        const d = Math.hypot(t.xs[m] - g.xs[e], t.ys[m] - g.ys[e]);
+        if (d > Math.max(t.out[0][m], t.out[1][m]) + 1) return;
+        const dz = t.deck[m] - g.deck[e];
+        if (Math.abs(dz) > 4) return;                                   // passes over or under it
+        if (!best || Math.abs(dz) < Math.abs(best.dz) - 0.01 || (Math.abs(dz - best.dz) < 0.01 && d < best.d)) best = { ti, m, dz, d };
+      });
+      if (!best) continue;
+      joints[si][side] = [best.ti, best.m];
+      if (Math.abs(best.dz) < 0.05) continue;
+      const t = segs[best.ti], gm = !!g.measured && g.mz[e] != null, tm = !!t.measured && t.mz[best.m] != null;
+      const L = Math.min(30, Math.max(10, 8 * Math.abs(best.dz)));
+      // Neither measured: where the two end together the lower comes up to the higher (a walkway meets a skywalk at
+      // the skywalk's floor, and nothing under either loses its head room); where this end lies along the other deck,
+      // that one runs through and this one comes to it.
+      const tEnd = t.s[best.m] < 6 || t.len - t.s[best.m] < 6;
+      const moveT = gm && !tm ? true : !gm && tm ? false : gm && tm ? false : tEnd && best.dz < 0;
+      if (moveT) bump(t, sAt(t, best.m), -best.dz, Math.min(L, Math.max(5, t.len)));
+      else bump(g, sAt(g, e), best.dz, Math.min(L, Math.max(5, g.len)));
+    }
+  }
+  // Ends left hanging in the air (OSM maps lifts, stair landings and the odd stub as bridge ways): an end that meets
+  // no deck, no street and no building is carried on to another walkway's edge within 6 m (at that walkway's height),
+  // and a piece under 60 m with an end still hanging 2.5 m or more over the ground, or a footway lying along another
+  // deck (a second copy of part of the Goodwill Bridge 11 m over it), is dropped. Any other end that hangs less than
+  // 2.5 m over the ground comes down to it.
+  const kindAt = (x, y) => S.kind[cellOf(x, y)];
+  const inBuilding = (x, y) => { for (const [dx, dy] of [[0, 0], [S.DX, 0], [-S.DX, 0], [0, S.DX], [0, -S.DX]]) if (kindAt(x + dx, y + dy) === KIND.BUILDING) return true; return false; };
+  const offTile = (x, y) => Math.abs(x - ox) > hx || Math.abs(y - oz) > hz;
+  const onDeck = (g, si, e, tol) => {
+    let hit = false;
+    near(g.xs[e], g.ys[e], ([ti, m]) => {
+      const t = segs[ti]; if (hit || ti === si || t.merged || !compatible(g, t)) return;
+      if (Math.hypot(t.xs[m] - g.xs[e], t.ys[m] - g.ys[e]) <= Math.max(t.out[0][m], t.out[1][m]) + 1 && Math.abs(t.deck[m] - g.deck[e]) < tol) hit = true;
+    });
+    return hit;
+  };
+  const hangs = (g, si, e) => !offTile(g.xs[e], g.ys[e]) && g.deck[e] - gAt(g.xs[e], g.ys[e]) > 0.3
+    && !inBuilding(g.xs[e], g.ys[e]) && !onDeck(g, si, e, 0.3);
+  // Add a point at an end of a seg: every per-point array grows.
+  const extend = (g, side, x, y, z) => {
+    const per = ["xs", "ys", "deck", "Y", "mz", "ground", "wet", "hw"], v = { xs: x, ys: y, deck: z, Y: z * W.vex, mz: null,
+      ground: ground(x, y), wet: river(x, y), hw: g.hw[side ? g.N - 1 : 0] };
+    for (const p of per) if (g[p]) { const a = Array.from(g[p]); side ? a.push(v[p]) : a.unshift(v[p]); g[p] = p === "hw" ? Float64Array.from(a) : a; }
+    g.out = g.out.map(o => { const a = Array.from(o); side ? a.push(o[side ? o.length - 1 : 0]) : a.unshift(o[0]); return Float64Array.from(a); });
+    g.N++; const s = [0]; for (let k = 1; k < g.N; k++) s.push(s[k - 1] + Math.hypot(g.xs[k] - g.xs[k - 1], g.ys[k] - g.ys[k - 1]));
+    g.s = s; g.len = s[g.N - 1];
+  };
+  const dropped = [], carried = [];
+  for (const [si, g] of segs.entries()) {
+    if (g.merged || !walkable(g)) continue;
+    for (const side of [0, 1]) {
+      const e = side ? g.N - 1 : 0;
+      if (!hangs(g, si, e)) continue;
+      let best = null;
+      near(g.xs[e], g.ys[e], ([ti, m]) => {
+        const t = segs[ti]; if (ti === si || t.merged || !walkable(t)) return;
+        const [tx, ty] = dirOf(t, m), ax = g.xs[e] - t.xs[m], ay = g.ys[e] - t.ys[m];
+        if (Math.abs(ax * tx + ay * ty) > 3) return;
+        const off = -ax * ty + ay * tx, sd = off >= 0 ? 0 : 1, edge = t.out[sd][m], gap = Math.abs(off) - edge;
+        if (gap > 6 || Math.abs(t.deck[m] - g.deck[e]) > 4) return;
+        const score = Math.max(0, gap) + Math.abs(t.deck[m] - g.deck[e]);
+        if (!best || score < best.score) {
+          const sg = sd ? -1 : 1, inset = Math.max(0, edge - 0.3);
+          best = { score, gap, z: t.deck[m], x: t.xs[m] - ty * inset * sg, y: t.ys[m] + tx * inset * sg };
+        }
+      });
+      if (!best) continue;
+      if (best.gap > 0.2) extend(g, side, best.x, best.y, best.z);
+      const e2 = side ? g.N - 1 : 0, dz = best.z - g.deck[e2];
+      if (Math.abs(dz) > 0.02) bump(g, g.s[e2], dz, Math.min(Math.max(10, 8 * Math.abs(dz)), Math.max(5, g.len)));
+      carried.push([Math.round(g.xs[e2]), Math.round(g.ys[e2]), +best.gap.toFixed(1)]);
+    }
+  }
+  grid.clear(); segs.forEach((g, si) => { if (!g.merged) for (let k = 0; k < g.N; k++) put(g.xs[k], g.ys[k], [si, k]); });
+  for (const [si, g] of segs.entries()) {
+    if (g.merged || !walkable(g)) continue;
+    const h0 = hangs(g, si, 0), h1 = hangs(g, si, g.N - 1);
+    // Along another deck: most of its points on that deck's surface, running the same way.
+    let along = 0;
+    for (let k = 0; k < g.N; k++) {
+      let on = false; const [dx, dy] = dirOf(g, k);
+      near(g.xs[k], g.ys[k], ([ti, m]) => {
+        const t = segs[ti]; if (on || g.kind !== "foot" || ti === si || t.merged || !walkable(t) || t.len < g.len) return;
+        const [tx, ty] = dirOf(t, m), ax = g.xs[k] - t.xs[m], ay = g.ys[k] - t.ys[m];
+        if (Math.abs(tx * dx + ty * dy) > 0.9 && Math.abs(ax * tx + ay * ty) < 3 && Math.abs(-ax * ty + ay * tx) < Math.max(t.out[0][m], t.out[1][m])) on = true;
+      });
+      if (on) along++;
+    }
+    const high = e => g.deck[e] - gAt(g.xs[e], g.ys[e]) >= 2.5;
+    if ((g.len < 60 && ((h0 && high(0)) || (h1 && high(g.N - 1)))) || (g.len < 60 && along >= 0.8 * g.N)) {
+      g.merged = g.dropped = true; dropped.push([Math.round(g.xs[0]), Math.round(g.ys[0]), Math.round(g.len), g.kind]); continue;
+    }
+    for (const [side, h] of [[0, h0], [1, h1]]) {
+      const e = side ? g.N - 1 : 0, d = g.deck[e] - gAt(g.xs[e], g.ys[e]);
+      if (h && d > 0 && d < 2.5) bump(g, g.s[e], -(d + 0.03), Math.min(Math.max(10, 8 * d), g.len));
+    }
+  }
+  bridgeAudit.dropped = dropped; bridgeAudit.carried = carried;
+  // A free end within 1.5 m of the street under it meets the street flush (just under the drawn ground), easing over
+  // its last 10 m: run again here, since levelling and joining can move an end after pass 3 brought it down. And
+  // nowhere does a deck go below the drawn ground (a footbridge by Roma Street dived 9 m into it).
+  for (const [si, g] of segs.entries()) {
+    if (g.merged) continue;
+    for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
+      if (joints[si][side] || !(side ? g.free1 : g.free0)) continue;
+      const ge = gAt(g.xs[e], g.ys[e]), d = g.deck[e] - ge;
+      if (!(d > 0.01 && d < 1.5)) continue;
+      bump(g, g.s[e], -(d + 0.03), Math.min(10, g.len));
+    }
+    for (let k = 0; k < g.N; k++) {
+      const lift = gAt(g.xs[k], g.ys[k]) - 0.05 - g.deck[k];
+      if (lift > 0) { g.deck[k] += lift; g.Y[k] += lift * W.vex; }
+    }
+  }
+  bridgeAudit.joints = joints;
+  roadHeights();
 
   // Gaps beside a road deck at its own level. OSM maps each carriageway on its own line, and the drawn decks don't
   // reach each other where the real roads run edge to edge: by North Quay the Riverside Expressway, its on-ramp and
@@ -577,7 +719,8 @@ export function buildBridges(scene) {
           const [tx, ty] = dirOf(t, m), end = t.s[m] < 10 || t.len - t.s[m] < 10;
           if (end || Math.abs(tx * dx + ty * dy) < 0.94) { open = true; cut ||= t.kind === "road"; }   // the other deck ends here, or crosses at 20° or more
           // or the wall would stand on its roadway (an off-ramp leaving from the expressway's centre line).
-          else if (t.kind === "road" && Math.abs((ex - t.xs[m]) * -ty + (ey - t.ys[m]) * tx) < t.hw[m] - 0.2) open = true;
+          // A footbridge's parapet doesn't stand on another walkway's surface at its level either.
+          else if (t.kind !== "rail" && g.kind !== "rail" && Math.abs((ex - t.xs[m]) * -ty + (ey - t.ys[m]) * tx) < (t.kind === "road" ? t.hw[m] : Math.max(t.out[0][m], t.out[1][m])) - 0.2) open = true;
         });
         if (!open) nearS(ex, ey, ([x, y, hw, gz]) => { if (!open && Math.hypot(x - ex, y - ey) < hw + 0.5 && Math.abs(gz - g.deck[k]) < 1) open = true; });
         if (open || gored[si][side][k]) g.wall[side][k] = 0;
