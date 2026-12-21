@@ -106,7 +106,8 @@ export async function initEngine(container) {
   controls.zoomToCursor = true;          // the wheel zooms toward what the pointer is on, as a web map does
   controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
 
-  if (!OLD_OPENING && renderer.backend.isWebGPUBackend) shareShaders(renderer);
+  // Not on phones: they have no mirror or probe to share with, and opened a second or two later with it (three pairs of runs).
+  if (!OLD_OPENING && renderer.backend.isWebGPUBackend && quality !== "low") shareShaders(renderer);
   buildPipeline();
   if (!OLD_OPENING && renderer.backend.isWebGPUBackend && quality !== "low") reflMRT = shareReflections(renderer, scene, scenePass);
 
