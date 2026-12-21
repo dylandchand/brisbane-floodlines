@@ -196,7 +196,7 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .fl-labels[hidden]{display:none}
 .fl-lbl{position:absolute;left:0;top:0;font-size:11.5px;line-height:1.25;padding:3px 7px 4px;border-radius:3px;white-space:nowrap;color:#13242e;background:rgb(236 227 196/.92);box-shadow:0 1px 3px rgb(0 0 0/.3)}
 .fl-lbl small{display:block;font-size:9.5px;opacity:.72}
-.fl-lbl::after{content:"";position:absolute;left:6px;top:100%;width:1px;height:4px;background:#ece3c4}
+.fl-lbl::after{content:"";position:absolute;left:var(--tick,6px);top:100%;width:1px;height:4px;background:#ece3c4}
 body.touring:not(.story) .labels{display:none}
 .labels.night{color-scheme:dark}   /* the theme's colours resolve dark here: light letters, dark halos over the night scene */
 /* a speech bubble over someone in the street (ui/bubble.js): the same light card in either theme, like paper in the scene */
@@ -592,6 +592,11 @@ body.loading .dock{visibility:hidden}
 .credits{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .credits li{display:grid;grid-template-columns:11em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
 .credits b{font-weight:800}
+.changes-list{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:12px}
+.changes-list>li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
+.changes-list time{font-weight:800;font-variant-numeric:tabular-nums}
+.changes-list ul{margin:0;padding-left:1.1em;display:grid;gap:6px;max-width:64ch}
+.version{margin:18px 0 0;font-size:13px;color:var(--mute)}
 .lim h3{font-size:18px;margin-bottom:8px}
 
 /* drop anywhere */
@@ -633,9 +638,10 @@ body.loading .dock{visibility:hidden}
      the drawer's credits. */
   .attrib{left:var(--gap);right:auto;bottom:calc(var(--sheet-h) + 4px);font-size:10.5px;padding:1px 6px;max-width:calc(100vw - var(--gap) - 64px)}   /* clear of the compass */
   body.simple .attrib{bottom:calc(var(--bar-h) + 4px)}
+  body.story .attrib{bottom:calc(var(--tour-h,0px) + 4px)}   /* above the story card, which covers the time bar and grows with its stop */
   .attrib>:not(.credit-short){display:none}
   .attrib .credit-short{display:inline;color:var(--mute);text-decoration:none}
-  .layers li,.credits li{grid-template-columns:minmax(0,1fr);gap:2px}
+  .layers li,.credits li,.changes-list>li{grid-template-columns:minmax(0,1fr);gap:2px}
   .gauge{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;max-width:none;width:auto;gap:10px;padding:8px 10px 8px 8px}
   .gauge .btn{padding:6px 10px;font-size:13px;white-space:nowrap;margin-left:auto;flex-shrink:0}   /* long swimming and hazard lines wrap instead of squeezing the button */
   .haz{border-radius:7px;font-size:12px}
@@ -1020,4 +1026,16 @@ body.walking .drynote{top:calc(var(--gap) + 96px)}
   .tour-art:not(.open) svg,.tour-art:not(.open) figcaption{display:none}
   .tour-act.side{grid-template-columns:minmax(0,1fr)}
   .tour-act.side>.tour-art{grid-row:auto}
+}
+/* The walk time bar between phone and wide screens: in one row the clock's date was cut to "28 Feb…" (the bar is
+   capped at the window less 420 px). Two rows: Play beside the clock and sound, the buttons under the clock. */
+@media (min-width:721px) and (max-width:1279px){
+  .walktime{grid-template-columns:auto auto auto minmax(0,1fr) auto}
+  .walktime .wplay{grid-column:1;grid-row:1/3;align-self:center}
+  .walktime .wclock{grid-column:2/5;grid-row:1}
+  .walktime .wsound{grid-column:5;grid-row:1}
+  .walktime #wPeak{grid-column:2;grid-row:2}
+  .walktime #wDry{grid-column:3;grid-row:2}
+  .walktime #wSpeed{grid-column:4;grid-row:2;justify-self:start}
+  .walktime .wbar{grid-row:3}
 }

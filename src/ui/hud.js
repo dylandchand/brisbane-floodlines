@@ -6,6 +6,7 @@ import * as world from "../world/index.js";
 import { loadFile, showSample } from "./panels.js";
 import { flyHome } from "./arrival.js";
 import { more as moreCard } from "./mode.js";
+import { drawChanges } from "./changes.js";
 
 const $ = id => document.getElementById(id);
 const narrow = matchMedia("(max-width: 1180px)"), phone = matchMedia("(max-width: 720px)");
@@ -77,6 +78,7 @@ function wireDrop() {
 }
 
 export function initHud() {
+  drawChanges();
   $("menuBtn").addEventListener("click", () => openDrawer());
   $("aboutLink").addEventListener("click", () => openDrawer("#lim"));
   $("creditLink").addEventListener("click", () => openDrawer("#data"));
@@ -103,8 +105,9 @@ export function initHud() {
     root.setProperty("--sheet-h", phone.matches ? Math.max($("panel").offsetHeight, $("deskBar").offsetHeight) + "px" : "0px");
     root.setProperty("--bar-h", $("deskBar").offsetHeight + "px");
     root.setProperty("--top-h", $("deskTop").offsetHeight + "px");
+    root.setProperty("--tour-h", $("tour").offsetHeight + "px");   // the story card: on phones the map credit sits above it
   });
-  for (const id of ["panel", "deskBar", "deskTop"]) measure.observe($(id));
+  for (const id of ["panel", "deskBar", "deskTop", "tour"]) measure.observe($(id));
 
   $("zoomIn").addEventListener("click", () => zoom(0.7));
   $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));

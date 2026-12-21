@@ -182,11 +182,15 @@ function place() {
     v.set(t.at.x, t.at.y, t.at.z).project(camera);
     if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) { t.el.hidden = true; continue; }
     if (t.el.hidden) { t.el.hidden = false; t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; }
-    let x = (v.x + 1) / 2 * W2, y = (1 - v.y) / 2 * H2 - t.h - 4;
+    // The label's tick points at the wall from 6 px in; near the screen's right edge (a phone) the label slides left
+    // to stay on screen and its tick moves along it to keep pointing at the same spot.
+    const ax = (v.x + 1) / 2 * W2, x = Math.max(4, Math.min(ax - 6, W2 - t.w - 4));
+    let y = (1 - v.y) / 2 * H2 - t.h - 4;
     for (const b of boxes) if (x < b[2] && x + t.w > b[0] && y < b[3] && y + t.h > b[1]) y = b[3] + 2;
     const r = layer.getBoundingClientRect(), X = x + r.left, Y = y + r.top;
     if (cards.some(c => X < c.right && X + t.w > c.left && Y < c.bottom && Y + t.h > c.top)) { t.el.hidden = true; continue; }
     boxes.push([x, y, x + t.w, y + t.h]);
-    t.el.style.transform = `translate(${Math.round(x - 6)}px, ${Math.round(y)}px)`;
+    t.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    t.el.style.setProperty("--tick", `${Math.round(Math.max(3, Math.min(t.w - 4, ax - x)))}px`);
   }
 }

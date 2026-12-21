@@ -268,6 +268,9 @@ function drawSteps() {
 }
 
 function draw(t) {
+  // The stage is removed 1.5 s into its fade. A frame asked for while the page was hidden only runs once it is shown
+  // again, by which time the stage may be gone: then there is nothing left to draw.
+  if (!$("ldStage")) return;
   const want = done(), el = (performance.now() - t0) / 1000;
   // The level glides toward the end of the step under way (a hair short of it), over the time that step should
   // still take at the pace so far; set again when the step changes, or every second.
@@ -305,7 +308,7 @@ function draw(t) {
     const p = $("loadFact");
     const next = () => facts[factI++ % facts.length].replace(/(\d) (m|km|s)\b/g, "$1\u00a0$2");   // a number keeps its unit
     if (!p.textContent) p.textContent = next();
-    else { p.classList.add("out"); setTimeout(() => { p.textContent = next(); p.classList.remove("out"); }, 600); }
+    else { p.classList.add("out"); setTimeout(() => { if (!p.isConnected) return; p.textContent = next(); p.classList.remove("out"); }, 600); }
   }
   if (active || !gone) requestAnimationFrame(draw);
 }

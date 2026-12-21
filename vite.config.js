@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { execSync } from "node:child_process";
 
 // Binary data files go out gzipped beside the plain ones: Cloudflare compresses JSON, scripts and styles on the
 // way, but not application/octet-stream. The page asks for the .gz and inflates it (panels.js fetchCbd). The plain
@@ -68,9 +69,19 @@ function filmSave() {
   };
 }
 
+// The version shown at the foot of the About drawer (src/ui/changes.js): when this build was made, in Brisbane time,
+// and the commit it was made from, with a note if the working tree had changes not yet committed. Read when Vite
+// starts, so the dev server shows the commit it started on.
+function buildStamp(dev) {
+  const git = a => { try { return execSync(`git ${a}`, { stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; } };
+  const date = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Brisbane", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date());
+  return { date, commit: git("rev-parse --short HEAD") || "unknown", dirty: !!git("status --porcelain --untracked-files=no"), dev };
+}
+
 // Static site: relative asset paths so dist/ works from any host or sub-folder.
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ mode, command }) => ({
   base: "./",
+  define: { __BUILD__: JSON.stringify(buildStamp(command === "serve")) },
   build: { target: "esnext", chunkSizeWarningLimit: 2000 },
   worker: { format: "es" },
   server: { port: 5173, strictPort: true },
