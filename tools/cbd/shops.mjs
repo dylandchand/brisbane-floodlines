@@ -26,7 +26,7 @@ import { SHOPLIKE, KIND, shopKind, cleanName } from "./shopnames.mjs";
 import { wallRuns } from "../../src/world/shopwalls.js";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
-export const SURE = 0.7;
+export const SURE = 0.8;
 const TODAY = "2026-12-22";                                            // the sources' date: ages are counted from it
 const r1 = v => Math.round(v * 10) / 10;
 
@@ -159,6 +159,9 @@ export function buildCity(osm, bs) {
     return null;
   };
   const fronts = new Map();
+  // Inside another building as drawn: outlines share walls, and a few overlap.
+  const boxes = bs.map(b => { const r = b.rings[0], X = r.filter((_, i) => !(i & 1)), Y = r.filter((_, i) => i & 1); return [Math.min(...X), Math.max(...X), Math.min(...Y), Math.max(...Y)]; });
+  const covered = (k, x, y) => boxes.some((q, j) => j !== k && x > q[0] && x < q[1] && y > q[2] && y < q[3] && solid(bs[j]) && pointInRings(x, y, bs[j].rings));
   // The building's walls of 3 m or more as [{ r, len, ..., pts: [{ s, x, y, street, d }] }], sampled every metre.
   const frontsOf = k => {
     if (fronts.has(k)) return fronts.get(k);
@@ -170,7 +173,7 @@ export function buildCity(osm, bs) {
       for (let i = 0; i < n; i++) {
         const s = (i + 0.5) / n * len, x = w.ax + (w.bx - w.ax) * s / len, y = w.ay + (w.by - w.ay) * s / len, f = facing(x, y, w.nx, w.ny);
         // Built against a neighbour: no front there.
-        let shut = false;
+        let shut = covered(k, x + w.nx * 0.2, y + w.ny * 0.2) || covered(k, x + w.nx * 1.2, y + w.ny * 1.2);
         for (const q of walls.near(x + w.nx * 1.5, y + w.ny * 1.5, 2)) if (q[4] !== k && cross(x + w.nx * 0.05, y + w.ny * 0.05, w.nx, w.ny, ...q) < 1.5) shut = true;
         pts.push({ s, x, y, street: shut ? null : f?.street ?? null, open: !shut, d: f?.d });
       }
@@ -296,14 +299,16 @@ export function centres(osm, city) {
 }
 
 // How sure we are a place is trading where it is said to be, 0 to 1, from what the sources say and how fresh they are.
-export function rate(q) {
+export function rate(q, exact) {
   const age = days(q.seen);
-  if (q.osm && q.permit) return q.permit.home === q.home ? 0.95 : 0.85;   // surveyed, and Council's list of this week has it there
+  // Surveyed, and on Council's list of this week: in the same building, near it (a parkland's or a tower's pavilions share one
+  // address point), or, when the address belongs to another building outright, one of the two is wrong.
+  if (q.osm && q.permit) return q.permit.home === q.home ? 0.95 : exact(q.permit) ? 0.7 : 0.85;
   if (q.osm) {
     // A food business not on Council's list has most likely closed or changed its name, unless someone saw it lately.
     if (q.food) return age < 120 ? 0.8 : age < 400 ? 0.6 : 0.35;
     if (q.bar) return age < 180 ? 0.8 : age < 400 ? 0.7 : 0.4;          // bars without a kitchen need no food permit, but they turn over fast
-    return age < 400 ? 0.85 : age < 800 ? 0.75 : age < 1100 ? (q.brand ? 0.7 : 0.55) : 0.3;
+    return age < 400 ? 0.85 : age < 800 ? (q.brand ? 0.8 : 0.7) : age < 1100 ? 0.6 : 0.3;
   }
   return 0.75;                                                         // on Council's list only: trading, at an address
 }
@@ -401,7 +406,10 @@ export function build() {
     q.centre = malls.has(q.home) || CENTRE.test(q.permitOnly ? q.address : "") || q.permitOnly && q.no === "270" && q.street === "Queen Street";
     if (!q.storey && p?.storey) q.storey = p.storey;
     if (q.permitOnly && q.centre && q.storey !== "up" && q.storey !== "below") q.storey = "inside";
-    q.sure = rate(q);
+    // The map gives it a street number that belongs to another building, and Council's list doesn't settle it.
+    const num = q.osm && !q.permit && parseInt(q.no), spot = num && q.street ? book({ no: num, suf: (q.no.match(/[A-Z]/i) || [""])[0].toUpperCase(), street: q.street }) : null;
+    const astray = spot?.exact && q.home >= 0 && city.at(spot.x, spot.y) >= 0 && city.at(spot.x, spot.y) !== q.home;
+    q.sure = rate(q, p => p.pos && city.at(p.pos.x, p.pos.y) >= 0) - (astray ? 0.2 : 0);
   }
   // Walls.
   const LAND = landmarkSet(bs), runs = new Map(), wait = [];
@@ -415,6 +423,8 @@ export function build() {
     const w = wallFor(city, q.home, q.x, q.y, q.street, reach);
     if (!w) { q.out = q.centre || q.storey === "inside" ? "inside a centre or arcade" : "too far from a street wall"; continue; }
     if (q.centre && !w.street || q.storey === "inside" && w.d > 6) { q.out = "inside a centre or arcade"; continue; }
+    // On a wall that looks onto no street, though its own street runs right by: that front is hidden (outlines overlap as drawn).
+    if (!w.street && q.street && [...city.streets.near(q.x, q.y, 25)].some(g => g[4] === q.street && seg(q.x, q.y, ...g)[0] < 25)) { q.out = "its street front is hidden"; continue; }
     if (q.permitOnly) { if (w.named) wait.push(q); else q.out = "no wall on its street"; continue; }
     if (q.area) { const pts = w.f.pts.filter(p => p.street === w.street); w.s = pts.reduce((s, p) => s + p.s, 0) / pts.length; }
     else if (!w.street) q.sure -= 0.1;                                 // on a wall that looks onto no named street
