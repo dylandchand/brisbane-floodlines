@@ -132,9 +132,9 @@ input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .seg.mini button{min-height:30px;font-size:13px;padding:3px 10px}
 .seg.scene{margin:12px 0 2px}
 .legnote{margin:0;font-size:12px;line-height:1.35;max-width:220px}
-.legend[data-mode=real] .ramp i:nth-child(1){background:#a3c8d4}.legend[data-mode=real] .ramp i:nth-child(2){background:#7eb0c6}
-.legend[data-mode=real] .ramp i:nth-child(3){background:#5f98b3}.legend[data-mode=real] .ramp i:nth-child(4){background:#4881a2}
-.legend[data-mode=real] .ramp i:nth-child(5){background:#356b90}
+.legend[data-mode=real] .ramp i:nth-child(1){background:#9dbec6}.legend[data-mode=real] .ramp i:nth-child(2){background:#7fa8b4}
+.legend[data-mode=real] .ramp i:nth-child(3){background:#62909f}.legend[data-mode=real] .ramp i:nth-child(4){background:#4b778b}
+.legend[data-mode=real] .ramp i:nth-child(5){background:#365f77}
 body.silt .legend[data-mode=real] .ramp i:nth-child(1){background:#b2a078}body.silt .legend[data-mode=real] .ramp i:nth-child(2){background:#978459}
 body.silt .legend[data-mode=real] .ramp i:nth-child(3){background:#8a784f}body.silt .legend[data-mode=real] .ramp i:nth-child(4){background:#7c6c46}
 body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
@@ -376,9 +376,9 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .s-now .of{color:var(--mute);font-size:13px}
 /* What each colour on the map is, wherever a line names it (simple panel, map tag, roof note). */
 .sw.roof{background:var(--mag)}
-.sw.water{background:#5f98b3}
+.sw.water{background:#62909f}
 .sw.unsure{background:radial-gradient(circle,#e07b12 0 1.6px,transparent 2px) 0 0/5px 5px,#e9e3d4}
-.sw.river{background:#356b90;border-radius:5px}
+.sw.river{background:#365f77;border-radius:5px}
 .sw.pin{background:var(--mag);border-radius:50%;box-shadow:0 0 0 2px var(--card)}
 /* The tag that follows the mouse over the map (ui/explain.js). */
 .maptip{position:fixed;left:0;top:0;z-index:30;pointer-events:none;display:grid;gap:2px;max-width:260px;padding:7px 10px;border-radius:8px;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);font-size:13px;line-height:1.3}
@@ -1039,8 +1039,8 @@ body.walking .drynote{top:calc(var(--gap) + 96px)}
 .tour-art .a-bank{fill:color-mix(in srgb,var(--mute) 30%,transparent)}
 .tour-art .a-tide{stroke:var(--mute);stroke-width:1;stroke-dasharray:4 3;fill:none}
 .tour-art .a-peak{fill:none;stroke:color-mix(in srgb,var(--ink) 50%,transparent);stroke-width:1.25;stroke-dasharray:1.5 3}
-.tour-art .a-water{fill:#5f98b3;fill-opacity:.35}
-.tour-art .a-water-in{fill:#5f98b3;fill-opacity:.8}
+.tour-art .a-water{fill:#62909f;fill-opacity:.35}
+.tour-art .a-water-in{fill:#62909f;fill-opacity:.8}
 .tour-art .a-surface{fill:none;stroke:#86c0dc;stroke-width:2;stroke-linejoin:round}
 .tour-art .a-dot{fill:var(--ink);stroke:var(--bg);stroke-width:2}
 .tour-art .a-soil{fill:color-mix(in srgb,var(--brown) 28%,var(--bg))}
