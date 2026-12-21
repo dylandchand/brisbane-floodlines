@@ -15,7 +15,7 @@ import { quality, scene, params } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
 import { powerOff } from "./power.js";
-import { LOOK, inBlock } from "../look/block.js";
+import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
 import { surfaceAt } from "../water/field.js";
 import { floodLinePaint, paintColour, NIGHT_GLOW } from "./highwater.js";
@@ -267,7 +267,10 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // The city's roofs (roofLook): the aerial photo where it shows the roof, else a roof's own texture by rule; louvres
   // on plant, fans on cooling towers. Landmarks keep their colours.
   const rv = names ? reliefVars() : null;
-  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style, rv, near: !plain }) : plainRoof(wallA)).toVar();
+  let wall = names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style, rv, near: !plain }) : plainRoof(wallA);
+  // (The street look: glass towers' blue cladding nearer grey, as their panes are below; warm walls keep their colour.)
+  if (LOOK) wall = mix(wall, vec3(0.97, 1, 1.02).mul(wall.dot(vec3(0.2126, 0.7152, 0.0722))), step(abs(style), 0.5).mul(step(abs(n.y), 0.3)).mul(smoothstep(0.0, 0.04, wall.b.sub(wall.r))).mul(uLook).mul(0.6));
+  wall = wall.toVar();
   if (rv) useRelief(m, rv);
   // A band from lo to hi of a repeating coordinate x = fract(X), its edges softened by at least e and by one
   // pixel (dX = fwidth of the unwrapped X; fwidth of x itself jumps at the wrap), so window edges don't stair-step
@@ -511,7 +514,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const afar = smoothstep(350, 1100, dist).toVar(), gh = hash(bid.add(21.7)), gh2 = hash(bid.mul(1.7).add(3.9));
   const glassVar = mix(vec3(1), mix(vec3(0.93, 0.99, 1.1), vec3(1.08, 1, 0.9), step(0.55, gh2)).mul(gh.mul(0.5).add(0.78)), afar.mul(max(isGlass, smoothstep(0.55, 0.85, gs))));
   // (The street look's glass is nearer grey: the drawn tint, over a blue sky's reflection, read as navy paint.)
-  const paneT = LOOK ? mix(paneC, vec3(0.96, 1, 1.01).mul(paneC.dot(vec3(0.2126, 0.7152, 0.0722))), inBlock(p).mul(0.7)) : paneC;
+  const paneT = LOOK ? mix(paneC, vec3(0.96, 1, 1.01).mul(paneC.dot(vec3(0.2126, 0.7152, 0.0722))), uLook.mul(0.7)) : paneC;
   const pane = mix(paneT.mul(glassVar), vec3(0.03, 0.027, 0.024), opened).mul(mix(float(1), float(0.35), isPark)).mul(mix(float(1), float(0.7), shopDoor.mul(ground).mul(shop)));
   // Trim on old buildings: cream render on brick and render, a paler stone on stone.
   const her = isHer.mul(fade).mul(side), trim = mix(v3(TRIM), wall.mul(1.18), ashlar.mul(0.6));
@@ -522,8 +525,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const grain = plain ? float(1).toVar() : wallGrain({ p, u, yb, ym, fy, sH, row, yt, bid, gU, bayW, winTop, winH, winW, upper, ground, shop,
     isGlass, isPunch, isBrick, isHer, isFlats, isPark, ashlar, coursing, ac, jx, bc, dist, px: max(fwidth(u), fwidth(p.y)), hash, band });
   // The street look: the wall's material from photographs (look/materials.js) in place of the drawn blocks and bricks.
-  const photoK = LOOK && !plain ? inBlock(p).mul(side).mul(step(-0.5, style)).mul(isGlass.mul(0.75).oneMinus()).mul(smoothstep(70, 130, dist).oneMinus()).mul(trimMask.mul(0.7).oneMinus()).toVar() : null;
-  const photoWall = photoK ? photoSurface({ uv: vec2(u, yb), layer: mix(mix(mix(mix(float(LAYER.formed), float(LAYER.concrete), isPunch), float(LAYER.plaster), isFlats.add(isHer)), float(LAYER.brick), max(coursing, isBrick)), float(LAYER.sandstone), ashlar).add(0.01).floor(),
+  const photoK = LOOK && !plain ? uLook.mul(side).mul(step(-0.5, style)).mul(isGlass.mul(0.75).oneMinus()).mul(smoothstep(70, 130, dist).oneMinus()).mul(trimMask.mul(0.7).oneMinus()).toVar() : null;
+  const photoWall = photoK ? photoSurface({ uv: vec2(u, yb), seed: bid,
+    // Brick and old stone where the building is known or drawn as such; render on flats and old rendered buildings and half
+    // the offices; board-marked concrete on the other half and on car parks.
+    layer: mix(mix(mix(float(LAYER.formed), float(LAYER.plaster), max(isPunch.mul(step(0.5, bh2)), isFlats.add(isHer))), float(LAYER.brick), max(coursing, isBrick)), float(LAYER.sandstone), ashlar).add(0.01).floor(),
     k: photoK }) : null;
   const drawn = photoWall ? photoK.mul(materialsOn).mul(max(max(coursing, isBrick), ashlar)).mul(mix(float(0.85), float(0.3), ashlar)).oneMinus() : float(1).toVar();
   let col = wall.mul(mix(float(1), grain, drawn.mul(0.6).add(0.4))).mul(joints.mul(0.12).add(bricks.mul(0.16)).mul(side).mul(drawn).oneMinus())

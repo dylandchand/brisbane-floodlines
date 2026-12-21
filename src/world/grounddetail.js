@@ -26,7 +26,7 @@ export { BED, bedAt };
 const NEAR = 36;                          // m: asphalt, grass, litter, rock and mud detail stop here
 const PAVE = 75;                          // m: the footpaths' slabs and pavers (fading from 60 m)
 const LAWN = 140;                         // m: the lawns' stripes, hollows and beds (fading from 110 m)
-const GRID = 48.5 * Math.PI / 180;         // the CBD street grid's bearing (OSM roads, 48–49° and 58° in local axes)
+export const GRID = 48.5 * Math.PI / 180;         // the CBD street grid's bearing (OSM roads, 48–49° and 58° in local axes)
 const STEP = 10 * Math.PI / 180;           // joints turn with the kerb in 10° steps, centred on the grid's bearing
 
 // Dave Hoskins' hashes (no sin): one and two values per cell.
@@ -49,6 +49,7 @@ export function kerbAngle(r0, rx, rz) {
   const a = atan(gz, gx), k = round(a.sub(GRID).div(STEP));
   return select(length(vec2(gx, gz)).greaterThan(1e-4), k.mul(STEP).add(GRID), float(GRID));
 }
+export const kerbGrad = (x0, x1, z0, z1) => vec2(x1.sub(x0), z1.sub(z0)).add(1e-6);
 
 // The paving of a place (the land cover map's G off the lawn: tools/cbd/landcover.mjs), out to MID m: the Queen Street
 // Mall's and other malls' granite with dark bands across and a border along the shopfronts, squares' large pale
@@ -81,11 +82,11 @@ function uhashN(c, k) {
 }
 
 // p: world position; w: { pave, tar, grass, under } weights (0–1); d: kerb distance in m (or null); ang: kerbAngle
-// (or null); patch: { n, fw } the asphalt patch field and its fwidth (or null); fw: metres per pixel; low: phones;
+// (or null); calm: 1 where the kerb runs straight, 0 round a bend, where no joints are drawn (or null); patch: { n, fw } the asphalt patch field and its fwidth (or null); fw: metres per pixel; low: phones;
 // lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud.
 // place: { tex, span: [x m, z m], size: [w, h] texels } the land cover map, for the places' paving (or null);
 // fp: distance to the footpath's edge (streets.webp G, negative inside: a mall's or square's edge), or null.
-export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low = false, lawn = null, place = null, fp = null }) {
+export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = null, fw, low = false, lawn = null, place = null, fp = null }) {
   return Fn(() => {
     const dist = p.sub(cameraPosition).length().toVar();
     // Derivative-based values are taken here, before the branches.
@@ -228,13 +229,14 @@ export function groundDetail({ p, w, d = null, ang = null, patch = null, fw, low
       const su = u.div(1.2), sv = v.div(1.2), sc = floor(vec2(su, sv));
       const slab = float(1).add(h12(sc).sub(0.5).mul(0.07).mul(showF(1.2, 3, fi))).add(h12(floor(sc.div(3)).add(83)).sub(0.5).mul(0.05).mul(showF(3.6, 3, fi)))
         .mul(jointF(edge(su, 1.2), 0.005, 0.32, 1.2, 6, fu)).mul(jointF(edge(sv, 1.2), 0.005, 0.32, 1.2, 6, fv));
+      const poured = calm ? mix(float(1), slab, calm) : slab;       // plain where the kerb bends (ground.js)
       // Pavers, 0.4 × 0.2 m in stretcher bond, 3 mm joints, more varied in tone.
       const row = floor(v.div(0.2)), pu = u.div(0.4).add(row.mul(0.5));
       const paver = float(1).add(h12(vec2(floor(pu), row).add(71)).sub(0.5).mul(0.1).mul(showF(0.2, 3, fi)))
         .mul(jointF(edge(v.div(0.2), 0.2), 0.003, 0.35, 0.2, 5, fv))
         .mul(bond(edge(pu, 0.4), edge(u.div(0.2), 0.2), 0.003, 0.35, 0.4, 5, fu, showF(0.2, 3, fv)));
       const plaza = d ? smoothstep(4.5, 5.5, d) : float(0);
-      let pv = mix(slab, paver, plaza);
+      let pv = mix(poured, paver, plaza);
       // Sand and cement grain, and the odd dark gum spot.
       pv = pv.mul(h12(floor(xz.div(0.025)).add(13)).sub(0.5).mul(0.07).mul(show(0.025, 2)).add(1));
       const gc = floor(xz.div(0.35)), gp = gc.add(h22(gc).mul(0.6).add(0.2)).mul(0.35);
