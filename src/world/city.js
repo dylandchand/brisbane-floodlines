@@ -163,7 +163,7 @@ function farWindows({ f, gU, winTop, winH, winW, gs }) {
 // own colour survives under the mark: the shaders take it back (wetDecode) and lay pink over the roof as it is drawn
 // (photo, rule texture, the landmark's colour), keeping its light and dark (wetPink), so a big roof reads as a pink
 // roof with its plant, pool and trees, not a flat magenta slab. Strong enough to read as pink from 2 km.
-const SHEEN = +(params.get("sheen") ?? 1) || 0;   // the far glass's sky sheen, scaled (?sheen=0.5 to compare)
+const SHEEN = +(params.get("sheen") ?? 0.5) || 0;   // the far glass's sky sheen, scaled (?sheen=1 to compare with the first, stronger try)
 const WET_SHIFT = 2;
 const PINK_EASE = 0.08, PINK_MIX = 0.8;          // how far toward pale rose, and how much of the roof stays under the pink
 const wetDecode = w => { const on = step(w.r, -0.5); return { on, wall: w.add(on.mul(WET_SHIFT)) }; };
