@@ -67,6 +67,11 @@ export const bridgeAudit = [];
 // Each structure drawn, for console checks: names, kind, merged (drawn as another deck's footpath, or a street in a
 // junction laid by hand), ends [x, y, deck], widest footpath each side, points with the parapet open each side.
 export const bridgeSegs = [];
+// What walk mode stands on (camera/decks.js): { pieces, grid } with each drawn deck as strips along its centreline (a
+// 5 m step each: the roadway and footpaths, `stand` unless rail), its parapets and boardwalk rails as thin quads, and
+// the road paved between decks and the Turbot junction's retaining-wall tops as quads. World metres; grid: 10 m
+// buckets of pieces.
+export const walkDeck = { pieces: [], grid: null };
 export const signatureInput = [];                // what the named bridges are built from, for console checks
 // The road bridges cars drive over (traffic.js), by features.json bridge index: the way cut into 5 m steps (flat
 // local x, y) and the drawn deck's top at each step (world y), from the chain it is drawn in.
@@ -92,6 +97,7 @@ export function buildBridges(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (lights) { scene.remove(lights); lights.geometry.dispose(); lights = null; }
   deckLights.length = 0; riverPiers.length = 0;
+  walkDeck.pieces = []; walkDeck.grid = null;
   rampCells = null;
   over.clear();
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
@@ -593,7 +599,10 @@ export function buildBridges(scene) {
   for (const [si, g] of segs.entries()) {
     if (g.merged) continue;
     for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
-      if (joints[si][side] || !(side ? g.free1 : g.free0)) continue;
+      // Two walkways that only meet each other at their ends (the City Botanic Gardens Riverwalk's two arms) land
+      // there together, as a free end would.
+      const j = joints[si][side], endToEnd = j && segs[j[0]] && !segs[j[0]].merged && (j[1] <= 1 || j[1] >= segs[j[0]].N - 2);
+      if (j ? !endToEnd : !(side ? g.free1 : g.free0)) continue;
       const ge = gAt(g.xs[e], g.ys[e]), d = g.deck[e] - ge;
       if (!(d > 0.01 && d < 1.5)) continue;
       bump(g, g.s[e], -(d + 0.03), Math.min(10, g.len));
@@ -691,6 +700,7 @@ export function buildBridges(scene) {
         const a = pairs[k], b = pairs[k + 1]; if (!a || !b) continue;
         islands.push([Math.round(a[0] + ox), Math.round(a[1] + oz), +a[6].toFixed(1)]);
         fills.push([[a[0] + ox, a[1] + oz], [b[0] + ox, b[1] + oz], [b[3] + ox, b[4] + oz], [a[3] + ox, a[4] + oz]]);
+        walkDeck.pieces.push({ q: true, stand: true, x: [a[0], b[0], b[3], a[3]], z: [a[1], b[1], b[4], a[4]], y: [a[2], b[2], b[5], a[5]], under: THICK, name: "" });
         const P = (p, h) => [p[0], p[2] + h, p[1]], Q = (p, h) => [p[3], p[5] + h, p[4]];
         flat(P(a, 0.005), P(b, 0.005), Q(b, 0.005), Q(a, 0.005), TOP.road, 1);
         flat(P(a, -THICK), P(b, -THICK), Q(b, -THICK), Q(a, -THICK), UNDER, -1);
@@ -846,7 +856,8 @@ export function buildBridges(scene) {
     });
     return hit;
   };
-  parts.push(...junctionWalls(ox, oz, underDeck));
+  parts.push(...junctionWalls(ox, oz, underDeck, walkDeck.pieces));
+  walkPieces(segs, ox, oz);
   // The fittings: over land, clear of the ground by 2.4–22 m, with no lower deck between them and it.
   for (const [x, y, under, a] of lightSpots) {
     if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz || river(x, y)) continue;
@@ -882,6 +893,50 @@ export function buildBridges(scene) {
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   releaseLater(merged);   // phones: freed once uploaded (render/release.js)
+}
+
+// The walking surfaces for walk mode (walkDeck, read by camera/decks.js), from the decks as drawn: a strip per 5 m step
+// of each deck (edges at the footpaths' outer line, the footpaths a kerb's height up), a thin quad 0.25 m outside each
+// edge that carries a parapet or rail (1 m tall, to the deck's underside), and every piece bucketed by 10 m.
+function walkPieces(segs, ox, oz) {
+  const P = walkDeck.pieces;
+  for (const g of segs) {
+    if (g.merged || !g.wall) continue;
+    const { xs, ys, Y, N, hw, out, wall, kind } = g;
+    const raw = [...(g.chain?.names || [])].map(n => BRIDGE_NAME[n] || n).filter(Boolean);
+    const name = raw.find(n => /bridge|boardwalk|riverwalk|walk/i.test(n)) || raw[0] || "";
+    const nrm = k => { const a = Math.max(0, k - 1), b = Math.min(N - 1, k + 1), dx = xs[b] - xs[a], dy = ys[b] - ys[a], m = Math.hypot(dx, dy) || 1; return [-dy / m, dx / m]; };
+    const flat = g.board || g.stair, under = g.board ? 0.3 : THICK;
+    for (let k = 0; k + 1 < N; k++) {
+      const [n0x, n0z] = nrm(k), [n1x, n1z] = nrm(k + 1);
+      const pathL = !flat && (out[0][k] > hw[k] + 0.3 || out[0][k + 1] > hw[k + 1] + 0.3), pathR = !flat && (out[1][k] > hw[k] + 0.3 || out[1][k + 1] > hw[k + 1] + 0.3);
+      const c0x = xs[k] - ox, c0z = ys[k] - oz, c1x = xs[k + 1] - ox, c1z = ys[k + 1] - oz;
+      P.push({ q: false, stand: kind !== "rail", c0x, c0z, c1x, c1z, n0x, n0z, n1x, n1z, hw0: hw[k], hw1: hw[k + 1],
+        oL0: out[0][k], oL1: out[0][k + 1], oR0: out[1][k], oR1: out[1][k + 1], y0: Y[k], y1: Y[k + 1],
+        kL: pathL ? 0.15 : 0, kR: pathR ? 0.15 : 0, under, name, kind });
+      for (const side of [0, 1]) {
+        if (!g.stair && !(wall[side][k] && wall[side][k + 1])) continue;
+        const sg = side ? -1 : 1, o0 = out[side][k], o1 = out[side][k + 1], top = (g.board ? 1.12 : 0.9) + (side ? (pathR ? 0.15 : 0) : (pathL ? 0.15 : 0));
+        const e = (cx, cz, nx, nz, o) => [cx + nx * o * sg, cz + nz * o * sg];
+        const [ax, az] = e(c0x, c0z, n0x, n0z, o0), [bx, bz] = e(c1x, c1z, n1x, n1z, o1);
+        const [cx, cz] = e(c1x, c1z, n1x, n1z, o1 + 0.25), [dx, dz] = e(c0x, c0z, n0x, n0z, o0 + 0.25);
+        P.push({ q: true, stand: false, x: [ax, bx, cx, dx], z: [az, bz, cz, dz], y: [Y[k] + top, Y[k + 1] + top, Y[k + 1] + top, Y[k] + top], under: top + under, name });
+      }
+    }
+  }
+  const grid = new Map();
+  for (const o of P) {
+    let x0, x1, z0, z1;
+    if (o.q) { x0 = Math.min(...o.x); x1 = Math.max(...o.x); z0 = Math.min(...o.z); z1 = Math.max(...o.z); }
+    else {
+      const r = Math.max(o.oL0, o.oL1, o.oR0, o.oR1) + 0.5;
+      x0 = Math.min(o.c0x, o.c1x) - r; x1 = Math.max(o.c0x, o.c1x) + r; z0 = Math.min(o.c0z, o.c1z) - r; z1 = Math.max(o.c0z, o.c1z) + r;
+    }
+    for (let i = Math.floor(x0 / 10); i <= Math.floor(x1 / 10); i++) for (let j = Math.floor(z0 / 10); j <= Math.floor(z1 / 10); j++) {
+      const k = i * 65536 + j; let b = grid.get(k); if (!b) grid.set(k, b = []); b.push(o);
+    }
+  }
+  walkDeck.grid = grid;
 }
 
 // Piers standing in the river, generic and hand-drawn alike, for the wakes the water draws behind them
@@ -1294,7 +1349,7 @@ function deckMarks(xs, ys, s, Y, hws, roads, ox, oz, hx, hz, skip, gore) {
 // ground, with a parapet along its face. The ground mesh slopes straight from cell centre to cell centre, so the
 // block hides that slope and leaves a sheer face at the lower cell's centre.
 const CAP = new THREE.Color("#b8b2a6");
-function junctionWalls(ox, oz, underDeck) {
+function junctionWalls(ox, oz, underDeck, pieces) {
   const out = [], { NX, NY, DX } = S, open = c => S.kind[c] !== KIND.BUILDING && S.kind[c] !== KIND.CHANNEL;
   const faces = [];
   for (const { box: [x0, y0, x1, y1] } of JUNCTIONS) {
@@ -1326,11 +1381,17 @@ function junctionWalls(ox, oz, underDeck) {
     blk.translate(cx + di * DX / 2, (hi + lo) / 2, cz + dj * DX / 2);
     paint(blk, v => blk.attributes.normal.getY(v) > 0.5 ? CAP : SIDE);
     blk.deleteAttribute("uv"); out.push(blk);
+    // For walk mode: the top, solid to the lower ground (camera/decks.js), and the parapet along the face.
+    const bx0 = cx - DX / 2, bz0 = cz - DX / 2, bx1 = cx + DX / 2 + di * DX, bz1 = cz + DX / 2 + dj * DX;
+    pieces.push({ q: true, stand: true, x: [bx0, bx1, bx1, bx0], z: [bz0, bz0, bz1, bz1], y: [hi, hi, hi, hi], under: hi - lo, name: "" });
     // Parapet along the face (the lower cell's centre).
     const fx = up ? cx : cx + di * DX, fz = up ? cz : cz + dj * DX, inward = up ? 1 : -1;
     const par = new THREE.BoxGeometry(di ? 0.3 : DX, 0.9, di ? DX : 0.3).toNonIndexed();
     par.translate(fx + di * 0.15 * inward, hi + 0.45, fz + dj * 0.15 * inward);
     paint(par, () => SIDE); par.deleteAttribute("uv"); out.push(par);
+    const px0 = fx + di * 0.15 * inward - (di ? 0.15 : DX / 2), px1 = fx + di * 0.15 * inward + (di ? 0.15 : DX / 2);
+    const pz0 = fz + dj * 0.15 * inward - (di ? DX / 2 : 0.15), pz1 = fz + dj * 0.15 * inward + (di ? DX / 2 : 0.15);
+    pieces.push({ q: true, stand: false, x: [px0, px1, px1, px0], z: [pz0, pz0, pz1, pz1], y: [hi + 0.9, hi + 0.9, hi + 0.9, hi + 0.9], under: 0.9 + hi - lo, name: "" });
   }
   return out;
 }

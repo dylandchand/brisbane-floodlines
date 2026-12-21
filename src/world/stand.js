@@ -46,10 +46,10 @@ const tmp = new THREE.Vector3();
 // Once a frame while shown: keep the size readable and the ring on the water as it rises.
 export function updateStand() {
   if (!spec || !fig) return;
-  const { x, z } = spec, g = standAt(x, z);
+  const { x, z } = spec, g = spec.y ?? standAt(x, z);
   const k = THREE.MathUtils.clamp(camera.position.distanceTo(tmp.set(x, g, z)) / 55, 1, 26);
   fig.position.set(x, g, z); fig.scale.setScalar(k);
-  ring.position.set(x, surface(x, z) + 0.06 * k, z); ring.scale.setScalar(k);
+  ring.position.set(x, Math.max(g, surface(x, z)) + 0.06 * k, z); ring.scale.setScalar(k);
   if (spec.from) {
     const f = spec.from;
     miss.position.set(f.x, Math.max(f.y ?? -Infinity, surface(f.x, f.z)) + 0.06 * k, f.z); miss.scale.setScalar(k);   // on a roof, if one was hit

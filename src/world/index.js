@@ -19,6 +19,7 @@ import { buildSouthBank, setSouthBankData, southbankLamps } from "./southbank.js
 import { buildWharf, wharfLamps } from "./wharf.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
+import { deckTopsAt } from "../camera/decks.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath, plazaLamps } from "./footpath.js";
 import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
@@ -328,12 +329,16 @@ function march(e, withTops) {
   let t = 0;
   if (o.y > topMax + 1) { if (d.y >= 0) return null; t = (o.y - topMax - 1) / -d.y; }   // straight down to the tallest roof
   const far = t + tileSpan() * 2.5, step = S.DX * 0.4;
-  let prev = t, hit = -1;
+  let prev = t, hit = -1, prevY = o.y + d.y * t;
   for (; t < far; t += step) {
     const x = o.x + d.x * t, z = o.z + d.z * t, y = o.y + d.y * t;
     if ((Math.abs(x) > half.x && x * d.x > 0) || (Math.abs(z) > half.z && z * d.z > 0) || y < -50) break;   // leaving the tile
+    // A bridge's deck you could stand on (camera/decks.js), crossed from above on this step.
+    if (withTops && S.scene === "cbd") for (const top of deckTopsAt(x, z)) if (prevY > top.y && y <= top.y + 0.05) {
+      if (y > surface(x, z)) { const i = Math.round(gridI(x)), j = Math.round(gridJ(z)); if (i >= 0 && j >= 0 && i < S.NX && j < S.NY) return { i, j, x, y: top.y, z, house: null, deck: top.name, level: top.y }; }
+    }
     if (y <= surface(x, z)) { hit = t; break; }
-    prev = t;
+    prev = t; prevY = y;
   }
   if (hit < 0) return null;
   for (let k = 0; k < 6; k++) {                       // bisect the last step

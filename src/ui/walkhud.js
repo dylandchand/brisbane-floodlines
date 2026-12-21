@@ -144,6 +144,11 @@ function nearestStand(i, j) {
 // A pointed-at spot (world.aimAt) to the place you'd stand: { x, z, depth, state, from, why, aimDepth, dist, name }.
 function resolve(hit) {
   if (!hit) return null;
+  // On a bridge's deck: stand there, dry unless the river has come over it.
+  if (hit.level != null) {
+    const c = hit.j * S.NX + hit.i, surf = groundAt(hit.x, hit.z) / W.vex + Math.max(0, S.h[c]), d = Math.max(0, surf - hit.level / W.vex);
+    return { x: hit.x, z: hit.z, y: hit.level, level: hit.level, depth: d, state: d >= WADE ? "wade" : "ok", from: null, why: "deck", deck: hit.deck };
+  }
   const c = hit.j * S.NX + hit.i, d = Math.max(0, S.h[c]);
   const why = S.kind[c] === KIND.CHANNEL ? "river" : !open(c) ? "building" : d >= DEEP ? "deep" : null;
   if (!why) return { x: hit.x, z: hit.z, depth: d, state: d >= WADE ? "wade" : "ok", from: null, why: null };
@@ -163,6 +168,7 @@ function spotWords(s) {
     case "river": return `<b>That's the river</b><span>You'll stand on the bank ${m}, ${here}.</span>`;
     case "deep": return `<b>${s.aimDepth.toFixed(2)} m deep there: ${depthWords(s.aimDepth)}</b><span>You'll stand ${m}, ${here}.</span>`;
     case "swim": return `<b>Deep water all around</b><span>You'll be swimming.</span>`;
+    case "deck": return `<b>On ${s.deck ? (/^the /i.test(s.deck) ? esc(s.deck) : `the ${esc(s.deck)}`) : "a bridge"}</b><span>${Math.max(1, Math.round(s.y - groundAt(s.x, s.z)))} m above the ${S.kind[Math.round(gridJ(s.z)) * S.NX + Math.round(gridI(s.x))] === KIND.CHANNEL ? "river" : "ground"}, ${here}.</span>`;
     default: return `<b>${here[0].toUpperCase() + here.slice(1)}</b>${street ? `<span>${esc(street)}</span>` : ""}`;
   }
 }
@@ -171,7 +177,7 @@ let aimEv = null, touchHit = null, spot = null, spotKey = "", tipClock = 0;
 const proj = new THREE.Vector3();
 function showSpot(s, touch) {
   spot = s;
-  world.showStand(s && { x: s.x, z: s.z, state: s.state, from: s.from });
+  world.showStand(s && { x: s.x, z: s.z, y: s.y, state: s.state, from: s.from });
   const tip = $("standTip");
   tip.hidden = !s;
   if (!s) return;
@@ -189,7 +195,7 @@ function placeTip() {
   const tip = $("standTip");
   if (!spot || tip.hidden) return;
   const r = renderer.domElement.getBoundingClientRect();
-  proj.set(spot.x, groundAt(spot.x, spot.z), spot.z).project(camera);
+  proj.set(spot.x, spot.y ?? groundAt(spot.x, spot.z), spot.z).project(camera);
   const x = r.left + (proj.x + 1) / 2 * r.width, y = r.top + (1 - proj.y) / 2 * r.height, w = tip.offsetWidth, h = tip.offsetHeight;
   let left = x + 22, top = y - h - 10;
   if (left + w > innerWidth - 8) left = x - w - 22;
@@ -208,7 +214,7 @@ function setPlacing(on) {
 
 // Which way to face on arrival: the map view's heading, unless a wall stands close in front; then the open
 // direction nearest it (the free run along each of 24 headings, up to 40 m, weighed against the turn).
-function openYaw(x, z) {
+function openYaw(x, z, raised = false) {
   const d = new THREE.Vector3(); camera.getWorldDirection(d);
   const want = Math.atan2(-d.x, -d.z);
   const free = yaw => {
@@ -217,7 +223,7 @@ function openYaw(x, z) {
       const i = Math.round(gridI(x + fx * r)), j = Math.round(gridJ(z + fz * r));
       if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return r;
       const c = j * S.NX + i, k = S.kind[c];
-      if (k === KIND.BUILDING || k === KIND.ROOF || rampCells?.[c]) return r;   // a low bridge ramp blocks the view too
+      if (k === KIND.BUILDING || k === KIND.ROOF || (!raised && rampCells?.[c])) return r;   // a low bridge ramp blocks the view too
     }
     return 40;
   };
@@ -266,9 +272,10 @@ function setVexSlider(v) {
 
 // fly: swoop down from the map view (false cuts to eye height); while already walking, jump there.
 let pendingWalk = 0;
-function start(x, z, yaw, fly = true) {
+// level: a deck's height, to stand on it (walkhud's picking); omitted, the ground.
+function start(x, z, yaw, fly = true, level = null) {
   setPlacing(false);
-  if (walker.active) { teleport(x, z); return; }
+  if (walker.active) { teleport(x, z, level); return; }
   // Street level's shaders (people, the kerb, leafy trees, the walk water, the full facades) are compiled after the
   // first view (world/warmup.js); walking in before they are done waits for them, with the card saying so, rather
   // than freezing mid-swoop as each is first drawn.
@@ -276,14 +283,14 @@ function start(x, z, yaw, fly = true) {
   // Not on phones: that warm-up ends with a frame of the whole city at full detail through every output, and on an
   // iPhone it lost the GPU device (Dylan, 19 Dec 2026); there new things are drawn once their pipelines are ready
   // (world/warmup.js asyncAlways), a moment late.
-  if (quality !== "low" && !streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly); }); showDetail(0.01); return; }
+  if (quality !== "low" && !streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly, level); }); showDetail(0.01); return; }
   stopFlights();                                     // a landing or a flight to a place gives way
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale
   document.querySelector('#tools [data-t="look"]').click();
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
-  enterWalk(x, z, yaw ?? openYaw(x, z), fly);
+  enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
   uWalk.value = 1; uMarks.value = 0; setWaterWalk(true); world.setRoofFlags(false); world.pinWalking(true);
   paintMini(); lastText = ""; drawTime();
 }
@@ -343,12 +350,12 @@ export function initWalkHud() {
     }
     if (placing && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
       const hit = world.aimAt(e), s = resolve(hit);
-      if (s && e.pointerType === "mouse") start(s.x, s.z);
+      if (s && e.pointerType === "mouse") start(s.x, s.z, undefined, true, s.level);
       else { touchHit = hit; showSpot(s, true); }    // touch: show where you'd stand, then "Stand here"
     }
     down = null;
   });
-  $("standGo").addEventListener("click", () => { if (spot) start(spot.x, spot.z); });
+  $("standGo").addEventListener("click", () => { if (spot) start(spot.x, spot.z, undefined, true, spot.level); });
 
   // The time bar.
   $("wPlay").addEventListener("click", () => { togglePlay(); drawTime(); });
