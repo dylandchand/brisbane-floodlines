@@ -38,6 +38,9 @@ import { settings, params } from "../render/engine.js";
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); setCyclePaint(!on); }
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildPlinth, updatePlinth } from "./plinth.js";
+import { updatePower } from "./power.js";
+import { buildBounce, updateBounce, startLook } from "../look/bounce.js";
+export { updateBounce, startLook };
 import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
 import { buildRiver } from "../water/river.js";
@@ -150,6 +153,7 @@ function* worldSteps(probe) {
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); drawPin(); }
   buildStand(scene);
+  buildBounce();                           // the street look
   tops = null;
   frame();
   placePin(probe);
@@ -198,7 +202,7 @@ export function setVex(v, probe) {
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { if (building) return; paintWater(); updatePlinth(); updateBackdropWater(); }
+export function updateWater() { if (building) return; paintWater(); updatePower(); updatePlinth(); updateBackdropWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;

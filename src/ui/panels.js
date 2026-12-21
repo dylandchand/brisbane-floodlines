@@ -609,6 +609,7 @@ async function fetchCbdFiles() {
 // Addresses for the search and every flood at every spot for the inspect card: wanted soon, not for the first view.
 let extras = null;
 function loadExtras(meta) {
+  world.startLook();                       // the street look's light and materials (look/), in the background
   extras ||= (async () => {
     const bin = f => fetch(DATA + f).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
     const [addr, spots, ranges] = await Promise.all([

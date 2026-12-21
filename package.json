@@ -45,7 +45,8 @@
     "cbd:levels": "node tools/cbd/levels.mjs",
     "cbd:ensemble": "node tools/cbd/ensemble.mjs",
     "cbd:spread": "node tools/cbd/spread.mjs",
-    "cbd:weather": "node tools/cbd/weather.mjs"
+    "cbd:weather": "node tools/cbd/weather.mjs",
+    "look:materials": "node tools/look/materials.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "5.3.1",

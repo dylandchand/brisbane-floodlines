@@ -317,6 +317,8 @@ export function setClock(ms) {
   if (ms === null) sunDir.copy(SUN_DIR); else sunDir.fromArray(sunDirection(ms));
   applyLight();
 }
+// The light now: its direction, the sun's or moon's and the sky's light (linear colour × intensity).
+export const sunNow = () => ({ dir: lightDir, sun: sun.color.toArray().map(v => v * sun.intensity), sky: hemi.color.toArray().map(v => v * hemi.intensity) });
 export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after civil twilight
 
 function applyLight() {

@@ -12,13 +12,15 @@
 import * as THREE from "three/webgpu";
 import { surfaceAt, wetAt } from "../water/field.js";
 import { reflectGlass } from "../render/probe.js";
-import { texture, uniform, positionWorld, normalWorld, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_vec2, If, Fn } from "three/tsl";
+import { texture, uniform, positionWorld, normalWorld, normalWorldGeometry, transformNormalToView, select, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_vec2, If, Fn } from "three/tsl";
 import { quality, uploadEarly } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
 import { groundDetail, kerbAngle } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
+import { LOOK, inBlock } from "../look/block.js";
+import { photoSurface, LAYER } from "../look/materials.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
 import { nightLightAt, nightReflect, signalGlowAt } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
@@ -136,7 +138,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     // The bank's mud and rock from the map, and steep drawn ground (cliff faces, cuttings, a seawall's face) as rock.
     // Rock: weathered stone, mottled in 3D (not by plan position, which would smear down a face); mud: dark and wet.
     // (Not beside building cells: the ground is drawn dropping under each building there.)
-    const steep = smoothstep(0.6, 0.8, normalWorld.y).oneMinus().mul(uUrban).mul(smoothstep(0.02, 0.2, urb.g).oneMinus());
+    const steep = smoothstep(0.6, 0.8, (LOOK ? normalWorldGeometry : normalWorld).y).oneMinus().mul(uUrban).mul(smoothstep(0.02, 0.2, urb.g).oneMinus());
     const rockW = lc.b.sub(0.502).div(0.498).clamp(0, 1).max(steep);
     const mudW = float(0.502).sub(lc.b).div(0.502).clamp(0, 1);
     // Mud first, so a steep drawn face over it (a 5 m cell dropping to the bed) is rock, not a mud slope.
@@ -204,6 +206,16 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     place: cover ? { tex: cover, span: [S.NX * S.DX, S.NY * S.DX], size: [cover.image?.width || S.NX * S.DX, cover.image?.height || S.NY * S.DX] } : null,
     w: { grass: wGrass.mul(wk), pave: wPave.mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, mud: cover ? wMud.mul(wk) : null },
   }));
+  // The street look: asphalt and concrete from photographs (look/materials.js), the road in a neutral grey (the
+  // drawn one is blue-grey, and under a blue sky read as navy).
+  let photo3 = null;
+  if (LOOK) {
+    const kT = wTar.clamp(0, 1).toVar(), kP = wPave.clamp(0, 1).toVar(), near3 = smoothstep(70, 140, p.sub(cameraPosition).length()).oneMinus();
+    photo3 = photoSurface({ uv: vec2(p.x, p.z.negate()), layer: select(kT.greaterThan(kP), float(LAYER.asphalt), float(LAYER.concrete)), k: inBlock(p).mul(near3).mul(max(kT, kP)), second: true });
+    const grey = col.dot(vec3(0.2126, 0.7152, 0.0722));
+    col = mix(col, vec3(1.55, 1.36, 1.14).mul(grey), kT.mul(inBlock(p))).mul(mix(vec3(1), photo3.tone, mix(float(0.65), float(1), kT)));
+    rough = mix(rough, photo3.rough.max(0.55), photo3.k);
+  }
   // House pads and user-built levees (contour brown).
   col = mix(col, color("#b9b2a2"), smoothstep(0.55, 0.75, cell.a));
   col = mix(col, color("#a8551b").mul(fine.mul(0.08).add(1)), smoothstep(0.3, 0.6, cell.b));
@@ -305,6 +317,10 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     .add(take(0.11).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
     .add(refl).mul(uNight);
   m.roughnessNode = rough;
+  if (photo3) {                             // the surface's own slope, less where water lies on it
+    const s = photo3.n.mul(pud.oneMinus()).mul(0.7);
+    m.normalNode = transformNormalToView(normalWorldGeometry.add(vec3(s.x, 0, s.y.negate())).normalize());
+  }
   // Walking, wet ground mirrors the street from the reflection probe (probe.js), as glass does; dry ground keeps
   // the sky's environment.
   reflectGlass(m, shine);

@@ -5,6 +5,10 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "A first block with a more real look: walk the flooded streets round Fish Lane in South Brisbane (on a computer) for light that bounces between buildings, photographed brick, stone and asphalt, and brown floodwater with fine ripples. The rest of the city may follow.",
+    "Buildings lose their power once floodwater reaches their door: no lit windows, signs or open shops for the rest of the flood.",
+    "Fixed: South Bank's roofs turn pink, not black, when water reaches them, and lights at Queen's Wharf go out with the rest.",
+    "Easier to read: shin deep sits between ankle and knee deep, the pink numbers on dark cards are brighter, the peak's label stays on a phone's screen, and the pink-roof note no longer covers the help card.",
     "Roofs look built rather than printed: the aerial photo on them keeps its contrast, the 2019 LiDAR's own bumps light and shade them (air-conditioning, skylights, upstands) with small shadows that follow the sun, plant rooms stand in their measured shapes, more pitched and heritage roofs slope as they really do, and the made-up boxes and fans are gone.",
   ] },
   { date: "2026-12-21", items: [

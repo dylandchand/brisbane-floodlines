@@ -115,7 +115,8 @@ function pickRoof() {
 function endNote() { if (noteFor) markSeen(); noteFor = null; note.hidden = true; }
 function drawNote(dt) {
   const b = document.body.classList;
-  const quiet = S.scene === "cbd" && !b.contains("walking") && !b.contains("placing") && !b.contains("touring") && !b.contains("loading") && !b.contains("arriving") && document.getElementById("welcome")?.hidden !== false;
+  const quiet = S.scene === "cbd" && !b.contains("walking") && !b.contains("placing") && !b.contains("touring") && !b.contains("loading") && !b.contains("arriving") && document.getElementById("welcome")?.hidden !== false
+    && document.getElementById("navHelp")?.hidden !== false;   // the getting-around card sits over the middle of the map
   if (!noteFor) {
     if (!quiet || phone.matches || seen() || (noteCheck += dt) < 0.5) return;
     noteCheck = 0;

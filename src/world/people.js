@@ -1712,7 +1712,7 @@ function mind(p, dt, close) {
 export const speech = { p: null, id: 0, icon: "", text: "", t0: 0, t1: 0, seq: 0 };
 let sayNext = 0, sayCheck = 0, callNext = 0;
 const hist = { t: [], s: [] };                          // the river at the gauge, every 5 flood minutes
-const depthWord = d => d < 0.2 ? "ankle" : d < 0.5 ? "knee" : d < 1 ? "waist" : d < 1.5 ? "chest" : null;
+const depthWord = d => d < 0.15 ? "ankle" : d < 0.35 ? "shin" : d < 0.5 ? "knee" : d < 0.8 ? "thigh" : d < 1.1 ? "waist" : d < 1.5 ? "chest" : null;
 function say(p, icon, text, dur) {
   speech.p = p; speech.id = p.seed; speech.icon = icon; speech.text = text; speech.t0 = tNow; speech.t1 = tNow + dur; speech.seq++;
 }
@@ -1755,7 +1755,7 @@ function chooseSpeech() {
     if (p.bump > t) { q = 5; ic = "bump"; }
     else if (p.mode === WATCH && p.stage === 1 && p.vant && p.look[3] >= KID) {
       const c = cellAt(p.vant.wx, p.vant.wz), w = c >= 0 && S.h ? depthWord(S.h[c]) : null, r = Math.random();
-      if (r < 0.3 && w) { q = 4; tx = w === "ankle" ? "It's ankle deep down there" : `It's ${w} deep down there`; }
+      if (r < 0.3 && w) { q = 4; tx = `It's ${w} deep down there`; }
       else if (r < 0.55 && trend) { q = 4; tx = trend > 0 ? "It's still coming up" : "It's going down now"; }
       else { q = 3; ic = p.g === G_PHOTO ? "photo" : "water"; }
     } else if (p.waveT > t) { q = 3; ic = "hand"; }

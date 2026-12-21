@@ -143,9 +143,10 @@ export function updateTimeline() {
   }
   // Peak.
   const pk = r.header.peak / r.duration * w;
-  x.fillStyle = ink; x.textAlign = pk > w - 60 ? "right" : "left";
+  const pkText = `peak ${r.header.peakLevel.toFixed(2)} m`, pkLeft = pk + 8 + x.measureText(pkText).width > w;   // no room to its right: to its left
+  x.fillStyle = ink; x.textAlign = pkLeft ? "right" : "left";
   x.beginPath(); x.arc(pk, Y(r.header.peakLevel), 2.5, 0, 7); x.fill();
-  x.globalAlpha = 0.8; x.fillText(`peak ${r.header.peakLevel.toFixed(2)} m`, pk + (pk > w - 60 ? -5 : 5), Math.max(top + 9, Y(r.header.peakLevel) + 4));
+  x.globalAlpha = 0.8; x.fillText(pkText, pk + (pkLeft ? -5 : 5), Math.max(top + 9, Y(r.header.peakLevel) + 4));
   // Where a click would land: a faint line under the pointer.
   if (hoverX >= 0 && !dragging) {
     x.globalAlpha = 0.45; x.strokeStyle = ink; x.lineWidth = 1; x.setLineDash([2, 2]);

@@ -8,11 +8,12 @@
 // the street lamps (index.js), which lights the ground, the floodwater and the walls' solid parts round them, and wet
 // paving mirrors them. Glass walls stay dark beside them (lamplight passes into the unlit rooms). Drawing only.
 import * as THREE from "three/webgpu";
-import { color, uv, vec3, float, floor, fract, step, max, smoothstep, mix, positionWorld, cameraPosition, distance } from "three/tsl";
+import { color, uv, vec3, float, floor, fract, step, max, smoothstep, mix, positionWorld, normalWorld, cameraPosition, distance } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { deckOver } from "./bridges.js";
 import { uNight } from "../render/sky.js";
+import { powerOff } from "./power.js";
 import { city } from "./city.js";
 import { lamps as streetLamps } from "./props.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
@@ -52,7 +53,7 @@ function litMaterial() {
   // Solid where a lit pane is, cut out elsewhere (and wholly by day): see-through, it lost to the facade drawn after it.
   const m = new THREE.MeshBasicNodeMaterial({ alphaTest: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.colorNode = warm.mul(room).mul(mix(float(0.5), float(0.75), hash(row.add(bay.mul(3.3)))));
-  m.opacityNode = pane.mul(on).mul(uNight).mul(fade);
+  m.opacityNode = pane.mul(on).mul(uNight).mul(fade).mul(powerOff(positionWorld, normalWorld).oneMinus());   // dark once the flood is at its doors
   return m;
 }
 function litShell(b, ox, oz) {

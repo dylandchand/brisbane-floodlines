@@ -209,6 +209,7 @@ function crownTone(p = positionWorld) {
 // low (the phone tier) and the far bands: the darker undersides only, no texture or crown.
 // rest: the position before the wind's sway (sway() below), so the lumps stay on the leaves as they move.
 function foliage(m, lumps, { low = false, base = null, rest = positionWorld } = {}) {
+  m.userData.blockSoft = true;             // the street look's bounced light (look/bounce.js)
   const N = normalWorldGeometry, ao = mix(float(0.7), float(1.04), smoothstep(-0.75, 0.6, N.y));
   if (low) { m.colorNode = vec3(base ? base.mul(ao) : ao); return m; }
   const tex = noiseTexture(), p = rest, toEye = cameraPosition.sub(p), dist = length(toEye), pix = dist.mul(uPix);
@@ -235,6 +236,7 @@ function foliage(m, lumps, { low = false, base = null, rest = positionWorld } = 
 }
 // Bark: ridges running up the trunk (the noise stretched along y), darker in the furrows, fading out with distance.
 function barkLook(m, low, rest = positionWorld) {
+  m.userData.blockSoft = true;             // the street look's bounced light (look/bounce.js)
   if (low) return m;
   const s = texture3D(noiseTexture(), rest.mul(vec3(1.6, 0.18, 1.6))), pix = distance(positionWorld, cameraPosition).mul(uPix);
   const w = float(1).sub(smoothstep(0.03, 0.09, pix));
@@ -701,13 +703,13 @@ export function treeMaker(low) {
     const leaves = foliage(leafM, [[0.8, 0.4], [0.32, 0.35]], { base: dapple, rest: leafRest });
     // Leaf cards: the canvas's leaves times the crown's colour (the instance colour), cut out where the canvas is
     // clear; the cut rises with distance from the camera, so cards thin away between 50 and 85 m. Undersides darker.
-    const cards = std({ roughness: 0.82 }), tc = texture(leafTexture(), uv()), cardRest = sway(cards, leafSway(1));
+    const cards = std({ roughness: 0.82 }), tc = texture(leafTexture(), uv()), cardRest = sway(cards, leafSway(1)); cards.userData.blockSoft = true;
     // Shaded as the clumps are (undersides, the crown's inside), and no brighter overall: brighter cards made the
     // nearest crowns lime against the clumps behind them.
     cards.colorNode = tc.rgb.mul(dapple).mul(crownTone(cardRest).inner).mul(mix(float(0.84), float(1.24), smoothstep(-0.7, 0.6, normalWorld.y)));
     cards.maskNode = tc.a.greaterThan(mix(float(0.42), float(1.01), smoothstep(50, 85, distance(positionWorld, uEye))));
     const packs = clumps.map((l, v) => withSway(pack(l), l, t => [t.c0[v], t.cn[v]]));
-    const frondM = std({ roughness: 0.8, side: THREE.DoubleSide }); sway(frondM, frondSway());
+    const frondM = std({ roughness: 0.8, side: THREE.DoubleSide }); sway(frondM, frondSway()); frondM.userData.blockSoft = true;
     Object.assign(lod, {
       limb: { mesh: lodMesh(limbGeometry(5), bark, limbs.length), src: withSway(pack(limbs), limbs, t => [t.l0, t.ln]) },
       root: { mesh: lodMesh(rootGeometry(), bark, roots.length), src: withSway(pack(roots), roots, t => [t.r0, t.rn]) },
@@ -813,7 +815,8 @@ export function treeMaker(low) {
   // For console checks: the trees within r m of (x, z), with their crown's colour (sRGB hex) and parts.
   const near = (x, z, r = 15) => trees.filter(t => Math.hypot(t.x - x, t.z - z) < r).map(t => {
     const c = t.cn?.findIndex(n => n > 0), col = c >= 0 ? clumps[c][t.c0[c]][3] : blobs[t.b0]?.[3];
-    return { x: +t.x.toFixed(1), z: +t.z.toFixed(1), y: +t.y.toFixed(1), col: col?.getHexString(THREE.SRGBColorSpace), raw: col && [col.r, col.g, col.b], clumps: t.cn?.reduce((a, b) => a + b, 0), limbs: t.ln, roots: t.rn };
+    return { x: +t.x.toFixed(1), z: +t.z.toFixed(1), y: +t.y.toFixed(1), col: col?.getHexString(THREE.SRGBColorSpace), raw: col && [col.r, col.g, col.b], clumps: t.cn?.reduce((a, b) => a + b, 0), limbs: t.ln, roots: t.rn,
+      crown: blobs.slice(t.b0, t.b0 + t.bn).map(([q, , s]) => [q.x, q.y, q.z, s.x, s.y]) };
   });
   return { add, meshes, update, state, near };
 }

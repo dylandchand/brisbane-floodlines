@@ -23,6 +23,7 @@ import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
 import * as world from "./world/index.js";
+import { decideLook } from "./look/block.js";
 import { setTrafficClock } from "./world/traffic.js";
 import { setPeopleClock } from "./world/people.js";
 import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap, prefetchCbd } from "./ui/panels.js";
@@ -66,6 +67,7 @@ prefetchCbd();       // the CBD's files download while the 3D view starts
 
 try {
   await initEngine(view);
+  decideLook();                            // the street look (look/block.js): before any material is built
   bootStep("engine started: " + backendName());
   initArrival();
   initShare();
@@ -167,6 +169,7 @@ function tick(now) {
   { const on = settings.weather && S.scene === "cbd" && app.replay && app.replayYear && !loading(), sky = on && !stageShowing();
     updateWeather(sky ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, sky ? app.replay.clock0 : null);
     setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze); }
+  world.updateBounce();                    // the street look's bounced light
   lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
   setPeopleClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);

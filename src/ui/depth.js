@@ -10,7 +10,7 @@
 import { flow } from "../sim/client.js";
 
 // [upper limit, words]
-const WORDS = [[0.02, "dry"], [0.15, "ankle deep"], [0.5, "knee deep"], [0.8, "thigh deep"], [1.1, "waist deep"], [1.5, "chest deep"], [Infinity, "over an adult's head"]];
+const WORDS = [[0.02, "dry"], [0.15, "ankle deep"], [0.35, "shin deep"], [0.5, "knee deep"], [0.8, "thigh deep"], [1.1, "waist deep"], [1.5, "chest deep"], [Infinity, "over an adult's head"]];
 export const depthWords = d => WORDS.find(([lim]) => d < lim)[1];
 export const cap = s => s[0].toUpperCase() + s.slice(1);
 

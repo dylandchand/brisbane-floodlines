@@ -6,7 +6,7 @@
 // The flow model never sees these meshes: it treats the footprint cells as solid walls.
 import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, normalView, cameraPosition, cameraViewMatrix, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, cos, atan } from "three/tsl";
+import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, normalWorldGeometry, normalView, cameraPosition, cameraViewMatrix, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, cos, atan } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
@@ -14,6 +14,9 @@ import { uNight } from "../render/sky.js";
 import { quality, scene, params } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, nightLightAt } from "./nightlight.js";
+import { powerOff } from "./power.js";
+import { LOOK, inBlock } from "../look/block.js";
+import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
 import { surfaceAt } from "../water/field.js";
 import { floodLinePaint, paintColour, NIGHT_GLOW } from "./highwater.js";
 import { LANDMARKS } from "./landmarks.js";
@@ -178,7 +181,7 @@ function wetPink(c, on) {
   const tint = P.mul(clamp(lum.mul(2).add(0.5), 0.55, 1.25)).mul(mottle);   // the roof's light and dark, in pink
   return mix(c, tint, on.mul(uNight.mul(0.94 - PINK_MIX).add(PINK_MIX)));   // after dark nearer the full magenta, so it still reads
 }
-const plainRoof = w => { const d = wetDecode(w); return wetPink(d.wall, d.on); };
+export const plainRoof = w => { const d = wetDecode(w); return wetPink(d.wall, d.on); };
 
 // Facades are painted in the shader, so windows, doors and trim cost no geometry. Each vertex carries `facade` =
 // (ground height, roof height, style) and `facade2` = (storey height, door position along the wall, door width,
@@ -234,7 +237,8 @@ function phoneFacade({ names = null } = {}) {
   const litOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
   const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool);
-  m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW))).mul(uNight);
+  const on = powerOff(p, n).oneMinus();                               // flooded: its lights are out (power.js)
+  m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(on).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW))).mul(uNight);
   m.roughnessNode = mix(mix(float(0.82), float(0.2), win), float(0.75), paint);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win).mul(paint.oneMinus());
   m.userData.glassShare = win.mul(0.5).mul(paint.oneMinus());
@@ -258,7 +262,8 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const base = fa.x, top = fa.y, style = fa.z, storey = fb.x, doorU = fb.y, flags = fb.w;
   const doorW = fb.z.mul(step(-0.5, style));                         // plant boxes carry their half sizes there (roofLook)
   const gs = fc.x, bayW = fc.y, winW0 = fc.z, winH0 = fc.w;             // glass share and window rhythm (styleFor, rhythm)
-  const p = positionWorld, n = normalWorld, v3 = c => vec3(c.r, c.g, c.b);
+  // (The street look bends the walls' normals by a material's surface, so the pattern's frame is the wall's own.)
+  const p = positionWorld, n = LOOK ? normalWorldGeometry : normalWorld, v3 = c => vec3(c.r, c.g, c.b);
   // The city's roofs (roofLook): the aerial photo where it shows the roof, else a roof's own texture by rule; louvres
   // on plant, fans on cooling towers. Landmarks keep their colours.
   const rv = names ? reliefVars() : null;
@@ -505,7 +510,9 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // real glazing differs from tower to tower, so the skyline isn't one tone. Not near the street (afar).
   const afar = smoothstep(350, 1100, dist).toVar(), gh = hash(bid.add(21.7)), gh2 = hash(bid.mul(1.7).add(3.9));
   const glassVar = mix(vec3(1), mix(vec3(0.93, 0.99, 1.1), vec3(1.08, 1, 0.9), step(0.55, gh2)).mul(gh.mul(0.5).add(0.78)), afar.mul(max(isGlass, smoothstep(0.55, 0.85, gs))));
-  const pane = mix(paneC.mul(glassVar), vec3(0.03, 0.027, 0.024), opened).mul(mix(float(1), float(0.35), isPark)).mul(mix(float(1), float(0.7), shopDoor.mul(ground).mul(shop)));
+  // (The street look's glass is nearer grey: the drawn tint, over a blue sky's reflection, read as navy paint.)
+  const paneT = LOOK ? mix(paneC, vec3(0.96, 1, 1.01).mul(paneC.dot(vec3(0.2126, 0.7152, 0.0722))), inBlock(p).mul(0.7)) : paneC;
+  const pane = mix(paneT.mul(glassVar), vec3(0.03, 0.027, 0.024), opened).mul(mix(float(1), float(0.35), isPark)).mul(mix(float(1), float(0.7), shopDoor.mul(ground).mul(shop)));
   // Trim on old buildings: cream render on brick and render, a paler stone on stone.
   const her = isHer.mul(fade).mul(side), trim = mix(v3(TRIM), wall.mul(1.18), ashlar.mul(0.6));
   const trimMask = max(max(hframe, ledge), max(course.mul(0.8), cornice)).mul(her).mul(clear.oneMinus());
@@ -514,7 +521,12 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // streaks down from the parapet. Not on the low tier.
   const grain = plain ? float(1).toVar() : wallGrain({ p, u, yb, ym, fy, sH, row, yt, bid, gU, bayW, winTop, winH, winW, upper, ground, shop,
     isGlass, isPunch, isBrick, isHer, isFlats, isPark, ashlar, coursing, ac, jx, bc, dist, px: max(fwidth(u), fwidth(p.y)), hash, band });
-  let col = wall.mul(grain).mul(joints.mul(0.12).add(bricks.mul(0.16)).mul(side).oneMinus())
+  // The street look: the wall's material from photographs (look/materials.js) in place of the drawn blocks and bricks.
+  const photoK = LOOK && !plain ? inBlock(p).mul(side).mul(step(-0.5, style)).mul(isGlass.mul(0.75).oneMinus()).mul(smoothstep(70, 130, dist).oneMinus()).mul(trimMask.mul(0.7).oneMinus()).toVar() : null;
+  const photoWall = photoK ? photoSurface({ uv: vec2(u, yb), layer: mix(mix(mix(mix(float(LAYER.formed), float(LAYER.concrete), isPunch), float(LAYER.plaster), isFlats.add(isHer)), float(LAYER.brick), max(coursing, isBrick)), float(LAYER.sandstone), ashlar).add(0.01).floor(),
+    k: photoK }) : null;
+  const drawn = photoWall ? photoK.mul(materialsOn).mul(max(max(coursing, isBrick), ashlar)).mul(mix(float(0.85), float(0.3), ashlar)).oneMinus() : float(1).toVar();
+  let col = wall.mul(mix(float(1), grain, drawn.mul(0.6).add(0.4))).mul(joints.mul(0.12).add(bricks.mul(0.16)).mul(side).mul(drawn).oneMinus())
     .mul(pilaster.mul(her).mul(0.05).add(1)).mul(groove.mul(ground).mul(shop.oneMinus()).mul(her).mul(0.2).oneMinus());
   col = mix(col, trim, trimMask);
   col = mix(col, col.mul(0.55), shadowLine.mul(her));
@@ -541,6 +553,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const para = step(yt, 0).mul(isHer.oneMinus()), drip = span(float(0.14), float(0.3), top.sub(p.y), dY).mul(para);
   const soot = smoothstep(0, 3.5, yt).oneMinus().mul(step(0, yt)).mul(sv.mul(0.6).add(0.4));
   col = col.mul(float(1).sub(streak.mul(0.13).add(para.mul(0.08)).add(drip.mul(0.22)).add(soot.mul(0.07)).mul(fade).mul(side)));
+  if (photoWall) col = col.mul(mix(photoWall.tone, vec3(1), ashlar.mul(0.45)));
   // A sill's shadow on the wall below it; the opening's sides (the wall's own material, or the frame on glass walls,
   // flats and shopfronts); the glass, darker where the head and jambs shade it.
   col = col.mul(dep.w.mul(0.42).oneMinus());
@@ -549,7 +562,9 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // the emissive), so the pane itself goes nearly black and mirrors little (glassShare, metalness below), fading
   // back to the painted pane by 35 m, where the far average tone takes over as before. Front doors other than old
   // timber ones are glass too, into the same room. Not on the low tier, which draws no rooms.
-  const seeIn = plain ? float(0).toVar() : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).toVar();
+  // Floodwater has been at this building's door: its power is off (power.js), nothing in it is lit or open.
+  const powered = powerOff(p, n).oneMinus().toVar();
+  const seeIn = plain ? float(0).toVar() : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).mul(powered).toVar();
   const glassDoor = (quality === "low" ? float(0) : door.mul(isHer.oneMinus()).mul(ground).mul(fade).mul(side)).toVar(), winR = max(win, glassDoor).toVar();
   const paneSeen = pane.mul(mix(float(1), float(0.22), seeIn));
   col = mix(col, paneSeen.mul(dep.z), win);
@@ -599,7 +614,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     smoothstep(0, 24, ys).oneMinus().mul(0.75).add(0.12)).mul(pool).mul(vec3(1, 0.82, 0.62)).mul(0.34);
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
-  const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).toVar();
+  const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).mul(powered).toVar();
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
   const light = mix(mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool), vec3(1, 0.9, 0.76), ground.mul(shop).mul(0.6)).mul(hash(id.mul(2.9).add(bid)).mul(0.5).add(0.75));
   // Close up, a lit window shows a room behind it (interior mapping, roomsBehind), fading to the even glow by 120 m
@@ -611,15 +626,15 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // too, dimmer. Far off, an even warm tone.
   // A shop closed for the night, or a lobby with its main lights off, keeps a dim light on (security lights, the
   // fridges), so its glass isn't a black slab.
-  const closedShop = ground.mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(litOn.oneMinus()).toVar();
-  const openDay = ground.mul(max(shop.mul(step(0.1, hash(tcol.mul(5.1).add(bid).add(8.8)))), shop.oneMinus().mul(isGlass.add(isPunch).add(isFlats)).mul(0.55))).mul(uNight.oneMinus()).toVar();
+  const closedShop = ground.mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(litOn.oneMinus()).mul(powered).toVar();
+  const openDay = ground.mul(max(shop.mul(step(0.1, hash(tcol.mul(5.1).add(bid).add(8.8)))), shop.oneMinus().mul(isGlass.add(isPunch).add(isFlats)).mul(0.55))).mul(uNight.oneMinus()).mul(powered).toVar();
   // By day, through upper windows: the lit offices behind the glass (seven floors in ten, by tenant; not behind
   // blinds) and the rooms behind open windows, dimly, as the street sees them under the glass's reflection (less at
   // a slant, where the glass mirrors more: Schlick's term on the facade's normal). Within 70 m the room itself
   // (roomsBehind), farther an even glow that keeps lit floors a touch lighter than the rest.
   const f1 = float(1).sub(abs(dot(cameraPosition.sub(p).normalize(), n))), f2 = f1.mul(f1);
   const dayUp = upper.mul(max(step(0.3, tenant).mul(blind.oneMinus()).mul(isFlats.oneMinus()).mul(isPark.oneMinus()).mul(louv.oneMinus()), opened))
-    .mul(float(1).sub(f2.mul(f2).mul(f1))).mul(uNight.oneMinus()).mul(fade).toVar();
+    .mul(float(1).sub(f2.mul(f2).mul(f1))).mul(uNight.oneMinus()).mul(fade).mul(powered).toVar();
   const room = plain ? vec3(1)
     : roomsBehind({ p, n, kind: kindAll, depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, max(openDay, dayUp.mul(smoothstep(45, 70, dist).oneMinus()))))).toVar() });
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
@@ -633,17 +648,23 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     .mul(hash(bid.add(3.3)).pow(1.6).mul(0.16).add(0.015)).mul(toSun).mul(uNight.mul(0.85).oneMinus()).mul(SHEEN);
   const cw = max(float(0.35), dY.mul(1.5)), crownLine = span(top.sub(0.2).sub(cw), top.sub(0.2), p.y, dY.mul(0.5)).mul(crown).mul(side).mul(float(0.35).div(cw));
   const ch = hash(bid.add(9.7)), crownCol = mix(mix(vec3(0.9, 0.95, 1), vec3(0.45, 0.7, 1), step(0.6, ch)), vec3(1, 0.72, 0.4), step(0.8, ch));
-  m.emissiveNode = light.mul(winR).mul(mix(vec3(0.016), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground)).add(closedShop.mul(0.07))), fade))   // linear light: 0.1 already reads clearly
-    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(isHer).mul(0.1)).mul(fade).mul(side))
+  m.emissiveNode = light.mul(winR).mul(mix(vec3(0.016).mul(powered), room.mul(litOn.mul(mix(float(0.32), float(0.5), ground)).add(closedShop.mul(0.07))), fade))   // linear light: 0.1 already reads clearly
+    .add(signCol.mul(sign).mul(0.1).add(inkCol.mul(letters).mul(0.7)).add(vec3(1, 0.8, 0.55).mul(door).mul(isHer).mul(0.1)).mul(fade).mul(side).mul(powered))
     .add(wallLit)
-    .add(floodLit.mul(fade.mul(0.6).add(0.4)))
-    .add(crownCol.mul(crownLine).mul(1.6))
+    .add(floodLit.mul(fade.mul(0.6).add(0.4)).mul(powered))
+    .add(crownCol.mul(crownLine).mul(1.6).mul(powered))
     .mul(uNight)
     .add(vec3(1, 0.93, 0.82).mul(room).mul(winR).mul(openDay).mul(mix(float(DAY_SHOP()), float(DAY_SHOP() * 1.4), seeIn)))
     .add(vec3(0.92, 0.96, 1).mul(room).mul(winR).mul(dayUp).mul(mix(float(0.035), float(0.09), opened)))
     .add(sheen)
     .mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW)).mul(uNight));   // paint over a lit window hides it
   m.roughnessNode = mix(mix(mix(float(0.82), float(0.18), winR), float(0.5), sign), float(0.75), paint);
+  if (photoWall) {
+    const bare = winR.oneMinus().mul(sign.oneMinus()).mul(paint.oneMinus()).toVar(), s = photoWall.n.mul(bare).mul(0.8);
+    m.roughnessNode = mix(m.roughnessNode, photoWall.rough.max(0.45), photoWall.k.mul(bare));
+    const flat = m.normalNode ?? normalView;
+    m.normalNode = flat.add(cameraViewMatrix.mul(vec4(vec3(n.z.negate(), 0, n.x).mul(s.x).add(vec3(0, 1, 0).mul(s.y)), 0)).xyz).normalize();
+  }
   m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(seeIn, max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus());
   // How much of this pixel is glass that mirrors the street, 0–1: panes on curtain walls (and on any wall whose
   // measured glass share is high) fully, other panes half, walls and signs not. The street's reflection (the lighting
@@ -2294,6 +2315,11 @@ function linkParts() {
   });
 }
 
+// Building k's wall colour (linear) and glass share, as styled by buildCity: for the street look's bounced light.
+export function wallColour(k) {
+  const b = data.buildings[k], st = styleFor(b, rng(7001 + k * 131));
+  return { wall: st.wall, glass: rhythm(st.style, b.of != null ? data.buildings[b.of] : b).gs || 0 };
+}
 // The drawn roof of building k (m above its base) at local metres (x east, y south): its highest tier there.
 let tiersOf = null;
 export function topAt(k, x, y) {

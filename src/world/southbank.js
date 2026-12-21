@@ -30,7 +30,7 @@ import { standAt, kerbAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
 import { beforeRender, quality } from "../render/engine.js";
 import { LANDMARKS } from "./landmarks.js";
-import { addRoof, city } from "./city.js";
+import { addRoof, city, plainRoof } from "./city.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { releaseLater } from "../render/release.js";
 // Small parts (the columns, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
@@ -87,10 +87,15 @@ function materials() {
   if (mats) return mats;
   const glow = attribute("glow", "float");
   // Everything solid: vertex colours; `glow` lights a part after dark (lamps, the wheel's rim, the Piazza's fabric).
-  const solid = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.05 });
-  solid.emissiveNode = vertexColor().mul(glow).mul(uNight.mul(1.6));
-  const fabric = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide });
-  fabric.emissiveNode = vertexColor().mul(glow).mul(uNight.mul(0.5));
+  // Both carry roofs that turn pink with water at the door (addRoof): the mark is a colour less 2, which only
+  // plainRoof takes back; read as it was, those roofs drew black.
+  const paint = () => plainRoof(attribute("color", "vec3")).toVar(), ps = paint(), pf = paint();
+  const solid = new THREE.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0.05 });
+  solid.colorNode = ps;
+  solid.emissiveNode = ps.mul(glow).mul(uNight.mul(1.6));
+  const fabric = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide });
+  fabric.colorNode = pf;
+  fabric.emissiveNode = pf.mul(glow).mul(uNight.mul(0.5));
   const steel = new THREE.MeshStandardNodeMaterial({ color: 0x5d6461, roughness: 0.55, metalness: 0.45 });
   // Leaves (bougainvillea, rainforest): vertex colour × instance colour, a little rougher.
   const leaf = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });

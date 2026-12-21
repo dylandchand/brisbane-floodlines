@@ -372,7 +372,7 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .s-now p .sw{position:relative;top:1px}
 .s-now p.small{color:var(--mute)}
 .s-now b{font-weight:800;font-variant-numeric:tabular-nums}
-.s-now .wet{color:var(--mag)}
+.s-now .wet{color:var(--hot)}
 .s-now .of{color:var(--mute);font-size:13px}
 /* What each colour on the map is, wherever a line names it (simple panel, map tag, roof note). */
 .sw.roof{background:var(--mag)}
@@ -429,7 +429,7 @@ body.walking .maptip,body.walking .roofnote{display:none}
 .in-hd h3{font-size:17px;line-height:1.25}
 .in-hd span{display:block;color:var(--mute);font-size:13px;margin-top:1px}
 .in-now{margin:0;font-size:15.5px}
-.in-now b{color:var(--mag);font-weight:800;font-variant-numeric:tabular-nums}
+.in-now b{color:var(--hot);font-weight:800;font-variant-numeric:tabular-nums}
 .in-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px}
 .in-rows:empty{display:none}
 .in-rows dt{color:var(--mute)}
@@ -445,7 +445,7 @@ body.walking .maptip,body.walking .roofnote{display:none}
 .in-tab .rg,.in-range .rg{color:var(--mute);font-weight:600;font-size:12px;white-space:nowrap}
 .in-range{margin:4px 0 0;font-size:12px;color:var(--mute);line-height:1.35}
 .in-range .rg{font-size:inherit}
-.in-tab tr.now th,.in-tab tr.now td:first-of-type{color:var(--mag)}
+.in-tab tr.now th,.in-tab tr.now td:first-of-type{color:var(--hot)}
 .in-tab tr.what th{font-weight:600;font-style:italic}
 .in-tab .cm{display:inline-block;font-size:11.5px;font-weight:700;padding:0 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute)}
 .in-tab .cm.on{color:var(--ink);border-color:var(--ink);background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--ink) 14%,transparent) 3px 5px)}
