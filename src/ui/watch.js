@@ -42,21 +42,28 @@ const cache = new WeakMap();   // recording → Map(building index → door seri
 
 // ---------- reading the recording ----------
 // The deepest water over the ring cells (m) in every frame of recording r.
-async function doorSeries(r, hs) {
+const doorSeries = (r, hs) => cellsSeries(r, hs.ring, hs.b);
+// The deepest water over `cells` (m) in every frame of recording r, cached by `id` (a building's index, or a key of
+// the caller's own). Also the building card's flood chart (ui/doorchart.js).
+export async function cellsSeries(r, cells, id) {
   let m = cache.get(r); if (!m) cache.set(r, m = new Map());
-  if (m.has(hs.b)) return m.get(hs.b);
-  const cells = r.cells, idx = [];
-  for (const c of hs.ring) {                         // cells is sorted: binary search
-    let lo = 0, hi = cells.length - 1;
-    while (lo <= hi) { const mid = (lo + hi) >> 1; if (cells[mid] < c) lo = mid + 1; else if (cells[mid] > c) hi = mid - 1; else { idx.push(mid); break; } }
-  }
-  const F = r.header.frames, out = new Float32Array(F);
-  if (idx.length) {
-    const codes = await r.series(idx), n = idx.length;
-    for (let f = 0; f < F; f++) { let b = 0; for (let a = 0; a < n; a++) b = Math.max(b, codes[f * n + a]); out[f] = DEPTH[b]; }
-  }
-  m.set(hs.b, out);
-  return out;
+  if (m.has(id)) return m.get(id);
+  const p = (async () => {
+    const all = r.cells, idx = [];
+    for (const c of cells) {                         // all is sorted: binary search
+      let lo = 0, hi = all.length - 1;
+      while (lo <= hi) { const mid = (lo + hi) >> 1; if (all[mid] < c) lo = mid + 1; else if (all[mid] > c) hi = mid - 1; else { idx.push(mid); break; } }
+    }
+    const F = r.header.frames, out = new Float32Array(F);
+    if (idx.length) {
+      const codes = await r.series(idx), n = idx.length;
+      for (let f = 0; f < F; f++) { let b = 0; for (let a = 0; a < n; a++) b = Math.max(b, codes[f * n + a]); out[f] = DEPTH[b]; }
+    }
+    return out;
+  })();
+  m.set(id, p);                                      // the promise, so two callers share one read
+  p.catch(() => m.delete(id));
+  return p;
 }
 // The series at playback time t (s), linear between frames as the player draws them.
 const at = (s, step, t) => { const x = Math.max(0, Math.min(s.length - 1, t / step)), k = Math.floor(x), k2 = Math.min(s.length - 1, k + 1); return s[k] + (s[k2] - s[k]) * (x - k); };
