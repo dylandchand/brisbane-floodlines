@@ -17,6 +17,12 @@ export const NOWARM = params.has("nowarm");
 // its own), to compare with the new one: fewer shaders (render/shaders.js), compiled side by side, and street level
 // prepared after the map opens (world/warmup.js).
 export const OLD_OPENING = params.get("opening") === "old";
+// The split opening (world/prepare.js): the map first, street level while it is in use. Chrome and its relatives on WebGPU:
+// they compile shaders off the page's back. Firefox compiles on the thread that draws and Safari is untried, so there, as
+// on WebGL 2 and phones, the opening goes as before. splitWanted is the same answer before the engine has started.
+const CHROMIUM = navigator.userAgentData?.brands?.some(b => b.brand === "Chromium") ?? /Chrome\//.test(navigator.userAgent);
+export const splitWanted = () => CHROMIUM && "gpu" in navigator && !OLD_OPENING && !NOWARM && !FORCE_WEBGL && pickQuality() !== "low";
+export const splitOpening = () => splitWanted() && renderer?.backend.isWebGPUBackend === true;
 const BOOT_INFO = params.has("boot") && !params.has("prof");   // ?prof keeps renderer.info itself
 // After iOS took the graphics away once (WebGPU device lost: an iPhone ran out of GPU time or memory), this tab
 // reloads on WebGL 2 (see graphicsLost below).

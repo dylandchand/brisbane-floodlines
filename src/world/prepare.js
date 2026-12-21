@@ -1,0 +1,214 @@
+// The split opening (22 Dec 2026): the map opens as soon as its own shaders are in, and street level is prepared while the
+// visitor is already using it. Chrome and its relatives with WebGPU, not phones (splitOpening in render/engine.js);
+// elsewhere, and with ?opening=old, world/warmup.js works as before.
+//
+// What made it possible: with the repeats gone (render/shaders.js) and the pipelines asked for side by side, the browser
+// compiles them on threads of its own without holding up a frame (measured on a bare page: 90 pipelines at once, no frame
+// gap over 50 ms). The page's own share, writing each shader's text, is 0.6 s in all and at most 40 ms at a time.
+//
+//   builtStep    after each step of building the city (ui/panels.js), under the loading stage: what is new is drawn once,
+//                unseen, so its shaders start compiling while the rest is still being built.
+//   openFirst    the rest of the map view's shaders and the post passes', all at once; the stage lifts when they are in.
+//   prepareStreet  after that: everything near the ground, one object at a time, only in frames with time to spare (spare):
+//                not while the camera moves or a finger or button is down, and slowly while a flood plays.
+//   gentle       from the first view on, a frame never waits: an object whose shader isn't ready is left out until it is,
+//                and new shaders' texts are written a few milliseconds' worth a frame.
+// Walking in never waits either (ui/walkhud.js): the street shows at once with what is ready (the ground, the map's facades and
+// water), and the kerbs, people, leaves, the walk water, its mirror and the full facades join as they come in.
+import * as THREE from "three/webgpu";
+import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, reflectionOutputs, splitOpening } from "../render/engine.js";
+import { probeParts } from "../render/probe.js";
+import { waterParts } from "../water/surface.js";
+import { S } from "../sim/solver.js";
+import { facadeMats } from "./city.js";
+import * as world from "./index.js";
+import { bootStep, boot } from "../render/boot.js";
+import { breathe, drawable, leaves, exposeAll, compileOne, outputFrames, markStreet } from "./warmup.js";
+import { walker } from "../camera/walk.js";
+import { app } from "../ui/panels.js";
+
+// ---------- pipelines in flight ----------
+const cores = navigator.hardwareConcurrency || 4;
+const inflight = new Set();
+let made = 0, hooked = false, divert = false, most = Infinity, calm = false, settledIn = false;
+const known = ro => renderer._pipelines.get(ro).pipeline !== undefined;
+// Once street level is in, the few large surfaces go back to being drawn only complete (a pause, as before, when the
+// aerial photo is switched on, rather than a city without its ground for the seconds that takes).
+const big = ro => ro.material === facadeMats.map || ro.material === facadeMats.full || ["ground", "water"].includes(ro.object?.name || ro.object?.parent?.name);
+function hook() {
+  if (hooked) return;
+  hooked = true;
+  const be = renderer.backend, make = be.createRenderPipeline;
+  be.createRenderPipeline = function (ro, promises) {
+    if (!promises) return make.call(this, ro, promises);
+    const mine = [];
+    make.call(this, ro, mine);
+    for (const p of mine) { made++; const q = p.catch(() => {}).finally(() => inflight.delete(q)); inflight.add(q); }
+    if (!divert) promises.push(...mine);
+  };
+  const P = renderer._pipelines;
+  P.updateForRender = ro => {
+    // The sky's bake and the probe's blur (scenes of their own) are drawn once and kept, so they are drawn complete.
+    if (ro.scene !== scene && !ro.object?.isQuadMesh) { P.getForRender(ro); return; }
+    if (settledIn && big(ro)) { P.getForRender(ro); return; }
+    if (inflight.size >= most && !known(ro)) return;           // next frame
+    P.getForRender(ro, []);
+  };
+  // Shader texts written during a frame: BUILD ms' worth, the rest next frame (their objects are left out meanwhile).
+  const N = renderer._nodes, direct = renderer._renderObjectDirect;
+  // (_renderObjectDirect, not _handleObjectFunction: each nested render, a mirror or a shadow map, sets that back to this.)
+  renderer._handleObjectFunction = renderer._renderObjectDirect = function (object, material, sc, cam, lights, group, clip, passId) {
+    if (calm && sc === scene) {
+      const ro = this._objects.get(object, material, sc, cam, lights, this._currentRenderContext, clip, passId);
+      if (N.get(ro).nodeBuilderState === undefined && !N.nodeBuilderCache.has(ro.initialCacheKey)) {
+        if (spent > BUILD) { left++; return; }
+        const t0 = performance.now();
+        direct.call(this, object, material, sc, cam, lights, group, clip, passId);
+        spent += performance.now() - t0;
+        return;
+      }
+    }
+    return direct.call(this, object, material, sc, cam, lights, group, clip, passId);
+  };
+}
+const BUILD = 6;
+let spent = 0, left = 0;
+export const prepState = () => ({ made, inflight: inflight.size, left, items: queue.length, phase, ...marks });
+
+// ---------- the first view, under the loading stage ----------
+let frames = null;
+const culled = [], seen = new Set();
+const draw = f => { const s = spent; f(); spent = s; };
+function takeIn() {
+  scene.traverse(o => { if (drawable(o) && !seen.has(o)) { seen.add(o); if (o.frustumCulled) { culled.push(o); o.frustumCulled = false; } } });
+}
+// Before the first step: the sky and its light, which every lit material's shader is written for. Without them the first
+// ones were written, and compiled, twice.
+export function beforeBuild() { if (splitOpening()) world.frame(); }
+export function builtStep() {
+  if (!splitOpening() || !drawHold.on) return;
+  hook();
+  frames ||= outputFrames();
+  takeIn();                                  // everything the map shows, in view or not
+  draw(frames[1]);
+}
+const FIRST = 135;                           // about how many pipelines the first view makes
+export async function openFirst(progress) {
+  hook(); pauseAuto(true);
+  drawHold.on = true;
+  const t0 = performance.now(), tell = () => progress?.(Math.min(0.97, (made - inflight.size) / FIRST));
+  try {
+    frames ||= outputFrames();
+    takeIn();
+    // Every output drawn until none asks for anything new, then until all have come back and drawn complete.
+    for (let quiet = 0; quiet < 2;) {
+      const m = made;
+      for (const f of frames) { draw(f); tell(); await breathe(); }
+      while (inflight.size) { await Promise.race([Promise.race(inflight), breathe()]); tell(); }
+      quiet = made === m ? quiet + 1 : 0;
+    }
+  } finally { for (const o of culled) o.frustumCulled = true; culled.length = 0; drawHold.on = false; pauseAuto(false); }
+  boot.warmFirst = Math.round(performance.now() - t0);
+  bootStep("warm-up: done");
+  progress?.(1);
+}
+
+// ---------- street level, while the map is in use ----------
+let phase = "", queue = [], hurry = false, gen = 0, running = null;
+const marks = { water: false, mirror: false, probe: false, facade: false, near: false };
+export const streetPart = k => !splitOpening() || marks[k];
+export const preparing = () => phase === "street";
+export const prepShare = () => (total ? 1 - queue.length / total : 0);
+let total = 0;
+world.rebuilds.addEventListener("before", () => { gen++; queue = []; for (const k in marks) marks[k] = false; settledIn = false; });
+world.rebuilds.addEventListener("after", () => { if (phase && S.scene === "cbd") prepareStreet(); });
+// Walking in: what the street needs first, without waiting for quiet moments.
+export function wantStreet() { hurry = true; }
+
+// Resolves in a frame with time to spare: the camera still, nothing held down or just touched, and while a flood plays (or the last
+// frame ran long) only now and then.
+let lastTouch = -1e9, held = 0, lastItem = 0, lastLong = -1e9, lastFrame = 0;
+const cam = new THREE.Vector3(), aim = new THREE.Vector3();
+for (const ev of ["pointerdown", "pointerup", "pointercancel", "wheel", "touchstart", "touchend", "keydown"]) addEventListener(ev, e => { lastTouch = performance.now(); if (ev === "pointerdown") held = 1; else if (ev !== "wheel" && ev !== "keydown") held = 0; }, { capture: true, passive: true });
+export function updatePrepare() {
+  spent = 0; left = 0;
+  if (!phase) return;
+  const now = performance.now();
+  if (now - lastFrame > 40) lastLong = now;
+  lastFrame = now;
+  if (camera.position.distanceToSquared(cam) > 0.01 || controls.target.distanceToSquared(aim) > 0.01) { cam.copy(camera.position); aim.copy(controls.target); if (!walker.active) lastTouch = Math.max(lastTouch, now - 100); }
+}
+async function spare() {
+  const t0 = performance.now();
+  for (;;) {
+    await breathe();
+    const now = performance.now(), gap = now - lastItem;
+    if (inflight.size >= most) continue;
+    if (hurry || walker.active) { if (gap > 12) break; continue; }
+    if (document.hidden) { if (gap > 50) break; continue; }
+    if (held || now - lastTouch < 300) { if (now - t0 < 4000) continue; if (gap > 250) break; continue; }   // a long drag: one now and then
+    if (gap > (app.playing || now - lastLong < 200 ? 120 : 16)) break;
+  }
+  lastItem = performance.now();
+}
+
+// Compile one object for a pass without waiting for its pipeline (createRenderPipeline above keeps it in `inflight`);
+// returns the promises of the pipelines it asked for.
+async function item(o, target, mrt, c) {
+  const before = new Set(inflight);
+  divert = true;
+  try { o.updateWorldMatrix(true, false); await compileOne(o, target, mrt, c); }
+  catch (e) { console.warn("prepare", o.name, e); }
+  finally { divert = false; }
+  return [...inflight].filter(p => !before.has(p));
+}
+
+export function prepareStreet() {
+  if (!splitOpening()) return Promise.resolve();
+  phase = "street"; hook(); calm = true;
+  most = Math.max(2, Math.min(6, Math.floor(cores / 2)));     // leave the page and the flood model their cores
+  const g = gen;
+  return (running = (async () => {
+    const t0 = performance.now(), { mesh, mats, mirror, chunk } = waterParts(), pass = scenePass(), extra = [];
+    const stand = (geo, mat, like) => {
+      const w = new THREE.Mesh(geo, mat);
+      Object.assign(w, { name: like.name, castShadow: like.castShadow, receiveShadow: like.receiveShadow, renderOrder: like.renderOrder });
+      w.matrixAutoUpdate = false; w.matrix.copy(like.matrixWorld); w.matrixWorld.copy(like.matrixWorld);
+      extra.push(w); return w;
+    };
+    // The kerb skin is built round where the visitor is looking (a few milliseconds a frame, as when walking).
+    world.setPrepareAt({ x: controls.target.x, z: controls.target.z });
+    const main = [pass.renderTarget, pass.getMRT(), camera], out = reflectionOutputs();
+    const mirrorCam = mirror ? mirror.reflector.getVirtualCamera(camera) : null, pp = probeParts();
+    const restore = exposeAll();
+    let list;
+    try { list = leaves(false); } finally { restore(); }
+    const near = list.filter(o => !seen.has(o) || !o.visible || !shown(o));
+    const plan = [];
+    const add = (part, os, t) => { for (const o of os) plan.push({ part, o, t }); };
+    if (mesh && mats?.walk) add("water", [stand((chunk ?? mesh).geometry, mats.walk, mesh)], main);
+    if (facadeMats.full !== facadeMats.map) { const users = []; scene.traverse(o => { if (o.isMesh && o.material === facadeMats.map) users.push(o); }); add("facade", users.map(o => stand(o.geometry, facadeMats.full, o)), main); }
+    add("near", near, main);
+    if (mesh) add("near", ["walkLite", "depth"].filter(k => mats?.[k]).map(k => stand((chunk ?? mesh).geometry, mats[k], mesh)), main);
+    if (mirror) add("mirror", list, [mirror.reflector.getRenderTarget(mirrorCam), out, mirrorCam]);
+    if (pp) for (const c of pp.cameras) add("probe", list, [pp.rt, out, c]);
+    queue = plan; total = plan.length;
+    const pend = {}, waits = [];
+    bootStep("street level: in the background");
+    while (queue.length && g === gen) {
+      await spare();
+      if (g !== gen) return;
+      const { part, o, t } = queue.shift();
+      (pend[part] ||= []).push(...await item(o, ...t));
+      if (!queue.some(q => q.part === part)) waits.push(Promise.all(pend[part]).then(() => { if (g === gen) { marks[part] = true; if (part === "facade") markStreet("facade"); bootStep(`street: ${part}`); } }));
+    }
+    await Promise.all(waits);
+    if (g !== gen) return;
+    markStreet("rest");
+    world.setPrepareAt(null);
+    phase = "ready"; hurry = false; settledIn = true;
+    boot.street = Math.round(performance.now() - t0);
+    bootStep("street ready");
+  })().catch(e => { console.warn("street level:", e); if (g === gen) { for (const k in marks) marks[k] = true; markStreet("rest"); markStreet("facade"); phase = "ready"; } }));
+}
+const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };

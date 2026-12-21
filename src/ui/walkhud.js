@@ -3,7 +3,7 @@
 // click to jump, a touch stick, and a time bar (play, the clock, jump to the peak, speed, sound).
 import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
-import { renderer, camera, view, quality } from "../render/engine.js";
+import { renderer, camera, view, quality, splitOpening } from "../render/engine.js";
 import { S, KIND, houseWet } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { W, cellX, cellZ, gridI, gridJ, groundAt } from "../world/layout.js";
@@ -14,6 +14,7 @@ import { uMarks } from "../world/extent.js";
 import { app, togglePlay, setPlaying, readouts, setHint, mapHint } from "./panels.js";
 import { stopFlights } from "./arrival.js";
 import { warmStreet, streetReady } from "../world/warmup.js";
+import { wantStreet, streetPart, prepShare } from "../world/prepare.js";
 import { showDetail } from "./loader.js";
 import { rampCells } from "../world/bridges.js";
 import { toggleSound } from "./settings.js";
@@ -271,7 +272,7 @@ function setVexSlider(v) {
 }
 
 // fly: swoop down from the map view (false cuts to eye height); while already walking, jump there.
-let pendingWalk = 0;
+let pendingWalk = 0, walkWater = false, detailOn = false;
 // level: a deck's height, to stand on it (walkhud's picking); omitted, the ground.
 function start(x, z, yaw, fly = true, level = null) {
   setPlacing(false);
@@ -283,7 +284,9 @@ function start(x, z, yaw, fly = true, level = null) {
   // Not on phones: that warm-up ends with a frame of the whole city at full detail through every output, and on an
   // iPhone it lost the GPU device (Dylan, 19 Dec 2026); there new things are drawn once their pipelines are ready
   // (world/warmup.js asyncAlways), a moment late.
-  if (quality !== "low" && !streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly, level); }); showDetail(0.01); return; }
+  // The split opening (world/prepare.js) doesn't wait: the street shows with what is ready and fills in.
+  if (splitOpening()) wantStreet();
+  else if (quality !== "low" && !streetReady()) { const t = ++pendingWalk; warmStreet(showDetail).then(() => { showDetail(1); if (t === pendingWalk) start(x, z, yaw, fly, level); }); showDetail(0.01); return; }
   stopFlights();                                     // a landing or a flight to a place gives way
   wasVex = W.vex;
   setVexSlider(1);                                   // walk at true scale
@@ -291,7 +294,7 @@ function start(x, z, yaw, fly = true, level = null) {
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
   enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
-  uWalk.value = 1; uMarks.value = 0; setWaterWalk(true); world.setRoofFlags(false); world.pinWalking(true);
+  uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater); world.setRoofFlags(false); world.pinWalking(true);
   paintMini(); lastText = ""; drawTime();
 }
 
@@ -404,6 +407,12 @@ export function updateWalkHud(dt) {
     else if (touchHit && (tipClock += dt) > 0.25) { tipClock = 0; showSpot(resolve(touchHit), true); }   // the water moves on
     world.updateStand(); placeTip();
   }
+  // Walked in before street level was all in (world/prepare.js): the walk water joins once it and its mirror are ready, and
+  // the small card says the rest is on its way.
+  if (walker.active && !walkWater && streetPart("water") && streetPart("mirror")) { walkWater = true; setWaterWalk(true); }
+  const adding = walker.active && splitOpening() && !streetReady();
+  if (adding) showDetail(Math.min(0.98, prepShare())); else if (detailOn) showDetail(1);
+  detailOn = adding;
   if (!walker.active) return;
   updateWalk(dt);
   if ((timeClock += dt) > 0.2) { timeClock = 0; drawTime(); }

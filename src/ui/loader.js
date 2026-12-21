@@ -16,7 +16,7 @@
 // build steps done, shaders compiled). The time left is the time so far scaled by the share done.
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
 import { bootFile, bootVideo, bootVideoEnd } from "../render/boot.js";
-import { pickQuality, FORCE_WEBGL } from "../render/engine.js";
+import { pickQuality, FORCE_WEBGL, splitWanted } from "../render/engine.js";
 import { FLIGHT, H264, decodeQuery, measureRate, pickFlight } from "./flightpick.js";
 
 const $ = id => document.getElementById(id);
@@ -45,7 +45,8 @@ const STEPS = [
 // panels.js marks the step done.
 const STREET = { id: "street", label: "Preparing street level", w: 30 };
 export const streetInLoad = () => STEPS.includes(STREET);
-const wantStreet = () => "gpu" in navigator && pickQuality() !== "low" && !FORCE_WEBGL && !/[?&]nowarm(&|=|$)/.test(location.search);
+// The split opening (world/prepare.js) leaves street level for after the stage; its map view takes about 6 s.
+const wantStreet = () => !splitWanted() && "gpu" in navigator && pickQuality() !== "low" && !FORCE_WEBGL && !/[?&]nowarm(&|=|$)/.test(location.search);
 const parts = new Map();   // part → fraction done
 let active = false, shown = 0, t0 = 0, facts = [], factAt = 0, factI = 0, leftShown = 0, ended = false, gone = false;
 let glide = { k: -1, at: 0 };   // the level's current transition: the step it heads for, and when it was set
@@ -91,6 +92,7 @@ const FACTS = {
 
 export function startLoading() {
   active = true; t0 = performance.now(); leftShown = 0;
+  if (splitWanted()) STEPS.find(s => s.id === "shaders").w = 6;
   if (wantStreet() && !STEPS.includes(STREET)) STEPS.push(STREET);
   placeLoader();
   document.body.classList.add("loading");   // the panel waits under the stage until there is something to show

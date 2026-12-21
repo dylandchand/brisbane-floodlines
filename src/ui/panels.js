@@ -8,7 +8,7 @@ import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
-import { controls, renderer, backendName, drawHold, uploadNext, quality } from "../render/engine.js";
+import { controls, renderer, backendName, drawHold, uploadNext, quality, splitOpening } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
@@ -20,6 +20,7 @@ import { bootStep, bootTime, bootDone, boot } from "../render/boot.js";
 import { sharedLink, takeSharedTime } from "./share.js";
 import { liftOff, arrivalReady } from "./arrival.js";
 import { warmFirst, warmedFirst, warmRest, warmCovered, asyncAlways } from "../world/warmup.js";
+import { beforeBuild, builtStep, openFirst, prepareStreet } from "../world/prepare.js";
 import { benchGpu } from "../render/gpubench.js";
 import { setPlaces, setAddresses } from "./places.js";
 import { setSpots, setRanges, allRanges, spotPeaks, spotsLoaded } from "./spots.js";
@@ -72,10 +73,12 @@ export function leadIn(r) {
 }
 // The first load is over (or has failed over to something else): drop the loading card, let the camera land.
 // Files the first view doesn't need wait until it is ready, so they don't share the line with the first flood.
-let afterFirst = null;
+let afterFirst = null, opened = Promise.resolve();
 function loaded() {
+  // The split opening fetches those now: the flood is in, the line is free, and what reading them costs is still under the stage.
+  if (splitOpening() && afterFirst) { const f = afterFirst; afterFirst = null; f(); }
   const gpu = backendName() === "WebGPU", street = streetInLoad() && gpu;
-  warmedFirst().then(() => { bootStep("GPU benchmark"); return benchGpu(); })   // auto quality's starting level, timed while the card still shows
+  (splitOpening() ? opened : warmedFirst()).then(() => { bootStep("GPU benchmark"); return benchGpu(); })   // auto quality's starting level, timed while the card still shows
   // Desktop with WebGPU: street level's shaders too, under the stage (ui/loader.js STREET).
   .then(() => { partProgress("shaders", 1); return street ? warmCovered(f => partProgress("street", f)) : partProgress("street", 1); })
   // A step that fails (a lost GPU device, a shader that won't compile) mustn't keep the loading stage up for good:
@@ -90,7 +93,8 @@ function loaded() {
     // Firefox and Instagram's browser, 19 Dec 2026); meanwhile anything new is drawn once its pipeline is ready
     // (world/warmup.js asyncAlways). Not on WebGL 2 either: there each large shader stops the page while it links
     // (8 s at a time in Chrome), so it waits until the visitor comes near the ground or walks in (main.js).
-    if (quality === "low") { asyncAlways(); boot.restSkipped = true; }
+    if (splitOpening()) prepareStreet();   // street level, while the map is in use (world/prepare.js)
+    else if (quality === "low") { asyncAlways(); boot.restSkipped = true; }
     else if (gpu && !street) setTimeout(() => warmRest(f => showDetail(f)).catch(e => console.warn("street-level warm-up failed:", e)).then(() => showDetail(1)), 1500);
   }).catch(e => console.warn("after the first view:", e));
 }
@@ -666,15 +670,17 @@ export async function showCbd() {
       // map view's shaders, one at a time, while nothing of the city is drawn (world/warmup.js). The flood's recording
       // is meanwhile downloading.
       let k = 0;
+      beforeBuild();
       drawHold.on = true;                        // nothing drawn until its shaders are in (warmFirst lets go)
       // Between steps: one big map image up to the GPU (uploadEarly in render/engine.js), then one short turn, or, while the
       // loading video is being set up, until its first frame is on screen (at most 1.5 s; flightStarting in ui/loader.js).
-      try { await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); uploadNext(); const v = flightStarting(); return new Promise(r => { setTimeout(r, v ? 1500 : 0); v?.then(r); }); }); }
+      try { await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); builtStep(); uploadNext(); const v = flightStarting(); return new Promise(r => { setTimeout(r, v ? 1500 : 0); v?.then(r); }); }); }
       catch (e) { drawHold.on = false; throw e; }
       bootStep("warm-up"); liftOff();
       stage("Preparing the 3D view", "build");
       applyRecord(); readouts(); legendText(); drawDrains();
-      warmFirst(f => partProgress("shaders", f * 0.85));   // the GPU benchmark (loaded) is the rest
+      if (splitOpening()) opened = openFirst(f => partProgress("shaders", f * 0.85)).catch(e => { drawHold.on = false; console.warn("Shader warm-up:", e); });
+      else warmFirst(f => partProgress("shaders", f * 0.85));   // the GPU benchmark (loaded) is the rest
     } else {
       world.buildWorld(app.probe);
       applyRecord(); readouts(); legendText(); drawDrains();

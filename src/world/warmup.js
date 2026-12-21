@@ -40,6 +40,8 @@ world.rebuilds.addEventListener("before", () => {
   stale = Promise.all([rest, facade, stale]);
   gen++; rest = facade = null; restOK = facadeOK = false;
 });
+// The split opening (world/prepare.js) says when each part is in.
+export function markStreet(part) { if (part === "facade") facadeOK = true; else restOK = true; }
 export const streetReady = () => restReady() && facadeReady();
 export const restRunning = () => restOn;
 // Everything street level needs: walking in waits for it (ui/walkhud.js); coming near in the map view starts it.
@@ -48,11 +50,11 @@ export const stats = { first: 0, rest: 0, items: 0 };
 const FIRST_PIPELINES = 130;   // about how many the first view makes (Chrome and Firefox, desktop, December 2026)
 
 // A frame for the page to paint (the loading card) between compiles; a timer too, for a hidden page.
-const breathe = () => new Promise(r => { let k = false; const go = () => { if (!k) { k = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 80); });
+export const breathe = () => new Promise(r => { let k = false; const go = () => { if (!k) { k = true; r(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 80); });
 
 // Every object visible and drawn whatever the camera sees (lights keep their state: a light switched on changes
 // every material's lighting and would compile variants that are never drawn).
-function exposeAll() {
+export function exposeAll() {
   const saved = [];
   scene.traverse(o => {
     if (o.isLight || o.isCamera) return;
@@ -64,8 +66,8 @@ function exposeAll() {
 
 // The drawable objects, one per shader (material and attribute layout): those the view draws as it is (shown:
 // visible all the way up, anywhere round the camera), or all of them.
-const drawable = o => (o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.material && o.geometry;
-function leaves(shown) {
+export const drawable = o => (o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.material && o.geometry;
+export function leaves(shown) {
   const out = [], seen = new Set();
   const walk = (o, vis) => {
     if (o.isLight || o.isCamera) return;
@@ -86,7 +88,7 @@ const weight = o => o.material === facadeMats.full && facadeMats.full !== facade
   : o.name === "ground" || o.name === "kerb skin" ? 4 : o.name === "water" ? 3 : 1;
 
 // Compile one object (and its children) for a target; the caller's target and MRT are put back.
-async function compileOne(o, target, mrt, cam) {
+export async function compileOne(o, target, mrt, cam) {
   const rt = renderer.getRenderTarget(), m = renderer.getMRT(), f = renderer.getActiveCubeFace();
   const vis = o.visible, cull = o.frustumCulled;
   o.visible = true; o.frustumCulled = false;
@@ -169,7 +171,7 @@ async function drawAsync(fn, progress) {
 // One real frame of each output, for what compileAsync doesn't cover (the shadow maps' depth passes, the post passes,
 // the night sky's background), as a list of draws, then `extra`. The caller draws the real frame over them in the
 // same task, so none shows.
-function outputFrames(extra) {
+export function outputFrames(extra) {
   const frame = p => () => { newFrame(); for (const f of beforeRender) f(); p.render(); };
   const night = () => {
     const bg = [scene.background, scene.backgroundNode], n = nightBackground();
