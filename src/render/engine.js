@@ -363,9 +363,13 @@ const shift = new THREE.Vector3();
 // While set nothing is drawn (world/warmup.js, before the first view): a first frame of the whole city compiled every
 // shader at once and froze the page for 11–16 s; the warm-up compiles them first, one at a time.
 export const drawHold = { on: false };
+// Under the loading stage nothing shows the canvas, so nothing slows the page to the graphics card's pace: frames were handed
+// over faster than a busy card drew them, up to 8 s of them, and the map opened behind the queue (seen Dec 2026 on a card shared
+// with other programs). While this is on, a frame waits until the last one is done (split opening only: world/prepare.js).
+export const drawPace = { on: false, busy: false };
 export function render(dt) {
   if (!params.has("aoall")) uAoBox.value.set(bounds.hx, bounds.hz);
-  if (drawHold.on) return;
+  if (drawHold.on || (drawPace.on && drawPace.busy)) return;
   if (view.orbit) {
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
     const t = controls.target;
@@ -383,6 +387,7 @@ export function render(dt) {
   if (diag.direct) renderer.render(scene, camera); else pipeline.render();   // ?costs: straight to the screen, no post pass
   for (const f of afterRender) f();
   if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); }
+  if (drawPace.on) { drawPace.busy = true; renderer.backend.device.queue.onSubmittedWorkDone().finally(() => { drawPace.busy = false; }); }
   if (BOOT_INFO) {
     const r = renderer.info.render;
     boot.draws = r.drawCalls; boot.tris = (r.triangles / 1e6).toFixed(2); boot.pr = renderer.getPixelRatio();

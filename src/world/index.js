@@ -9,6 +9,7 @@ import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
 import { buildGround, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
 import { onFar } from "./farview.js";
+import { inBlocks, keepNear } from "./nearby.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps, updateTrees, lamps } from "./props.js";
 import { buildNightLight, updateSignalGlow } from "./nightlight.js";
@@ -126,11 +127,11 @@ function* worldSteps(probe) {
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
   yield "ground";
   step("houses", () => buildHouses(scene));
-  step("buildings", () => buildCity(scene));
+  step("buildings", () => { buildCity(scene); inBlocks(scene, city.mesh); });
   yield "buildings";
   // The split opening (world/prepare.js) compiles each step's shaders while the next are built. The water's take longest, so it
   // comes as early as it can: after the bridges, whose piers the river's drawn current needs.
-  const waterFirst = splitOpening(), bridges = () => step("bridges", () => buildBridges(scene));
+  const waterFirst = splitOpening(), bridges = () => step("bridges", () => buildDecks());
   const river = () => step("river", () => buildRiver());   // the river's drawn current: its own step, it takes a few hundred ms
   const water = () => step("water", () => buildWater(scene, true));
   if (waterFirst) { bridges(); yield "bridges"; river(); yield "river"; water(); yield "water"; }
@@ -155,12 +156,21 @@ function* worldSteps(probe) {
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); drawPin(); }
   buildStand(scene);
+  keepNear(scene);                         // small street things: only those near the camera are drawn
   buildBounce();                           // the street look
   tops = null;
   frame();
   placePin(probe);
   paintRoofs(roofFlags);
   rebuilds.dispatchEvent(new Event("after"));
+}
+
+// The bridges' decks come as one mesh, which bridges.js keeps to itself: the biggest it adds.
+function buildDecks() {
+  const had = new Set(scene.children);
+  buildBridges(scene);
+  const big = scene.children.filter(o => o.isMesh && !o.isInstancedMesh && !had.has(o)).sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
+  inBlocks(scene, big);
 }
 
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
@@ -177,10 +187,10 @@ export function setVex(v, probe) {
   resetKerb(scene); resetVehicles();
   refreshGround();
   buildHouses(scene);
-  buildCity(scene);
+  buildCity(scene); inBlocks(scene, city.mesh);
   buildLandmarks(scene);
   buildSouthBank(scene);
-  buildBridges(scene);
+  buildDecks();
   buildStreets(scene);
   buildFootpath(scene);
   buildLawnEdge(scene);
@@ -195,6 +205,7 @@ export function setVex(v, probe) {
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWharf(scene);
   buildPeople(scene);
+  keepNear(scene);
   nightLight();
   buildPlinth(scene);
   buildBackdrop(scene);

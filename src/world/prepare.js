@@ -16,7 +16,7 @@
 // Walking in never waits either (ui/walkhud.js): the street shows at once with what is ready (the ground, the map's facades and
 // water), and the kerbs, people, leaves, the walk water, its mirror and the full facades join as they come in.
 import * as THREE from "three/webgpu";
-import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, reflectionOutputs, splitOpening } from "../render/engine.js";
+import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, drawPace, reflectionOutputs, splitOpening } from "../render/engine.js";
 import { probeParts } from "../render/probe.js";
 import { waterParts } from "../water/surface.js";
 import { S } from "../sim/solver.js";
@@ -99,7 +99,7 @@ export const gpuIdle = ms => Promise.race([renderer.backend.device?.queue.onSubm
 const FIRST = 112;                           // about how many pipelines the first view makes
 export async function openFirst(progress) {
   hook(); pauseAuto(true);
-  drawHold.on = true;
+  drawHold.on = drawPace.on = true;
   const t0 = performance.now(), tell = () => progress?.(Math.min(0.97, (made - inflight.size) / FIRST));
   try {
     frames ||= outputFrames();
@@ -107,7 +107,7 @@ export async function openFirst(progress) {
     // Every output drawn, then again once what it asked for has come back, until a round asks for nothing new.
     for (let m = -1; m !== made;) {
       m = made;
-      for (const f of frames) { draw(f); tell(); await breathe(); }
+      for (const f of frames) { draw(f); tell(); await gpuIdle(3000); await breathe(); }
       while (inflight.size) { await Promise.race([Promise.race(inflight), breathe()]); tell(); }
     }
     await gpuIdle(1500);
@@ -189,7 +189,7 @@ export async function planStreet() {
   try { list = leaves(false); } finally { restore(); }
   const water = k => stand((chunk ?? mesh).geometry, mats[k], mesh);
   if (mesh && mats?.walk) add("water", [water("walk")], main);
-  if (facadeMats.full !== facadeMats.map) scene.traverse(o => { if (o.isMesh && o.material === facadeMats.map) add("facade", [stand(o.geometry, facadeMats.full, o)], main); });
+  if (facadeMats.full !== facadeMats.map) scene.traverse(o => { if (o.isMesh && !o.userData.block && o.material === facadeMats.map) add("facade", [stand(o.geometry, facadeMats.full, o)], main); });
   add("near", list.filter(o => !seen.has(o) || !shown(o)), main);
   if (mesh) add("near", ["walkLite", "depth"].filter(k => mats?.[k]).map(water), main);
   if (mirror) add("mirror", list, [mirror.reflector.getRenderTarget(mirrorCam), out, mirrorCam]);
@@ -197,11 +197,13 @@ export async function planStreet() {
   queue = plan; total = plan.length;
   // The kerb skin is built round where the visitor is looking (a few milliseconds a frame, as when walking).
   world.setPrepareAt({ x: controls.target.x, z: controls.target.z });
-  // A few real frames, and the graphics card caught up with them, before the stage lifts.
-  if (loading()) { for (let k = 0; k < 4; k++) await breathe(); await gpuIdle(1500); }
+  // A few real frames, and the graphics card caught up with them, before the stage lifts: a card short of memory, or shared with
+  // other programs, can be seconds behind here, and the map would open on a still picture.
+  if (loading()) { for (let k = 0; k < 4; k++) await breathe(); await gpuIdle(8000); await breathe(); await gpuIdle(2000); bootStep("graphics card caught up"); }
 }
 
 export async function prepareStreet() {
+  drawPace.on = false;                         // on show from here: the screen sets the pace
   if (!splitOpening()) return;
   const g = gen;
   try {
@@ -209,6 +211,7 @@ export async function prepareStreet() {
     phase = "street";
     most = Math.max(2, Math.min(6, Math.floor(cores / 2)));   // leave the page and the flood model their cores
     const t0 = performance.now(), pend = {}, waits = [];
+    let turn = Promise.resolve();
     bootStep("street level: in the background");
     while (queue.length && g === gen) {
       await spare();
@@ -216,7 +219,7 @@ export async function prepareStreet() {
       for (const t1 = performance.now(); g === gen && queue.length && performance.now() - t1 < 5 && inflight.size < most;) {
         const { part, o, t } = queue.shift();
         (pend[part] ||= []).push(...await item(o, ...t));
-        if (!queue.some(q => q.part === part)) waits.push(Promise.all(pend[part]).then(() => partIn(part, g)));
+        if (!queue.some(q => q.part === part)) waits.push(Promise.all(pend[part]).then(() => (turn = turn.then(() => takeTurn(part, g)))));
       }
     }
     await Promise.all(waits);
@@ -232,6 +235,13 @@ export async function prepareStreet() {
     for (const k in marks) partIn(k, g);
     markStreet("rest"); phase = "ready";
   }
+}
+// Each part is switched on by itself, with the graphics card caught up and half a second between: the mirror, the walk water, the
+// glass's reflections and the full facades coming on together held up one frame for a third of a second.
+async function takeTurn(part, g) {
+  await gpuIdle(1000);
+  partIn(part, g);
+  if (g === gen) await new Promise(r => setTimeout(r, 500));
 }
 function partIn(part, g) {
   if (g !== gen) return;
