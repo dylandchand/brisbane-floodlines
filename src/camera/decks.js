@@ -111,8 +111,10 @@ export function pushOffDecks(p, r, feet) {
 // The hand-drawn bridges (world/signature/*.js) stand masts, mast legs, canopy posts and lamp posts on their decks.
 // bridges.js hands their geometry here once it is built (markPosts): every face that stands more or less upright
 // (not a surface you walk on), is compact in plan and rises from below 1.8 m to over 2.2 m above a deck top under
-// it marks the 0.3 m cells it crosses between 0.35 and 1.8 m, with that deck top. Low things they draw (rails,
-// benches, glass panels) don't count: their layout is a guess, and the decks' own parapets keep the edges. Walking on that deck you keep a body's radius from those cells (pushOffPosts).
+// it marks the 0.3 m cells it crosses between 0.35 and 1.8 m, with that deck top. So does anything standing on a
+// deck top from its surface to between 0.5 and 2.2 m above it, however long (glass rails round a platform, a barrier
+// between a bus lane and the footpath, planters): you can't step over it. Walking on that deck you keep a body's
+// radius from those cells (pushOffPosts).
 const C = 0.3, ckey = (i, j) => (i + 16384) * 32768 + (j + 16384);
 let posts = new Map();
 export function markPosts(geoms) {
@@ -127,21 +129,37 @@ export function markPosts(geoms) {
       const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.hypot(nx, ny, nz);
       if (nl < 1e-9 || Math.abs(ny) / nl > 0.6) continue;              // a surface, not something standing
-      // Something compact in plan (a post, a mast leg, a bench end): long horizontal members (rails, girder faces,
-      // an arch rib low over a deck) are left to the decks' own parapets, as the hand-drawn edges and the decks
-      // drawn beside them don't always line up.
+      // Compact in plan (a post, a mast leg): only if it stands taller than you, as a low one is the end of a bench
+      // or planter, counted with its long faces. Long faces (rails, barriers) count where they stand on a deck top.
       const px0 = Math.min(a[0], b[0], c[0]), px1 = Math.max(a[0], b[0], c[0]), pz0 = Math.min(a[2], b[2], c[2]), pz1 = Math.max(a[2], b[2], c[2]);
-      if (Math.hypot(px1 - px0, pz1 - pz0) > 2.5) continue;
+      const compact = Math.hypot(px1 - px0, pz1 - pz0) <= 2.5;
       const lo = Math.min(a[1], b[1], c[1]), hi = Math.max(a[1], b[1], c[1]);
-      const tops = deckTopsAt((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3);
-      const top = tops.find(o => hi >= o.y + 2.2 && lo <= o.y + 1.8); if (!top) continue;   // standing taller than you
       const span = Math.max(Math.hypot(ux, uz), Math.hypot(vx, vz), Math.hypot(c[0] - b[0], c[2] - b[2]), hi - lo);
-      const m = Math.min(40, Math.max(1, Math.ceil(span / 0.2)));
+      const m = Math.min(compact ? 40 : 400, Math.max(1, Math.ceil(span / 0.2)));
+      // A long face can run over more than one deck (a rail along a ramp): its deck top is found where each point is.
+      let top = null;
+      if (!compact) {                                                    // cheap test first: near a deck top at its middle
+        if (hi - lo > 4) continue;
+        const cy = deckTopsAt((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3);
+        if (!cy.some(o => o.y >= lo - 1.5 && o.y <= lo + 0.6)) continue;
+      } else {
+        top = deckTopsAt((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3).find(o => hi >= o.y + 2.2 && lo <= o.y + 1.8);
+        if (!top) top = deckTopsAt((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3).find(o => lo <= o.y + 0.1 && lo >= o.y - 0.5 && hi >= o.y + 0.5 && hi <= o.y + 2.2);
+        if (!top) continue;
+      }
       for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) {
         const u = i / m, v = j / m, y = a[1] + uy * u + vy * v;
-        if (y < top.y + 0.35 || y > top.y + 1.8) continue;
         const x = a[0] + ux * u + vx * v, z = a[2] + uz * u + vz * v;
-        posts.set(ckey(Math.floor(x / C), Math.floor(z / C)), top.y);
+        let ty;
+        if (compact) ty = top.y;
+        else {                                                           // low and long: standing on the deck here
+          // The face stands on this deck and no taller than 2.4 m over it (a girder coming down from a deck above
+          // into the space over a lower one isn't a rail on it).
+          const o = deckTopsAt(x, z).find(o => y >= o.y + 0.1 && y <= o.y + 1.8 && hi <= o.y + 2.4 && lo >= o.y - 1);
+          if (!o) continue; ty = o.y;
+        }
+        if (y < ty + (compact ? 0.35 : 0.1) || y > ty + 1.8) continue;
+        posts.set(ckey(Math.floor(x / C), Math.floor(z / C)), ty);
       }
     }
   }
@@ -171,3 +189,11 @@ export function pushOffPosts(p, r, feet) {
 
 // For console checks.
 export const decksState = () => ({ pieces: walkDeck.pieces?.length || 0, buckets: walkDeck.grid?.size || 0, posts: posts.size });
+// The post cells within r of a point (world), as [x, z, deck top], for console checks.
+export function postsNear(x, z, r) {
+  const out = [];
+  for (let i = Math.floor((x - r) / C); i <= Math.floor((x + r) / C); i++) for (let j = Math.floor((z - r) / C); j <= Math.floor((z + r) / C); j++) {
+    const t = posts.get(ckey(i, j)); if (t !== undefined) out.push([+((i + 0.5) * C).toFixed(2), +((j + 0.5) * C).toFixed(2), +t.toFixed(2)]);
+  }
+  return out;
+}

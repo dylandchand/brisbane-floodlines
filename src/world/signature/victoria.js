@@ -134,9 +134,14 @@ export function build({ segs, all, ox, oz, groundY }) {
   };
 
   // The deck slab across the whole width (bridges.js draws the busway and footway on it): its soffit and fascias.
-  parts.push(...sweep(A, q(0), q(L), 3, P => {
-    const top = P.Y - 0.07, bot = P.Y - 1.5;
-    return [[U(oA), top], [U(oA), bot], [U(-dEdge), bot], [U(-dEdge), top]];
+  // Where the footway swings out from the bridge at its ends (down its ramps), the slab stops at the footway's inner
+  // edge: carried on to its usual width it would stand as a low wall inside the footway, which drops below it there.
+  const AF = foot ? along(foot, ox, oz) : null;
+  const footOff = t => { const P = A.at(q(t)), F = AF.at(proj(foot, P.x, P.y).q); return -up * offOf(P, F.x, F.y); };
+  const edgeAt = t => { if (!foot) return dEdge; const o = footOff(t); return o > oF + 0.5 ? Math.min(dEdge, o - hF - 0.05) : dEdge; };
+  parts.push(...sweep(A, q(0), q(L), 3, (P, qq) => {
+    const top = P.Y - 0.07, bot = P.Y - 1.5, e = edgeAt(tOf(qq));
+    return [[U(oA), top], [U(oA), bot], [U(-e), bot], [U(-e), top]];
   }, CONCRETE, true));
   // The box under it, centred under the deck, with sloping webs.
   const cB = (oA - dEdge) / 2, tw = 6.8, bw = 5.6;
@@ -172,7 +177,16 @@ export function build({ segs, all, ox, oz, groundY }) {
   parts.push(band(A, q(0), q(L), 4, U(lane1 + 0.25), U(lane1 + 0.12), P => P.Y - 0.04, LINE));
   // The barrier between the bus lane and the footpath (concrete, 1.1 m), and the upstream balustrade: a concrete
   // upstand with a steel rail on posts.
-  parts.push(...sweep(A, q(0), q(L), 4, P => [[U(bar0), P.Y + 1.1], [U(bar0), P.Y - 0.06], [U(bar1), P.Y - 0.06], [U(bar1), P.Y + 1.1]], CONCRETE));
+  // It runs only where the footway lies beside the bus lane: at the ends the footway turns off down its ramps, and a
+  // barrier carried on straight would stand across them.
+  let tb0 = 0, tb1 = L;
+  if (foot) {
+    const beside = t => Math.abs(footOff(t) - oF) < 1;
+    const mid0 = L / 2;
+    for (tb0 = mid0; tb0 > 0 && beside(tb0 - 1); tb0--);
+    for (tb1 = mid0; tb1 < L && beside(tb1 + 1); tb1++);
+  }
+  if (tb1 - tb0 > 4) parts.push(...sweep(A, q(tb0), q(tb1), 4, P => [[U(bar0), P.Y + 1.1], [U(bar0), P.Y - 0.06], [U(bar1), P.Y - 0.06], [U(bar1), P.Y + 1.1]], CONCRETE));
   parts.push(...sweep(A, q(0), q(L), 4, P => [[U(bal), P.Y + 0.5], [U(bal), P.Y - 0.06], [U(oA), P.Y - 0.06], [U(oA), P.Y + 0.5]], CONCRETE));
   parts.push(...sweep(A, q(0), q(L), 4, P => [[U(bal + 0.1), P.Y + 1.35], [U(bal + 0.1), P.Y + 1.25], [U(bal + 0.2), P.Y + 1.25], [U(bal + 0.2), P.Y + 1.35]], RAIL));
   for (let t = 1; t < L; t += 2.5) {
