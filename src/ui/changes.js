@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-21", items: [
+    "A building's card now charts the water at its door through all three floods, says how many runs of the model wet it (as dots), and can make a picture of it to share.",
     "Queen's Wharf's riverside is lit at night: lamps along the resort's river frontage and the bank, and the Star Grand's lower floors lit, where the wall and floodwater had been near black.",
     "Small fixes: flood-line labels stay on a phone's screen, the walking time bar fits on one line at 1024 px, the map credit keeps clear of the story card, and the loading screen no longer throws an error after it has gone.",
     "This list, and the site's version at the foot of this drawer.",
