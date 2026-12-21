@@ -111,13 +111,14 @@ B.forEach((b, k) => {
   const lp = P[k]; if (!lp) return;
   for (const [bx, by, hu, hv, ang, h] of lp[1]) {
     if (h < GEO_MIN) continue;
-    const ca = Math.cos(ang), sa = Math.sin(ang), E = Math.hypot(hu, hv) + 1;
+    const ca = Math.cos(ang), sa = Math.sin(ang), E = Math.hypot(hu, hv) + 1.5;
     for (let j = Math.max(0, Math.floor((by - E) * 2)); j <= Math.min(GH - 1, Math.ceil((by + E) * 2)); j++)
       for (let i = Math.max(0, Math.floor((bx - E) * 2)); i <= Math.min(GW - 1, Math.ceil((bx + E) * 2)); i++) {
         const o = j * GW + i; if (owner[o] !== k) continue;
         const dx = (i + 0.5) / 2 - bx, dy = (j + 0.5) / 2 - by, u = Math.abs(dx * ca + dy * sa), v = Math.abs(-dx * sa + dy * ca);
-        // the box and half a metre round it (its edge in the LiDAR is soft; a ramp up to it would stand beside it)
-        if (u <= hu + 0.5 && v <= hv + 0.5) { F[o] = Math.min(F[o], capOf(k) + 0.2); flat++; }
+        // the box and 0.9 m round it (its edge in the LiDAR is soft, and roofplant.mjs's traced outline of it can
+        // reach 0.75 m past it; a ramp up to it would stand beside it)
+        if (u <= hu + 0.9 && v <= hv + 0.9) { F[o] = Math.min(F[o], capOf(k) + 0.2); flat++; }
       }
   }
 });

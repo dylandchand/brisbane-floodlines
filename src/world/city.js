@@ -1506,29 +1506,51 @@ function shapedRoof(sh, ground, ox, oz, roof, wall) {
 // room clad like the building, so it takes the building's facade; the rest are plant, a tone darker than the roof (the
 // small ones the pale grey of air-conditioning units). On a tower with a plant screen (articulate), blocks 2.5 m or
 // more tall are wrapped in louvres instead of standing bare. Returns [{ g, top, tone, col, styled, style, frame }].
-function measuredPlant(b, [lid, boxes], ox, oz, top, wall, st, art, rel) {
+// A traced outline (local metres, x east, y south) as a prism from y0 to y1, its faces as a box's (non-indexed, uv).
+function prism(ring, ox, oz, y0, y1) {
+  const pts = [];
+  for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i] - ox, -(ring[i + 1] - oz)));
+  const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: y1 - y0, bevelEnabled: false, curveSegments: 1 });
+  g.rotateX(-Math.PI / 2);                                        // shape (x, −z) to the ground plane, extruded up
+  g.translate(0, y0, 0);
+  const ng = g.index ? g.toNonIndexed() : g;
+  ng.clearGroups();
+  return ng;
+}
+function measuredPlant(b, [lid, boxes, shapes = []], ox, oz, top, wall, st, art, rel) {
   const out = [], base = b.base * W.vex;
-  for (const [x, y, hu, hv, ang, h] of boxes) {
-    if (h < GEO_MIN) continue;                                    // in the relief (roofrelief.mjs flattens only the rest)
-    const t = base + lid + h, hh = t - top;
-    if (hh < 0.4) continue;
-    const g = new THREE.BoxGeometry(hu * 2, hh, hv * 2).toNonIndexed();
-    g.rotateY(-ang);
-    g.translate(x - ox, top + hh / 2, y - oz);
+  const traced = new Map(shapes.map(sh => [sh[0], sh]));         // boxes drawn as their 0.5 m outlines (roofplant.mjs)
+  boxes.forEach(([x, y, hu, hv, ang, h], bi) => {
+    if (h < GEO_MIN) return;                                      // in the relief (roofrelief.mjs flattens only the rest)
+    const sh = traced.get(bi);
+    const t = base + lid + (sh ? sh[2] : h), hh = t - top;
+    if (hh < 0.4) return;
+    let g;
+    if (sh) {
+      g = prism(sh[1], ox, oz, top, t);
+      if (sh[3] && sh[4] > sh[2] + 0.5) {                         // a lift overrun or tank standing on it
+        const tu = base + lid + sh[4], gu = prism(sh[3], ox, oz, t - 0.05, tu);
+        g = mergeGeometries([g, gu]);
+      }
+    } else {
+      g = new THREE.BoxGeometry(hu * 2, hh, hv * 2).toNonIndexed();
+      g.rotateY(-ang);
+      g.translate(x - ox, top + hh / 2, y - oz);
+    }
     const area = 4 * hu * hv, styled = area >= 150 && hh >= 3 && st.style !== FACADE.plain;
     // A box of plant 1.2–6 m tall and 6–150 m² is a cooling tower about half the time (fans on its top where the
     // photo doesn't show it; see roofLook).
     const fan = area >= 6 && area <= 150 && hh >= 1.2 && hh <= 6 && fract1(x * 12.9898 + y * 78.233) < 0.5 ? 1 : 0;
-    out.push({ g, top: t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1, col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled,
-      style: PLANT.measured, frame: [x, y, ang, hu, hv, fan] });
-    if (art.screen && hh >= 2.5 && !styled) {
+    out.push({ g, top: sh && sh[3] ? base + lid + Math.max(sh[2], sh[4]) : t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1,
+      col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled, style: PLANT.measured, frame: [x, y, ang, hu, hv, fan] });
+    if (art.screen && hh >= 2.5 && !styled && !sh) {
       const c = art.screen.col, cs = Math.cos(ang), sn = Math.sin(ang);
       for (const [su, sv, L] of [[1, 0, hv], [-1, 0, hv], [0, 1, hu], [0, -1, hu]]) {
         const nx = su * cs - sv * sn, ny = su * sn + sv * cs, d = su ? hu : hv;       // out of this face (local x, y)
         rel.screens.push([x - ox + nx * d, y - oz + ny * d, -ny, nx, nx, ny, 2 * L + 0.32, top, t + 0.3, c.r, c.g, c.b, art.lit ? 1 : 0]);
       }
     }
-  }
+  });
   return out;
 }
 
