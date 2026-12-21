@@ -142,16 +142,17 @@ export function updatePrepare() {
   lastFrame = now;
   if (camera.position.distanceToSquared(cam) > 0.01 || controls.target.distanceToSquared(aim) > 0.01) { cam.copy(camera.position); aim.copy(controls.target); if (!walker.active) lastTouch = Math.max(lastTouch, now - 100); }
 }
+let busyFrom = 0;
 async function spare() {
-  const t0 = performance.now();
   for (;;) {
     await breathe();
     const now = performance.now(), gap = now - lastItem;
     if (inflight.size >= most) continue;
     if (hurry || walker.active) { if (gap > 12) break; continue; }
     if (document.hidden) { if (gap > 50) break; continue; }
-    if (held || now - lastTouch < 300) { if (now - t0 < 4000) continue; if (gap > 250) break; continue; }   // a long drag: one now and then
-    if (gap > (app.playing || now - lastLong < 200 ? 120 : 16)) break;
+    if (held || now - lastTouch < 300) { busyFrom ||= now; if (now - busyFrom > 3000 && gap > 200) break; continue; }   // a long drag: one now and then
+    busyFrom = 0;
+    if (gap > (app.playing || now - lastLong < 200 ? 70 : 16)) break;
   }
   lastItem = performance.now();
 }
