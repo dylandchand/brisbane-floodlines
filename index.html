@@ -399,7 +399,7 @@
       <div class="wt-act"><button class="btn" id="wtAgain" hidden>Watch again</button><button class="btn" id="wtBack">Back to the map</button></div>
     </section>
     <div class="stick" id="stick" aria-hidden="true"><i id="stickKnob"></i></div>
-    <p class="pill walkhint">WASD or arrow keys to walk<span class="sep" aria-hidden="true">·</span>Shift to run<span class="sep" aria-hidden="true">·</span>drag to look<span class="sep" aria-hidden="true">·</span>Esc to leave</p>
+    <p class="pill walkhint" id="walkHint">W S to walk, A D to step aside<span class="sep" aria-hidden="true">·</span>← → or Q E to turn<span class="sep" aria-hidden="true">·</span>Shift to run<span class="sep" aria-hidden="true">·</span>drag or click to look<span class="sep" aria-hidden="true">·</span>Esc to leave</p>
   </div>
 
   <section class="card settings" id="settings" hidden aria-label="Display and sound">
@@ -419,6 +419,7 @@
     <label class="switch"><input type="checkbox" id="weatherChk" checked><span>Weather of the day <small>a recorded flood plays under the cloud and rain Brisbane Airport reported at that hour, the rain scaled to the city's daily gauge; drawn only, the model has no rain in the city</small></span></label>
     <label class="switch"><input type="checkbox" id="siltChk"><span>Silty river in flood <small>once the river passes minor flood level (1.7 m at the City gauge), floodwater is drawn the brown it really was from the map too, not map blue</small></span></label>
     <label class="switch"><input type="checkbox" id="linesChk" checked><span>Past flood lines <small>on foot and close up, a cream line along the walls at the height each flood reached there, its year stencilled above; the model's highest water at each place, not surveyed marks</small></span></label>
+    <label class="switch"><input type="checkbox" id="bobChk" checked><span>Head movement while walking <small>your view rises and falls with each step, dips down a kerb and widens a little as you run</small></span></label>
     <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>blurs the top and bottom of the overview, like a tilt-shift lens</small></span></label>
     <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>rain, as loud as the rain drawn, and, walking, your steps: a splash in water, longer the deeper. Quiet, in the background; off until you turn it on.</small></span></label>
     <div class="grp">

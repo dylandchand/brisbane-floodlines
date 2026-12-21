@@ -25,7 +25,16 @@ import { depthWords, hazard } from "./depth.js";
 
 const $ = id => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)");
-let placing = false, wasVex = 1;
+let placing = false, wasVex = 1, unlocked = -Infinity;
+
+// The keys line while walking; with the mouse looking (pointer lock), how to let it go.
+const SEP = '<span class="sep" aria-hidden="true">·</span>';
+function walkHint() {
+  const el = $("walkHint"); if (!el) return;
+  el.innerHTML = document.body.classList.contains("mouselook")
+    ? `Move the mouse to look${SEP}WASD to walk${SEP}Esc to let go of the mouse`
+    : `W S to walk, A D to step aside${SEP}← → or Q E to turn${SEP}Shift to run${SEP}drag or click to look${SEP}Esc to leave`;
+}
 
 // ---------- how deep, how dangerous ----------
 // The depth words and the hazard class with its line come from depth.js, as on the building card and the story.
@@ -280,6 +289,7 @@ function start(x, z, yaw, fly = true) {
 }
 
 function stop(restoreVex = true) {
+  if (document.pointerLockElement) document.exitPointerLock();
   exitWalk(restoreVex);                              // a rebuild cuts straight out
   uWalk.value = 0; uMarks.value = 1; setWaterWalk(false); world.setRoofFlags(true); world.pinWalking(false);
   document.body.classList.remove("walking");
@@ -290,10 +300,14 @@ function stop(restoreVex = true) {
 export function initWalkHud() {
   $("walkBtn").addEventListener("click", () => setPlacing(!placing));
   $("walkExit").addEventListener("click", () => stop());
+  walkHint();
   world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
     if (e.key !== "Escape" || !$("drawer").hidden) return;   // Esc with the drawer open only closes the drawer
     if (!placing && !walker.active) return;
+    // Esc with the mouse looking (pointer lock) only lets the mouse go: the browser ends the lock on the same key,
+    // and the keydown can come either side of it.
+    if (!placing && (document.pointerLockElement || performance.now() - unlocked < 400)) { e.stopImmediatePropagation(); return; }
     if (placing) setPlacing(false); else stop();
     // Handled: the story's own Esc (ui/tour.js) mustn't also end it, since walking has just ended by now.
     e.stopImmediatePropagation();
@@ -301,11 +315,19 @@ export function initWalkHud() {
 
   const cv = renderer.domElement;
   let down = null, dragging = null;
+  // A click (not a drag) with a mouse while walking: the mouse looks round without holding a button, until Esc.
+  document.addEventListener("pointerlockchange", () => {
+    const on = document.pointerLockElement === cv;
+    if (!on) unlocked = performance.now();
+    document.body.classList.toggle("mouselook", on);
+    walkHint();
+  });
   cv.addEventListener("pointerdown", e => {
     down = { x: e.clientX, y: e.clientY };
     if (walker.active) { dragging = { x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch {} }
   });
   cv.addEventListener("pointermove", e => {
+    if (document.pointerLockElement === cv) { if (walker.active) look(e.movementX, e.movementY); return; }
     if (placing && e.pointerType === "mouse") {
       if (e.buttons) { aimEv = null; showSpot(null); } else aimEv = { clientX: e.clientX, clientY: e.clientY };
     }
@@ -316,6 +338,9 @@ export function initWalkHud() {
   cv.addEventListener("pointerleave", () => { if (placing && aimEv) { aimEv = null; showSpot(null); } });
   cv.addEventListener("pointerup", e => {
     dragging = null;
+    if (walker.active && !walker.flying && e.pointerType === "mouse" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && !document.pointerLockElement) {
+      try { const r = cv.requestPointerLock(); r?.catch?.(() => {}); } catch { /* not allowed here (a frame, a sandbox) */ }
+    }
     if (placing && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
       const hit = world.aimAt(e), s = resolve(hit);
       if (s && e.pointerType === "mouse") start(s.x, s.z);
