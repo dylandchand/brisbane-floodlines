@@ -22,6 +22,7 @@ import { pushOut } from "../world/city.js";
 import { keepOffPeople } from "../world/people.js";
 import { pushOffSolids } from "./solids.js";
 import { rimHalf, updateRim } from "./rim.js";
+import { surfaceAt, pushOffDecks, pushOffPosts, DROP } from "./decks.js";
 
 const EYE = 1.65, RADIUS = 0.35, WALK = 1.4, RUN = 4, SWIM_DEPTH = 1.3, LOOK = 0.0045;
 const TURN = Math.PI / 2;                       // ← → and Q E: 90° a second
@@ -31,7 +32,9 @@ const FOV = 62, FOV_RUN = 66;
 const STRIDE = 0.78, STRIDE_RUN = 1.54, STROKE = 1.6;   // one footfall each (sound.js's footsteps use 0.78 m walking)
 
 // held: look around but don't move (ui/watch.js, watching the water rise at a door): no steps, no drift.
-export const walker = { active: false, flying: false, held: false, x: 0, z: 0, yaw: 0, pitch: 0, depth: 0, u: 0, v: 0, swimming: false };
+// feet: the height of what you stand on (the ground, or a deck: camera/decks.js); deck: its name ("" unnamed) while
+// on a deck, else null.
+export const walker = { active: false, flying: false, held: false, x: 0, z: 0, yaw: 0, pitch: 0, depth: 0, u: 0, v: 0, swimming: false, feet: 0, deck: null };
 export const stick = { x: 0, y: 0 };            // touch stick: x strafe, y forward, each −1…1
 const keys = new Set();
 let saved = null, eyeY = 0;
@@ -55,6 +58,7 @@ const velAt = (x, z) => {
 
 // Push the walker's circle out of any house or CBD building walls, the street's solid things and cars, and keep
 // them on the tile, inside the rim's railing.
+const onDeck = () => walker.deck !== null;
 function collide() {
   for (const o of occupied) {
     const dx = walker.x - o.x, dz = walker.z - o.z;
@@ -66,10 +70,12 @@ function collide() {
     walker.x = o.x + lx * o.cs + lz * o.sn;
     walker.z = o.z - lx * o.sn + lz * o.cs;
   }
-  pushOffSolids(walker, RADIUS, eyeY ? eyeY - EYE : null);   // trunks, posts, furniture, fences, piers, cars
-  const q = keepOffPeople(walker.x, walker.z, RADIUS);   // people on the footpath: a body's width, as they keep from you
-  walker.x = q.x; walker.z = q.z;
-  pushOut(walker, RADIUS);                                 // walls last: they win
+  // On a deck the street's things and people are below you; only cars on decks (and parapets, decks) count.
+  pushOffSolids(walker, RADIUS, walker.feet, onDeck());   // trunks, posts, furniture, fences, piers, cars
+  pushOffDecks(walker, RADIUS, walker.feet);              // parapets at your level, decks too low to walk under
+  pushOffPosts(walker, RADIUS, walker.feet);              // masts, posts and rails on the hand-drawn bridges
+  { const q = keepOffPeople(walker.x, walker.z, RADIUS, walker.feet); walker.x = q.x; walker.z = q.z; }   // people at your level: a body's width, as they keep from you
+  pushOut(walker, RADIUS, walker.feet);                   // walls last: they win
   const [hx, hz] = rimHalf(), lx = hx - RADIUS - 0.05, lz = hz - RADIUS - 0.05;   // the rail at the rim
   walker.x = Math.max(-lx, Math.min(lx, walker.x));
   walker.z = Math.max(-lz, Math.min(lz, walker.z));
@@ -77,6 +83,9 @@ function collide() {
 
 function sense() {
   walker.depth = Math.max(0, depthAt(walker.x, walker.z));
+  // On a deck: the water's surface less your feet (dry on a bridge over a flooded street, wading on a boardwalk
+  // the river has come over).
+  if (onDeck()) walker.depth = Math.max(0, groundAt(walker.x, walker.z) / W.vex + walker.depth - walker.feet / W.vex);
   [walker.u, walker.v] = walker.depth > 0.01 ? velAt(walker.x, walker.z) : [0, 0];
   walker.swimming = walker.depth > SWIM_DEPTH;
 }
@@ -122,14 +131,14 @@ const forward = (yaw, pitch) => new THREE.Vector3(-Math.sin(yaw) * Math.cos(pitc
 
 // yaw: radians, 0 facing north (−z), increasing anticlockwise; omitted, keep facing the way the map view looked.
 // fly: swoop down from the map view (false cuts straight to eye height).
-export function enterWalk(x, z, yaw, fly_ = true) {
+// level: the height of a deck picked to stand on (omitted: the ground).
+export function enterWalk(x, z, yaw, fly_ = true, level = null) {
   if (!walker.active && !swoop) saved = { pos: camera.position.clone(), target: controls.target.clone(), fov: camera.fov };
   const d = controls.target.clone().sub(camera.position);
   walker.yaw = yaw ?? Math.atan2(-d.x, -d.z);
   walker.pitch = -0.05;
   walker.x = x; walker.z = z;
-  eyeY = 0; collide(); sense();
-  eyeY = standAt(walker.x, walker.z) + EYE;
+  stand(level);
   still_();
   walker.active = true;
   view.orbit = false; view.tilt = false; controls.enabled = false;
@@ -179,7 +188,15 @@ export function exitWalk(fly_ = true) {
   });
 }
 
-export function teleport(x, z) { if (walker.flying) return; walker.x = x; walker.z = z; eyeY = 0; collide(); sense(); eyeY = standAt(walker.x, walker.z) + EYE; still_(); }
+export function teleport(x, z, level = null) { if (walker.flying) return; walker.x = x; walker.z = z; stand(level); still_(); }
+// Put the walker on what is at (x, z): the deck at `level`, or the ground.
+function stand(level) {
+  walker.feet = level ?? standAt(walker.x, walker.z); walker.deck = null;
+  const s0 = surfaceAt(walker.x, walker.z, walker.feet); walker.feet = s0.y; walker.deck = s0.deck;
+  eyeY = 0; collide(); sense();
+  const s1 = surfaceAt(walker.x, walker.z, walker.feet); walker.feet = s1.y; walker.deck = s1.deck;
+  eyeY = walker.feet + EYE;
+}
 
 // Standing still: no speed, no bob or dip (entering, leaving, a jump).
 function still_() { vx = vz = turnV = amp = run = dip = dipV = 0; lastWant = NaN; bob.y = bob.side = bob.roll = 0; }
@@ -230,6 +247,19 @@ export function updateWalk(dt) {
   if (drift) { dx += walker.u * 0.8 * dt; dz += walker.v * 0.8 * dt; }   // swept along
   walker.x += dx; walker.z += dz;
   collide();
+  // Don't step off an edge: if what is under you now is more than DROP below your feet (off a deck without a
+  // parapet, over a retaining wall), keep the part of the move that doesn't, or none of it.
+  let sup = surfaceAt(walker.x, walker.z, walker.feet);
+  if (sup.y < walker.feet - DROP && !walker.swimming) {
+    const nx = walker.x, nz = walker.z;
+    let ok = false;
+    for (const [tx, tz] of [[nx, z0], [x0, nz]]) {
+      if (surfaceAt(tx, tz, walker.feet).y >= walker.feet - DROP) { walker.x = tx; walker.z = tz; ok = true; break; }
+    }
+    if (!ok) { walker.x = x0; walker.z = z0; }
+    sup = surfaceAt(walker.x, walker.z, walker.feet);
+  }
+  walker.feet = sup.y; walker.deck = sup.deck;
   // Blocked: keep only the speed that went somewhere (the slide along what stopped you).
   const mx = walker.x - x0 - (drift ? walker.u * 0.8 * dt : 0), mz = walker.z - z0 - (drift ? walker.v * 0.8 * dt : 0);
   if (Math.abs(walker.x - x0 - dx) + Math.abs(walker.z - z0 - dz) > 1e-4 && dt > 0) {
@@ -261,11 +291,12 @@ export function updateWalk(dt) {
   }
 
   // Eyes stay 1.65 m above the ground; out of your depth they ride just above the surface instead.
-  const ground = groundAt(walker.x, walker.z), surface = ground + walker.depth * W.vex, under = standAt(walker.x, walker.z);
+  const ground = groundAt(walker.x, walker.z), surface = ground + walker.depth * W.vex, under = walker.feet;
   // Held (watching the water rise at a door), the eyes stay at least 0.9 m above the water, so the wall and the line on
   // it stay in view as the water passes head height.
   const afloat = walker.depth > EYE - 0.3;
-  const want = walker.held ? Math.max(under + EYE, surface + 0.9) : afloat ? surface + 0.3 : under + EYE;
+  const surfaceY = onDeck() ? walker.feet + walker.depth * W.vex : surface;
+  const want = walker.held ? Math.max(under + EYE, surfaceY + 0.9) : afloat ? surfaceY + 0.3 : under + EYE;
   if (walker.held || afloat) eyeY += (want - eyeY) * approach(8, dt);
   else {
     // On foot the eyes keep to the ground: a step up (a kerb, a stair) eases over 0.15 s; a step down (the ground

@@ -9,6 +9,7 @@ import { S } from "../sim/solver.js";
 import { W, cellX, cellZ, groundAt, sampleCells } from "../world/layout.js";
 import { standAt } from "../world/kerb.js";
 import { sendFirst } from "../render/upload.js";
+import { deckTopsAt } from "./decks.js";
 
 export const RIM = 0.25;                 // the rail's line, in from the plinth's edge
 const REACH = 120, STEP = 2, H = 1.0, MAX = 1000;
@@ -45,7 +46,7 @@ function rebuild(wx, wz) {
   // Each side: a run of posts along it near the walker, with rails between.
   const side = (fixed, along, lo, hi, onX) => {
     const a0 = Math.max(lo, Math.ceil((along - REACH) / STEP) * STEP), a1 = Math.min(hi, along + REACH);
-    let prev = null;
+    let prev = null, prevDecks = [];
     const stops = [];
     for (let a = a0; a < a1; a += STEP) stops.push(a);
     if (a1 >= hi) stops.push(hi);
@@ -58,6 +59,17 @@ function rebuild(wx, wz) {
         put((x + prev.x) / 2, (y + prev.y) / 2 + h, (z + prev.z) / 2, L, 0.045, 0.045, A);
       }
       prev = { x, y, z };
+      // On a deck that runs off the tile (the Story Bridge, the expressway), the rail stands on it too.
+      const decks = deckTopsAt(x, z).filter(d => d.y > y + 1.5);
+      for (const d of decks) {
+        put(x, d.y + H / 2 - 0.05, z, 0.06, H + 0.1, 0.06);
+        const pd = prevDecks.find(q => Math.abs(q.y - d.y) < 1);
+        if (pd) for (const h of [H, H * 0.5]) {
+          A.set(x - pd.x, d.y - pd.y, z - pd.z); const L = A.length(); A.normalize();
+          put((x + pd.x) / 2, (d.y + pd.y) / 2 + h, (z + pd.z) / 2, L, 0.045, 0.045, A);
+        }
+      }
+      prevDecks = decks.map(d => ({ x, y: d.y, z }));
     }
   };
   if (Math.abs(wz + hz) < REACH) side(-hz, wx, -hx, hx, true);

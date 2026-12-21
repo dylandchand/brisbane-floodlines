@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-21", items: [
+    "On foot you can walk onto bridges, ramps, boardwalks and stairs and along them at their own height, and walk underneath on the ground; parapets, rails, barriers and the bridges' masts and posts stop you, and people walk on them too. Decks now meet the streets and each other without steps, gaps or floating pieces, railway bridges carry their tracks as one deck instead of stacked slabs, and new stairs take Queen's Wharf's raised walkways down to the street.",
     "From the map, towers keep their floors and windows as a soft pattern out to the edge of view and read as glass, each a shade of its own; pink roofs keep the roof's own look under a softer pink (full magenta after dark).",
     "The river and floodwater from the map are a calmer, greyer blue, darker in the deep channel and paler toward the banks, with the current shown as broad soft streaks instead of thin white lines; rain from the map is a fine light veil instead of long streaks across the screen.",
     "The map looks clearer: the miniature blur is gentler and fades as you zoom out, cloudy mornings have more life and sunny afternoons less glare, and the land fades into the sky at the horizon instead of a grey wall.",

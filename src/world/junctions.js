@@ -84,3 +84,24 @@ export const LEVELS = [{
   poly: [[812, 1160], [1020, 1160], [1020, 1340], [812, 1340]],
 }];
 export const levelAt = (x, y) => LEVELS.find(l => inPoly(l.poly, x, y)) || null;
+
+// Walkway pieces dropped by hand (bridges.js): a bridge way under 60 m with an end within 3 m of one of these points
+// (local metres) isn't drawn or walked on.
+// Victoria Bridge, South Brisbane end: a 44 m footway OSM maps from the bridge's upstream footpath out over the
+// riverbank, whose far end stands 7.5 m up in the air (a lift or stair landing the map doesn't carry on from).
+export const DROP_ENDS = [[390, 1127]];
+
+// Stairs laid by hand (bridges.js): from the end of a raised walkway at `at` (local metres) down to the ground, a
+// flight of 0.17 m risers and 0.3 m treads between side walls, carrying on the walkway's line where the ground
+// allows (else turned up to 90° either way), `w` wide. Where they are and how they run is a design: the real stairs,
+// lifts and escalators aren't mapped.
+// Queen's Wharf: the walkway level (19 m, LEVELS above) reaches the streets only by lifts, escalators and stairs that
+// OpenStreetMap doesn't carry, so it was an island reached only from the Neville Bonner Bridge. Two flights down:
+// at its north end to William Street by the Treasury (about 1.7 m), and from the ring south of the Star Grand west
+// down to the open ground between the towers and the Riverside Expressway (about 14 m, at 1 in 1.6). Its other two
+// ends run into the Star Grand's buildings, as the real walkways do.
+// `dir` (local, optional): the flight's heading; else it carries on from the walkway's end. `rise`: per tread.
+export const HAND_STAIRS = [
+  { at: [944, 1173], w: 4 },
+  { at: [900, 1283], w: 3, dir: [-1, 0], rise: 0.18, tread: 0.25 },
+];

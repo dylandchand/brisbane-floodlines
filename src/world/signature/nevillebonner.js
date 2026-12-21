@@ -34,8 +34,11 @@ export function build({ segs, ox, oz, groundY }) {
     lz.push([P.wx + P.dx * u - P.dy * v, P.wz + P.dy * u + P.dx * v]);
   }
   parts.push(slab(lz, P.Y - 1.2, P.Y, DECK));
-  const rail = [];
+  const rail = [], vs = [];
+  for (let a = 0; a < 24; a++) { const th = a / 24 * Math.PI * 2; vs.push(Math.sin(th) * 9 * (0.55 + 0.45 * Math.cos(th) ** 2)); }
   for (let a = 0; a < lz.length; a++) {
+    // Open where the walkway runs through (its ends): the rail only goes round the part that widens past it.
+    if (Math.abs(vs[a]) < P.h + 0.6 || Math.abs(vs[(a + 1) % lz.length]) < P.h + 0.6) continue;
     const [x0, z0] = lz[a], [x1, z1] = lz[(a + 1) % lz.length], y0 = P.Y, y1 = P.Y + 1.1;
     rail.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y0, z0, x1, y1, z1, x0, y1, z0);
   }

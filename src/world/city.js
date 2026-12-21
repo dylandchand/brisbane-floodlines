@@ -1936,11 +1936,12 @@ function addFrontage(b, st, ref, top, ox, oz) {
 const BUCKET = 10;
 let walls = null;
 function indexWalls(ox, oz) {
-  walls = { ox, oz, map: new Map(), rings: [] };
+  walls = { ox, oz, map: new Map(), rings: [], span: [] };
   data.buildings.forEach(b => {
     if (b.open || (b.mh || 0) > 2) return;                 // canopies and raised parts don't block a walker
     for (const r of b.rings.slice(0, b.n || 1)) {
       const id = walls.rings.length, ring = [];
+      walls.span.push([(b.base ?? -Infinity) - 4, (b.base ?? 0) + (b.top ?? b.h ?? 0)]);   // from below the ground (walls reach 4 m under) to the roof
       for (let k = 0; k < r.length; k += 2) ring.push(r[k] - ox, r[k + 1] - oz);
       walls.rings.push(ring);
       for (let k = 0; k < ring.length; k += 2) {
@@ -1956,14 +1957,17 @@ function indexWalls(ox, oz) {
   });
 }
 
-// Push a walker (p.x, p.z, radius r, in world metres) out of any building it overlaps.
-export function pushOut(p, r) {
+// Push a walker (p.x, p.z, radius r, in world metres) out of any building it overlaps. feet: the height they stand
+// at; a building wholly below (a deck passing over a low roof) or above it doesn't count.
+export function pushOut(p, r, feet = null) {
   if (!walls || S.scene !== "cbd") return;
   const i0 = Math.floor(p.x / BUCKET), j0 = Math.floor(p.z / BUCKET), near = new Set();
   let segs = [];
   for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
     const s = walls.map.get(i * 100003 + j);
-    if (s) segs = segs.concat(s);
+    if (!s) continue;
+    if (feet == null) { segs = segs.concat(s); continue; }
+    for (let k = 0; k < s.length; k += 5) { const [lo, hi] = walls.span[s[k + 4]]; if (hi > feet + 0.5 && lo < feet + 1.9) segs.push(s[k], s[k + 1], s[k + 2], s[k + 3], s[k + 4]); }
   }
   if (!segs.length) return;
   const closest = () => {

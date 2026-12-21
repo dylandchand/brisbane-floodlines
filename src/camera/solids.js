@@ -170,10 +170,12 @@ function outOfCars(p, r, feet) {
   return hit;
 }
 
-// Moves p ({ x, z }, world metres) out of everything solid within reach; returns how many it touched.
-export function pushOffSolids(p, r, feet = null) {
+// Moves p ({ x, z }, world metres) out of everything solid within reach; returns how many it touched. raised: on a
+// deck (camera/decks.js), where the street's things are below you and only cars (on decks too) count.
+export function pushOffSolids(p, r, feet = null, raised = false) {
   build();
   let hits = 0;
+  if (raised) { for (let pass = 0; pass < 2 && outOfCars(p, r, feet); pass++) hits++; return hits; }
   for (let pass = 0; pass < 2; pass++) {
     const i0 = Math.floor((p.x - r) / B), i1 = Math.floor((p.x + r) / B), j0 = Math.floor((p.z - r) / B), j1 = Math.floor((p.z + r) / B);
     let moved = false;

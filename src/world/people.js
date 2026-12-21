@@ -51,12 +51,12 @@ import * as THREE from "three/webgpu";
 import { attribute, vec3, float, sin, cos, max, abs, mix, step, clamp, fract, varying, Fn, positionLocal, instancedDynamicBufferAttribute } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { camera, controls, quality, isLite } from "../render/engine.js";
-import { cellAt } from "./layout.js";
+import { cellAt, groundAt, W } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 import { walkState } from "./streetlife.js";
 import { carNear } from "./traffic.js";
-import { deckOver } from "./bridges.js";
+import { deckOver, deckWalks } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
 import { southbankSolids } from "./southbank.js";
 import { drawnRain } from "./weather.js";
@@ -76,7 +76,7 @@ const LITE = 0.35;                           // the lite render level keeps this
 export function setFinePeople(m) { FINE = m; }   // film mode: the finer figure farther out
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
-const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, SIT = 9, WATCH = 10, ESCAPE = 11, MODES = 12;
+const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, SIT = 9, WATCH = 10, ESCAPE = 11, DECK = 12, MODES = 13;
 // Gestures (the shader's act.z): none, a wave, a phone at the ear, texting, a photo with the phone held up, pointing,
 // eating or drinking, arms folded, talking with the hands.
 const G_WAVE = 1, G_EAR = 2, G_TEXT = 3, G_PHOTO = 4, G_POINT = 5, G_EAT = 6, G_FOLD = 7, G_TALK = 8, G_SIP = 9, G_DRINK = 10, G_RUN = 11;
@@ -687,6 +687,7 @@ const newPerson = () => ({
   walkG: 0, noticed: false, glance: 0.5, nodT: 0.5, bump: 0.5, lookT: 0.5, lookYaw: 0.5, mate: null, lastSeat: -1, seatCool: 0.5,
   lastVant: -1, watchCool: 0.5, acc: 0.5, near: false, lx: 0.5, lz: 0.5, rank: 0, side: 0.5, tx: 0.5, tz: 0.5, ix: 0.5, iz: 0.5,
   uid: 0, dir: 0.5, turnT: 0.5, deT: 0.5, gx: null, gz: 0.5, ex: null, ez: 0.5, ox: 0.5, oz: 0.5, escT: 0.5, escHold: 0.5, sawT: 0.5, stuckT: 0.5, wadeT: 0.5, crossT: 0.5, islT: 0.5, stall: 0.5, sx: 0.5, sz: 0.5, faceH: 0.5, cx: null, cs: 0, jit: 0.5, back: 0.5, goT: 0.5, react: 0.5, resumeH: 0.5, nxD: 0.5, nzD: 0.5, tick: 0, push: 0.5, jog: false,
+  dk: -1, ds: 0.5, dl: 0.5, dd: 1,
 });
 // A person's own ways: pace, how close to the kerb, how deep they'll wade, what they carry.
 function setUp(p, pram) {
@@ -704,7 +705,7 @@ function setUp(p, pram) {
   const hand = p.look[12] === 1 || p.look[12] === 2;
   p.walkG = !kid && !p.look[14] && Math.random() < 0.12 ? (hand || Math.random() < 0.45 ? G_EAR : G_TEXT) : 0;
   p.noticed = false; p.glance = 0; p.nodT = 0; p.bump = 0; p.lookT = 0; p.lookYaw = 0; p.mate = null;
-  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0; p.jog = false;
+  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0; p.jog = false; p.dk = -1;
 }
 // Out of a seat or a place at the water.
 function release(p) {
@@ -736,6 +737,7 @@ function spawn(p, anywhere) {
       return true;
     }
   }
+  if (area?.deck && Math.random() * area.a < area.deck && spawnDeck(p, anywhere)) return true;
   for (let tries = 0; tries < 40; tries++) {
     const a = Math.random() * Math.PI * 2, rr = R * Math.sqrt(Math.random()), x = fx + Math.cos(a) * rr, z = fz + Math.sin(a) * rr;
     const bi = Math.floor((x + Wd / 2) / BK), bj = Math.floor((z + Hd / 2) / BK);
@@ -756,6 +758,86 @@ function spawn(p, anywhere) {
   return false;
 }
 
+// ---------- on the decks: footbridges, and the footpaths of road bridges (bridges.js deckWalks) ----------
+// A walker on a deck keeps to it: along its line at its height, in a lane (keeping left), turning back at an end that
+// doesn't come down to the street, or, mostly, stepping off onto the street where one does and walking on as anyone.
+// Footway area of the decks round the focus (m²), and the decks it is on, weighted by their length there.
+function deckArea(fx, fz, R) {
+  let a = 0; const cand = [];
+  for (let i = 0; i < deckWalks.length; i++) {
+    const w = deckWalks[i]; let n = 0;
+    for (let k = 0; k < w.xs.length; k++) if ((w.xs[k] - fx) ** 2 + (w.zs[k] - fz) ** 2 < R * R) n++;
+    if (!n) continue;
+    const width = w.lanes.reduce((t, [lo, hi]) => t + Math.max(0.5, hi - lo), 0), len = w.len * n / w.xs.length;
+    a += len * width; cand.push([i, len * width]);
+  }
+  return { a, cand };
+}
+const dp = { x: 0, z: 0, y: 0, h: 0 };
+// The point s along deck walk w, `lane` left of its line: x, z, y and the heading along it.
+function deckPoint(w, s, lane) {
+  const S_ = w.s, n = S_.length;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S_[m] <= s) lo = m; else hi = m; }
+  const u = Math.max(0, Math.min(1, (s - S_[lo]) / Math.max(1e-6, S_[hi] - S_[lo])));
+  const dx = w.xs[hi] - w.xs[lo], dz = w.zs[hi] - w.zs[lo], l = Math.hypot(dx, dz) || 1;
+  dp.x = w.xs[lo] + dx * u - dz / l * lane; dp.z = w.zs[lo] + dz * u + dx / l * lane;
+  dp.y = w.ys[lo] + (w.ys[hi] - w.ys[lo]) * u; dp.h = Math.atan2(dx, dz);
+  return dp;
+}
+const inView = (x, y, z) => {
+  if ((x - camera.position.x) ** 2 + (z - camera.position.z) ** 2 > 160 * 160) return false;
+  sph.center.set(x, y + 0.9, z); sph.radius = 1.2; return frustum.intersectsSphere(sph);
+};
+function spawnDeck(p, anywhere) {
+  const { x: fx, z: fz, r: R } = focus, cand = area.cand, tot = area.deck;
+  for (let tries = 0; tries < 20; tries++) {
+    let r = Math.random() * tot, i = 0;
+    while (i < cand.length - 1 && (r -= cand[i][1]) > 0) i++;
+    const wi = cand[i][0], w = deckWalks[wi], s = Math.random() * w.len, [lo, hi] = w.lanes[Math.floor(Math.random() * w.lanes.length)];
+    const dd = Math.random() < 0.5 ? 1 : -1, mid = (lo + hi) / 2, half = (hi - lo) / 2;
+    // Keeping left: the left half of the lane going up the line, the right half coming back (a footpath's own lane
+    // the same way, mirrored in it).
+    const lane = mid + half * (0.15 + Math.random() * 0.75) * (dd > 0 ? 1 : -1);
+    const q = deckPoint(w, s, lane);
+    if ((q.x - fx) ** 2 + (q.z - fz) ** 2 > R * R || !inTile(q.x, q.z) || deckWet(q.x, q.y, q.z)) continue;
+    if (q.y < 8 && fieldTex?.image?.data?.length !== S.NX * S.NY * 4) continue;   // the water not in yet: not on a low deck
+    if (!anywhere && inView(q.x, q.y, q.z)) continue;
+    setUp(p, 0.03);
+    p.mode = DECK; p.dk = wi; p.ds = s; p.dl = lane; p.dd = dd; p.lim = DRY;
+    p.x = q.x; p.z = q.z; p.y = q.y; p.yx = q.x; p.yz = q.z; p.h = dd > 0 ? q.h : q.h + Math.PI;
+    return true;
+  }
+  return false;
+}
+// Water over a deck's surface there (a boardwalk under the flood).
+// The model's own depth there: over the river the drawn field doesn't carry it.
+const deckWet = (x, y, z) => { const c = cellAt(x, z); return c >= 0 && !!S.h && S.h[c] > 0.01 && groundAt(x, z) + S.h[c] * W.vex > y - 0.05; };
+function deckWalk(p, dt, v) {
+  const w = deckWalks[p.dk];
+  if (!w) { p.mode = WALK; p.dk = -1; newWay(p); return; }
+  p.ds += p.dd * v * dt;
+  if (p.ds < 0 || p.ds > w.len) {
+    const e = p.ds < 0 ? 0 : 1; p.ds = e ? w.len : 0;
+    const q = deckPoint(w, p.ds, p.dl);
+    if (w.down[e] && G(q.x, q.z) > 0 && Math.random() < 0.8) {          // down onto the street, and on along it
+      p.mode = WALK; p.dk = -1; p.x = q.x; p.z = q.z; p.y = standAt(q.x, q.z); p.yx = p.x; p.yz = p.z; newWay(p);
+      return;
+    }
+    p.dd = -p.dd; const [lo, hi] = w.lanes.find(([a, b]) => p.dl >= a - 0.01 && p.dl <= b + 0.01) || w.lanes[0]; p.dl = lo + hi - p.dl;
+  }
+  const q = deckPoint(w, p.ds, p.dl);
+  // The water over the deck where they stand (it rose, or they were put there before the water was in): away from
+  // it, and gone once out of sight. Off the model's edge, or water over the deck ahead: back the other way.
+  p.tick ^= 1;
+  if (p.tick && !p.gone && deckWet(q.x, q.y, q.z)) p.gone = true;
+  const ax = q.x + Math.sin(q.h) * p.dd * 2.5, az = q.z + Math.cos(q.h) * p.dd * 2.5;
+  if (!inTile(ax, az) || (!p.tick && deckWet(ax, q.y, az))) {
+    p.dd = -p.dd; const [lo, hi] = w.lanes.find(([a, b]) => p.dl >= a - 0.01 && p.dl <= b + 0.01) || w.lanes[0]; p.dl = lo + hi - p.dl;
+  }
+  p.x = q.x; p.z = q.z; p.y = q.y; p.yx = q.x; p.yz = q.z;
+  turnTo(p, p.dd > 0 ? q.h : q.h + Math.PI, 5, dt);
+}
 // Near the river, now and then a jogger: in running gear (shorts, short sleeves, nothing carried), 2.6–3.3 m/s,
 // mornings and evenings most; not at night or in more than a drizzle.
 const RIVER = [12, 24, 36, 48].flatMap(r => Array.from({ length: 8 }, (_, k) => [Math.sin(k * Math.PI / 4) * r, Math.cos(k * Math.PI / 4) * r]));
@@ -775,7 +857,7 @@ function ungroup(p) {
 }
 // About a quarter of new walkers bring one or two others (who share their pace and how deep they'll wade).
 function addGroup(p, room) {
-  if (room < 1 || p.look[14] || p.jog || Math.random() > 0.27) return 0;
+  if (room < 1 || p.look[14] || p.jog || p.mode === DECK || Math.random() > 0.27) return 0;
   const n = room > 1 && Math.random() < 0.25 ? 2 : 1;
   p.v = Math.min(p.v, 1.15 + Math.random() * 0.15);
   const fx = Math.sin(p.h), fz = Math.cos(p.h);
@@ -1107,6 +1189,7 @@ function goIn(p, d, j = 0) {
 
 // A few times a second: water, doors and crossings passed, and their pace.
 function check(p, t) {
+  if (p.mode === DECK) { p.wading = false; p.stride = 1; p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (raining && !umbrellaUp(p) ? 1.3 : 1); return; }
   const here = waterAt(p.x, p.z);
   p.wading = here > 0.02;
   p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1) * (raining && !p.jog && !umbrellaUp(p) ? 1.3 : 1);   // hurrying in the rain
@@ -1251,6 +1334,9 @@ function advance(p, dt, t) {
     case ESCAPE:
       escape(p, dt, v);
       break;
+    case DECK:
+      deckWalk(p, dt, v);
+      break;
     case EXIT:                                                         // out of the door onto the footpath, then along it
       if (stepTo(p, p.tx, p.tz, v * 0.9, dt)) { p.mode = WALK; newWay(p); kerbHeading(p); }
       break;
@@ -1312,7 +1398,7 @@ function advance(p, dt, t) {
       break;
     }
   }
-  if (p.near && moving && p.mode !== SIT && p.mode !== WATCH) separate(p, p.mode !== WALK && p.mode !== FOLLOW);
+  if (p.near && moving && p.mode !== SIT && p.mode !== WATCH && p.mode !== DECK) separate(p, p.mode !== WALK && p.mode !== FOLLOW);
   else if (p.near && moving && p.stage === 0) separate(p, true);
   else if (meOn && !moving && !(p.mode === SIT && p.stage) && !(p.mode === WATCH && p.stage)) {
     // Standing still (at a window, waiting to cross): step aside for the walker set down or standing on them.
@@ -1488,7 +1574,7 @@ function watchGesture(p) {
 // A grid of who is where (2 m cells, 256 m square round the camera), rebuilt each frame; the walker is in it too.
 const GC = 2, GN = 128, gHead = new Int32Array(GN * GN), gNext = new Int32Array(1400), NB = [];
 let ents = [], gx0 = 0, gz0 = 0, meOn = false, meV = 0, tNow = 0;
-const me = { x: 0, z: 0, h: 0, sp: 0, walker: true, inside: false };
+const me = { x: 0, z: 0, y: 0, h: 0, sp: 0, walker: true, inside: false };
 function gridBuild(cx, cz) {
   gHead.fill(-1); ents.length = 0;
   gx0 = Math.floor(cx / GC) - GN / 2; gz0 = Math.floor(cz / GC) - GN / 2;
@@ -1521,7 +1607,7 @@ function avoid(p, ang) {
   const n = near(p.x, p.z, 4.2);
   for (let k = 0; k < n; k++) {
     const e = NB[k];
-    if (e === p || together(p, e)) continue;
+    if (e === p || together(p, e) || Math.abs(e.y - p.y) > 1.8) continue;   // not one on a deck over them
     const dx = e.x - p.x, dz = e.z - p.z, ahead = dx * fx + dz * fz, lat = dx * rx + dz * rz;
     const reach = e.walker ? 4 : 2.6, wide = e.walker ? 1.0 : 0.72;
     if (ahead < 0.05 || ahead > reach || lat > wide || lat < -wide) continue;
@@ -1538,7 +1624,7 @@ function separate(p, free) {
   const n = near(p.x, p.z, 0.8);
   for (let k = 0; k < n; k++) {
     const e = NB[k];
-    if (e === p) continue;
+    if (e === p || Math.abs(e.y - p.y) > 1.8) continue;
     const dx = p.x - e.x, dz = p.z - e.z, d2 = dx * dx + dz * dz, min = e.walker ? 0.7 : together(p, e) ? 0.4 : 0.5;
     if (d2 >= min * min || d2 < 1e-6) continue;
     const d = Math.sqrt(d2), f = (min - d) * (e.walker || !e.sp ? 1 : 0.5) / d, nx = p.x + dx * f, nz = p.z + dz * f;
@@ -1548,13 +1634,13 @@ function separate(p, free) {
 }
 // The walker in walk mode is kept a body's width from everyone too (walk.js). Returns the moved point (reused).
 const pushed = { x: 0, z: 0 };
-export function keepOffPeople(x, z, r) {
+export function keepOffPeople(x, z, r, feet = null) {
   pushed.x = x; pushed.z = z;
   if (!mesh || !ents.length) return pushed;
   const n = near(x, z, r + 0.6);
   for (let k = 0; k < n; k++) {
     const e = NB[k];
-    if (e.walker || e.inside) continue;
+    if (e.walker || e.inside || (feet != null && Math.abs(e.y - feet) > 1.2)) continue;   // at your level only
     const dx = pushed.x - e.x, dz = pushed.z - e.z, d = Math.hypot(dx, dz), min = r + 0.22;
     if (d < min && d > 1e-4) { pushed.x = e.x + dx / d * min; pushed.z = e.z + dz / d * min; }
   }
@@ -1743,7 +1829,7 @@ export function updatePeople(dt, walking) {
     const mv = meOn ? Math.hypot(camera.position.x - me.x, camera.position.z - me.z) / Math.max(dt, 1e-3) : 0;
     meV += (Math.min(mv, 8) - meV) * Math.min(1, dt * 8);
     me.h = meOn && mv > 0.05 ? Math.atan2(camera.position.x - me.x, camera.position.z - me.z) : me.h; me.sp = meV;
-    me.x = camera.position.x; me.z = camera.position.z;
+    me.x = camera.position.x; me.z = camera.position.z; me.y = camera.position.y - 1.65;
   } else meV = 0;
   meOn = walking;
   const fx = walking ? camera.position.x : controls.target.x, fz = walking ? camera.position.z : controls.target.z;
@@ -1752,7 +1838,8 @@ export function updatePeople(dt, walking) {
   wasOn = true; lastClock = clock;
   focus = { x: fx, z: fz, r: R };
   if (!area || jump || Math.hypot(fx - area.x, fz - area.z) > 10 || Math.abs(R - area.r) > 10 || t > area.t + 5) {
-    area = { x: fx, z: fz, r: R, t, a: footArea(fx, fz, R) };
+    const dk = deckArea(fx, fz, R);
+    area = { x: fx, z: fz, r: R, t, a: footArea(fx, fz, R) + dk.a, deck: dk.a, cand: dk.cand };
     doorsNear = doors.filter(d => (d.x - fx) ** 2 + (d.z - fz) ** 2 < R * R);
   }
   camera.updateMatrixWorld();
@@ -1847,7 +1934,7 @@ export function updatePeople(dt, walking) {
   };
   for (const p of people) {
     if (p.inside) continue;
-    if ((p.x - p.yx) ** 2 + (p.z - p.yz) ** 2 > 0.16) { p.y = standAt(p.x, p.z); p.yx = p.x; p.yz = p.z; }
+    if (p.mode !== DECK && (p.x - p.yx) ** 2 + (p.z - p.yz) ** 2 > 0.16) { p.y = standAt(p.x, p.z); p.yx = p.x; p.yz = p.z; }
     put(p, p.sitAmt);
   }
   for (const L of fineMesh ? [far, nearL] : [far]) {
