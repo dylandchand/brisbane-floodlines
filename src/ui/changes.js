@@ -4,6 +4,9 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
+  { date: "2026-12-22", items: [
+    "Roofs look built rather than printed: the aerial photo on them keeps its contrast, the 2019 LiDAR's own bumps light and shade them (air-conditioning, skylights, upstands) with small shadows that follow the sun, plant rooms stand in their measured shapes, more pitched and heritage roofs slope as they really do, and the made-up boxes and fans are gone.",
+  ] },
   { date: "2026-12-21", items: [
     "From the map, towers keep their floors and windows as a soft pattern out to the edge of view and read as glass, each a shade of its own; pink roofs keep the roof's own look under a softer pink (full magenta after dark).",
     "The river and floodwater from the map are a calmer, greyer blue, darker in the deep channel and paler toward the banks, with the current shown as broad soft streaks instead of thin white lines; rain from the map is a fine light veil instead of long streaks across the screen.",
