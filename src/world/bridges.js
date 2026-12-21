@@ -39,6 +39,7 @@ const WIDTH = { "Goodwill Bridge": 6.5, "Kurilpa Bridge": 6.5 };
 // Walkways along the bank sit just above it: a boardwalk 0.6 m over the ground, 1.2 m over the tide offshore.
 const LOW = /boardwalk|riverwalk|mangrove walk/i;
 const TOP = { road: new THREE.Color("#55585c"), rail: new THREE.Color("#6d655b"), foot: new THREE.Color("#a59e8e") };
+const STEEL = new THREE.Color("#3a3531");
 const SIDE = new THREE.Color("#bdb7aa"), UNDER = new THREE.Color("#8d887e"), PIER = new THREE.Color("#b3ad9f"), HOUSING = new THREE.Color("#3a3d40");
 // Boardwalks: weathered hardwood decking on piles, galvanised rails.
 const DECKING = new THREE.Color("#8f7c66"), BEARER = new THREE.Color("#6b5d4e"), PILE = new THREE.Color("#776d61"), RAIL = new THREE.Color("#a3a8a7");
@@ -714,6 +715,81 @@ export function buildBridges(scene) {
       if (lift > 0) { g.deck[k] += lift; g.Y[k] += lift * W.vex; }
     }
   }
+  // Rail tracks side by side. OSM maps each track on its own line, and their decks, measured or not, stood at
+  // different heights overlapping by 2–2.5 m (South Brisbane), a stack of slabs. Where tracks run parallel with
+  // their decks touching (up to 10 m apart), each point takes the mean of its own height and theirs, easing back to
+  // its own over 15 m past the shared run and to nothing at the piece's ends; where either stands within 1.5 m of the ground (a track diving to grade
+  // or into a cutting) or they are more than 3 m apart in height (one passing over the other), each keeps its own.
+  // The parapet between them opens below, so they read as one deck.
+  const railShared = [];
+  // A short rail bridge (under 60 m: South Brisbane's over the streets) runs straight from end to end, as track
+  // does: the survey under it read kerbs and the street, and its decks sagged 1–2 m between their ends.
+  for (const g of segs) {
+    if (g.merged || g.kind !== "rail" || g.len >= 60 || g.N < 3) continue;
+    // An end left hanging over the ground takes the height of the end of the track beside it (within 12 m) that
+    // sits nearer the ground: the tracks leave a bridge together.
+    const endZ = e => {
+      const z = g.deck[e], hang = z - gAt(g.xs[e], g.ys[e]); if (hang < 0.3) return z;
+      let best = z, bh = hang;
+      for (const t of segs) {
+        if (t === g || t.merged || t.kind !== "rail") continue;
+        for (const m of [0, t.N - 1]) {
+          if (Math.hypot(t.xs[m] - g.xs[e], t.ys[m] - g.ys[e]) > 12 || Math.abs(t.deck[m] - z) > 3) continue;
+          const h = t.deck[m] - gAt(t.xs[m], t.ys[m]); if (Math.abs(h) < bh) { bh = Math.abs(h); best = t.deck[m]; }
+        }
+      }
+      return best;
+    };
+    const z0 = endZ(0), z1 = endZ(g.N - 1);
+    g.deck[0] = z0; g.Y[0] = z0 * W.vex; g.deck[g.N - 1] = z1; g.Y[g.N - 1] = z1 * W.vex;
+    for (let k = 1; k < g.N - 1; k++) {
+      const z = z0 + (z1 - z0) * g.s[k] / g.len, d = Math.max(z, gAt(g.xs[k], g.ys[k]) + 0.3) - g.deck[k];
+      g.deck[k] += d; g.Y[k] += d * W.vex;
+    }
+  }
+  const railTarget = segs.map((g, si) => {
+    if (g.merged || g.kind !== "rail") return null;
+    const tgt = new Float64Array(g.N).fill(NaN);
+    for (let k = 0; k < g.N; k++) {
+      if (g.deck[k] < gAt(g.xs[k], g.ys[k]) + 1.5) continue;
+      const [dx, dy] = dirOf(g, k), seen = new Map();
+      near(g.xs[k], g.ys[k], ([ti, m]) => {
+        if (ti === si) return; const t = segs[ti]; if (t.merged || t.kind !== "rail") return;
+        const [tx, ty] = dirOf(t, m); if (Math.abs(tx * dx + ty * dy) < 0.97) return;
+        const ex = t.xs[m] - g.xs[k], ey = t.ys[m] - g.ys[k], lat = Math.abs(ex * -dy + ey * dx), along = Math.abs(ex * dx + ey * dy);
+        if (lat > Math.min(10, g.hw[k] + t.hw[m] + 0.5) || Math.abs(t.deck[m] - g.deck[k]) > 3 || t.deck[m] < gAt(t.xs[m], t.ys[m]) + 1.5) return;
+        if (!seen.has(ti) || along < seen.get(ti)[0]) seen.set(ti, [along, t.deck[m]]);
+      });
+      let sum = g.deck[k], n = 1;
+      for (const [along, z] of seen.values()) if (along < 3.5) { sum += z; n++; }
+      if (n > 1) tgt[k] = sum / n;
+    }
+    return tgt;
+  });
+  for (const [si, g] of segs.entries()) {
+    const tgt = railTarget[si]; if (!tgt) continue;
+    const delta = new Float64Array(g.N);
+    let any = 0;
+    for (let k = 0; k < g.N; k++) {
+      if (!Number.isNaN(tgt[k])) { delta[k] = tgt[k] - g.deck[k]; any++; continue; }
+      let best = 0, bw = 0;
+      for (let j = 0; j < g.N; j++) {
+        if (Number.isNaN(tgt[j])) continue;
+        const u = Math.abs(g.s[j] - g.s[k]) / 15; if (u >= 1) continue;
+        const w = 1 - u * u * (3 - 2 * u); if (w > bw) { bw = w; best = (tgt[j] - g.deck[j]) * w; }
+      }
+      delta[k] = best;
+    }
+    if (!any) continue;
+    let most = 0;
+    // Each end keeps its height (it meets the track beyond, or the ground), the change easing in over 10 m.
+    for (let k = 0; k < g.N; k++) {
+      const u = Math.min(1, g.s[k] / 10, (g.len - g.s[k]) / 10), d = delta[k] * u * u * (3 - 2 * u);
+      g.deck[k] += d; g.Y[k] += d * W.vex; most = Math.max(most, Math.abs(d));
+    }
+    railShared.push([Math.round(g.xs[0]), Math.round(g.ys[0]), [...g.chain.names].join("/") || "rail", any, +most.toFixed(2)]);
+  }
+  bridgeAudit.railShared = railShared;
   bridgeAudit.joints = joints;
   roadHeights();
 
@@ -832,7 +908,7 @@ export function buildBridges(scene) {
           if (end || Math.abs(tx * dx + ty * dy) < 0.94) { open = true; cut ||= t.kind === "road"; }   // the other deck ends here, or crosses at 20° or more
           // or the wall would stand on its roadway (an off-ramp leaving from the expressway's centre line).
           // A footbridge's parapet doesn't stand on another walkway's surface at its level either.
-          else if (t.kind !== "rail" && g.kind !== "rail" && Math.abs((ex - t.xs[m]) * -ty + (ey - t.ys[m]) * tx) < Math.max(t.out[0][m], t.out[1][m]) - 0.2) open = true;
+          else if ((t.kind === "rail") === (g.kind === "rail") && Math.abs((ex - t.xs[m]) * -ty + (ey - t.ys[m]) * tx) < Math.max(t.out[0][m], t.out[1][m]) - 0.2) open = true;
         });
         if (!open) nearS(ex, ey, ([x, y, hw, gz]) => { if (!open && Math.hypot(x - ex, y - ey) < hw + 0.5 && Math.abs(gz - g.deck[k]) < 1) open = true; });
         if (open || gored[si][side][k]) g.wall[side][k] = 0;
@@ -1284,6 +1360,11 @@ function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall, hwS) {
     const rl0 = at(k, h0), rl1 = at(k + 1, h1), rr0 = at(k, -g0), rr1 = at(k + 1, -g1);
     const ol0 = at(k, oL0), ol1 = at(k + 1, oL1), or0 = at(k, -oR0), or1 = at(k + 1, -oR1);
     quad(P(rl0, y0), P(rr0, y0), P(rr1, y1), P(rl1, y1), top);
+    // A railway deck carries its track: two dark rails 1.067 m apart (Queensland's narrow gauge) on the ballast.
+    if (kind === "rail" && h0 > 1.2 && g0 > 1.2) for (const d of [0.57, -0.5]) {
+      const a0 = at(k, d), b0 = at(k, d - 0.07), a1 = at(k + 1, d), b1 = at(k + 1, d - 0.07);
+      quad(P(a0, y0 + 0.14), P(b0, y0 + 0.14), P(b1, y1 + 0.14), P(a1, y1 + 0.14), STEEL);
+    }
     const pathL = oL0 > h0 + 0.3 || oL1 > h1 + 0.3, pathR = oR0 > g0 + 0.3 || oR1 > g1 + 0.3;
     const tL0 = y0 + (pathL ? KERB : 0), tL1 = y1 + (pathL ? KERB : 0), tR0 = y0 + (pathR ? KERB : 0), tR1 = y1 + (pathR ? KERB : 0);
     if (pathL) { quad(P(ol0, tL0), P(rl0, tL0), P(rl1, tL1), P(ol1, tL1), path); quad(P(rl0, y0), P(rl0, tL0), P(rl1, tL1), P(rl1, y1), SIDE); }
