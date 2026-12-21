@@ -1538,9 +1538,9 @@ function measuredPlant(b, [lid, boxes, shapes = []], ox, oz, top, wall, st, art,
       g.translate(x - ox, top + hh / 2, y - oz);
     }
     const area = 4 * hu * hv, styled = area >= 150 && hh >= 3 && st.style !== FACADE.plain;
-    // A box of plant 1.2–6 m tall and 6–150 m² is a cooling tower about half the time (fans on its top where the
-    // photo doesn't show it; see roofLook).
-    const fan = area >= 6 && area <= 150 && hh >= 1.2 && hh <= 6 && fract1(x * 12.9898 + y * 78.233) < 0.5 ? 1 : 0;
+    // Fans only where a source shows a cooling tower: none yet (the 0.5 m roof photo doesn't resolve fans reliably;
+    // half these boxes used to get fans by chance). roofLook still draws them for a box whose frame says so.
+    const fan = 0;
     out.push({ g, top: sh && sh[3] ? base + lid + Math.max(sh[2], sh[4]) : t, tone: styled ? 1 : hh >= 2 ? 0.86 : 1,
       col: styled ? wall : hh < 2 && area < 12 ? UNIT : null, styled, style: PLANT.measured, frame: [x, y, ang, hu, hv, fan] });
     if (art.screen && hh >= 2.5 && !styled && !sh) {
@@ -1554,7 +1554,6 @@ function measuredPlant(b, [lid, boxes, shapes = []], ox, oz, top, wall, st, art,
   return out;
 }
 
-const fract1 = v => { const s = Math.sin(v) * 43758.5453; return s - Math.floor(s); };
 // A plant box's frame for the shader (roofLook): its centre in world metres, angle and fans in facade3, its half
 // length and width in facade2.y and z.
 function plantFrame(g, [x, y, ang, hu, hv, fan], ox, oz) {
