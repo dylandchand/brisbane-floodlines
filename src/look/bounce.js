@@ -113,16 +113,19 @@ export function updateBounce() {
   if (!LOOK) return;
   const t = performance.now(), low = lookView();
   dt = Math.min(0.1, (t - clock) / 1000); clock = t; near = low;
+  const s = sunNow(); if (prev.dot(s.dir) < 0.996) leapt = true; prev.copy(s.dir);   // over 5° in a frame: the clock was moved
   if (!job || isLite()) return;
   if (job.next().done) job = null;
   gpu?.submit();
 }
-let dt = 0, near = false;
+let dt = 0, near = false, leapt = false;
+const prev = new THREE.Vector3();
 const seconds = function* (s, f) { for (let t = 0; t < 1;) { t = Math.min(1, t + dt / s); f(t); yield; } };
 const eased = t => t * t * (3 - 2 * t);
-// Probes a second: the whole near grid in under a second. `hurry`: after a jump (a scrub, a walk begun somewhere new).
-const RATE = 220e3;
-const share = hurry => Math.max(256, Math.round(RATE * (hurry ? 4 : 1) * Math.min(dt, 0.034)));
+// Probes a second (about 0.22 µs of a fast card's time each): the near grid in under two seconds. `hurry`: after a jump (a
+// scrub, a walk begun somewhere new), not while a flood plays fast.
+const RATE = 160e3;
+const share = hurry => Math.max(256, Math.round(RATE * (hurry ? 5 : 1) * Math.min(dt, 0.034)));
 
 function* work(me) {
   grid = yield* citySolids();
@@ -133,7 +136,7 @@ function* work(me) {
   while (made === null) yield;
   if (!made) return;
   gpu = made;
-  const bits = wetBits(), old = bits.slice(), box = uBox.value, all = 3 * 1 && NEAR.n * NEAR.n * NEAR.ny;
+  const bits = wetBits(), old = bits.slice(), box = uBox.value, all = NEAR.n * NEAR.n * NEAR.ny;
   let L = null, at = null, wetClock = 0;
   const traceAll = function* (r, n, hurry, blank) { for (let k = 0; k < n;) { const c = Math.min(n - k, share(hurry)); gpu.trace(r, k, c, L, uNear.value > 0.99 ? box.toArray() : null, blank); k += c; yield; } };
   const farPass = (hurry, blank) => traceAll(null, gpu.farN, hurry, blank);
@@ -148,7 +151,7 @@ function* work(me) {
   const moved = () => {                                   // how much the light has changed: 0, 1 (a little), 2 (a jump)
     const s = now(), d = s.dir[0] * L.dir[0] + s.dir[1] * L.dir[1] + s.dir[2] * L.dir[2], off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]) / Math.max(0.2, v)));
     const c = Math.max(off(s.sun, L.sun), off(s.sky, L.sky));
-    if (d < 0.985 || c > 0.3) return 2;
+    if (leapt && (d < 0.985 || c > 0.3)) return 2;
     if (d < 0.99985 || c > 0.03) return 1;
     if (clock - wetClock > 700) { wetClock = clock; wetBits(bits); let n = 0; for (let k = 0; k < bits.length; k++) for (let x = bits[k] ^ old[k]; x; x &= x - 1) n++; if (n > 60) return 1; }
     return 0;
@@ -171,13 +174,14 @@ function* work(me) {
     const how = moved();
     if (how === 2 || (how && at && Math.abs(mx) < 20 && Math.abs(mz) < 20)) {
       // The light has changed: the sun's map, the tile and the square again, then across from the old to the new.
-      const jump = how === 2; stats.relit = (stats.relit || 0) + 1;
+      const jump = how === 2; stats.relit = (stats.relit || 0) + 1; leapt = false;
+      const tile = jump || stats.relit % 2 === 0;          // the tile's grid every other time while the sun moves along
       const t0 = performance.now(); L = now(); const was = uTint.value.toArray(); wetBits(bits);
-      yield* sunPass(); yield* farPass(jump, false);
+      yield* sunPass(); if (tile) yield* farPass(jump, false);
       if (jump) { gpu.show(false, 1); gpu.keep(false); yield; yield* farPass(jump, false); }
       if (at) yield* nearPass(jump);
-      yield* seconds(jump ? 0.25 : 0.5, t => { const k = eased(t); gpu.show(false, k); if (at) gpu.show(true, k); uTint.value.set(...was.map(v => v + (1 - v) * k)); });
-      gpu.keep(false); if (at) gpu.keep(true);
+      yield* seconds(jump ? 0.25 : 0.5, t => { const k = eased(t); if (tile) gpu.show(false, k); if (at) gpu.show(true, k); uTint.value.set(...was.map(v => v + (1 - v) * k)); });
+      if (tile) gpu.keep(false); if (at) gpu.keep(true);
       stats.lightMs = Math.round(performance.now() - t0); yield;
     } else if (Math.abs(mx) >= 10 || Math.abs(mz) >= 10) {
       const to = { x: ox, z: oz }, t0 = performance.now(), next = boxOf(to); stats.moves = (stats.moves || 0) + 1;
