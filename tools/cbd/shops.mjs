@@ -26,7 +26,9 @@ import { SHOPLIKE, KIND, shopKind, cleanName } from "./shopnames.mjs";
 import { wallRuns } from "../../src/world/shopwalls.js";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url), OUT = new URL("../../public/data/cbd/", import.meta.url);
-export const SURE = 0.8;
+export const SURE = 0.7;
+// Found closed, moved or elsewhere in the check against public listings (data-raw/cbd/shops/check.csv), by OSM element.
+const GONE = { n4469635306: "closed", n1546571353: "moved", n12816558534: "in another building" };
 const TODAY = "2026-12-22";                                            // the sources' date: ages are counted from it
 const r1 = v => Math.round(v * 10) / 10;
 
@@ -303,12 +305,12 @@ export function rate(q, exact) {
   const age = days(q.seen);
   // Surveyed, and on Council's list of this week: in the same building, near it (a parkland's or a tower's pavilions share one
   // address point), or, when the address belongs to another building outright, one of the two is wrong.
-  if (q.osm && q.permit) return q.permit.home === q.home ? 0.95 : exact(q.permit) ? 0.7 : 0.85;
+  if (q.osm && q.permit) return q.permit.home === q.home ? 0.95 : exact(q.permit) ? 0.6 : 0.85;
   if (q.osm) {
     // A food business not on Council's list has most likely closed or changed its name, unless someone saw it lately.
     if (q.food) return age < 120 ? 0.8 : age < 400 ? 0.6 : 0.35;
     if (q.bar) return age < 180 ? 0.8 : age < 400 ? 0.7 : 0.4;          // bars without a kitchen need no food permit, but they turn over fast
-    return age < 400 ? 0.85 : age < 800 ? (q.brand ? 0.8 : 0.7) : age < 1100 ? 0.6 : 0.3;
+    return age < 400 ? 0.85 : age < 800 ? (q.brand ? 0.8 : 0.7) : age < 1100 ? (q.brand ? 0.7 : 0.6) : 0.3;
   }
   return 0.75;                                                         // on Council's list only: trading, at an address
 }
@@ -409,12 +411,13 @@ export function build() {
     // The map gives it a street number that belongs to another building, and Council's list doesn't settle it.
     const num = q.osm && !q.permit && parseInt(q.no), spot = num && q.street ? book({ no: num, suf: (q.no.match(/[A-Z]/i) || [""])[0].toUpperCase(), street: q.street }) : null;
     const astray = spot?.exact && q.home >= 0 && city.at(spot.x, spot.y) >= 0 && city.at(spot.x, spot.y) !== q.home;
-    q.sure = rate(q, p => p.pos && city.at(p.pos.x, p.pos.y) >= 0) - (astray ? 0.2 : 0);
+    q.sure = rate(q, p => p.pos && city.at(p.pos.x, p.pos.y) >= 0) - (astray ? 0.3 : 0);
   }
   // Walls.
   const LAND = landmarkSet(bs), runs = new Map(), wait = [];
   for (const q of list) {
     if (q.out) continue;
+    if (GONE[q.id]) { q.out = "found " + GONE[q.id] + " when checked"; continue; }
     if (q.home < 0) { q.out = "stands clear of any building"; continue; }
     if (q.storey === "up") { q.out = "upstairs"; continue; }
     if (q.storey === "below" ) { q.out = "below the street"; continue; }
