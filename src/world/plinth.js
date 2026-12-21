@@ -61,7 +61,10 @@ function floorMaterial(fogColour) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
   const p = positionWorld;
   const out = vec2(abs(p.x).sub(uHalf.x), abs(p.z).sub(uHalf.y)).max(0).length();
-  const far = smoothstep(7000, 11500, max(abs(p.x), abs(p.z)));
+  // From the map the floor was kilometres of the same lit grey up to that point, a grey wall across the top of a wide
+  // view; now it thins into the haze from the block's edge outward (a third of the way by 2.5 km), so the land
+  // pales toward the horizon as air does (21 Dec 2026). At eye level the backdrop's land covers it.
+  const far = max(smoothstep(7000, 11500, max(abs(p.x), abs(p.z))), smoothstep(300, 9000, out).pow(0.8));
   m.colorNode = color(0x8e979c).mul(smoothstep(0, 260, out).mul(0.45).add(0.55)).mul(far.oneMinus());
   m.emissiveNode = vec3(uniform(fogColour)).mul(far);
   return m;

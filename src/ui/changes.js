@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-21", items: [
+    "The map looks clearer: the miniature blur is gentler and fades as you zoom out, cloudy mornings have more life and sunny afternoons less glare, and the land fades into the sky at the horizon instead of a grey wall.",
     "People get out of floodwater by the shortest way to dry ground and don't walk into water they'd turn back from; nobody paces back and forth or walks in circles, and people watching the flood stand spaced along its edge on dry ground.",
     "On a computer, the map now shows the blocks round the city centre faintly, and the suburbs under the mouse when you point past the model's edge.",
     "Fixed a grey line across the screen when looking out past the model.",

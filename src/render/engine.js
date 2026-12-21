@@ -1,7 +1,7 @@
 // Render engine: WebGPU renderer (WebGL2 fallback), camera, orbit controls, post pipeline, frame timing.
 // Knows nothing about floods; world, water and sky modules add themselves to `scene`.
 import * as THREE from "three/webgpu";
-import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, uniform, smoothstep, abs, max, dot, convertToTexture, renderOutput, getViewPosition } from "three/tsl";
+import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, uniform, smoothstep, step, abs, max, dot, convertToTexture, renderOutput, getViewPosition } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
@@ -39,7 +39,7 @@ export const view = { orbit: true, tilt: true, story: false };   // story: the f
 export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true, silt: false };   // clock: daylight follows a recording's time; weather: its sky and rain from the record; silt: brown floodwater on the map in flood
 // The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
 // brightness it starts at) and a grade after tone mapping (saturation, an S-curve's share, vignette).
-export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0) };
+export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0), warm: uniform(0) };
 const uAspect = uniform(1);
 
 // Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
@@ -112,28 +112,37 @@ export async function initEngine(container) {
 // Outputs are built once and swapped as the level or tilt-shift changes:
 //   ao / plain        with and without ambient occlusion
 //   aoTilt / plainTilt  the same with tilt-shift: the top and bottom of the frame blurred, so the suburb
-//                     reads as a miniature. Its strength (uTilt) rises with camera distance; it is off at
-//                     street level, and the blur passes aren't run at all while it is off.
+//                     reads as a miniature. Its strength (uTilt: how far toward the blur, and how wide the
+//                     blur, both uniforms) is set by the camera's distance (updateTilt); it is off at street
+//                     level, and the blur passes aren't run at all while it is off.
 // Each output has a render pipeline of its own, all sharing the one scene pass. Swapping one pipeline's output
 // node (needsUpdate) rebuilt the whole post graph's nodes every time the camera crossed the tilt-shift line
 // (50–80 ms); switching between pipelines that are already built costs nothing (world/warmup.js builds both
 // tilt variants while the first flood loads).
-const uTilt = uniform(0);
+const uTilt = uniform(0), uTiltR = uniform(1);
 const outputs = {}, pipes = {};
 let level, outKey = "", scenePassNode = null;
 export const scenePass = () => scenePassNode;
 
+// The sharp band is the middle 40% of the frame (it was 24%), the blur rising softly over the rest and reaching
+// about 0.8 of uTilt at the very edges (it was all of it from 4% in); the top, where the skyline and the far bank
+// are, takes 0.7 of what the bottom does (the foreground is what sells the miniature). The blur's width follows
+// the strength (uTiltR), so a faint effect is also a narrow one, not a ghost of a wide blur over a sharp picture.
 function tiltShift(src) {
   const sharp = convertToTexture(src);
-  const blurred = gaussianBlur(sharp, vec2(1), 5, { resolutionScale: 0.5 });
-  const band = smoothstep(0.12, 0.46, abs(screenUV.y.sub(0.5))).mul(uTilt);
+  const blurred = gaussianBlur(sharp, vec2(uTiltR), 5, { resolutionScale: 0.5 });
+  const off = screenUV.y.sub(0.5), side = mix(float(1), float(TILT_TOP), step(off, 0));   // screenUV.y is 0 at the top
+  const band = smoothstep(0.2, 0.62, abs(off)).mul(side).mul(uTilt);
   return mix(sharp, blurred, band);
 }
+const TILT_TOP = 0.7;
 
 // After tone mapping (so in display space): saturation, a share of a smooth S-curve for contrast, and a vignette.
 function grade(node) {
   const c = renderOutput(node), rgb = c.rgb.clamp(0, 1);
-  const sat = mix(vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), rgb, look.sat).clamp(0, 1);
+  // White balance first: look.warm > 0 warms (more red, less blue), as under an overcast sky.
+  const wb = rgb.mul(vec3(look.warm.mul(0.55).add(1), look.warm.mul(0.12).add(1), look.warm.mul(-0.6).add(1))).clamp(0, 1);
+  const sat = mix(vec3(dot(wb, vec3(0.2126, 0.7152, 0.0722))), wb, look.sat).clamp(0, 1);
   const curved = mix(sat, sat.mul(sat).mul(sat.mul(-2).add(3)), look.contrast);
   const d = screenUV.sub(0.5).mul(vec2(uAspect, 1)).length();
   return vec4(curved.mul(smoothstep(0.4, 1.05, d).mul(look.vignette).oneMinus()), c.a);
@@ -304,12 +313,22 @@ function judgeFrame(now) {
   }
 }
 
-// Tilt-shift strength: fades in as the camera pulls back past street-block distances.
+// Tilt-shift strength by the camera's distance from what it looks at: none at street-block distances (under
+// 260 m), strongest from 550 to 900 m (a few blocks, where the city reads as a model on a table), then lighter
+// as the camera pulls back, to a third of that by 3 km: in the wide views it only hid the skyline and South Bank.
+// At the opening view (about 1.85 km) it is a little over half. (It was 0.9 from 720 m out, at any distance.)
+// ?tilt=0.5 scales it (0 off), to compare strengths.
+const TILT_MAX = 0.75, TILT_SCALE = params.has("tilt") ? +params.get("tilt") : 1;
+export function tiltFor(d) {
+  const ss = THREE.MathUtils.smoothstep;
+  return TILT_MAX * TILT_SCALE * ss(d, 260, 550) * (1 - 0.68 * ss(d, 900, 3000));
+}
 function updateTilt(dt) {
   const on = settings.tilt && view.tilt && !view.story && level !== "low" && level !== "lite";
-  const want = on ? THREE.MathUtils.smoothstep(camera.position.distanceTo(controls.target), 260, 720) * 0.9 : 0;
+  const want = on ? tiltFor(camera.position.distanceTo(controls.target)) : 0;
   uTilt.value += (want - uTilt.value) * Math.min(1, dt * 3);
   if (want === 0 && uTilt.value < 0.01) uTilt.value = 0;
+  uTiltR.value = 0.4 + 0.8 * uTilt.value;          // the blur's width (1 was the old, at 0.9 strength)
   chooseOutput(uTilt.value > 0);
 }
 
