@@ -1,0 +1,110 @@
+// "What changed", shown in the About drawer: what changed for visitors, newest first. One line per change, in plain
+// words: new things to see or do, recordings made again, new data, and fixes that change what the site says. Leave
+// out work a visitor can't see (tooling, tests, refactors). Dates are Brisbane time, the day the change reached
+// `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
+// six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
+const CHANGES = [
+  { date: "2026-12-21", items: [
+    "Queen's Wharf's riverside is lit at night: lamps along the resort's river frontage and the bank, and the Star Grand's lower floors lit, where the wall and floodwater had been near black.",
+    "Small fixes: flood-line labels stay on a phone's screen, the walking time bar fits on one line at 1024 px, the map credit keeps clear of the story card, and the loading screen no longer throws an error after it has gone.",
+    "This list, and the site's version at the foot of this drawer.",
+    "Drawings on the story's cards from the model's own numbers: the river's slope, the drain that lets the river in, buildings wet hour by hour, and a gauge board for your guess.",
+    "See it dry: hold the sun button (or H) to see the same view on a normal day, with the river at high tide.",
+    "Watch it rise: from a building's card, stand at its door while the flood comes up to it.",
+    "A shorter flood story: seven stops, about three minutes, with side trips, and an ending that sums the flood up.",
+    "Story corrections: 1974's peak is now given as published (5.45 m) beside the 5.43 m of the hourly readings replayed; the river's height above a normal tide is worked out, not rounded to \"about a metre\"; and the ending says the river has passed major flood level three times since 1974 (it had said \"floods this size have come three times in 50 years\").",
+    "Fixed: on about 4% of walls a flood line stood above ground that flood never reached; each wall now takes its line from the street in front of it, and the labels measure from the same ground as the building card.",
+    "Flood lines on the walls: each real flood's highest water painted along building walls with its year, as Brisbane marks its floods.",
+    "The story's figures are right from a stop's first moment (the peak card had said 16 buildings until it landed on 73), and depth words (knee, waist, chest deep) mean the same everywhere, with what each depth means for people and cars.",
+    "The site no longer loads anything from other websites (fonts and the elevation file reader are part of it), and every data file's licence is listed.",
+    "Fixed: a recording that fails to load now stops with a note instead of hanging.",
+  ] },
+  { date: "2026-12-20", items: [
+    "Streets at eye level: fences, walls, steps with handrails, drain grates and manhole lids from Council's network, bike racks, bubblers, entry canopies, street numbers, car park entrances, driveways, cycle lanes and footpath paving by Council's streetscape class.",
+    "The Mansions on George Street modelled by hand; heritage buildings floodlit at night.",
+    "People give way, notice you, sit on benches and at café tables, and gather to watch the floodwater; a few speak, only to repeat what the model shows.",
+    "Cars have shapes (hatch, sedan, SUV, ute, van, truck, bus, taxi) and the colours Brisbane's traffic has.",
+    "Paving that carries to the horizon, lawns with mowing stripes and planted beds, and park benches beside paths, facing them.",
+    "Pick the outline on the map: none, Council's map, or another flood's furthest reach, one at a time.",
+    "A simpler loading card: choose \"Follow the 2022 flood\" or \"Look around on my own\".",
+  ] },
+  { date: "2026-12-19", items: [
+    "The flood story is the way in, with something to do at each stop: guess the peak, drag through the fastest hour, stand in the street.",
+    "A new look: one sentence that says what is happening, a time bar along the bottom, and everything else under More.",
+    "Sound is quiet and only ever starts when you turn it on; the running-water sounds that read as wind are gone.",
+    "Phones: iPhones start on WebGL 2 (WebGPU could freeze them), a lighter drawing on phones (an iPhone went from about 18 to 45 frames a second), and less memory.",
+    "The loading video starts sooner and no longer freezes on its first frame.",
+  ] },
+  { date: "2026-12-18", items: [
+    "A faster first load (about 17 s instead of 45–56 s in Chrome on the test machine), without long freezes, behind a drone flight over the floods.",
+    "Fixed: in Firefox the city's towers weren't drawn.",
+    "Trees from 90 to 400 m look leafy; Queen Street Mall at night is less glaring; ground the water has just left is dark wet mud with a tide line.",
+    "A new picture for shared links: the CBD skyline across the river.",
+  ] },
+  { date: "2026-12-17", items: [
+    "South Bank by hand: the Arbour, Streets Beach, the Wheel, the Pagoda, the Piazza and the promenade.",
+    "The land beyond the model: hills, suburbs and the river out to 12 km, seen from street level.",
+    "Upper floors from the street: floor bands, blinds, and glass that mirrors the city.",
+    "Detail fits the machine: a quick test at load picks the starting level, with a new Lite level, and less is drawn from afar.",
+  ] },
+  { date: "2026-12-16", items: [
+    "Flights and the tour no longer stutter.",
+    "The weather of the day: cloud, rain and haze by the half hour from Brisbane Airport's records.",
+    "The river's current drawn, with drifting debris and wakes at bridge piers (the model holds the river; it doesn't model its flow).",
+    "Up close: people with faces and hands, leafy trees, windows with depth, open shops with OSM's shop names, floodwater you can see into at your feet.",
+    "Roofs from the 2022 aerial photo, riverbanks of rock and mud, furnished malls and squares, and lights under bridges.",
+  ] },
+  { date: "2026-12-15", items: [
+    "People on the footpaths, fewer at night and as the river rises, kept out of the water.",
+    "Night at street level: rooms behind lit windows, lamp pools, wet ground mirroring lamps and traffic lights.",
+    "Landmarks by hand (City Hall, Treasury, Customs House, Parliament House, St Stephen's, Queen's Wharf, QPAC, GOMA and others) and the named river bridges.",
+    "Roof shapes and bridge deck heights from the 2019 LiDAR; each building's glass and wall colour where measured.",
+    "Shadows reach across the city when walking, and glass reflects the street.",
+  ] },
+  { date: "2026-12-14", items: [
+    "Floodwater at street level: brown, murky, reflecting the street, with a wake as you wade.",
+    "In a flood, traffic leaves flooded roads, which are barriered off, and parked cars float.",
+    "Buildings by type (heritage stone and brick, flats with balconies, shopfronts), traffic lights, street and parking signs, moving traffic, road markings, kerbs and awnings.",
+    "Trees moved out of the roads to where their trunks stand.",
+  ] },
+  { date: "2026-12-13", items: [
+    "Set another flood's furthest reach beside the one playing, as a purple line.",
+    "The Convention Centre and other buildings that had been missing are drawn, and Queen's Wharf stands at its published heights.",
+    "A trial on 2 m cells scored the same as 5 m against Council's maps, so the site stays on 5 m.",
+  ] },
+  { date: "2026-12-08", to: "2026-12-12", items: [
+    "The first days: Brisbane's CBD built from the State's LiDAR and OpenStreetMap, and the 2022, 2011 and 1974 floods replayed from the river levels recorded at the City gauge, with a sloping river and Council's stormwater drains.",
+    "Scored against Council's maps of where each flood reached: 0.79 (2022), 0.85 (2011), 0.73 (1974).",
+    "Recordings made again on 11 Dec (the drains start filled from the river) and 12 Dec (the model's water budget balanced): scores unchanged; the busiest hours moved by up to 4 buildings.",
+    "Tap a spot or building to inspect it, walk the streets, follow the flood story, share a link to a moment, try a sea 0.8 m higher, find your building, see where the model is unsure, and building heights from the LiDAR.",
+  ] },
+];
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const day = s => { const [y, m, d] = s.split("-").map(Number); return { y, m, d }; };
+function label(c) {
+  const a = day(c.date);
+  if (!c.to) return `${a.d} ${MON[a.m - 1]} ${a.y}`;
+  const b = day(c.to);
+  return a.m === b.m ? `${a.d}–${b.d} ${MON[b.m - 1]} ${b.y}` : `${a.d} ${MON[a.m - 1]} – ${b.d} ${MON[b.m - 1]} ${b.y}`;
+}
+
+// The build's date and short commit, put in by vite.config.js (`__BUILD__`).
+/* global __BUILD__ */
+const BUILD = typeof __BUILD__ !== "undefined" ? __BUILD__ : null;
+
+export function drawChanges() {
+  const list = document.getElementById("changesList");
+  if (list) {
+    for (const c of CHANGES) {
+      const li = document.createElement("li"), t = document.createElement("time"), ul = document.createElement("ul");
+      t.dateTime = c.date; t.textContent = label(c);
+      for (const s of c.items) { const i = document.createElement("li"); i.textContent = s; ul.append(i); }
+      li.append(t, ul); list.append(li);
+    }
+  }
+  const v = document.getElementById("version");
+  if (v && BUILD) v.textContent = `Version ${BUILD.date} · ${BUILD.commit}${BUILD.dirty ? " with changes not yet committed" : ""}${BUILD.dev ? " (development server)" : ""}`;
+}
+
+export { CHANGES };
