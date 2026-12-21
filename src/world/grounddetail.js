@@ -156,6 +156,10 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
         const fu = foot(ca, sa).toVar(), fv = foot(sa.negate(), ca).toVar(), fi = max(fu, fv).toVar();
         const tone = (cell, amt, seed, size) => h12(cell.add(seed)).sub(0.5).mul(amt).mul(showF(size, 3, fi));
         const toEdge = fpv ?? float(-4);
+        // A street's own footpath can be laid as a square or a mall (Council's centre streets and laneways), and round a
+        // bend the map turns its paving a few degrees at a time: each piece's darker course fell somewhere else, single
+        // dark slabs at odd angles. The street look leaves out those courses and borders near a kerb, and the joints round the bend.
+        const street = calm ? smoothstep(9, 11.5, d).oneMinus().toVar() : float(0), courses = street.oneMinus(), bend = calm ? street.mul(calm.oneMinus()).toVar() : float(0);
         const fade = smoothstep(MID - 30, MID, dist).oneMinus();
         const res = vec3(1).toVar();
         If(style.equal(1), () => {
@@ -170,11 +174,11 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
           const bv = v.div(0.45);
           const band = float(0.52).add(tone(vec2(floor(bv), floor(u.div(7.2))), 0.06, 7, 0.45))
             .mul(jointF(edge(bv, 0.45), 0.002, 0.4, 0.45, 5, fv)).mul(jointF(min(um, float(0.9).sub(um)).abs(), 0.002, 0.4, 0.9, 5, fu));
-          let g = mix(field, band, bandK.mul(showF(0.9, 1.5, fu).mul(0.85).add(0.15)));
-          const bord = smoothstep(-0.78, -0.72, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus());
+          let g = mix(mix(field, band, bandK.mul(showF(0.9, 1.5, fu).mul(0.85).add(0.15)).mul(courses)), float(1), bend);
+          const bord = smoothstep(-0.78, -0.72, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus()).mul(courses);
           const bu = u.div(0.6);
           g = mix(g, float(0.62).add(tone(vec2(floor(bu), 0), 0.06, 11, 0.6)).mul(jointF(edge(bu, 0.6), 0.002, 0.4, 0.6, 5, fu)), bord);
-          g = g.mul(float(1).sub(line(toEdge.add(0.98).abs(), 0.025).mul(0.6).mul(show(0.05, 1.5))));   // slot drain
+          g = g.mul(float(1).sub(line(toEdge.add(0.98).abs(), 0.025).mul(0.6).mul(show(0.05, 1.5)).mul(courses)));   // slot drain
           const spk = h12(floor(xz.div(0.012)).add(19)).sub(0.5).mul(0.14).mul(show(0.012, 1.5)).add(1);
           res.assign(vec3(g.mul(spk)).mul(vec3(1.02, 1.0, 0.97)));
         }).ElseIf(style.equal(2), () => {
@@ -184,8 +188,9 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
           const field = float(1).add(tone(sc, 0.06, 23, 0.9)).add(tone(floor(sc.div(4)), 0.05, 27, 3.6))
             .mul(jointF(edge(su, 0.9), 0.003, 0.3, 0.9, 6, fu)).mul(jointF(edge(sv, 0.9), 0.003, 0.3, 0.9, 6, fv));
           const um = fract(u.div(6.3)).mul(6.3), bandK = smoothstep(0.0, fu.mul(1.2), um).mul(smoothstep(0.9, float(0.9).add(fu.mul(1.2)), um).oneMinus());
-          let g = mix(field, field.mul(0.74), bandK.mul(showF(0.9, 1.5, fu).mul(0.8).add(0.2)));
-          const bord = smoothstep(-0.63, -0.57, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus());
+          let g = mix(field, field.mul(0.74), bandK.mul(showF(0.9, 1.5, fu).mul(0.8).add(0.2)).mul(courses));
+          g = mix(g, float(1), bend);
+          const bord = smoothstep(-0.63, -0.57, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus()).mul(courses);
           g = mix(g, float(0.66).add(tone(vec2(floor(u.div(0.6)), 1), 0.06, 29, 0.6)).mul(jointF(edge(u.div(0.6), 0.6), 0.002, 0.4, 0.6, 5, fu)), bord);
           const spk = h12(floor(xz.div(0.015)).add(37)).sub(0.5).mul(0.1).mul(show(0.015, 1.5)).add(1);
           res.assign(vec3(g.mul(spk).mul(stains(xz, fi))).mul(vec3(1.05, 1.04, 1.02)));

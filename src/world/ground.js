@@ -184,7 +184,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
       const k = (x, z) => texture(streets, puv.add(vec2(x * tx, z * tz))).r;
       const wide = kerbGrad(k(-5, 0), k(5, 0), k(0, -5), k(0, 5)), here = kerbGrad(st.r, k(1, 0), st.r, k(0, 1));
       const straight = here.normalize().dot(wide.normalize()).abs(), plaza = smoothstep(4.4, 4.6, d);
-      calm = mix(smoothstep(0.97, 0.985, straight).mul(smoothstep(0.02, 0.05, wide.length())), float(1), plaza);
+      calm = smoothstep(0.97, 0.985, straight).mul(smoothstep(0.02, 0.05, wide.length()));
       ang = select(uLook.greaterThan(0.001), select(plaza.greaterThan(0.5), float(GRID), kerbAngle(float(0), wide.x, wide.y)), ang);
     }
     kerbD = d; footD = f;
