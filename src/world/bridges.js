@@ -106,6 +106,7 @@ export function buildBridges(scene) {
   const bank = banks();
   bridgeAudit.length = 0;
   bridgeRoads.length = 0;
+  landPiers.length = 0;
 
   const parts = [], decks = [], lightSpots = [], hx = (S.NX - 1) / 2 * S.DX, hz = (S.NY - 1) / 2 * S.DX;
   bridgeLabels.length = 0;
@@ -690,6 +691,7 @@ export function buildBridges(scene) {
       paint(p, () => PIER);
       p.deleteAttribute("uv");
       parts.push(p);
+      landPiers.push([x - ox, y - oz, Math.atan2(ys[k] - ys[k - 1], xs[k] - xs[k - 1]), 1.6, pw]);
     }
   }
   // No retaining wall where a deck passes over the step: the deck carries the road across it.
@@ -743,6 +745,9 @@ export function buildBridges(scene) {
 // (water/river.js): whatever the bridge geometry puts more than 2 m below sea level over a river cell, gathered
 // into clumps on a 2 m grid. [x, z, radius] in world metres.
 export const riverPiers = [];
+// The generic piers, for the walker to bump into (camera/solids.js): [x, z, deck direction (rad, atan2 of local dy,
+// dx), length along the deck, width across], world metres. Hand-drawn bridges' own piers aren't listed.
+export const landPiers = [];
 function findRiverPiers(parts) {
   riverPiers.length = 0;
   const G = 2, cells = new Map(), ox = (S.NX - 1) / 2 * S.DX, oz = (S.NY - 1) / 2 * S.DX;
