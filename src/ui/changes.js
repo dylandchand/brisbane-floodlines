@@ -7,6 +7,7 @@ const CHANGES = [
   { date: "2026-12-21", items: [
     "From the map, towers keep their floors and windows as a soft pattern out to the edge of view and read as glass, each a shade of its own; pink roofs keep the roof's own look under a softer pink (full magenta after dark).",
     "The river and floodwater from the map are a calmer, greyer blue, darker in the deep channel and paler toward the banks, with the current shown as broad soft streaks instead of thin white lines; rain from the map is a fine light veil instead of long streaks across the screen.",
+    "The map looks clearer: the miniature blur is gentler and fades as you zoom out, cloudy mornings have more life and sunny afternoons less glare, and the land fades into the sky at the horizon instead of a grey wall.",
     "People get out of floodwater by the shortest way to dry ground and don't walk into water they'd turn back from; nobody paces back and forth or walks in circles, and people watching the flood stand spaced along its edge on dry ground.",
     "On a computer, the map now shows the blocks round the city centre faintly, and the suburbs under the mouse when you point past the model's edge.",
     "Fixed a grey line across the screen when looking out past the model.",
