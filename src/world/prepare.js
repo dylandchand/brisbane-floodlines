@@ -198,9 +198,12 @@ export function prepareStreet() {
     while (queue.length && g === gen) {
       await spare();
       if (g !== gen) return;
+      // Several a frame where they are quick (a shader already written for another pass), up to 5 ms' worth.
+      for (const t1 = performance.now(); queue.length && g === gen && performance.now() - t1 < 5 && inflight.size < most;) {
       const { part, o, t } = queue.shift();
       (pend[part] ||= []).push(...await item(o, ...t));
       if (!queue.some(q => q.part === part)) waits.push(Promise.all(pend[part]).then(() => { if (g === gen) { marks[part] = true; if (part === "facade") markStreet("facade"); bootStep(`street: ${part}`); } }));
+      }
     }
     await Promise.all(waits);
     if (g !== gen) return;
