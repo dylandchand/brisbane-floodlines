@@ -257,13 +257,23 @@ export let canTime = false;                        // timestamp queries on this 
 //       for being slow within two minutes of being reached needs twice as long the next time (up to 16 minutes),
 //       so a machine on the edge between two levels settles instead of flipping between them.
 //   Hold: after any change, 20 s pass before the next window is judged.
-const HOLD = 20, UP = 60, UP_FPS = 55, DOWN_FPS = 40;
-let settle = 0, settleFor = 4, winT = 0, winN = 0, winStall = false, slow = 0, good = 0, lastNow = 0, paused = 0;
+//   Busy: a window in which the frame loop's own script took over 60% of the time is held up by the page's script
+//       (a recording played fast, as in Watch it rise; a year loading; the near detail rebuilt), not by drawing
+//       pixels, which is what the levels change: it counts neither way. Before, on a fast desktop (RTX 5080) Watch it
+//       rise ran at 32-41 fps at every level, high to lite alike, so auto stepped down three times in two minutes,
+//       took ten minutes to climb back, and any stall on the way wiped the minute of good windows it needed.
+//       A stalled window is left out too, without wiping the good ones before it.
+const HOLD = 20, UP = 60, UP_FPS = 55, DOWN_FPS = 40, BUSY = 0.6;
+let settle = 0, settleFor = 4, winT = 0, winN = 0, winStall = false, winBusy = 0, slow = 0, good = 0, lastNow = 0, paused = 0;
 let upAt = -1e9, upTo = null;
 const upNeed = {};                                 // seconds of headroom needed to step up to a level
-export const autoState = () => ({ level, settle: +settle.toFixed(1), settleFor, slow, good: +good.toFixed(1), need: { ...upNeed }, paused: paused > 0, picked });
+const autoLog = [];                                // the last level changes: [s since load, from, to, fps, busy share]
+export const autoState = () => ({ level, settle: +settle.toFixed(1), settleFor, slow, good: +good.toFixed(1), need: { ...upNeed }, paused: paused > 0, picked, log: autoLog.slice() });
 export function pauseAuto(on) { paused = Math.max(0, paused + (on ? 1 : -1)); resetJudge(); }
-function resetJudge(hold = HOLD) { settle = 0; settleFor = hold; winT = winN = 0; winStall = false; slow = 0; good = 0; }
+function resetJudge(hold = HOLD) { settle = 0; settleFor = hold; winT = winN = 0; winStall = false; winBusy = 0; slow = 0; good = 0; }
+// main.js, once a frame: the ms its frame loop took (render() included: three's own script per frame).
+export function frameWork(ms) { if (winN) winBusy += ms; }
+function logLevel(t, to, fps, busy) { autoLog.push([Math.round(t), level, to, +fps.toFixed(1), +busy.toFixed(2)]); if (autoLog.length > 20) autoLog.shift(); }
 function judgeFrame(now) {
   const real = lastNow ? (now - lastNow) / 1000 : 0;
   lastNow = now;
@@ -273,14 +283,15 @@ function judgeFrame(now) {
   if (real > 0.25) winStall = true;
   winT += real; winN++;
   if (winT < 2) return;
-  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000;
-  winT = winN = 0; winStall = false;
-  if (stalled) { good = 0; return; }
+  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000, busy = winBusy / 1000 / winT;
+  winT = winN = 0; winStall = false; winBusy = 0;
+  if (stalled || (fpsW < UP_FPS && busy > BUSY)) return;
   const r = rank(level);
   slow = fpsW < DOWN_FPS ? slow + 1 : 0;
   if (slow >= 2 && r < LEVELS.length - 1) {
     if (upTo === level && t - upAt < 120) upNeed[level] = Math.min(960, (upNeed[level] || UP) * 2);   // reached, then too slow
     upTo = null;
+    logLevel(t, LEVELS[r + 1], fpsW, busy);
     applyLevel(LEVELS[r + 1]);
     return;
   }
@@ -288,6 +299,7 @@ function judgeFrame(now) {
   const up = LEVELS[r - 1];
   if (up && rank(up) >= rank(best()) && good >= (upNeed[up] || UP)) {
     upAt = t; upTo = up;
+    logLevel(t, up, fpsW, busy);
     applyLevel(up);
   }
 }

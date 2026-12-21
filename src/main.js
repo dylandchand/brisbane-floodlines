@@ -11,7 +11,7 @@ import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/400-italic.css";
 import "@fontsource/source-serif-4/600.css";
 import { bootStep, bootTime, boot } from "./render/boot.js";
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
@@ -219,9 +219,10 @@ function tick(now) {
   lap("tour, rain, pipes");
   const tr = performance.now();
   render(fdt);
+  const tAfter = performance.now();
   boot.drawn = (boot.drawn || 0) + 1;
   if (MIN_GAP) moved = cameraMoved();
-  boot.renderMs = boot.renderMs * 0.9 + (performance.now() - tr) * 0.1;
+  boot.renderMs = boot.renderMs * 0.9 + (tAfter - tr) * 0.1;
   lap("render");
   profDrawn();
   updateLabels();
@@ -235,7 +236,9 @@ function tick(now) {
   rateClock += fdt;
   // ?boot's line: the page's own time a frame (the loop, and of it render(): three's work and the GL calls), draw
   // calls and triangles, to tell a phone held up by its CPU from one held up by its GPU.
-  boot.cpuMs = boot.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
+  const tEnd = performance.now();
+  boot.cpuMs = boot.cpuMs * 0.9 + (tEnd - t0) * 0.1;
+  frameWork(tEnd - t0);                  // auto quality: how much of the frame was the page's own script
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
   if (++frames % 10 === 0) {
     readouts();
