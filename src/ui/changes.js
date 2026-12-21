@@ -8,6 +8,7 @@ const CHANGES = [
     "People get out of floodwater by the shortest way to dry ground and don't walk into water they'd turn back from; nobody paces back and forth or walks in circles, and people watching the flood stand spaced along its edge on dry ground.",
     "On a computer, the map now shows the blocks round the city centre faintly, and the suburbs under the mouse when you point past the model's edge.",
     "Fixed a grey line across the screen when looking out past the model.",
+    "Smoother shading: no more grain over the lower half of a tilted view.",
     "A building's card now charts the water at its door through all three floods, says how many runs of the model wet it (as dots), and can make a picture of it to share.",
     "Queen's Wharf's riverside is lit at night: lamps along the resort's river frontage and the bank, and the Star Grand's lower floors lit, where the wall and floodwater had been near black.",
     "Small fixes: flood-line labels stay on a phone's screen, the walking time bar fits on one line at 1024 px, the map credit keeps clear of the story card, and the loading screen no longer throws an error after it has gone.",
