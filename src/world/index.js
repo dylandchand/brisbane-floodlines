@@ -16,6 +16,7 @@ import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./cit
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
 import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
 import { buildSouthBank, setSouthBankData, southbankLamps } from "./southbank.js";
+import { buildWharf, wharfLamps } from "./wharf.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
@@ -133,7 +134,7 @@ function* worldSteps(probe) {
   yield "streets";
   step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildEdges(scene); buildPits(scene); buildKit(scene); buildDoors(scene); buildCycle(scene); setPhoto(settings.photo); });
   yield "street life";
-  step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildPeople(scene); });   // people after the trees: they walk round the trunks
+  step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildWharf(scene); buildPeople(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
   step("night light", () => nightLight());
   yield "night light";
@@ -158,7 +159,7 @@ function* worldSteps(probe) {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...doorLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...doorLamps, ...wharfLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -185,6 +186,7 @@ export function setVex(v, probe) {
   buildCycle(scene);
   setPhoto(settings.photo);
   buildProps(scene, quality === "low" ? 0.45 : 1);
+  buildWharf(scene);
   buildPeople(scene);
   nightLight();
   buildPlinth(scene);
