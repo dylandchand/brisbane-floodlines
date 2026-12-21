@@ -107,9 +107,11 @@ export async function initEngine(container) {
   controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
 
   // Not on phones: they have no mirror or probe to share with, and opened a second or two later with it (three pairs of runs).
-  if (!OLD_OPENING && renderer.backend.isWebGPUBackend && quality !== "low") shareShaders(renderer);
+  // Chrome's family only: Firefox and Safari compile shaders their own way and weren't tried with it.
+  const share = !OLD_OPENING && CHROMIUM && renderer.backend.isWebGPUBackend && quality !== "low";
+  if (share) shareShaders(renderer);
   buildPipeline();
-  if (!OLD_OPENING && renderer.backend.isWebGPUBackend && quality !== "low") reflMRT = shareReflections(renderer, scene, scenePass);
+  if (share) reflMRT = shareReflections(renderer, scene, scenePass);
 
   new ResizeObserver(() => {
     const w = container.clientWidth, h = container.clientHeight;
