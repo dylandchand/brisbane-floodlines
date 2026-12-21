@@ -40,7 +40,7 @@
     "cbd:southbank": "node tools/cbd/southbank.mjs",
     "cbd:backdrop": "node --max-old-space-size=8192 tools/cbd/backdrop.mjs",
     "cbd:places": "node tools/cbd/places.mjs",
-    "cbd:shopnames": "node tools/cbd/shopnames.mjs",
+    "cbd:shops": "node tools/cbd/shops.mjs",
     "cbd:milestones": "node tools/cbd/milestones.mjs",
     "cbd:levels": "node tools/cbd/levels.mjs",
     "cbd:ensemble": "node tools/cbd/ensemble.mjs",

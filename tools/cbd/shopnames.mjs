@@ -1,14 +1,11 @@
 // Shop names for the shop signs. OSM maps the CBD's shops, cafes, bars and banks as points inside the buildings; each
 // named one (its `name`, else `brand`) is listed on the building drawn there as `sn`: [[x, y, name, kind], ...] in local
-// metres, and city.js puts the name on the fascia of the shopfront nearest the point (src/world/city.js `placeShops`)
-// and draws the room behind that shopfront by its kind (`roomsBehind`; KIND below).
+// metres. shops.mjs (run after cbd:build) then replaces that list with the shops it is sure of, each with its front;
+// src/world/shopfronts.js draws only those, with the room behind each by its kind (city.js `shopRoom`; KIND below).
 // A point inside an outline drawn by its parts (hidden) goes to the part standing there, which then has shopfronts.
 // Tower tiers (tools/cbd/roofs.mjs, `of`) are never given names: they have no ground storey.
 //
-// build.mjs calls assignShopNames when it writes buildings.json. Run alone (`npm run cbd:shopnames`), it lists the
-// names on the current buildings.json in place, keeping everything else as it is (so cbd:roofs need not run again).
-import fs from "fs";
-import { fileURLToPath } from "url";
+// build.mjs calls assignShopNames when it writes buildings.json.
 import { toLocal } from "./area.mjs";
 import { pointInRings } from "./raster.mjs";
 
@@ -32,7 +29,7 @@ const BY_AMENITY = { cafe: 3, fast_food: 3, ice_cream: 3, food_court: 3, restaur
 export const shopKind = t => (t.shop ? BY_SHOP[t.shop] : BY_AMENITY[t.amenity]) || KIND.display;
 // A name as signwriting fits: the first of any alternates ("A / B", "A; B", "Long/Other"; not "AC/DC"), and a long one cut back to whole words
 // within 30 characters, dropping a dangling "on", "&", "-" or the like.
-const clean = s => {
+export const cleanName = s => {
   let t = s.replace(/\s+/g, " ").split(/\s*[;|]\s*|\s+\/\s+|(?<=\w{4})\/(?=\w{4})/)[0].trim();
   if (t.length > 30) t = t.slice(0, 31).replace(/\s+\S*$/, "");
   return t.replace(/(\s+(on|at|of|the|and|by|in|&|-|–|\+))+$/i, "").replace(/[\s,.:–-]+$/, "").slice(0, 30);
@@ -44,7 +41,7 @@ export function shopPois(osm) {
   for (const [id, t] of osm.nodeTags) {
     if (!(t.shop || SHOPLIKE.includes(t.amenity))) continue;
     const name = t.name || t.brand, p = osm.nodes.get(id);
-    if (name && p) out.push([...toLocal(...p).map(r1), clean(name), shopKind(t)]);
+    if (name && p) out.push([...toLocal(...p).map(r1), cleanName(name), shopKind(t)]);
   }
   return out;
 }
@@ -69,13 +66,4 @@ export function assignShopNames(pois, bs) {
     n++;
   }
   return n;
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { readOsm } = await import("./osm.mjs");
-  const osm = readOsm(new URL("../../data-raw/cbd/osm.xml", import.meta.url));
-  const path = new URL("../../public/data/cbd/buildings.json", import.meta.url), bs = JSON.parse(fs.readFileSync(path));
-  const pois = shopPois(osm), n = assignShopNames(pois, bs);
-  console.log(`shop names: ${pois.length} named shops, cafes and the like in OSM; ${n} inside a drawn building (${bs.filter(b => b.sn).length} buildings)`);
-  if (!process.argv.includes("--dry")) { fs.writeFileSync(path, JSON.stringify(bs)); console.log(`wrote buildings.json (${(fs.statSync(path).size / 1024).toFixed(0)} KB)`); }
 }
