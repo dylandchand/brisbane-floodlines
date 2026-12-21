@@ -732,6 +732,11 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
         const uu = dot(p.xz, vec2(n.z.negate(), n.x)).div(1.8), fwU = abs(n.z).mul(fw.x).add(abs(n.x).mul(fw.z)).div(1.8);
         const post = smoothstep(0.03, 0.06, abs(fract(uu).sub(0.5)).mul(-1).add(0.5)).oneMinus().mul(smoothstep(0.1, 0.3, fwU).oneMinus());
         const capBand = smoothstep(0.12, 0.16, fa.y.sub(p.y)).oneMinus();
+        // A measured box's sides in the photo's colour round it (its top, as the photo shows it, averaged over about
+        // 8 m by a coarse mipmap), a shade darker than its top: a box in one flat grey read as a cube dropped on.
+        const under = roofPhoto.sample(vec2(fc.x.add(uRoofTile.x).mul(uRoofTile.z), fc.y.add(uRoofTile.y).mul(uRoofTile.w))).level(4);
+        const sideCol = mix(under.rgb, vec3(dot(under.rgb, vec3(0.3, 0.59, 0.11))), 0.35).mul(0.82);
+        c.assign(mix(c, sideCol, side.mul(smoothstep(0.3, 0.7, under.a)).mul(madeUp.oneMinus()).mul(uRoofOn)));
         const louvre = float(1).sub(slat.mul(0.32)).sub(smoothstep(0.2, 0.45, dSl).mul(0.1)).sub(post.mul(0.25)).add(capBand.mul(0.18));
         c.mulAssign(mix(float(1), louvre, side));
         const fanOn = step(0.5, fc.w).mul(up).mul(share.oneMinus());
@@ -1360,10 +1365,10 @@ function relief(b, k, st, a, ref, ground, top, shaped, feet, out, deck = top) {
   }
 }
 
-// Roof clutter on flat roofs: on towers (24 m and up) a plant room near the middle and a lift overrun; on
-// most roofs over 8 m a scatter of air-conditioning units; now and then a water tank on mid-rise roofs. Every
-// piece must fit inside the footprint. Returns [{ g, top, tone, col }] (col: own colour, else the roof's).
-const UNIT = C("#d9d7d0"), TANK = C("#b9b6ad");
+// Pale grey for small air-conditioning units. (Until 21 Dec 2026 roofs the LiDAR didn't measure flat got plant made
+// up by rule here, roofKit: a plant room and lift overrun on towers, units at random spots, now and then a tank. They
+// didn't match the photo under them and read as random cubes; the photo and the LiDAR relief carry those roofs now.)
+const UNIT = C("#d9d7d0");
 // Roof shapes from the LiDAR (tools/cbd/roofshapes.mjs; roofshapes.bin, gzip inflated by the loader): per
 // building, the eave its walls stop at and a mesh of its roof surface (clipped to the footprint, with a skirt down
 // to the eave along the walls: gable ends, a dome's drum, a parapet), and for parts or tiers standing on such a
@@ -1434,7 +1439,7 @@ function shapedRoof(sh, ground, ox, oz, roof, wall) {
 // drawn roof up to their measured tops. A block of 150 m² or more and 3 m or more tall is a setback storey or a plant
 // room clad like the building, so it takes the building's facade; the rest are plant, a tone darker than the roof (the
 // small ones the pale grey of air-conditioning units). On a tower with a plant screen (articulate), blocks 2.5 m or
-// more tall are wrapped in louvres instead of standing bare. Returns roofKit's list.
+// more tall are wrapped in louvres instead of standing bare. Returns [{ g, top, tone, col, styled, style, frame }].
 function measuredPlant(b, [lid, boxes], ox, oz, top, wall, st, art, rel) {
   const out = [], base = b.base * W.vex;
   for (const [x, y, hu, hv, ang, h] of boxes) {
@@ -1532,56 +1537,6 @@ function parapetGeometry(rings, ox, oz, y0, y1, wall) {
   return g;
 }
 
-function roofKit(b, ox, oz, top, r) {
-  if (b.open || b.h < 8) return [];
-  const ring = b.rings[0];
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, cx = 0, cy = 0, a = 0;
-  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-    const x0 = ring[j], y0 = ring[j + 1], x1 = ring[i], y1 = ring[i + 1], cr = x0 * y1 - x1 * y0;
-    a += cr; cx += (x0 + x1) * cr; cy += (y0 + y1) * cr;
-    minX = Math.min(minX, x1); maxX = Math.max(maxX, x1); minY = Math.min(minY, y1); maxY = Math.max(maxY, y1);
-  }
-  if (Math.abs(a) < 120) return [];
-  cx /= 3 * a; cy /= 3 * a;
-  const pts = []; for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i], ring[i + 1]));
-  const fits = (x, y, w, d) => [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]].every(([sx, sy]) => pointIn(new THREE.Vector2(x + sx * (w / 2 + 0.6), y + sy * (d / 2 + 0.6)), pts));
-  const out = [], boxes = [];
-  const clash = (x, y, w, d) => boxes.some(([bx, by, bw, bd]) => Math.abs(bx - x) < (bw + w) / 2 + 0.5 && Math.abs(by - y) < (bd + d) / 2 + 0.5);
-  const box = (x, y, w, d, hh, tone, col, fan = -1) => {
-    const g = new THREE.BoxGeometry(w, hh, d).toNonIndexed();
-    g.translate(x - ox, top + hh / 2, y - oz);
-    boxes.push([x, y, w, d]);
-    // fan −1: a plain block (a lift overrun); else louvred plant, with fans on top when 1.
-    out.push({ g, top: top + hh, tone, col, ...(fan >= 0 ? { style: PLANT.made, frame: [x, y, 0, w / 2, d / 2, fan] } : {}) });
-  };
-  if (b.h >= 24 && r() < 0.8) {
-    const s = 0.16 + r() * 0.12;
-    let w = Math.min(12, Math.max(3, s * (maxX - minX))), d = Math.min(12, Math.max(3, s * (maxY - minY)));
-    if (!fits(cx, cy, w, d)) { w /= 2; d /= 2; }
-    if (fits(cx, cy, w, d)) {
-      box(cx, cy, w, d, 2 + r() * 2, 0.86, null, r() < 0.5 ? 1 : 0);
-      // Lift overrun: a taller, narrower block beside it.
-      const lx = cx + (w / 2 + 2.2) * (r() < 0.5 ? -1 : 1), lw = 3 + r() * 1.5, ld = 3 + r() * 2;
-      if (fits(lx, cy, lw, ld) && !clash(lx, cy, lw, ld)) box(lx, cy, lw, ld, 3.5 + r() * 2, 0.8);
-    }
-  }
-  // Air-conditioning units: a few tries at random spots.
-  const n = Math.min(8, Math.floor(Math.abs(a) / 2 / 150)) + (r() < 0.5 ? 1 : 0);
-  for (let k = 0, made = 0; k < n * 3 && made < n; k++) {
-    const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), w = 1.2 + r() * 1.6, d = 1 + r() * 1.2;
-    if (!fits(x, y, w, d) || clash(x, y, w, d)) continue;
-    box(x, y, w, d, 0.9 + r() * 0.6, 1, UNIT, 1); made++;
-  }
-  if (b.h < 30 && r() < 0.12) {
-    const x = minX + r() * (maxX - minX), y = minY + r() * (maxY - minY), rad = 1.4 + r() * 0.8;
-    if (fits(x, y, rad * 2, rad * 2) && !clash(x, y, rad * 2, rad * 2)) {
-      const g = new THREE.CylinderGeometry(rad, rad, 2.6, 12).toNonIndexed();
-      g.translate(x - ox, top + 1.3, y - oz);
-      out.push({ g, top: top + 2.6, tone: 1, col: TANK });
-    }
-  }
-  return out;
-}
 
 // Roof colour: from the aerial photo survey where it could read one (median inside the footprint), else the
 // default greys. Photo colours carry the day's light and haze, so they are lifted a little and pulled a third
@@ -1687,7 +1642,7 @@ export function buildCity(scene) {
       offset += rg.attributes.position.count;
       parts.push(rg);
     }
-    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top - pd, wall, st, art, rel) : roofKit(b, ox, oz, top - pd, r)) {
+    for (const plant of shape ? [] : lp ? measuredPlant(b, lp, ox, oz, top - pd, wall, st, art, rel) : []) {
       const pg = plant.g, pn = pg.attributes.position.count, pc = new Float32Array(pn * 3), c = (plant.col || roof).clone().multiplyScalar(plant.tone);
       for (let v = 0; v < pn; v++) { pc[v * 3] = c.r; pc[v * 3 + 1] = c.g; pc[v * 3 + 2] = c.b; }
       pg.setAttribute("color", new THREE.BufferAttribute(pc, 3));
