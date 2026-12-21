@@ -74,7 +74,7 @@ function collide() {
   pushOffSolids(walker, RADIUS, walker.feet, onDeck());   // trunks, posts, furniture, fences, piers, cars
   pushOffDecks(walker, RADIUS, walker.feet);              // parapets at your level, decks too low to walk under
   pushOffPosts(walker, RADIUS, walker.feet);              // masts, posts and rails on the hand-drawn bridges
-  if (!onDeck()) { const q = keepOffPeople(walker.x, walker.z, RADIUS); walker.x = q.x; walker.z = q.z; }   // people on the footpath: a body's width, as they keep from you
+  { const q = keepOffPeople(walker.x, walker.z, RADIUS, walker.feet); walker.x = q.x; walker.z = q.z; }   // people at your level: a body's width, as they keep from you
   pushOut(walker, RADIUS, walker.feet);                   // walls last: they win
   const [hx, hz] = rimHalf(), lx = hx - RADIUS - 0.05, lz = hz - RADIUS - 0.05;   // the rail at the rim
   walker.x = Math.max(-lx, Math.min(lx, walker.x));

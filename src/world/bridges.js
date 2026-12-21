@@ -74,6 +74,11 @@ export const bridgeSegs = [];
 // the road paved between decks and the Turbot junction's retaining-wall tops as quads. World metres; grid: 10 m
 // buckets of pieces.
 export const walkDeck = { pieces: [], grid: null };
+// Where people walk on the decks (people.js): each walkable deck's line in world metres, the height walked on at each
+// point (y, a road deck's footpaths a kerb's height up), the lanes across it ([lo, hi] offsets left of the line; a
+// footbridge one, a road deck one per footpath), and whether each end comes down to the street (people step off
+// there, and turn back at any other end).
+export const deckWalks = [];
 export const signatureInput = [];                // what the named bridges are built from, for console checks
 // The road bridges cars drive over (traffic.js), by features.json bridge index: the way cut into 5 m steps (flat
 // local x, y) and the drawn deck's top at each step (world y), from the chain it is drawn in.
@@ -99,7 +104,7 @@ export function buildBridges(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (lights) { scene.remove(lights); lights.geometry.dispose(); lights = null; }
   deckLights.length = 0; riverPiers.length = 0;
-  walkDeck.pieces = []; walkDeck.grid = null;
+  walkDeck.pieces = []; walkDeck.grid = null; deckWalks.length = 0;
   rampCells = null;
   over.clear();
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
@@ -1037,6 +1042,23 @@ export function buildBridges(scene) {
   };
   parts.push(...junctionWalls(ox, oz, underDeck, walkDeck.pieces));
   walkPieces(segs, ox, oz);
+  for (const g of segs) {
+    if (g.merged || g.stair || g.kind === "rail" || g.N < 2 || g.len < 8) continue;
+    let inside = 0; for (let k = 0; k < g.N; k++) if (Math.abs(g.xs[k] - ox) <= hx - 5 && Math.abs(g.ys[k] - oz) <= hz - 5) inside++;
+    if (inside < 2) continue;
+    const hwL = g.hwS ? g.hwS[0] : g.hw, hwR = g.hwS ? g.hwS[1] : g.hw, mean = a => a.reduce((t, v) => t + v, 0) / a.length;
+    const oL = mean(g.out[0]), oR = mean(g.out[1]), hL = mean(hwL), hR = mean(hwR), lanes = [];
+    let kerb = 0;
+    if (g.kind === "road") {
+      if (oL > hL + 0.9) lanes.push([hL + 0.4, oL - 0.4]);
+      if (oR > hR + 0.9) lanes.push([-(oR - 0.4), -(hR + 0.4)]);
+      kerb = g.board ? 0 : 0.15;
+    } else lanes.push([-Math.max(0, oR - 0.45), Math.max(0, oL - 0.45)]);
+    if (!lanes.length) continue;
+    const xs = Float32Array.from(g.xs, v => v - ox), zs = Float32Array.from(g.ys, v => v - oz), ys = Float32Array.from(g.Y, v => v + kerb * W.vex);
+    const down = e => Math.abs(g.deck[e] - ground(g.xs[e], g.ys[e])) < 0.4;
+    deckWalks.push({ xs, zs, ys, s: Float32Array.from(g.s), len: g.len, lanes, down: [down(0), down(g.N - 1)], board: !!g.board });
+  }
   { const t0 = performance.now(); bridgeAudit.posts = [markPosts(sigParts), Math.round(performance.now() - t0)]; }   // the hand-drawn bridges' masts and posts stop the walker: [cells, ms]
   // The fittings: over land, clear of the ground by 2.4–22 m, with no lower deck between them and it.
   for (const [x, y, under, a] of lightSpots) {
