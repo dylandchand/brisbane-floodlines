@@ -250,6 +250,9 @@ const KINDS = [
   { name: "pontoon", n: [4, 2], len: [7, 12], w: [0.32, 0.4], cols: ["#8d8f8c", "#7d7f7b"] },
 ];
 let debris = null, items = [];
+// Each piece's position, heading and time stuck at the bank live in one Float64Array (P[it.o .. it.o + 3]), not on its
+// object: written every frame for a few hundred pieces, object fields took a fresh boxed number per write (garbage).
+let P = new Float64Array(0);
 function geometryFor(name) {
   if (name === "log") { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1); g.rotateZ(Math.PI / 2); return g; }
   if (name === "branch") {
@@ -300,21 +303,23 @@ function buildDebris() {
       col.set(K.cols[Math.floor(rand() * K.cols.length)]).multiplyScalar(0.85 + rand() * 0.25);
       mesh.setColorAt(i, col);
       const len = K.len[0] + rand() * (K.len[1] - K.len[0]);
-      list.push({ ki, i, rank: (i + rand()) / count, len, wid: len * (K.w[0] + rand() * (K.w[1] - K.w[0])), x: 0, z: 0, yaw: rand() * 6.28,
-        spin: (rand() - 0.5) * 0.08, bias: (rand() - 0.5) * 0.8, ph: rand() * 6.28, wob: 0.5 + rand(), stuck: 0, live: false });
+      list.push({ ki, i, rank: (i + rand()) / count, len, wid: len * (K.w[0] + rand() * (K.w[1] - K.w[0])), yaw0: rand() * 6.28,
+        spin: (rand() - 0.5) * 0.08, bias: (rand() - 0.5) * 0.8, ph: rand() * 6.28, wob: 0.5 + rand(), live: false, o: 0 });
     }
     mesh.count = 0;
     scene.add(mesh);
     return { K, mesh, list };
   });
   items = debris.flatMap(d => d.list);
+  P = new Float64Array(items.length * 4);
+  items.forEach((it, n) => { it.o = n * 4; P[it.o + 2] = it.yaw0; });
   for (const it of items) place(it, true);
   shown = true;
 }
 function place(it, anywhere) {
   const pool = anywhere ? inside : spawn, c = pool[Math.floor(Math.random() * pool.length)];
-  it.x = (c % R.TW + Math.random()) * RES - R.ox; it.z = (Math.floor(c / R.TW) + Math.random()) * RES - R.oz;
-  it.stuck = 0;
+  P[it.o] = (c % R.TW + Math.random()) * RES - R.ox; P[it.o + 1] = (Math.floor(c / R.TW) + Math.random()) * RES - R.oz;
+  P[it.o + 3] = 0;
 }
 
 let speedNow = -1, shown = true, share = 0, clock = 0, lastStage = NaN;
@@ -339,31 +344,33 @@ export function updateRiver(dt) {
       if (j >= live) { it.live = false; continue; }
       if (!it.live) { place(it, jump); it.live = true; }
       // the current here, with a slow wander across it
-      const k = at(R.k, it.x, it.z), dx = at(R.dx, it.x, it.z), dz = at(R.dz, it.x, it.z), L = Math.hypot(dx, dz) || 1;
+      const o = it.o;
+      let x = P[o], z = P[o + 1];
+      const k = at(R.k, x, z), dx = at(R.dx, x, z), dz = at(R.dz, x, z), L = Math.hypot(dx, dz) || 1;
       const v = speedNow * k, wander = Math.sin(clock * 0.07 * it.wob + it.ph) * 0.12 * v;
       const ux = dx / L, uz = dz / L;
-      let nx = it.x + (ux * v - uz * wander) * dt, nz = it.z + (uz * v + ux * wander) * dt;
+      let nx = x + (ux * v - uz * wander) * dt, nz = z + (uz * v + ux * wander) * dt;
       if (at(R.k, nx, nz) < 0.12) {                // at the bank: slide off it toward faster water
-        const e = 3, gx = at(R.k, it.x + e, it.z) - at(R.k, it.x - e, it.z), gz = at(R.k, it.x, it.z + e) - at(R.k, it.x, it.z - e), gl = Math.hypot(gx, gz) || 1;
-        nx = it.x + gx / gl * 0.6 * dt; nz = it.z + gz / gl * 0.6 * dt;
-        it.stuck += dt;
-      } else it.stuck = Math.max(0, it.stuck - dt);
-      it.x = nx; it.z = nz;
-      const sx = at(R.s, it.x, it.z);
-      if (it.stuck > 90 || Math.abs(it.x) > R.ox - 2 || Math.abs(it.z) > R.oz - 2 || sx > R.sMax - 4 || k <= 0) place(it, false);
+        const e = 3, gx = at(R.k, x + e, z) - at(R.k, x - e, z), gz = at(R.k, x, z + e) - at(R.k, x, z - e), gl = Math.hypot(gx, gz) || 1;
+        nx = x + gx / gl * 0.6 * dt; nz = z + gz / gl * 0.6 * dt;
+        P[o + 3] += dt;
+      } else P[o + 3] = Math.max(0, P[o + 3] - dt);
+      x = nx; z = nz; P[o] = x; P[o + 1] = z;
+      const sx = at(R.s, x, z);
+      if (P[o + 3] > 90 || Math.abs(x) > R.ox - 2 || Math.abs(z) > R.oz - 2 || sx > R.sMax - 4 || k <= 0) { place(it, false); x = P[o]; z = P[o + 1]; }
       // turn toward the flow, with a little drift of its own
-      const want = Math.atan2(-uz, ux) + it.bias, diff = Math.atan2(Math.sin(want - it.yaw), Math.cos(want - it.yaw));
-      it.yaw += diff * Math.min(1, dt * 0.12) + it.spin * dt * (0.3 + v * 0.3);
+      const want = Math.atan2(-uz, ux) + it.bias, diff = Math.atan2(Math.sin(want - P[o + 2]), Math.cos(want - P[o + 2]));
+      P[o + 2] += diff * Math.min(1, dt * 0.12) + it.spin * dt * (0.3 + v * 0.3);
       const bob = Math.sin(clock * 1.1 * it.wob + it.ph);
-      const K = d.K.name, y = surface(it.x, it.z) * W.vex;
+      const K = d.K.name, y = surface(x, z) * W.vex;
       const lift = K === "log" ? it.wid * 0.15 : K === "branch" ? 0.04 : K === "mat" ? -0.05 : K === "pontoon" ? 0.1 : 0.05;
-      e3.set(bob * 0.03 * Math.min(1, v), it.yaw, Math.sin(clock * 0.9 * it.wob + it.ph * 2) * 0.04 * Math.min(1, v));
+      e3.set(bob * 0.03 * Math.min(1, v), P[o + 2], Math.sin(clock * 0.9 * it.wob + it.ph * 2) * 0.04 * Math.min(1, v));
       q4.setFromEuler(e3);
       if (K === "log") s3.set(it.len, it.wid, it.wid);
       else if (K === "branch") s3.set(it.len, it.len * 0.6, it.wid * it.len);
       else if (K === "mat") s3.set(it.len, 1, it.wid * it.len);
       else s3.set(it.len, K === "pontoon" ? 1 : it.len * 0.6, it.wid * it.len);
-      v3.set(it.x, y + lift + bob * 0.04, it.z);
+      v3.set(x, y + lift + bob * 0.04, z);
       d.mesh.setMatrixAt(drawn++, m4.compose(v3, q4, s3));
     }
     d.mesh.count = drawn;

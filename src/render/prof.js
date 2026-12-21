@@ -73,7 +73,7 @@ function note(kind, ms, ro, label) {
 
 // Waiting for frames (the benchmark): resolves after the next frame is drawn, whoever drew it.
 let waiters = [];
-export const nextFrame = () => new Promise(r => waiters.push(r));
+export const nextFrame = () => { wakeDriver(); return new Promise(r => waiters.push(r)); };
 
 // A background page gets few or no animation frames, so with ?prof a driver takes over once none has come for
 // half a second: frames back to back, yielding between them. Each gap is then that frame's own CPU time (TSL
@@ -95,9 +95,18 @@ export function rafSeen() {
 // ?drive: the driver draws every frame from the start, page shown or not, so runs on different code in one sitting
 // are measured the same way (a hidden page's own frames come and go, and the run mixes the two otherwise).
 const FORCE = PROF && params.has("drive");
+// The driver runs only while someone is measuring: for the first three minutes after load, and for three minutes
+// after anything asks for figures or frames (__prof's calls, nextFrame, the benchmark). A hidden ?prof page left
+// open otherwise drew the whole city back to back for as long as it stayed open, and every such page (the side
+// sessions' panes) took the GPU from the tab being looked at, which stuttered more the more of them there were
+// (21 Dec 2026). A screenshot of a hidden page still draws its one frame.
+const LEASE = 180e3;
+let leaseTo = performance.now() + LEASE;
+export const wakeDriver = () => { leaseTo = Math.max(leaseTo, performance.now() + LEASE); };
+const leased = () => performance.now() < leaseTo;
 export function profLoop(fn) {
   tickFn = fn;
-  if (PROF) setInterval(() => { if (!driving && (FORCE || performance.now() - lastRaf > 500)) drive(); }, 250);
+  if (PROF) setInterval(() => { if (!driving && leased() && (FORCE || performance.now() - lastRaf > 500)) drive(); }, 250);
 }
 const ch = new MessageChannel(), yielders = [];
 ch.port1.onmessage = () => yielders.shift()?.();
@@ -115,7 +124,7 @@ let handover = false;
 export let handovers = 0;
 async function drive() {
   driving = true; handover = true;
-  while (FORCE || performance.now() - lastRaf > 300) {
+  while ((FORCE || performance.now() - lastRaf > 300) && leased()) {
     newFrame();                  // three's own frame clock moves on animation frames only
     tickFn(performance.now());
     if (++driven % 20 === 0) {
@@ -237,4 +246,6 @@ export function profReport(log = true) {
 }
 // The builds behind the slowest frames: which objects asked for new shaders (for finding what to warm up).
 export function profBuilds(filter) { return builds.filter(b => !filter || b.what.includes(filter) || b.kind === filter); }
-if (PROF) Object.assign(window, { __prof: { report: profReport, passes, nextFrame, frameNo, builds: profBuilds, segments, gapStats, slow } });
+// Any of these from the console renews the driver's lease (see LEASE).
+const woken = f => (...a) => { wakeDriver(); return f(...a); };
+if (PROF) Object.assign(window, { __prof: { report: woken(profReport), passes: woken(passes), nextFrame, frameNo: woken(frameNo), builds: woken(profBuilds), segments, gapStats, slow, wake: wakeDriver } });

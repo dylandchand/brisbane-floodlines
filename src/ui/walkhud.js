@@ -51,6 +51,12 @@ const BANDS = [[0.3, [207, 234, 243]], [1, [140, 198, 227]], [2, [74, 151, 207]]
 const MAG = [214, 18, 126];
 let off = null, offCtx = null, img = null, miniClock = 0;
 
+// Colours as constants, and the houses marked in a reused byte per cell: this runs twice a second while walking
+// over every cell of the grid (168k on the CBD), and a colour array per cell and a Map of house cells per call were
+// several MB of garbage each time.
+const C_HOUSE = [216, 209, 194], C_BUILDING = [196, 190, 178], C_ROAD = [154, 160, 163], C_LEVEE = [168, 85, 27],
+  C_CHANNEL = [185, 163, 126], C_PARK = [128, 168, 96], C_CITY = [226, 222, 212];
+let houseMark = null;     // per cell: 0 not a house, 1 a dry house, 2 a wet one
 function paintMini() {
   const { NX, NY } = S;
   if (!off || off.width !== NX || off.height !== NY) {
@@ -58,20 +64,21 @@ function paintMini() {
   }
   let lo = Infinity, hi = -Infinity;
   for (const z of S.z) { if (z < lo) lo = z; if (z > hi) hi = z; }
-  const px = img.data, houseCol = new Map();
-  for (const hs of S.houses) { const col = houseWet(hs) ? MAG : [216, 209, 194]; for (const c of hs.cells) houseCol.set(c, col); }
-  for (let c = 0; c < NX * NY; c++) {
+  const px = img.data, N = NX * NY;
+  if (!houseMark || houseMark.length !== N) houseMark = new Uint8Array(N); else houseMark.fill(0);
+  for (const hs of S.houses) { const m = houseWet(hs) ? 2 : 1; for (const c of hs.cells) houseMark[c] = m; }
+  for (let c = 0; c < N; c++) {
     let col;
     const h = S.h[c], k = S.kind[c];
-    if ((k === KIND.ROOF || k === KIND.BUILDING) && houseCol.has(c)) col = houseCol.get(c);
-    else if (k === KIND.BUILDING) col = [196, 190, 178];
-    else if (h > 0.02) col = BANDS.find(([lim]) => h < lim)[1];
-    else if (k === KIND.ROAD) col = [154, 160, 163];
-    else if (k === KIND.LEVEE) col = [168, 85, 27];
-    else if (k === KIND.CHANNEL) col = [185, 163, 126];
-    else if (k === KIND.PARK) col = [128, 168, 96];
-    else if (S.scene === "cbd") col = [226, 222, 212];
-    else { const t = (S.z[c] - lo) / (hi - lo || 1); col = [150 + 40 * t, 178 + 25 * t, 120 + 30 * t]; }
+    if ((k === KIND.ROOF || k === KIND.BUILDING) && houseMark[c]) col = houseMark[c] === 2 ? MAG : C_HOUSE;
+    else if (k === KIND.BUILDING) col = C_BUILDING;
+    else if (h > 0.02) { let b = 0; while (h >= BANDS[b][0]) b++; col = BANDS[b][1]; }
+    else if (k === KIND.ROAD) col = C_ROAD;
+    else if (k === KIND.LEVEE) col = C_LEVEE;
+    else if (k === KIND.CHANNEL) col = C_CHANNEL;
+    else if (k === KIND.PARK) col = C_PARK;
+    else if (S.scene === "cbd") col = C_CITY;
+    else { const t = (S.z[c] - lo) / (hi - lo || 1); px[c * 4] = 150 + 40 * t; px[c * 4 + 1] = 178 + 25 * t; px[c * 4 + 2] = 120 + 30 * t; px[c * 4 + 3] = 255; continue; }
     px[c * 4] = col[0]; px[c * 4 + 1] = col[1]; px[c * 4 + 2] = col[2]; px[c * 4 + 3] = 255;
   }
   offCtx.putImageData(img, 0, 0);
