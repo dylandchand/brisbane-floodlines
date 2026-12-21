@@ -16,7 +16,7 @@ import { city } from "./city.js";
 import { densify } from "./deckline.js";
 import { kerbAt } from "./kerb.js";
 import { SIGNATURES } from "./signature/index.js";
-import { JUNCTIONS, streetLevel, levelAt } from "./junctions.js";
+import { JUNCTIONS, streetLevel, levelAt, DROP_ENDS, HAND_STAIRS } from "./junctions.js";
 import { uNight } from "../render/sky.js";
 import { nightLightAt } from "./nightlight.js";
 import { releaseLater } from "../render/release.js";
@@ -592,6 +592,105 @@ export function buildBridges(scene) {
       if (h && d > 0 && d < 2.5) bump(g, g.s[e], -(d + 0.03), Math.min(Math.max(10, 8 * d), g.len));
     }
   }
+  // Pieces dropped by hand (junctions.js DROP_ENDS): a short walkway with an end at a listed point.
+  for (const [si, g] of segs.entries()) {
+    if (g.merged || g.len >= 60) continue;
+    if (DROP_ENDS.some(([x, y]) => [0, g.N - 1].some(e => Math.hypot(g.xs[e] - x, g.ys[e] - y) < 3))) {
+      g.merged = g.dropped = true; dropped.push([Math.round(g.xs[0]), Math.round(g.ys[0]), Math.round(g.len), g.kind, "by hand"]);
+    }
+  }
+  // A road branch that runs beside another road deck at its level the whole way (Victoria Bridge's bus lane leaving
+  // the busway at its South Brisbane end) is one deck with it: two slabs overlapping read as a jumble of parapets and
+  // asphalt. The longer deck widens on that side over the branch (`hwS`: its roadway's half width each side), and
+  // the branch isn't drawn.
+  for (const [si, g] of segs.entries()) {
+    if (g.merged || g.kind !== "road" || g.len >= 120) continue;
+    const hits = []; let host = -1;
+    for (let k = 0; k < g.N; k++) {
+      let best = null;
+      near(g.xs[k], g.ys[k], ([ti, m]) => {
+        const t = segs[ti]; if (ti === si || t.merged || t.kind !== "road" || t.len <= g.len || (host >= 0 && ti !== host)) return;
+        const [tx, ty] = dirOf(t, m), [dx, dy] = dirOf(g, k), ax = g.xs[k] - t.xs[m], ay = g.ys[k] - t.ys[m];
+        if (Math.abs(tx * dx + ty * dy) < 0.9 || Math.abs(ax * tx + ay * ty) > 3 || Math.abs(t.deck[m] - g.deck[k]) > 1) return;
+        const off = -ax * ty + ay * tx;
+        if (Math.abs(off) > t.hw[m] + g.hw[k] + 0.5) return;
+        if (!best || Math.abs(ax * tx + ay * ty) < best.al) best = { ti, m, off, al: Math.abs(ax * tx + ay * ty) };
+      });
+      if (best) { host = best.ti; hits.push([k, best]); }
+    }
+    if (host < 0 || hits.length < 0.9 * g.N) continue;
+    const t = segs[host];
+    t.hwS ??= [Float64Array.from(t.hw), Float64Array.from(t.hw)];
+    const want = [new Float64Array(t.N), new Float64Array(t.N)];
+    for (const [k, { m, off }] of hits) { const sd = off >= 0 ? 0 : 1; want[sd][m] = Math.max(want[sd][m], Math.abs(off) + g.hw[k]); }
+    for (const sd of [0, 1]) {
+      const ks = []; for (let m = 0; m < t.N; m++) if (want[sd][m] > 0) ks.push(m);
+      if (!ks.length) continue;
+      const a = ks[0], b = ks[ks.length - 1];
+      for (let m = a; m <= b; m++) if (!want[sd][m]) want[sd][m] = want[sd][m - 1];
+      // Eased in over 15 m before the branch leaves.
+      for (let m = 0; m < t.N; m++) {
+        let w = want[sd][m];
+        if (!w) { const d = Math.min(Math.abs(t.s[m] - t.s[a]), Math.abs(t.s[m] - t.s[b])); if (d < 15) { const u = d / 15; w = t.hw[m] + (want[sd][d === Math.abs(t.s[m] - t.s[a]) ? a : b] - t.hw[m]) * (1 - u * u * (3 - 2 * u)); } }
+        if (w > t.hwS[sd][m]) { const add = w - t.hwS[sd][m]; t.hwS[sd][m] = w; t.out[sd][m] = Math.max(t.out[sd][m] + add, w); }
+      }
+    }
+    g.merged = g.dropped = true; dropped.push([Math.round(g.xs[0]), Math.round(g.ys[0]), Math.round(g.len), g.kind, "into " + [...t.chain.names].join("/")]);
+  }
+  // Stairs laid by hand (junctions.js HAND_STAIRS): from a raised walkway's end down to the ground.
+  const handStairs = [];
+  for (const { at: [hx0, hy0], w, dir, rise = 0.17, tread = 0.3 } of HAND_STAIRS) {
+    let best = null;
+    for (const [si, g] of segs.entries()) {
+      if (g.merged || g.kind === "rail") continue;
+      // From a walkway's end, or (given a heading) from anywhere along one.
+      for (let e = 0; e < g.N; e++) {
+        if (!dir && e !== 0 && e !== g.N - 1) continue;
+        const d = Math.hypot(g.xs[e] - hx0, g.ys[e] - hy0); if (d < 4 && (!best || d < best.d)) best = { g, e, d };
+      }
+    }
+    if (!best) continue;
+    const { g, e } = best, q = e === g.N - 1 ? g.N - 2 : e + 1, top = g.deck[e];
+    const L0 = Math.hypot(g.xs[e] - g.xs[q], g.ys[e] - g.ys[q]) || 1;
+    const [ux, uy] = dir ? [dir[0] / Math.hypot(...dir), dir[1] / Math.hypot(...dir)] : [(g.xs[e] - g.xs[q]) / L0, (g.ys[e] - g.ys[q]) / L0];
+    let x0 = dir ? hx0 : g.xs[e], y0 = dir ? hy0 : g.ys[e];
+    // Given a heading, the flight starts where that heading leaves the walkway's edge, so it doesn't run its side walls
+    // across the walkway, and the walkway's parapet opens to it (another deck ending at the edge, below).
+    if (dir) for (let v = 0; v < 12; v += 0.1) {
+      const x = hx0 + ux * v, y = hy0 + uy * v;
+      let m = 0, dm = Infinity;
+      for (let k = 0; k < g.N; k++) { const d = Math.hypot(g.xs[k] - x, g.ys[k] - y); if (d < dm) { dm = d; m = k; } }
+      const [tx, ty] = dirOf(g, m), off = (x - g.xs[m]) * -ty + (y - g.ys[m]) * tx;
+      if (Math.abs(off) > g.out[off > 0 ? 0 : 1][m] || dm > Math.max(g.out[0][m], g.out[1][m]) + 2) { x0 = x - ux * 0.3; y0 = y - uy * 0.3; break; }   // overlapping the edge a little: no gap
+    }
+    let flight = null, why = null;
+    for (const turn of dir ? [0] : [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, Math.PI / 2, -Math.PI / 2]) {
+      const c = Math.cos(turn), sn = Math.sin(turn), dx = ux * c - uy * sn, dy = ux * sn + uy * c;
+      // Down at 0.17 in 0.3 until the flight meets the ground, through no building, river or other deck's span.
+      let ok = true, len = 0;
+      for (let v = 0.5; v < 60; v += 0.5) {
+        const x = x0 + dx * v, y = y0 + dy * v, k = kindAt(x, y);
+        if (k === KIND.BUILDING || k === KIND.CHANNEL || offTile(x, y)) { ok = false; why = ["blocked", +x.toFixed(1), +y.toFixed(1), k]; break; }
+        if (v < 2) continue;                                            // still on the walkway it leaves
+        for (const sd of [-1, 1]) if (kindAt(x - dy * sd * w / 2, y + dx * sd * w / 2) === KIND.BUILDING) ok = false;
+        if (!ok) break;
+        if (top - v * rise / tread <= gAt(x, y) + 0.05) { len = v; break; }
+      }
+      if (ok && len > 0) { flight = { dx, dy, len }; break; }
+    }
+    if (!flight) { handStairs.push(["failed", hx0, hy0, +x0.toFixed(1), +y0.toFixed(1), why]); continue; }
+    const n = Math.max(2, Math.ceil(flight.len / 2) + 1), xs = [], ys = [], ss = [], deck = [];
+    for (let i = 0; i < n; i++) {
+      const v = flight.len * i / (n - 1); xs.push(x0 + flight.dx * v); ys.push(y0 + flight.dy * v); ss.push(v);
+      deck.push(top + (gAt(x0 + flight.dx * flight.len, y0 + flight.dy * flight.len) - top) * i / (n - 1));
+    }
+    const st = { chain: { names: new Set(), w, kind: "foot" }, xs, ys, s: ss, N: n, len: flight.len, deck, Y: deck.map(v => v * W.vex), w, kind: "foot",
+      mz: deck, stair: true, hw: new Float64Array(n).fill(w / 2) };
+    st.out = [Float64Array.from(st.hw), Float64Array.from(st.hw)];
+    segs.push(st); handStairs.push([Math.round(x0), Math.round(y0), +flight.len.toFixed(1), +(top - deck[n - 1]).toFixed(1)]);
+    const si = segs.length - 1; for (let k = 0; k < n; k++) put(xs[k], ys[k], [si, k]);
+  }
+  bridgeAudit.handStairs = handStairs;
   bridgeAudit.dropped = dropped; bridgeAudit.carried = carried;
   // A free end within 1.5 m of the street under it meets the street flush (just under the drawn ground), easing over
   // its last 10 m: run again here, since levelling and joining can move an end after pass 3 brought it down. And
@@ -601,7 +700,7 @@ export function buildBridges(scene) {
     for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
       // Two walkways that only meet each other at their ends (the City Botanic Gardens Riverwalk's two arms) land
       // there together, as a free end would.
-      const j = joints[si][side], endToEnd = j && segs[j[0]] && !segs[j[0]].merged && (j[1] <= 1 || j[1] >= segs[j[0]].N - 2);
+      const j = joints[si]?.[side], endToEnd = j && segs[j[0]] && !segs[j[0]].merged && (j[1] <= 1 || j[1] >= segs[j[0]].N - 2);
       if (j ? !endToEnd : !(side ? g.free1 : g.free0)) continue;
       const ge = gAt(g.xs[e], g.ys[e]), d = g.deck[e] - ge;
       if (!(d > 0.01 && d < 1.5)) continue;
@@ -730,7 +829,7 @@ export function buildBridges(scene) {
           if (end || Math.abs(tx * dx + ty * dy) < 0.94) { open = true; cut ||= t.kind === "road"; }   // the other deck ends here, or crosses at 20° or more
           // or the wall would stand on its roadway (an off-ramp leaving from the expressway's centre line).
           // A footbridge's parapet doesn't stand on another walkway's surface at its level either.
-          else if (t.kind !== "rail" && g.kind !== "rail" && Math.abs((ex - t.xs[m]) * -ty + (ey - t.ys[m]) * tx) < (t.kind === "road" ? t.hw[m] : Math.max(t.out[0][m], t.out[1][m])) - 0.2) open = true;
+          else if (t.kind !== "rail" && g.kind !== "rail" && Math.abs((ex - t.xs[m]) * -ty + (ey - t.ys[m]) * tx) < Math.max(t.out[0][m], t.out[1][m]) - 0.2) open = true;
         });
         if (!open) nearS(ex, ey, ([x, y, hw, gz]) => { if (!open && Math.hypot(x - ex, y - ey) < hw + 0.5 && Math.abs(gz - g.deck[k]) < 1) open = true; });
         if (open || gored[si][side][k]) g.wall[side][k] = 0;
@@ -781,7 +880,7 @@ export function buildBridges(scene) {
       if (k0 >= 0 && k - k0 >= 2) {
         const cut = a => a.slice(k0, k), o = out.map(cut), wl = wall.map(cut);
         if (board) parts.push(...boardwalk(cut(xs), cut(ys), cut(s), cut(Y), o, wl, ox, oz, (x, y) => ground(x, y) * W.vex));
-        else parts.push(ribbon(cut(xs), cut(ys), cut(Y), cut(hw), chain.kind, ox, oz, o, wl));
+        else parts.push(ribbon(cut(xs), cut(ys), cut(Y), cut(hw), chain.kind, ox, oz, o, wl, segs[si].hwS?.map(cut)));
       }
       k0 = -1;
     }
@@ -909,9 +1008,11 @@ function walkPieces(segs, ox, oz) {
     const flat = g.board || g.stair, under = g.board ? 0.3 : THICK;
     for (let k = 0; k + 1 < N; k++) {
       const [n0x, n0z] = nrm(k), [n1x, n1z] = nrm(k + 1);
-      const pathL = !flat && (out[0][k] > hw[k] + 0.3 || out[0][k + 1] > hw[k + 1] + 0.3), pathR = !flat && (out[1][k] > hw[k] + 0.3 || out[1][k + 1] > hw[k + 1] + 0.3);
+      const wl = g.hwS ? g.hwS[0] : hw, wr = g.hwS ? g.hwS[1] : hw;
+      const pathL = !flat && (out[0][k] > wl[k] + 0.3 || out[0][k + 1] > wl[k + 1] + 0.3), pathR = !flat && (out[1][k] > wr[k] + 0.3 || out[1][k + 1] > wr[k + 1] + 0.3);
       const c0x = xs[k] - ox, c0z = ys[k] - oz, c1x = xs[k + 1] - ox, c1z = ys[k + 1] - oz;
-      P.push({ q: false, stand: kind !== "rail", c0x, c0z, c1x, c1z, n0x, n0z, n1x, n1z, hw0: hw[k], hw1: hw[k + 1],
+      const hL = g.hwS ? g.hwS[0] : hw, hR = g.hwS ? g.hwS[1] : hw;
+      P.push({ q: false, stand: kind !== "rail", c0x, c0z, c1x, c1z, n0x, n0z, n1x, n1z, hL0: hL[k], hL1: hL[k + 1], hR0: hR[k], hR1: hR[k + 1],
         oL0: out[0][k], oL1: out[0][k + 1], oR0: out[1][k], oR1: out[1][k + 1], y0: Y[k], y1: Y[k + 1],
         kL: pathL ? 0.15 : 0, kR: pathR ? 0.15 : 0, under, name, kind });
       for (const side of [0, 1]) {
@@ -1163,7 +1264,7 @@ function reverse(p) { const r = []; for (let k = p.length - 2; k >= 0; k -= 2) r
 // A deck along a centreline: the roadway (w wide), a footpath a kerb's height up where `out` (left, right: the deck's
 // edge from the centre at each point) reaches past it, the slab's sides and underside, and a parapet on each edge
 // unless `wall` opens it (another deck or a street meets it there).
-function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall) {
+function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall, hwS) {
   const N = xs.length, KERB = 0.15, PARA = 0.9;
   const pos = [], col = [], top = TOP[kind], path = TOP.foot;
   const quad = (p0, p1, p2, p3, c) => { pos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b); };
@@ -1176,10 +1277,11 @@ function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall) {
   for (let k = 0; k < N - 1; k++) {
     const y0 = Y[k], y1 = Y[k + 1], u0 = y0 - THICK, u1 = y1 - THICK;
     const oL0 = out[0][k], oL1 = out[0][k + 1], oR0 = out[1][k], oR1 = out[1][k + 1];
-    const h0 = hw[k], h1 = hw[k + 1], rl0 = at(k, h0), rl1 = at(k + 1, h1), rr0 = at(k, -h0), rr1 = at(k + 1, -h1);
+    const h0 = hwS ? hwS[0][k] : hw[k], h1 = hwS ? hwS[0][k + 1] : hw[k + 1], g0 = hwS ? hwS[1][k] : hw[k], g1 = hwS ? hwS[1][k + 1] : hw[k + 1];
+    const rl0 = at(k, h0), rl1 = at(k + 1, h1), rr0 = at(k, -g0), rr1 = at(k + 1, -g1);
     const ol0 = at(k, oL0), ol1 = at(k + 1, oL1), or0 = at(k, -oR0), or1 = at(k + 1, -oR1);
     quad(P(rl0, y0), P(rr0, y0), P(rr1, y1), P(rl1, y1), top);
-    const pathL = oL0 > h0 + 0.3 || oL1 > h1 + 0.3, pathR = oR0 > h0 + 0.3 || oR1 > h1 + 0.3;
+    const pathL = oL0 > h0 + 0.3 || oL1 > h1 + 0.3, pathR = oR0 > g0 + 0.3 || oR1 > g1 + 0.3;
     const tL0 = y0 + (pathL ? KERB : 0), tL1 = y1 + (pathL ? KERB : 0), tR0 = y0 + (pathR ? KERB : 0), tR1 = y1 + (pathR ? KERB : 0);
     if (pathL) { quad(P(ol0, tL0), P(rl0, tL0), P(rl1, tL1), P(ol1, tL1), path); quad(P(rl0, y0), P(rl0, tL0), P(rl1, tL1), P(rl1, y1), SIDE); }
     if (pathR) { quad(P(rr0, tR0), P(or0, tR0), P(or1, tR1), P(rr1, tR1), path); quad(P(rr0, y0), P(rr1, y1), P(rr1, tR1), P(rr0, tR0), SIDE); }

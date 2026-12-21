@@ -27,10 +27,10 @@ function inStrip(p, x, z, pad = 0) {
   let nx = p.n0x + (p.n1x - p.n0x) * u, nz = p.n0z + (p.n1z - p.n0z) * u;
   const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
   const cx = p.c0x + ex * u, cz = p.c0z + ez * u, d = (x - cx) * nx + (z - cz) * nz;
-  const oL = p.oL0 + (p.oL1 - p.oL0) * u, oR = p.oR0 + (p.oR1 - p.oR0) * u, hw = p.hw0 + (p.hw1 - p.hw0) * u;
+  const oL = p.oL0 + (p.oL1 - p.oL0) * u, oR = p.oR0 + (p.oR1 - p.oR0) * u;
   if (d > oL + pad || d < -oR - pad) return null;
   let y = p.y0 + (p.y1 - p.y0) * u;
-  if (d > hw + 0.05) y += p.kL; else if (d < -hw - 0.05) y += p.kR;
+  if (d > p.hL0 + (p.hL1 - p.hL0) * u + 0.05) y += p.kL; else if (d < -(p.hR0 + (p.hR1 - p.hR0) * u) - 0.05) y += p.kR;
   return { y, d, u, nx, nz, oL, oR };
 }
 // A quad (four corners, a height at each): the height inside, from its two triangles, or null.
