@@ -22,7 +22,7 @@ import { pushOut } from "../world/city.js";
 import { keepOffPeople } from "../world/people.js";
 import { pushOffSolids } from "./solids.js";
 import { rimHalf, updateRim } from "./rim.js";
-import { surfaceAt, pushOffDecks, DROP } from "./decks.js";
+import { surfaceAt, pushOffDecks, pushOffPosts, DROP } from "./decks.js";
 
 const EYE = 1.65, RADIUS = 0.35, WALK = 1.4, RUN = 4, SWIM_DEPTH = 1.3, LOOK = 0.0045;
 const TURN = Math.PI / 2;                       // ← → and Q E: 90° a second
@@ -73,6 +73,7 @@ function collide() {
   // On a deck the street's things and people are below you; only cars on decks (and parapets, decks) count.
   pushOffSolids(walker, RADIUS, walker.feet, onDeck());   // trunks, posts, furniture, fences, piers, cars
   pushOffDecks(walker, RADIUS, walker.feet);              // parapets at your level, decks too low to walk under
+  pushOffPosts(walker, RADIUS, walker.feet);              // masts, posts and rails on the hand-drawn bridges
   if (!onDeck()) { const q = keepOffPeople(walker.x, walker.z, RADIUS); walker.x = q.x; walker.z = q.z; }   // people on the footpath: a body's width, as they keep from you
   pushOut(walker, RADIUS, walker.feet);                   // walls last: they win
   const [hx, hz] = rimHalf(), lx = hx - RADIUS - 0.05, lz = hz - RADIUS - 0.05;   // the rail at the rim

@@ -108,5 +108,66 @@ export function pushOffDecks(p, r, feet) {
   return hits;
 }
 
+// The hand-drawn bridges (world/signature/*.js) stand masts, mast legs, canopy posts and lamp posts on their decks.
+// bridges.js hands their geometry here once it is built (markPosts): every face that stands more or less upright
+// (not a surface you walk on), is compact in plan and rises from below 1.8 m to over 2.2 m above a deck top under
+// it marks the 0.3 m cells it crosses between 0.35 and 1.8 m, with that deck top. Low things they draw (rails,
+// benches, glass panels) don't count: their layout is a guess, and the decks' own parapets keep the edges. Walking on that deck you keep a body's radius from those cells (pushOffPosts).
+const C = 0.3, ckey = (i, j) => (i + 16384) * 32768 + (j + 16384);
+let posts = new Map();
+export function markPosts(geoms) {
+  posts = new Map();
+  const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0];
+  for (const g of geoms) {
+    const pos = g.getAttribute?.("position"); if (!pos) continue;
+    const idx = g.getIndex?.(), n = idx ? idx.count : pos.count;
+    const get = (v, k) => { const q = idx ? idx.getX(k) : k; v[0] = pos.getX(q); v[1] = pos.getY(q); v[2] = pos.getZ(q); };
+    for (let t = 0; t + 2 < n; t += 3) {
+      get(a, t); get(b, t + 1); get(c, t + 2);
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.hypot(nx, ny, nz);
+      if (nl < 1e-9 || Math.abs(ny) / nl > 0.6) continue;              // a surface, not something standing
+      // Something compact in plan (a post, a mast leg, a bench end): long horizontal members (rails, girder faces,
+      // an arch rib low over a deck) are left to the decks' own parapets, as the hand-drawn edges and the decks
+      // drawn beside them don't always line up.
+      const px0 = Math.min(a[0], b[0], c[0]), px1 = Math.max(a[0], b[0], c[0]), pz0 = Math.min(a[2], b[2], c[2]), pz1 = Math.max(a[2], b[2], c[2]);
+      if (Math.hypot(px1 - px0, pz1 - pz0) > 2.5) continue;
+      const lo = Math.min(a[1], b[1], c[1]), hi = Math.max(a[1], b[1], c[1]);
+      const tops = deckTopsAt((a[0] + b[0] + c[0]) / 3, (a[2] + b[2] + c[2]) / 3);
+      const top = tops.find(o => hi >= o.y + 2.2 && lo <= o.y + 1.8); if (!top) continue;   // standing taller than you
+      const span = Math.max(Math.hypot(ux, uz), Math.hypot(vx, vz), Math.hypot(c[0] - b[0], c[2] - b[2]), hi - lo);
+      const m = Math.min(40, Math.max(1, Math.ceil(span / 0.2)));
+      for (let i = 0; i <= m; i++) for (let j = 0; i + j <= m; j++) {
+        const u = i / m, v = j / m, y = a[1] + uy * u + vy * v;
+        if (y < top.y + 0.35 || y > top.y + 1.8) continue;
+        const x = a[0] + ux * u + vx * v, z = a[2] + uz * u + vz * v;
+        posts.set(ckey(Math.floor(x / C), Math.floor(z / C)), top.y);
+      }
+    }
+  }
+  return posts.size;
+}
+// Out of every post cell within reach whose deck is the one at your feet.
+export function pushOffPosts(p, r, feet) {
+  if (!posts.size) return 0;
+  let hits = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    const i0 = Math.floor((p.x - r) / C), i1 = Math.floor((p.x + r) / C), j0 = Math.floor((p.z - r) / C), j1 = Math.floor((p.z + r) / C);
+    let moved = false;
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const top = posts.get(ckey(i, j)); if (top === undefined || Math.abs(top - feet) > 0.5) continue;
+      // The nearest point of the cell's square, and out from it to r.
+      const qx = Math.max(i * C, Math.min((i + 1) * C, p.x)), qz = Math.max(j * C, Math.min((j + 1) * C, p.z));
+      let dx = p.x - qx, dz = p.z - qz, d = Math.hypot(dx, dz);
+      if (d >= r) continue;
+      if (d < 1e-6) { dx = p.x - (i + 0.5) * C; dz = p.z - (j + 0.5) * C; d = Math.hypot(dx, dz) || 1; p.x = (i + 0.5) * C + dx / d * (r + C * 0.71); p.z = (j + 0.5) * C + dz / d * (r + C * 0.71); }
+      else { p.x = qx + dx / d * r; p.z = qz + dz / d * r; }
+      hits++; moved = true;
+    }
+    if (!moved) break;
+  }
+  return hits;
+}
+
 // For console checks.
-export const decksState = () => ({ pieces: walkDeck.pieces?.length || 0, buckets: walkDeck.grid?.size || 0 });
+export const decksState = () => ({ pieces: walkDeck.pieces?.length || 0, buckets: walkDeck.grid?.size || 0, posts: posts.size });

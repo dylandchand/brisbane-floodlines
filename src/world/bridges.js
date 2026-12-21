@@ -20,6 +20,7 @@ import { JUNCTIONS, streetLevel, levelAt, DROP_ENDS, HAND_STAIRS } from "./junct
 import { uNight } from "../render/sky.js";
 import { nightLightAt } from "./nightlight.js";
 import { releaseLater } from "../render/release.js";
+import { markPosts } from "../camera/decks.js";
 
 const SLOPE = 0.08, THICK = 1.4, PIER_EVERY = 38;
 const CLEAR = { road: 6.5, rail: 6.5, foot: 4 };                    // over land (and along the river, over the tide), m
@@ -936,7 +937,7 @@ export function buildBridges(scene) {
     return hit;
   };
   // Named river bridges drawn by hand (signature/*.js), each once with all its segments, before the generic piers.
-  const clear = [];
+  const clear = [], sigParts = [];
   const drawn = segs.filter(g => !g.merged && !g.stair).map(g => ({ names: g.chain.names, kind: g.kind, w: g.w, xs: g.xs, ys: g.ys,
     s: g.s, Y: g.Y, deck: g.deck, hw: g.hw, wet: g.wet || g.xs.map(() => false), N: g.N, wall: g.wall }));
   signatureInput.length = 0; signatureInput.push(...drawn);
@@ -945,7 +946,7 @@ export function buildBridges(scene) {
     if (!mine.length) continue;
     try {
       const r = sig.build({ segs: mine, all: drawn, ox, oz, hx, hz, groundY: (x, y) => ground(x, y) * W.vex });
-      parts.push(...r.parts); clear.push(...(r.clear || []));
+      parts.push(...r.parts); sigParts.push(...r.parts); clear.push(...(r.clear || []));
     } catch (e) { console.warn("bridge signature failed", e); }
   }
   for (const [si, { chain, xs, ys, s, N, len, Y, merged, out, wall, stair, hw, board }] of segs.entries()) {
@@ -1036,6 +1037,7 @@ export function buildBridges(scene) {
   };
   parts.push(...junctionWalls(ox, oz, underDeck, walkDeck.pieces));
   walkPieces(segs, ox, oz);
+  { const t0 = performance.now(); bridgeAudit.posts = [markPosts(sigParts), Math.round(performance.now() - t0)]; }   // the hand-drawn bridges' masts and posts stop the walker: [cells, ms]
   // The fittings: over land, clear of the ground by 2.4–22 m, with no lower deck between them and it.
   for (const [x, y, under, a] of lightSpots) {
     if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz || river(x, y)) continue;
