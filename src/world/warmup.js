@@ -16,7 +16,7 @@
 // Walking in waits for warmRest and warmFacade (ui/walkhud.js). Throughout, pipelines are made asynchronously, so an
 // ordinary frame that meets one not ready leaves that object out rather than stopping. ?nowarm skips it all.
 import * as THREE from "three/webgpu";
-import { renderer, scene, camera, controls, scenePass, outputPipelines, beforeRender, NOWARM, pauseAuto, drawHold, render, params } from "../render/engine.js";
+import { renderer, scene, camera, controls, scenePass, outputPipelines, beforeRender, NOWARM, pauseAuto, drawHold, render, params, reflectionOutputs } from "../render/engine.js";
 import { setShadowFocus, nightBackground } from "../render/sky.js";
 import { probeParts } from "../render/probe.js";
 import { newFrame } from "../render/prof.js";
@@ -262,8 +262,8 @@ export function warmRest(progress) {
       // 2. Each into the scene pass, then the mirror and each face of the probe (the water as it is drawn there).
       const pass = scenePass(), mirrorCam = mirror ? mirror.reflector.getVirtualCamera(camera) : null, pp = probeParts();
       const others = [];
-      if (mirror) others.push([mirror.reflector.getRenderTarget(mirrorCam), null, mirrorCam]);
-      if (pp) for (const cam of pp.cameras) others.push([pp.rt, null, cam]);
+      if (mirror) others.push([mirror.reflector.getRenderTarget(mirrorCam), reflectionOutputs(), mirrorCam]);
+      if (pp) for (const cam of pp.cameras) others.push([pp.rt, reflectionOutputs(), cam]);
       try {
         scene.updateMatrixWorld();
         for (const c of [camera, mirrorCam, ...(pp?.cameras || [])]) c?.updateMatrixWorld();

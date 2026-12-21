@@ -8,10 +8,15 @@ import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { boot } from "./boot.js";
+import { shareShaders, shareReflections } from "./shaders.js";
 
 export const params = new URLSearchParams(location.search);
 // ?nowarm: no shader warm-up while loading and the old swap of the post output, to compare against (world/warmup.js)
 export const NOWARM = params.has("nowarm");
+// ?opening=old: the opening as it was on 22 Dec 2026 (everything prepared under the loading stage, each shader compiled on
+// its own), to compare with the new one: fewer shaders (render/shaders.js), compiled side by side, and street level
+// prepared after the map opens (world/warmup.js).
+export const OLD_OPENING = params.get("opening") === "old";
 const BOOT_INFO = params.has("boot") && !params.has("prof");   // ?prof keeps renderer.info itself
 // After iOS took the graphics away once (WebGPU device lost: an iPhone ran out of GPU time or memory), this tab
 // reloads on WebGL 2 (see graphicsLost below).
@@ -95,7 +100,9 @@ export async function initEngine(container) {
   controls.zoomToCursor = true;          // the wheel zooms toward what the pointer is on, as a web map does
   controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
 
+  if (!OLD_OPENING && renderer.backend.isWebGPUBackend) shareShaders(renderer);
   buildPipeline();
+  if (!OLD_OPENING && renderer.backend.isWebGPUBackend && quality !== "low") reflMRT = shareReflections(renderer, scene, scenePass);
 
   new ResizeObserver(() => {
     const w = container.clientWidth, h = container.clientHeight;
@@ -123,6 +130,9 @@ const uTilt = uniform(0), uTiltR = uniform(1);
 const outputs = {}, pipes = {};
 let level, outKey = "", scenePassNode = null;
 export const scenePass = () => scenePassNode;
+// The outputs the mirror and the probe are drawn with (render/shaders.js), for the warm-up's compiles; null: plain colour.
+let reflMRT = null;
+export const reflectionOutputs = () => reflMRT?.() ?? null;
 
 // The sharp band is the middle 40% of the frame (it was 24%), the blur rising softly over the rest and reaching
 // about 0.8 of uTilt at the very edges (it was all of it from 4% in); the top, where the skyline and the far bank
