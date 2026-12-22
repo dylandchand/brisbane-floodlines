@@ -434,7 +434,7 @@ function walkWater(tex, refl = null, plain = false) {
   const mirrorK = refl ? fres.mul(foam.max(speck).oneMinus()).mul(onPlane).mul(touch).toVar() : float(0);
   // After dark the silt gives back next to nothing: at night street water is dark, and what it shows is the lamps and lit
   // windows in it. (Lit as by day it read as a smooth sheet of tan mud, brighter than the road beside it.)
-  m.colorNode = surf.mul(mix(float(1), fres.mul(foam.oneMinus()).mul(0.75).oneMinus(), onPlane)).mul(uNight.mul(phone ? -0.35 : NIGHT_DARK).add(1));
+  m.colorNode = surf.mul(mix(float(1), fres.mul(foam.oneMinus()).mul(0.75).oneMinus(), onPlane)).mul(uNight.mul(phone ? -0.6 : NIGHT_DARK).add(1));
   m.roughnessNode = mix(float(0.07).add(rv.rough).add(lost), float(0.55), foam);
   const plainSpec = phone ? float(0.7) : mix(float(0.5), float(0.45), uSilt).mul(uNight.mul(-0.45).add(1));
   m.specularIntensityNode = refl ? mix(plainSpec, mix(float(0.35), float(0.6), onPlane.oneMinus()), uFull) : plainSpec;
@@ -453,7 +453,7 @@ function walkWater(tex, refl = null, plain = false) {
   const nlw = nightLightAt(p);
   const lampsW = vec3(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus())).add(signalGlowAt(p).mul(1.5));
   const glint = lite ? float(0) : smoothstep(0.05, 0.16, length(pert)).mul(0.035);
-  let glow = surf.mul(lite ? 0.08 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.2 : 0.06))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
+  let glow = surf.mul(lite ? 0.045 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.1 : 0.06))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
   if (refl) {
     // The mirror, bent by the waves as a level sheet of water bends it. A slope toward or away from you tilts the ray by
     // twice as much, up and down; a slope to the side turns it only by that times the sine of the angle you look at, so
