@@ -185,7 +185,7 @@ export async function watchHere(hs, near) {
   v.flood = f;
   $("watch").hidden = false; $("wtEnd").hidden = true; $("wtAgain").hidden = true;
   $("wtWhat").innerHTML = `<b>${esc(hs.name || "This building")}</b><span class="sep">·</span>${f.text.replace(/^(\w)(\w+)/, (_, a, b) => a + b.toLowerCase())}`;
-  $("wtD").textContent = "…"; $("wtRate").textContent = "Reading the flood at this door"; $("wtMean").hidden = true;
+  $("wtD").textContent = "…"; $("wtRate").textContent = "Reading the flood at this building"; $("wtMean").hidden = true;
   const s = await doorSeries(r, hs);
   if (w !== v || sim.recording !== r) return;
   let first = -1, kPeak = 0;
@@ -282,7 +282,7 @@ function draw(v) {
   const mh = at(v.s, v.step, t) - at(v.s, v.step, t - 3600);
   if (d < 0.02) {
     const ms = app.replay.clock0 + v.first * 1000;
-    $("wtRate").textContent = t < v.first ? `Dry. Water reaches the door at ${clockOf(ms)}` : "Dry at the door";
+    $("wtRate").textContent = t < v.first ? `Dry. Water reaches its walls at ${clockOf(ms)}` : "Dry along its walls";
   } else $("wtRate").textContent = `${cap(depthWords(d))} · ${Math.abs(t - v.tPeak) < v.step / 2 ? "at its highest here" : rate(mh)}`;
   const hz = hazard(d, speed);
   $("wtMean").hidden = !hz;

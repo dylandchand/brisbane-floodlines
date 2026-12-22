@@ -26,18 +26,20 @@ export const treeForms = { counts: null };
 export const treeState = () => trees?.state?.();
 export const treesNear = (x, z, r) => trees?.near?.(x, z, r);
 
-// How far a crown centred at (cx, cz), radius R, must clear the ground: 4.65 m over the trunk's foot where any of it
-// hangs over a carriageway (4.5 m for trucks, plus the kerb), 3 m over a footpath (within 6 m behind a kerb), else
-// nothing (parks keep their low crowns). Off the CBD's street layout, nothing.
-function crownClear(cx, cz, R) {
+// How far a crown centred at (cx, cz), radius R, of a tree H m tall must clear the ground: 4.65 m over the trunk's foot
+// where any of it hangs over a carriageway (4.5 m for trucks, plus the kerb), 3 m over a footpath (within 6 m behind a
+// kerb), else head height, as park trees are pruned, so nobody stands with their head in the leaves. A tree under BUSH m
+// keeps its leaves to the ground, as a big shrub does, and is walked round (obstacles).
+const HEAD = 2.4, BUSH = 4.2;
+function crownClear(cx, cz, R, H) {
   let foot = false;
   for (let k = 0; k <= 8; k++) {
     const a = k * Math.PI / 4, rr = k === 8 ? 0 : R * 0.85, d = kerbAt(cx + Math.cos(a) * rr, cz + Math.sin(a) * rr);
-    if (d == null) return 0;
+    if (d == null) return H < BUSH ? 0 : HEAD;
     if (d < -0.2) return 4.65;
     if (d < 6) foot = true;
   }
-  return foot ? 3 : 0;
+  return foot ? 3 : H < BUSH ? 0 : HEAD;
 }
 
 // Crowns in foliage colours. A crown's colour comes from the photo where it was surveyed, and the photo sees what lies
@@ -194,7 +196,7 @@ export function buildProps(scene, density = 1) {
     if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
-    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R)) });
+    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R), H) });
     obstacles.push([px, pz, 0.05 + 0.0085 * H]);
   }
   // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
@@ -206,10 +208,10 @@ export function buildProps(scene, density = 1) {
   // 5 umbrella, 6 column (a tall narrow broadleaf), else round). Each form pulls the photo's colour a little toward its
   // own foliage and has its own bark.
   const FORM = {
-    palm: { leaf: C("#7d9a4a"), bark: C("#8f897e"), mix: 0.35 },
+    palm: { leaf: C("#7d9a4a"), bark: C("#7f776a"), mix: 0.35 },
     conifer: { leaf: C("#3f5a3c"), bark: C("#5d5246"), mix: 0.35 },
-    fig: { leaf: C("#3e6030"), bark: C("#8a847a"), mix: 0.25 },
-    eucalypt: { leaf: C("#76875e"), bark: C("#a89f8e"), mix: 0.35 },
+    fig: { leaf: C("#3e6030"), bark: C("#6f675b"), mix: 0.25 },
+    eucalypt: { leaf: C("#76875e"), bark: C("#958b7a"), mix: 0.35 },
     umbrella: { leaf: C("#5f7f45"), bark: BARK, mix: 0 },
     column: { leaf: C("#4d7038"), bark: C("#6a5848"), mix: 0.2 },
     round: { leaf: LEAF, bark: BARK, mix: 0 },
@@ -236,9 +238,9 @@ export function buildProps(scene, density = 1) {
     }
     if (R > 3.5) r();
     // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
-    const Rd = drawnRadius(form, H, R), minBase = Math.max(crownClear(cx, cz, Rd), off > 0.05 ? crownClear(mx, mz, Rd) : 0);
+    const Rd = drawnRadius(form, H, R), minBase = form === "palm" ? 0 : Math.max(crownClear(cx, cz, Rd, H), off > 0.05 ? crownClear(mx, mz, Rd, H) : 0);
     trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase });
-    obstacles.push([tx, tz, 0.05 + 0.0085 * H]);
+    obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H]);
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));

@@ -41,6 +41,7 @@ const DIM = vec3f(${a.w}, ${a.h}, ${a.d});
 const PI = 3.14159265;
 fn inside(i: i32, j: i32) -> bool { return i >= 0 && j >= 0 && i < NX && j < NZ; }
 fn solid(g: vec4f, y: f32) -> bool { return y < g.x || y < g.y || (y > g.z && y < g.z + 1.6); }
+fn low(g: vec4f) -> bool { return g.z < g.x + 8.0; }
 fn rgb(v: u32) -> vec3f { let c = unpack4x8unorm(v).xyz; return c * c; }
 fn cellOf(x: f32, z: f32) -> vec2i { return vec2i(floor(vec2f((x - X0) / C, (z - Z0) / C))); }
 
@@ -52,13 +53,17 @@ fn cellOf(x: f32, z: f32) -> vec2i { return vec2i(floor(vec2f((x - X0) / C, (z -
   let h = max(length(J.dir.xz), 0.02); let d = J.dir.xz / h; let rise = J.dir.y / h;
   let p = vec2f((f32(i) + 0.5) * C, (f32(j) + 0.5) * C); let g0 = geo[k]; let y0 = max(g0.x, g0.y) + 0.3;
   var lit = -1000.0; var T = 1.0; var s = 2.0;
+  // Low lids (awnings, canopies) shade what stands behind and under them, not the wall above: they count with the solid
+  // things (lit), where a high deck shades the ground alone (T). Its own first: the ray leaves it half a cell out.
+  if (low(g0) && y0 + 1.25 * rise > g0.z) { lit = g0.z + 0.3; }
   for (var n = 0; n < 150; n++) {
     let ds = select(select(6.0, 3.0, s < 120.0), 1.75, s < 40.0);
     let q = vec2i(floor((p + d * s) / C)); let up = s * rise;
     if (!inside(q.x, q.y) || up > 300.0 || s > 420.0) { break; }
     let g = geo[q.y * NX + q.x]; let y = y0 + up;
     lit = max(lit, max(g.x, g.y) - up);
-    if (y > g.z - ds * rise && y < g.z + 1.6) { T = 0.0; }
+    if (low(g)) { if (y > g.z - ds * rise) { lit = max(lit, g.z + 0.3 - up); } }
+    else if (y > g.z - ds * rise && y < g.z + 1.6) { T = 0.0; }
     let l = unpack4x8unorm(bitcast<u32>(g.w));
     if (l.x > 0.0 && y > g.x + l.y * 63.75 - ds * rise * 0.5 && y < g.x + l.z * 63.75 + ds * rise * 0.5) { T *= exp(-l.x * ds * sqrt(1.0 + rise * rise)); }
     s += ds;
@@ -113,7 +118,8 @@ fn openAt(i: i32, j: i32, y: f32) -> bool { return inside(i, j) && !solid(geo[j 
 @compute @workgroup_size(64) fn trace(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= J.a.y) { return; }
   let q = J.a.x + id.x; let far = J.b.z == 1; let ny = u32(J.b.w);
-  let lx = i32(q % J.a.z) + J.b.x; let ky = (q / J.a.z) % ny; let lz = i32(q / (J.a.z * ny)) + J.b.y;
+  let nl = select(ny, J.a.w, J.a.w > 0u);                    // levels worked out: all, or the lowest few
+  let lx = i32(q % J.a.z) + J.b.x; let ky = (q / J.a.z) % nl; let lz = i32(q / (J.a.z * nl)) + J.b.y;
   // Where it stands, and where it is kept.
   var ci: vec2i; var x: f32; var z: f32; var slot: u32; var y: f32; var R: i32;
   if (far) {
@@ -254,8 +260,8 @@ export async function lightGpu(city, tex) {
     stats, cells: nx * nz, farN, lost: false,
     // cells first … first + count of the sun's map
     sunMap: (first, count, L) => push(pSun, false, slot([first, count, 0, 0], [0, 0, 0, 0], L, null, 0), [Math.ceil(count / 64)]),
-    // probes first … first + count of a region of the near grid ({ x, z, sx, sz } in cells) or the far one (null)
-    trace: (r, first, count, L, box, blank) => push(pTrace, false, slot([first, count, r ? r.sx : fx, 0], [r ? r.x : 0, r ? r.z : 0, r ? 0 : 1, r ? NEAR.ny : FAR.ny], L, box, blank ? 1 : 0), [Math.ceil(count / 64)]),
+    // probes first … first + count of a region of the near grid ({ x, z, sx, sz } in cells, ny: its lowest levels only) or the far one (null)
+    trace: (r, first, count, L, box, blank) => push(pTrace, false, slot([first, count, r ? r.sx : fx, r?.ny || 0], [r ? r.x : 0, r ? r.z : 0, r ? 0 : 1, r ? NEAR.ny : FAR.ny], L, box, blank ? 1 : 0), [Math.ceil(count / 64)]),
     // draws the light into the texture, t of the way from the light shown to the light just worked out
     show: (near, t) => push(near ? pNear : pFar, true, slot([0, 0, 0, 0], [0, 0, 0, 0], null, null, t), near ? [33, NEAR.ny / 4, 33] : [Math.ceil(fx / 4), Math.ceil(FAR.ny / 4), Math.ceil(fz / 4)]),
     // the light just worked out becomes the light shown
