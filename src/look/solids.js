@@ -2,7 +2,7 @@
 // ground, the top of any building, the underside of any deck, canopy or awning over it, the leaves of any crown, and the colours of its
 // wall and floor. Built once, a few milliseconds a frame (a generator: `yield` hands the frame back).
 import { S, KIND } from "../sim/solver.js";
-import { W, groundCell, groundAt } from "../world/layout.js";
+import { W, cellX, cellZ, meshGround, groundAt } from "../world/layout.js";
 import { city, topAt, wallColour } from "../world/city.js";
 import { treesNear } from "../world/props.js";
 import { deckOver } from "../world/bridges.js";
@@ -22,7 +22,7 @@ export function* citySolids(slice = 4) {
   let t0 = performance.now(), spent = 0;
   const due = () => performance.now() - t0 > slice, rest = () => { spent += performance.now() - t0; };
   // Ground, bilinear between the model's cells, as drawn; decks at the model's 5 m.
-  const g = new Float32Array(S.NX * S.NY); for (let c = 0; c < g.length; c++) g[c] = groundCell(c) * W.vex;
+  const g = new Float32Array(S.NX * S.NY); for (let c = 0; c < g.length; c++) g[c] = meshGround(cellX(c % S.NX), cellZ((c / S.NX) | 0));
   const deck = new Float32Array(S.NX * S.NY).fill(HIGH);
   for (let j = 0; j < S.NY; j++) {
     for (let i = 0; i < S.NX; i++) { const c = j * S.NX + i, d = deckOver((i - (S.NX - 1) / 2) * S.DX, (j - (S.NY - 1) / 2) * S.DX); if (d < HIGH && d > g[c] + 2) deck[c] = d; }

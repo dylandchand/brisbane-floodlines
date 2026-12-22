@@ -11,7 +11,7 @@
 import * as THREE from "three/webgpu";
 import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
-import { groundAt, cellAt } from "./layout.js";
+import { groundAt, meshGround, cellAt } from "./layout.js";
 import { sendFirst } from "../render/upload.js";
 import { depthAt } from "../water/field.js";
 import { wantWear } from "./wearmaps.js";
@@ -121,7 +121,7 @@ function* buildJob(cx, cz) {
       if (i < 0 || j < 0 || i >= F.W || j >= F.H) { D[k] = -1; E[k] = 0; DR[k] = -4; continue; }
       const d = F.r[j * F.W + i] / 255 * 16 - 4, edge = 1 - ss(R - 30, R - 2, Math.max(Math.abs(a - R), Math.abs(b - R)));
       D[k] = d < 10.8 ? d : 10.8 - d;                             // inside where 0 < d < 10.8
-      G[k] = groundAt(x, z); E[k] = edge; DR[k] = d;
+      G[k] = meshGround(x, z); E[k] = edge; DR[k] = d;
       Y[k] = G[k] + KERB * riseAt(x, z, d) * edge;
     }
     if (over()) yield;
@@ -155,7 +155,7 @@ function* buildJob(cx, cz) {
   // heights, which made the footpath slope up over its first metre; on the far cut it has none left.
   const lerp = (p, q) => {
     const t = p[3] / (p[3] - q[3]), c = p.map((s, m) => s + (q[m] - s) * t);
-    c[3] = 0; c[4] = groundAt(c[0], c[2]);
+    c[3] = 0; c[4] = meshGround(c[0], c[2]);
     c[1] = c[4] + KERB * riseAt(c[0], c[2], c[6] < 5 ? 1e-3 : 10.8) * c[5];
     return c;
   };

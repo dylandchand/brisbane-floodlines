@@ -41,8 +41,10 @@ export function buildField() {
 
 // TSL: the water surface (m, before exaggeration) at world position p, bilinear over cells. Beside water it is
 // the neighbouring water's level; well away from water it lies 1.5 m under the ground.
-export function surfaceAt(p) {
-  const tex = fieldTexture(), top = vec2(S.NX - 1, S.NY - 1), load = g => textureLoad(tex, ivec2(g)).x;
+export const surfaceAt = p => surfaceDepthAt(p).x;
+// The same with the signed depth beside it (as depthAt gives it: −1.5 well away from water), for the same four reads.
+export function surfaceDepthAt(p) {
+  const tex = fieldTexture(), top = vec2(S.NX - 1, S.NY - 1), load = g => textureLoad(tex, ivec2(g)).xy;
   const g = clamp(vec2(p.x.div(S.DX).add((S.NX - 1) / 2), p.z.div(S.DX).add((S.NY - 1) / 2)), vec2(0), top);
   const g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), top);
   return mix(mix(load(g0), load(vec2(g1.x, g0.y)), f.x), mix(load(vec2(g0.x, g1.y)), load(g1), f.x), f.y);

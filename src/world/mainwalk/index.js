@@ -12,6 +12,7 @@ import { quality, MIRROR_SKIP } from "../../render/engine.js";
 import { hideBeyond, forgetFar } from "../farview.js";
 import { releaseLater } from "../../render/release.js";
 import { kit, C } from "./kit.js";
+import { buildAnzac } from "./anzac.js";
 import macarthur from "./macarthur.js";
 import tattersalls, * as tatts from "./tattersalls.js";
 import regent, * as regentAt from "./regent.js";
@@ -92,6 +93,13 @@ export function buildHand(L, b, W, meta) {
   if (L.posts && !L.stood) { handPosts.push(...L.posts); L.stood = true; }   // once, however often it is built
   if (K.fine.count) fine.push({ key: L.key, g: K.fine.geometry() });
   return { roof: K.roof.count ? [K.roof.geometry()] : [], rest: K.rest.count ? [K.rest.geometry(quality === "low" ? null : ring)] : [] };
+}
+
+// The Shrine in Anzac Square, which no outline stands for (anzac.js): its geometry for the landmarks' mesh.
+export function buildShrine() {
+  const g = buildAnzac(quality === "low");
+  if (g?.fine) fine.push({ key: "anzac", g: g.fine });
+  return g ? [g.main] : [];
 }
 
 // The small parts (glazing bars, dentils, balusters, lettering): a mesh a building, hidden from farther than they show.

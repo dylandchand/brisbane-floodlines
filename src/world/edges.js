@@ -9,6 +9,7 @@ import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
+import { anzacStairs } from "./mainwalk/anzac.js";
 import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, onFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
@@ -110,7 +111,7 @@ export function buildEdges(scene) {
   }
 
   // ---------- steps: solid flights on the drawn ground, handrails where OSM says ----------
-  const flights = (E.steps || []).map(st => stairs(st, ox, oz)).filter(Boolean);
+  const flights = (E.steps || []).filter(st => !anzacStairs(st.p[0] - ox, st.p[1] - oz)).map(st => stairs(st, ox, oz)).filter(Boolean);
   if (flights.length) {
     const stairMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     const railMat = new THREE.MeshStandardNodeMaterial({ color: 0x8d9396, roughness: 0.45, metalness: 0.6 });

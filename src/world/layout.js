@@ -28,7 +28,12 @@ export function sampleCells(x, z, f) {
   const a = f(j0 * S.NX + i0), b = f(j0 * S.NX + i1), c = f(j1 * S.NX + i0), d = f(j1 * S.NX + i1);
   return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
 }
-export const groundAt = (x, z) => sampleCells(x, z, groundCell) * W.vex;
+// Places where the model's 5 m cells smear a wall into a slope and the drawing puts it right (mainwalk/anzac.js): { x0, z0, x1, z1, stand(x, z),
+// mesh(x, z) }, heights as drawn or null for the model's ground. `stand`: what one stands on there; `mesh`: the drawn ground's own height.
+export const fixes = [];
+const fixed = (x, z, k) => { if (S.scene === "cbd") for (const f of fixes) if (x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1) return f[k](x, z); return null; };
+export const groundAt = (x, z) => fixed(x, z, "stand") ?? sampleCells(x, z, groundCell) * W.vex;
+export const meshGround = (x, z) => fixed(x, z, "mesh") ?? sampleCells(x, z, groundCell) * W.vex;
 export const kindAt = (x, z, k) => sampleCells(x, z, c => (S.kind[c] === k ? 1 : 0));
 export const cellAt = (x, z) => {
   const i = Math.round(gridI(x)), j = Math.round(gridJ(z));

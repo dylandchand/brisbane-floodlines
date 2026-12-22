@@ -19,6 +19,7 @@ import { kitSolids } from "../world/kit.js";
 import { landPiers } from "../world/bridges.js";
 import { handPiers, pierCount } from "../world/signature/piers.js";
 import { handPosts } from "../world/mainwalk/index.js";
+import { anzacSolids } from "../world/mainwalk/anzac.js";
 import { vehicles } from "../world/vehicles.js";
 import { SHAPES } from "../world/carbody.js";
 
@@ -54,6 +55,7 @@ function build() {
   // buttress roots reach (as for the people, people.js).
   for (const [x, z, r, roots] of obstacles) disc(x, z, Math.max(0.12, r, roots || 0));
   if (S.scene !== "cbd" || !d?.meta) return;
+  const A = anzacSolids(); for (const q of A.discs) disc(...q); for (const q of A.segs) seg(...q);
   const ox = d.meta.width / 2, oz = d.meta.height / 2, F = d.footpath;
   const ring = r => { const out = new Array(r.length); for (let q = 0; q < r.length; q += 2) { out[q] = r[q] - ox; out[q + 1] = r[q + 1] - oz; } return out; };
   if (F) {

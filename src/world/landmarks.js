@@ -18,7 +18,7 @@ import { S } from "../sim/solver.js";
 import { W } from "./layout.js";
 import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
 import { releaseLater } from "../render/release.js";
-import { findWalk, buildHand, buildFine } from "./mainwalk/index.js";
+import { findWalk, buildHand, buildFine, buildShrine } from "./mainwalk/index.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
 export const LANDMARKS = new Set();
@@ -631,6 +631,7 @@ export function buildLandmarks(scene) {
     spans.push({ L, start: offset, count: roofN });
     for (const g of [...K.roof, ...K.rest]) { geoms.push(g); offset += g.attributes.position.count; }
   }
+  geoms.push(...buildShrine());
   if (!geoms.length) return;
   const merged = mergeGeometries(geoms);
   for (const g of geoms) g.dispose();

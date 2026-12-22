@@ -21,7 +21,7 @@ import { quality, uploadEarly } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
 import { groundDetail, kerbAngle, kerbGrad, GRID, h3 } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
-import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
+import { W, cellX, cellZ, meshGround } from "./layout.js";
 import { extentOverlay } from "./extent.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
@@ -500,7 +500,7 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
     const p0 = b * vx + a, p1 = p0 + 1, p2 = p0 + vx, p3 = p2 + 1;
     idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p1; idx[k + 3] = p1; idx[k + 4] = p2; idx[k + 5] = p3;
   }
-  for (let o = 0; o < pos.length; o += 3) pos[o + 1] = sampleCells(pos[o], pos[o + 2], groundCell) * W.vex;
+  for (let o = 0; o < pos.length; o += 3) pos[o + 1] = meshGround(pos[o], pos[o + 2]);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(pos.length), 3));
@@ -535,7 +535,7 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
 // Heights and kinds changed (levee edits, exaggeration): rewrite vertex heights and the kind texture.
 export function refreshGround() {
   const p = mesh.geometry.attributes.position, a = p.array;
-  for (let o = 0; o < a.length; o += 3) a[o + 1] = sampleCells(a[o], a[o + 2], groundCell) * W.vex;
+  for (let o = 0; o < a.length; o += 3) a[o + 1] = meshGround(a[o], a[o + 2]);
   p.needsUpdate = true;
   if (quality === "low") gridNormals(a, mesh.geometry.attributes.normal, vxN, vzN);
   else mesh.geometry.computeVertexNormals();

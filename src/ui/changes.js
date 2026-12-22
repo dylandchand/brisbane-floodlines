@@ -5,6 +5,8 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "Roofs, bridge decks and stone paving darken in the rain, and walls on slopes no longer show a stray wet band.",
+    "The Shrine of Remembrance stands in Anzac Square, where there was a bare mound: its 18 columns and flame, the stairs round it that you can climb, and the stone walls below Ann Street.",
     "Street lamps stand at the kerb and reach out over the road. Before, some stood in the middle of it.",
     "You can walk Turbot Street all the way: it passes under the building that used to stand across it.",
     "Late at night the cafés are empty and closed shops turn their lights down.",

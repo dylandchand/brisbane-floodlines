@@ -17,7 +17,7 @@
 import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
-import { W, sampleCells, groundCell } from "./layout.js";
+import { W, sampleCells, groundCell, meshGround } from "./layout.js";
 import { raiseAt } from "./kerb.js";
 import { quality, isLite } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
@@ -139,7 +139,7 @@ export function buildLawnEdge(scene) {
 function meshHeight(x, z, cache) {
   const h = S.DX / 2, gx = x / h + (S.NX - 1), gz = z / h + (S.NY - 1);
   const a = Math.floor(gx), b = Math.floor(gz), u = gx - a, v = gz - b;
-  const at = (i, j) => { const k = i * 4096 + j; let y = cache.get(k); if (y === undefined) { y = sampleCells((i - (S.NX - 1)) * h, (j - (S.NY - 1)) * h, groundCell) * W.vex; cache.set(k, y); } return y; };
+  const at = (i, j) => { const k = i * 4096 + j; let y = cache.get(k); if (y === undefined) { y = meshGround((i - (S.NX - 1)) * h, (j - (S.NY - 1)) * h); cache.set(k, y); } return y; };
   const y = u + v < 1 ? at(a, b) + u * (at(a + 1, b) - at(a, b)) + v * (at(a, b + 1) - at(a, b))
     : at(a + 1, b + 1) + (1 - u) * (at(a, b + 1) - at(a + 1, b + 1)) + (1 - v) * (at(a + 1, b) - at(a + 1, b + 1));
   return y + raiseAt(x, z);

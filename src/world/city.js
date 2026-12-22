@@ -18,7 +18,7 @@ import { bidOf, steady, nightLightAt } from "./nightlight.js";
 import { powerOff } from "./power.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
-import { surfaceAt } from "../water/field.js";
+import { surfaceDepthAt, uRainWet } from "../water/field.js";
 import { floodLinePaint, paintColour, mudColour, NIGHT_GLOW } from "./highwater.js";
 import { LANDMARKS } from "./landmarks.js";
 import { handStyle, handCut } from "./mainwalk/index.js";
@@ -313,12 +313,13 @@ function phoneFacade({ names = null } = {}) {
   const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
   const shop = names?.tex ? phoneShop({ names, p, u, base, top, style, storey, side, bid, hash, isGlass }) : null;
   const win = (shop ? grid.mul(step(-0.5, shop.a).oneMinus()) : grid).toVar();   // no windows of the grid's behind a shopfront
-  const cur = surfaceAt(p).toVar(), over = p.y.sub(cur.mul(W.vex));
-  const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
+  const curD = surfaceDepthAt(p).toVar(), cur = curD.x, over = p.y.sub(cur.mul(W.vex));
+  const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(step(-1.45, curD.y)).mul(side);   // (beside water only, as the full shader)
+  const soaked = step(0.7, n.y).mul(uRainWet);                       // roofs and decks darken in rain
   // Past floods' lines on the walls (world/highwater.js), as the full shader draws them.
   const lines = floodLinePaint({ p, n, top, cur, side }).toVar(), paint = lines.x;
   const base0 = shop ? mix(mix(wall, pane, win), shop.rgb, step(-0.5, shop.a)).toVar() : mix(wall, pane, win), glassy = shop ? shop.a.clamp(0, 1).mul(step(shop.a, 1.5)).toVar() : float(0);
-  m.colorNode = mix(mix(mix(base0, mudColour(), lines.z), base0.mul(0.35), lines.y), paintColour(), paint).mul(wet.mul(0.45).oneMinus());
+  m.colorNode = mix(mix(mix(base0, mudColour(), lines.z), base0.mul(0.35), lines.y), paintColour(), paint).mul(wet.mul(0.45).oneMinus()).mul(soaked.mul(0.32).oneMinus());
   const id = floor(gU).add(row.mul(131));
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const litOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
@@ -328,7 +329,7 @@ function phoneFacade({ names = null } = {}) {
   // A shop's glass shows its lit room by day a little, after dark in full (two in three); its name is lit then.
   const room = shop ? shop.rgb.mul(glassy.mul(mix(float(0.5), float(2.2), uNight)).add(step(1.5, shop.a).mul(uNight).mul(0.5))).mul(on).mul(paint.max(lines.z).oneMinus()) : vec3(0);
   m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(on).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW))).mul(uNight).add(room);
-  m.roughnessNode = mix(mix(mix(float(0.82), float(0.2), win.max(glassy)), float(0.75), paint), float(0.9), lines.z);
+  m.roughnessNode = mix(mix(mix(float(0.82), float(0.2), win.max(glassy)), float(0.75), paint), float(0.9), lines.z).sub(soaked.mul(0.3));
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win).mul(paint.oneMinus()).mul(lines.z.oneMinus());
   m.userData.glassShare = win.mul(0.5).mul(paint.oneMinus());
   if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
@@ -681,20 +682,24 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   col = mix(col, mix(v3(FRAME), trim, isHer), doorFrame.mul(fade).mul(side));
   // Past floods' lines (world/highwater.js): each real flood's highest water beside this wall, painted along it in
   // cream with its year stencilled above, as Brisbane marks its floods; the flood playing shows as water instead.
-  const cur = surfaceAt(p).toVar();
+  const curD = surfaceDepthAt(p).toVar(), cur = curD.x;
   const lines = floodLinePaint({ p, n, top, cur, side }).toVar(), paint = lines.x;
   col = mix(mix(mix(col, mudColour(), lines.z), col.mul(0.35), lines.y), paintColour(), paint);   // the flood's mud under the lines
   col = col.toVar();                              // used by the colour and the night light on walls: computed once
   // Where floodwater stands against a wall, the wall above it is wet and darker for a band that soaks up and
   // splashes, with a faint silt line at the top. Built at the current height exaggeration (a rebuild follows it).
   const over = p.y.sub(cur.mul(W.vex));
-  const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
-  const silt = smoothstep(0.3, 0.36, over).mul(smoothstep(0.36, 0.42, over).oneMinus()).mul(side);
+  // Beside water only: away from it the surface lies 1.5 m under the ground, and a wall that reaches down there (on a slope, a
+  // retaining wall) showed that hidden level as a dark band.
+  const beside = step(-1.45, curD.y).mul(side);
+  const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(beside);
+  const silt = smoothstep(0.3, 0.36, over).mul(smoothstep(0.36, 0.42, over).oneMinus()).mul(beside);
   // Contact shade at the foot of a wall, over its first metre above the pavement (grime, and the light the street
   // and wall hide from each other). Desktop's ambient occlusion already darkens the corner, so it is light there;
   // phones have no AO pass and get more.
   const foot = smoothstep(0, 1, ys).oneMinus().mul(side).mul(quality === "low" ? 0.32 : 0.14);
-  m.colorNode = mix(col.mul(wet.mul(0.45).oneMinus()).mul(foot.oneMinus()), vec3(0.32, 0.27, 0.19), silt.mul(0.35));
+  const soaked = step(0.7, n.y).mul(uRainWet);     // roofs, decks and hand-laid paving darken in rain, as the ground does
+  m.colorNode = mix(col.mul(wet.mul(0.45).oneMinus()).mul(foot.oneMinus()).mul(soaked.mul(0.32).oneMinus()), vec3(0.32, 0.27, 0.19), silt.mul(0.35));
   // After dark: offices light whole floors (cleaners, late work), about one floor in eight, most of its windows,
   // plus a scatter of single windows; half the shopfronts. Glass towers mostly cool fluorescent, the rest warm.
   // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow. Signs
@@ -767,7 +772,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     m.normalNode = flat.add(cameraViewMatrix.mul(vec4(vec3(n.z.negate(), 0, n.x).mul(s.x).add(vec3(0, 1, 0).mul(s.y)), 0)).xyz).normalize();
   }
   m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(seeIn, max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus()).mul(lines.z.oneMinus());
-  m.roughnessNode = mix(m.roughnessNode, float(0.9), lines.z);
+  m.roughnessNode = mix(m.roughnessNode, float(0.9), lines.z).sub(soaked.mul(0.3));
   // How much of this pixel is glass that mirrors the street, 0–1: panes on curtain walls (and on any wall whose
   // measured glass share is high) fully, other panes half, walls and signs not. The street's reflection (the lighting
   // work, render/probe.js reflectGlass) reads it; anything that changes which walls are glass should set it here.
