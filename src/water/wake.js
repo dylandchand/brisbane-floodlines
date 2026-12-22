@@ -9,13 +9,15 @@
 // The rings are drawn by the walk-mode water material (surface.js `wakeNode`), from one uniform per ring.
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
-import { uniform, vec2, float, length, exp, sin, cos, max, smoothstep, mx_noise_float, vec3, time, mrt, vec4 } from "three/tsl";
+import { uniform, uniformArray, vec2, float, length, exp, sin, cos, max, smoothstep, time, mrt, vec4, Fn, If, Loop } from "three/tsl";
 import { W, groundAt } from "../world/layout.js";
 import { quality, MIRROR_SKIP } from "../render/engine.js";
+import { noise1 } from "./noise.js";
+import { updateObstacles, standing } from "./obstacles.js";
 
 const SPREAD = 0.5, R0 = 0.22, LIFE = 4;      // ring speed (m/s), starting radius (m), life (s)
 const TAU = Math.PI * 2;
-let rings = null, every = 0.25, clock = 0, lastX = null, lastZ = 0, stride = 0, foot = 1;
+let rings = null, ringNode = null, every = 0.25, clock = 0, lastX = null, lastZ = 0, stride = 0, foot = 1;
 const uFlow = uniform(new THREE.Vector2());    // the modelled current at the walker, m/s (x, z)
 const uLeg = uniform(new THREE.Vector4());     // walker x, z, churn strength
 let spray = null;
@@ -23,27 +25,34 @@ let spray = null;
 function makeRings() {
   const n = quality === "low" ? 8 : 20;
   every = quality === "low" ? 0.5 : 0.25;
-  rings = Array.from({ length: n }, () => ({ u: uniform(new THREE.Vector4(0, 0, 0, 0)), x: 0, z: 0, age: LIFE, a0: 0 }));
+  rings = Array.from({ length: n }, () => ({ u: { value: new THREE.Vector4(0, 0, 0, 0) }, x: 0, z: 0, age: LIFE, a0: 0 }));
+  ringNode = uniformArray(rings.map(r => r.u.value), "vec4");
 }
 
 // Normal perturbation (xz), a signed crest (+) and trough (−) shade for a water pixel at world xz `p`. Each ring is a short wave packet
 // round its edge; its strength (w) is set on the CPU with the fade by age, so the shader does no fading.
 export function wakeNode(p) {
   if (!rings) makeRings();
-  let pert = vec2(0), shade = float(0);
-  for (const r of rings) {
-    const e = r.u, age = e.z;
-    const dv = p.sub(e.xy.add(uFlow.mul(age))), d = length(dv);
-    const x = d.sub(age.mul(SPREAD).add(R0)), w = age.mul(0.14).add(0.12);
-    const env = exp(x.div(w).mul(x.div(w)).negate()).mul(e.w);
-    const ph = x.mul(float(TAU).div(age.mul(0.1).add(0.28)));   // wavelength 0.28 m, longer as it spreads
-    pert = pert.add(dv.div(max(d, 0.05)).mul(sin(ph).mul(env)));
-    shade = shade.add(cos(ph).mul(env));
-  }
+  // (One loop over the rings, not twenty copies of it in the shader's text: that was a good part of its compile time.)
+  const sum = Fn(() => {
+    const s = vec4(0).toVar();
+    Loop(rings.length, ({ i }) => {
+      const e = ringNode.element(i).toVar();
+      If(e.w.greaterThan(0.001), () => {
+        const age = e.z, dv = p.sub(e.xy.add(uFlow.mul(age))).toVar(), d = length(dv).toVar();
+        const x = d.sub(age.mul(SPREAD).add(R0)), w = age.mul(0.14).add(0.12), q = x.div(w);
+        const env = exp(q.mul(q).negate()).mul(e.w).toVar();
+        const ph = x.mul(float(TAU).div(age.mul(0.1).add(0.28))).toVar();   // wavelength 0.28 m, longer as it spreads
+        s.addAssign(vec4(dv.div(max(d, 0.05)).mul(sin(ph).mul(env)), cos(ph).mul(env), 0));
+      });
+    });
+    return s;
+  })().toVar();
+  const pert = sum.xy, shade = sum.z;
   // Churn round the legs: broken white water within half a metre while moving.
   const dl = length(p.sub(uLeg.xy));
   const churn = smoothstep(0.16, 0.45, dl).oneMinus().mul(smoothstep(0.1, 0.25, dl)).mul(uLeg.z)
-    .mul(smoothstep(0.55, 0.85, mx_noise_float(vec3(p.mul(9), time.mul(3))).mul(0.5).add(0.5)));
+    .mul(smoothstep(0.55, 0.85, noise1(p.mul(9).add(vec2(time.mul(1.7), time.mul(-1.1)))).mul(0.5).add(0.5)));
   return { pert: pert.mul(0.2), shade: shade.clamp(-1, 1), churn };
 }
 
@@ -97,6 +106,7 @@ function moveSpray(dt) {
 export function updateWake(dt, w, on, scene) {
   if (!rings) makeRings();
   if (!spray) buildSpray(scene);
+  updateObstacles(on ? w : null, dt);
   if (!on || dt <= 0) {
     if (lastX !== null) { for (const r of rings) { r.age = LIFE; r.u.value.w = 0; } uLeg.value.z = 0; spray.mesh.count = 0; for (const s of spray.p) s.live = false; }
     lastX = null;
@@ -144,6 +154,9 @@ export function updateWake(dt, w, on, scene) {
     emit(fx, fz, Math.min(1.4, deep * (0.7 + 0.7 * fast)));
     throwSpray(fx, surface, fz, deep * (0.45 + 0.75 * fast), vx, vz);
   }
+  // A fast current breaking on a post or trunk throws up a few drops (from about 0.9 m/s, rare in the model's streets).
+  for (const o of standing) if (o.v > 0.9 && rnd() < dt * 5 * (o.v - 0.8) && Math.hypot(o.x - w.x, o.z - w.z) < 14)
+    throwSpray(o.x - o.ux * (o.r + 0.05), o.y * W.vex, o.z - o.uz * (o.r + 0.05), 0.12, o.ux * 0.2, o.uz * 0.2);
   moveSpray(dt);
 }
 

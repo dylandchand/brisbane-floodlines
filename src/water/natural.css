@@ -1,0 +1,8 @@
+/* ?river=natural (surface.js): the keys take the natural river's colours, as the drawing does. */
+body.river-natural:not(.silt) .legend[data-mode=real] .ramp i:nth-child(1){background:#aa9c80}
+body.river-natural:not(.silt) .legend[data-mode=real] .ramp i:nth-child(2){background:#9a8c70}
+body.river-natural:not(.silt) .legend[data-mode=real] .ramp i:nth-child(3){background:#8b7c60}
+body.river-natural:not(.silt) .legend[data-mode=real] .ramp i:nth-child(4){background:#776a52}
+body.river-natural:not(.silt) .legend[data-mode=real] .ramp i:nth-child(5){background:#625743}
+body.river-natural:not(.silt) .sw.river{background:#574f3e}
+body.river-natural:not(.silt) .sw.water{background:#8b7c60}

@@ -119,7 +119,7 @@ export async function openFirst(progress) {
 
 // ---------- street level, while the map is in use ----------
 let phase = "", queue = [], hurry = false, gen = 0;
-const marks = { water: false, mirror: false, probe: false, facade: false, near: false };
+const marks = { waterLite: false, water: false, mirror: false, probe: false, facade: false, near: false };
 export const streetPart = k => !splitOpening() || marks[k];
 export const preparing = () => phase === "street";
 export const prepShare = () => (total ? 1 - queue.length / total : 0);
@@ -189,6 +189,7 @@ export async function planStreet() {
   let list;
   try { list = leaves(false); } finally { restore(); }
   const water = k => stand((chunk ?? mesh).geometry, mats[k], mesh);
+  if (mesh && mats?.walkLite) add("waterLite", [water("walkLite")], main);   // first: an early walk starts on it (water/surface.js)
   if (mesh && mats?.walk) add("water", [water("walk")], main);
   if (facadeMats.full !== facadeMats.map) scene.traverse(o => { if (o.isMesh && !o.userData.block && o.material === facadeMats.map) add("facade", [stand(o.geometry, facadeMats.full, o)], main); });
   add("near", list.filter(o => !seen.has(o) || !shown(o)), main);
