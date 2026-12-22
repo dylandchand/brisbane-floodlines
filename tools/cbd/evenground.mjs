@@ -86,7 +86,7 @@ for (const [g, h] of HAND) for (let c = 0; c < N; c++) { const x = (c % NX + 0.5
 export { want, z, kind, wet, away, NX as nx, NY as ny, at };
 
 // ---------- where floodwater comes ----------
-// There the drawn ground may leave the model's only on the footpath along a building's front, only where the bumps show, and only where
+// There the drawn ground may leave the model's only on the footpath along a building's front (no lawns or beds), only where the bumps show, and only where
 // the drawn water's edge hardly moves: at the worst of 2022, 2011 and 1974 and at 14:30 on 12 January 2011 (where the story stands in
 // the street), by no more than 2 m on average within a 40 m square and nowhere by more than 5 m, a cell. Each place that fails goes back
 // to the model's ground. Eagle Street by the Riverside Centre is evened whole: it was looked at and chosen (23 Dec 2026).
@@ -121,11 +121,13 @@ export function moved(D0, D1, on) {
 }
 export async function floodedShare(log = () => {}) {
   const share = new Float32Array(N), cand = new Uint8Array(N), chosen = new Uint8Array(N), M = await moments();
+  // (Not where a fifth of the cell is lawn or garden bed: landcover.webp's R, under half inside one.)
+  const cover = await sharp(read("landcover.webp")).raw().toBuffer({ resolveWithObject: true }), lawn = (i, j) => { let n = 0; for (let b = 0; b < DX; b++) for (let a = 0; a < DX; a++) if (cover.data[((j * DX + b) * W + i * DX + a) * cover.info.channels] < 128) n++; return n >= DX * DX / 5; };
   for (let c = 0; c < N; c++) {
     const i = c % NX, j = (c / NX) | 0, x = (i + 0.5) * DX - W / 2, y = (j + 0.5) * DX - H / 2;
     if (Math.abs(want[c]) < 0.02 || dryShare(c) === 1) continue;
     if (x > CHOSEN[0] && x < CHOSEN[2] && y > CHOSEN[1] && y < CHOSEN[3]) { chosen[c] = 1; share[c] = 1; continue; }
-    if (kind[c] !== KIND.PARK && near(i, j, 2, k => kind[k] === KIND.BUILDING)) cand[c] = 1;
+    if (kind[c] !== KIND.PARK && !lawn(i, j) && near(i, j, 2, k => kind[k] === KIND.BUILDING)) cand[c] = 1;
   }
   // Only stretches whose bumps show: three cells or more off by over 12 cm among those that touch, one of them by 20.
   const seen = new Uint8Array(N); let flat = 0;
