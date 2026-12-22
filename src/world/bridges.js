@@ -17,11 +17,13 @@ import { densify } from "./deckline.js";
 import { kerbAt } from "./kerb.js";
 import { SIGNATURES } from "./signature/index.js";
 import { JUNCTIONS, streetLevel, levelAt, DROP_ENDS, HAND_STAIRS } from "./junctions.js";
+import { quality } from "../render/engine.js";
 import { uNight, uShadowTexel } from "../render/sky.js";
 import { nightLightAt } from "./nightlight.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
 import { uRainWet } from "../water/field.js";
+import { noise2 } from "../water/noise.js";
 import { releaseLater } from "../render/release.js";
 import { markPosts } from "../camera/decks.js";
 
@@ -1114,11 +1116,13 @@ export function buildBridges(scene) {
 }
 
 // What the decks are made of, close to: the roadway takes the street's asphalt (the same photograph and warm grey, ground.js: plain
-// vertex grey under a blue sky read as navy), the footpaths its concrete; the road darkens and shines when it is wet.
+// vertex grey under a blue sky read as navy), the footpaths its concrete; both darken and shine when it is wet, the pale footpath most
+// (water fills the pores that made it pale), as the ground does.
 // Which is which goes by the vertex colour (TOP.road has a brightness of its own among the upward faces).
 function deckSurface(m) {
   const c = vertexColor().rgb.toVar(), lum = c.dot(vec3(0.2126, 0.7152, 0.0722)).toVar(), up = smoothstep(0.7, 0.85, normalWorldGeometry.y.abs()).toVar();
   const road = smoothstep(0.075, 0.088, lum).mul(smoothstep(0.101, 0.106, lum).oneMinus()).mul(up).toVar(), wet = road.mul(uRainWet);
+  const damp = smoothstep(0.2, 0.3, lum).mul(smoothstep(0.7, 0.85, normalWorldGeometry.y)).mul(uRainWet).toVar();   // (tops only, not a deck's underside)
   let col = c, rough = float(0.85);
   if (LOOK) {
     const path = smoothstep(0.2, 0.3, lum).mul(up), near = smoothstep(70, 140, distance(cameraPosition, positionWorld)).oneMinus();
@@ -1127,8 +1131,10 @@ function deckSurface(m) {
     rough = mix(rough, photo.rough.max(0.55), photo.k.mul(0.7));
   }
   m.vertexColors = false;                  // (read above: with it on, the vertex colour is multiplied in a second time)
-  m.colorNode = col.mul(wet.mul(0.42).oneMinus());
-  m.roughnessNode = mix(rough, float(0.32), wet);
+  // Where water lies in a film a few metres across, in the low places of a deck: a still, dark mirror of the sky.
+  const q = positionWorld.xz, film = quality === "low" ? float(0) : smoothstep(0.02, 0.3, noise2(q.mul(0.42)).x.add(noise2(q.yx.mul(1.3)).y.mul(0.45))).mul(wet.max(damp));
+  m.colorNode = col.mul(wet.mul(0.42).add(damp.mul(0.46)).oneMinus()).mul(film.mul(0.3).oneMinus());
+  m.roughnessNode = mix(mix(mix(rough, float(0.32), wet), float(0.36), damp), float(0.07), film);
 }
 
 // The walking surfaces for walk mode (walkDeck, read by camera/decks.js), from the decks as drawn: a strip per 5 m step

@@ -50,6 +50,7 @@
     "cbd:spread": "node tools/cbd/spread.mjs",
     "cbd:weather": "node tools/cbd/weather.mjs",
     "look:materials": "node tools/look/materials.mjs",
+    "names": "node tools/names.mjs",
     "views": "node tools/views/run.mjs"
   },
   "dependencies": {
