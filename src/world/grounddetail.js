@@ -282,8 +282,19 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, f
         g = g.mul(n04.y.mul(0.12).add(n01.y.mul(0.14)).add(1));
       }
       g = g.mul(stip(0.06, 31).sub(0.5).mul(0.2).mul(show(0.06, 3)).add(1));             // tufts
-      g = g.mul(stip(0.025, 39).sub(0.5).mul(0.24).mul(show(0.025, 2)).add(1));          // blades
-      g = g.mul(stip(0.011, 47).sub(0.5).mul(0.34).mul(show(0.011, 1.5)).add(1));
+      if (low) g = g.mul(stip(0.025, 39).sub(0.5).mul(0.24).mul(show(0.025, 2)).add(1)).mul(stip(0.011, 47).sub(0.5).mul(0.34).mul(show(0.011, 1.5)).add(1));
+      else {
+        // Blades: three layers of short strokes, one a cell, each lying its own way in its own shade over a dark thatch;
+        // the layers' grids turned apart and bent, or the rows show as a weave.
+        // (Averages 1, so the lawn keeps its colour where they blur away.)
+        const bl = float(0.8).toVar();
+        for (const [size, seed, turn] of [[0.036, 39, 0.35], [0.027, 47, 1.25], [0.02, 59, 2.2]]) {
+          const ct = Math.cos(turn) / size, st = Math.sin(turn) / size, q = vec2(xz.x.mul(ct).sub(xz.y.mul(st)), xz.x.mul(st).add(xz.y.mul(ct))).add(n01.mul(0.9)).add(n04.mul(1.6)), c = floor(q), h = h22(c.add(seed)), v = fract(q).sub(h.mul(0.5).add(0.25)), a = h12(c.add(seed + 7)).mul(Math.PI), ca = cos(a), sa = sin(a);
+          const on = smoothstep(0.045, 0.13, abs(v.y.mul(ca).sub(v.x.mul(sa)))).oneMinus().mul(smoothstep(0.3, 0.5, abs(v.x.mul(ca).add(v.y.mul(sa)))).oneMinus());
+          bl.assign(mix(bl, h.x.mul(0.62).add(0.98), on));
+        }
+        g = g.mul(mix(float(1), bl, show(0.026, 1.5)));
+      }
       f = mix(f, g, w.grass);
       // Two scatters of leaves 4–8 cm long on the soil under canopies, each turned its own way, mostly dull brown,
       // some dry and pale.

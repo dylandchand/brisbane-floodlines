@@ -22,10 +22,11 @@ import { raiseAt } from "./kerb.js";
 import { quality, isLite } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
 import { uRainWet } from "../water/field.js";
-import { positionWorld, positionLocal, positionGeometry, float, transformNormalToView, normalize, vec3, color, mix, smoothstep, mx_noise_float, mx_fractal_noise_float } from "three/tsl";
+import { positionLocal, positionGeometry, float, transformNormalToView, normalize, vec3, color, mix, smoothstep, vec2, vertexStage } from "three/tsl";
 import { camera } from "../render/engine.js";
 import { BED, bedAt } from "./grounddetail.js";
 import { lowSway } from "./wind.js";
+import { noise2 } from "../water/noise.js";
 import { STRIDE, leaves, leafMesh, shrubGeometry, shrubRecord } from "./leaves.js";
 
 const RANGE = 22, MOVE = 6, MAX = 14000, BUDGET = 3;   // m round the viewer, m moved before a rebuild, tufts, ms a frame
@@ -66,15 +67,20 @@ function tuftGeometry() {
 // The lawn's colour (ground.js's, from the world position), darker at the foot and paler, yellower at the tips.
 function tuftMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
-  const p = positionWorld;
-  const broad = mx_fractal_noise_float(p.xz.mul(0.03), 3).mul(0.5).add(0.5);
-  const patch = mx_noise_float(p.xz.mul(0.007)).mul(0.5).add(0.5);
-  let col = mix(color("#4d7431"), color("#7a9443"), broad);
-  col = mix(col, color("#a89c5c"), smoothstep(0.45, 0.85, patch).mul(0.55));
+  const p = positionLocal;       // (after instancing; the mesh stands at the origin)
+  // The ground's own noises (ground.js and grounddetail.js: the same sizes and turns), so tufts and painted lawn are one colour.
+  const lumps = (perM, turn) => { const c = Math.cos(turn) * perM, k = Math.sin(turn) * perM; return noise2(vec2(p.x.mul(c).sub(p.z.mul(k)), p.x.mul(k).add(p.z.mul(c)))); };
+  const n9 = lumps(0.11, 1.6).x.toVar(), hn = n9.mul(0.65).add(lumps(0.37, 2.3).x.mul(0.35)).toVar();
+  let col = mix(color("#4d7431"), color("#7a9443"), lumps(0.03, 0.9).x.add(n9.mul(0.4)).mul(0.5).add(0.5));
+  col = mix(col, color("#a89c5c"), smoothstep(0.45, 0.85, lumps(0.007, 0.35).x.mul(0.5).add(0.5)).mul(0.55));
+  col = col.mul(mix(vec3(1), vec3(0.84, 0.9, 0.83), smoothstep(0.05, 0.55, hn))).mul(mix(vec3(1), vec3(1.08, 1.05, 0.9), smoothstep(0.3, 0.65, hn.negate())));
   const t = positionGeometry.y;   // 0 at the foot, about 1 at the tip (positionLocal is after instancing)
   // A little darker than the lawn's flat colour (blades shade each other), and darker again in the rain, as the
   // lawn under them is (field.js uRainWet: no texture read).
-  m.colorNode = col.mul(mix(vec3(0.62, 0.66, 0.6), vec3(0.92, 0.94, 0.85), smoothstep(0, 1, t))).mul(uRainWet.mul(0.2).oneMinus());
+  // (Worked out at the blades' corners: the shades change over metres.)
+  m.colorNode = vertexStage(col.mul(mix(vec3(0.62, 0.66, 0.6), vec3(1.02, 1.03, 0.92), smoothstep(0, 1, t))).mul(uRainWet.mul(0.2).oneMinus()));
+  // Lit from above on both sides: a two-sided face's back takes its light from below, and half the blades were black spikes.
+  m.normalNode = transformNormalToView(vec3(0, 1, 0));
   // The wind (wind.js): blades bend downwind by height, with waves running over the lawn. (Tufts cast no shadow.)
   m.positionNode = positionLocal.add(lowSway(t, float(0.09), 1));
   return m;
