@@ -17,6 +17,7 @@ import { S, KIND } from "../sim/solver.js";
 import { HOUSE_H, WALL } from "../sim/terrain.js";
 import { flow, sim } from "../sim/client.js";
 import { drawn, drawnRain, rainWetAt } from "../world/weather.js";
+import { evenCells, sampleCells } from "../world/layout.js";
 
 const WET = 0.005, DRY_UNDER = 1.5;
 export let fieldTex = null;
@@ -137,7 +138,8 @@ function dryGuess(t) {
 function peakByte(c) {
   const { NX, NY } = S, i = c % NX, j = (c - i) / NX;
   let v;
-  if (deepest[c] > 0.02) v = Math.min(PEAK, deepest[c]);
+  const ev = evenCells(), off = ev ? ev[c] : 0;               // (the mud stops where the drawn water did: updateField)
+  if (deepest[c] > 0.02) v = Math.max(-PEAK, Math.min(PEAK, deepest[c] - off));
   else {
     let best = -Infinity;
     for (let dj = -1; dj <= 1; dj++) {
@@ -148,7 +150,7 @@ function peakByte(c) {
         if (deepest[n] > 0.02) { const s = GR[n] + deepest[n]; if (s > best) best = s; }
       }
     }
-    v = best > -Infinity ? -Math.min(PEAK, Math.max(0.02, GR[c] - best)) : -PEAK;
+    v = best === -Infinity ? -PEAK : off && best <= GR[c] ? Math.max(-PEAK, best - GR[c] - off) : -Math.min(PEAK, Math.max(0.02, GR[c] - best));
   }
   return Math.round(128 + v / PEAK * 127);
 }
@@ -224,7 +226,13 @@ function fillGround(n) {
   for (let c = 0; c < n; c++) { const k = kind[c]; GR[c] = k === KIND.ROOF ? z[c] - HOUSE_H : k === KIND.BUILDING ? z[c] - WALL : z[c]; }
 }
 
+// The drawn depth at a point (m, negative where dry), as the shaders have it: for the walker's feet.
+export const drawnDepthAt = (x, z) => (fieldTex ? sampleCells(x, z, c => fieldTex.image.data[c * 4 + 1]) : 0);
+
+// Where a footpath is drawn evened out (layout.js), the depth here is from the drawn ground up to the water, so the drawn water meets the
+// drawn footpath; the water's level is the model's as ever, and so is every figure read from S.
 export function updateField() {
+  const ev = evenCells();
   const { NX, NY, h } = S, n = NX * NY, d = fieldTex.image.data;
   const vel = flow.vel.length === n * 2 ? flow.vel : null;
   fillGround(n);
@@ -242,9 +250,9 @@ export function updateField() {
         }
       }
       const gr = GR[c];
-      if (best > -Infinity) { e = best; d[o + 1] = -Math.min(DRY_UNDER, Math.max(0.02, gr - best)); }
+      if (best > -Infinity) { e = best; d[o + 1] = ev && ev[c] && best <= gr ? Math.max(-DRY_UNDER, best - gr - ev[c]) : -Math.min(DRY_UNDER, Math.max(0.02, gr - best)); }
       else { e = gr - 1.5; d[o + 1] = -1.5; }
-    } else d[o + 1] = h[c];
+    } else d[o + 1] = ev ? h[c] - ev[c] : h[c];
     d[o] = e;
     d[o + 2] = vel ? vel[c * 2] : 0; d[o + 3] = vel ? vel[c * 2 + 1] : 0;
   }

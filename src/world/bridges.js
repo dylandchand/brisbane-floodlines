@@ -1084,7 +1084,7 @@ export function buildBridges(scene) {
       const { k, t, x, y } = spot;
       if (clear.some(([cx, cy, r]) => (x - cx) ** 2 + (y - cy) ** 2 < r * r)) continue;   // a named bridge draws its own
       if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz) continue;
-      const top = Y[k - 1] + (Y[k] - Y[k - 1]) * t - THICK, bot = ground(x, y) * W.vex - 1;
+      const top = Y[k - 1] + (Y[k] - Y[k - 1]) * t - THICK, bot = Math.min(ground(x, y), gAt(x, y)) * W.vex - 1;
       if (top - bot < 3) continue;
       const p = new THREE.BoxGeometry(pw, top - bot, 1.6).toNonIndexed();
       p.rotateY(-Math.atan2(ys[k] - ys[k - 1], xs[k] - xs[k - 1]) + Math.PI / 2);

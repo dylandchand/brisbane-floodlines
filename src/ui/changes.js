@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "Footpaths run level with their kerbs along shopfronts, where they used to rise and dip like waves: on Eagle Street, Roma Street, beside Anzac Square and on many more. Some that flood stay bumpy, so the water's edge stays close to where the model puts it.",
     "The soft shade round posts and people's feet is smooth, where it was a patch of dots.",
     "Stones on steep river banks keep their shape, where they were stretched down the slope.",
     "Shrubs on South Bank's rainforest walk no longer poke through the fence beside it.",
