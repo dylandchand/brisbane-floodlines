@@ -25,6 +25,8 @@ export function signalState(g, ph, t) {
   const c = ((t + offsetOf(g)) % CYCLE + CYCLE) % CYCLE - ph * HALF, u = (c + CYCLE) % CYCLE;
   return u < GREEN ? 0 : u < GREEN + AMBER ? 1 : 2;
 }
+// Junctions whose signals the flood has put out (lampfail.js), by group: dark lenses; drivers and people then go when it is clear.
+export const deadSignals = new Set();
 export const signalGreen = (g, ph, t) => signalState(g, ph, t) === 0;
 // Pedestrians: walk for the first 60% of the other phase's green, then a flashing red man to its amber's end.
 // people.js waits for the walking man with it.
@@ -421,7 +423,8 @@ export function updateStreetLife(camera, target, walking) {
   const blink = Math.floor(t * 2) % 2 === 0;
   for (const hd of heads) {
     let c;
-    if (hd.ped) {
+    if (deadSignals.has(hd.g)) c = hd.ped ? PED_DARK[hd.k] : DARK[hd.k];
+    else if (hd.ped) {
       const w = walkState(hd.g, hd.ph, t);
       const on = hd.k === 0 ? w === 0 : w === 2 || (w === 1 && blink);
       c = on ? PED_LIT[hd.k] : PED_DARK[hd.k];

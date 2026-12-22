@@ -6,7 +6,7 @@ import { S } from "../sim/solver.js";
 import { standAt as groundAt } from "./kerb.js";
 import { city } from "./city.js";
 import { handAwning } from "./mainwalk/index.js";
-import { awningLit } from "./nightlight.js";
+import { awningLit, lampOn } from "./nightlight.js";
 import { setAwnings } from "./cover.js";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
@@ -169,7 +169,7 @@ export function buildFootpath(scene) {
   make(parts.kroof, std({ color: 0xe9ebea, roughness: 0.6, metalness: 0.2 }));
   make(parts.mpole, std({ color: 0x3b4540, roughness: 0.45, metalness: 0.6 }), true, cyl(10));
   const head = std({ color: 0xf2efe6, roughness: 0.3 });
-  head.emissiveNode = vec3(1, 0.86, 0.64).mul(uNight.mul(3.2).add(0.15));
+  head.emissiveNode = vec3(1, 0.86, 0.64).mul(uNight.mul(3.2).mul(lampOn(positionWorld)).add(0.15));
   make(parts.mhead, head, false, cyl(10));
   make(parts.planter, std({ color: 0xb7b2a6, roughness: 0.9 }));
   make(parts.rplanter, std({ color: 0xb7b2a6, roughness: 0.9 }), true, cyl(16));

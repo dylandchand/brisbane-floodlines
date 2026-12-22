@@ -42,6 +42,7 @@ export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStree
 const photoUrl = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" ? "photo-low.webp" : "photo.webp");   // tier is set after import
 import { buildPlinth, updatePlinth } from "./plinth.js";
 import { updatePower } from "./power.js";
+import { buildLampFail, updateLampFail, tickLamps } from "./lampfail.js";
 import { buildBounce, updateBounce, startLook } from "../look/bounce.js";
 export { updateBounce, startLook };
 import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
@@ -203,7 +204,9 @@ function releasePaint() {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  buildNightLight({ lamps: cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...doorLamps, ...wharfLamps] : lamps, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  const all = cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...wharfLamps, ...doorLamps] : lamps;
+  buildLampFail(all, k => k < all.length - (cbd ? doorLamps.length : 0), cbd ? city.data?.footpath?.signals : null, m ? [m.width / 2, m.height / 2] : [0, 0]);   // (a lamp over a door is its building's)
+  buildNightLight({ lamps: all, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).
@@ -243,7 +246,7 @@ export function setVex(v, probe) {
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { if (building) return; paintWater(); updatePower(); updatePlinth(); updateBackdropWater(); }
+export function updateWater() { if (building) return; paintWater(); updatePower(); updateLampFail(); updatePlinth(); updateBackdropWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;
@@ -290,6 +293,7 @@ export function updateKerbView(walking, sync = filmSync) {
   // The signals' coloured light round the viewer, and on foot what the rain doesn't reach.
   if (walking) updateSignalGlow(camera.position.x, camera.position.z, drawnRain() > 0.05 || uRainWet.value > 0.02);
   else if (near) updateSignalGlow(controls.target.x, controls.target.z); else updateSignalGlow(null);
+  tickLamps(Math.min(dt, 0.1));
   lap("signal glow");
   setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);
 }

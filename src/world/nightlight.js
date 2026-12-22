@@ -14,8 +14,8 @@
 import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, step, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
-import { quality, uploadEarly } from "../render/engine.js";
-import { signalState, walkState } from "./streetlife.js";
+import { quality, uploadEarly, renderer } from "../render/engine.js";
+import { signalState, walkState, deadSignals } from "./streetlife.js";
 import { uNight } from "../render/sky.js";
 import { coverWindow } from "./cover.js";
 
@@ -43,6 +43,10 @@ export function nightLightAt(xz) {
   return { shop: t.r.mul(MAX), lamp: t.g.mul(MAX), col: vec3(1, 0.86, 0.68).mul(t.r.mul(MAX)).add(vec3(1, 0.76, 0.5).mul(t.g.mul(MAX))) };
 }
 
+// 1 where a street lamp is lit, for the lamp's own head: it stands over the brightest spot of its pool, so once the pool is taken out of the
+// map (dimLamp) the head is dark too, with nothing more to send.
+export const lampOn = p => smoothstep(0.12, 0.35, nightLightAt(p.xz).lamp);
+
 // The facade shader's hash (city.js), in single precision so the same bays come out lit.
 const f = Math.fround, fract = x => f(x - Math.floor(x));
 export function hash11(x) { const q = fract(f(f(x) * f(0.1031))); const r = f(q * f(q + f(33.33))); return fract(f(r * f(r + r))); }
@@ -64,6 +68,24 @@ function splat(ch, x, z, rad, fn) {
 let acc = null;
 const sat = v => Math.min(1, Math.max(0, v)), sstep = (a, b, x) => { const t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
+// Street lamps: illuminance from a point at height H falls as (1 + (r/H)²)^−1.5 for a bare source; a street
+// lantern's optics throw it down and along, so a steeper fall (power 2.5) and a cut-off by about 1.9 H read as
+// the pool under each lamp. 1.1 under a street lamp; less under the lanterns of the malls and squares (footpath.js
+// plazaLamps), which stand among the street lamps there.
+const poolR = l => 1.9 * Math.max(3, l[1] - l[3]);
+function pool(l, px, pz) {
+  const H = Math.max(3, l[1] - l[3]), R = 1.9 * H, r2 = ((px - l[0]) ** 2 + (pz - l[2]) ** 2) / (H * H);
+  return Math.pow(1 + r2, -2.5) * (1 - sstep(0.6 * R, R, Math.sqrt(r2) * H)) * 1.1 * (l[4] ?? 1);
+}
+// Fittings under bridge decks (bridges.js deckLights): broad LED floods throwing a wide, even pool under the deck
+// and out past its edges, gone by about 1.7 clearances out. Into the lamps' channel.
+const deckR = l => 1.7 * Math.max(2.4, l[1] - l[3]) + 3;
+function deckPool(l, px, pz) {
+  const H = Math.max(2.4, l[1] - l[3]), R = 1.7 * H + 3, r2 = ((px - l[0]) ** 2 + (pz - l[2]) ** 2) / (H * H);
+  return Math.pow(1 + r2, -1.6) * (1 - sstep(0.55 * R, R, Math.sqrt(r2) * H)) * 0.85;
+}
+let LAMPS = [], DECKS = [], level = new Float32Array(0);
+
 // Rebuild the map from the world just built: lamps [[x, headY, z, groundY, strength?]] (strength 1 when left out),
 // frontage (city.js: lit-able ground storeys' walls) and the CBD's awnings.
 export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null, deckLights = [] } = {}) {
@@ -72,20 +94,9 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
   uMap.value.set(-w / 2, -h / 2, 1 / SPAN_X, 1 / SPAN_Z);
   acc = [new Float32Array(NX * NZ), new Float32Array(NX * NZ)];
   buildSignalHeads(signals, origin);
-  // Street lamps: illuminance from a point at height H falls as (1 + (r/H)²)^−1.5 for a bare source; a street
-  // lantern's optics throw it down and along, so a steeper fall (power 2.5) and a cut-off by about 1.9 H read as
-  // the pool under each lamp. 1.1 under a street lamp; less under the lanterns of the malls and squares (footpath.js
-  // plazaLamps), which stand among the street lamps there.
-  for (const [x, y, z, g, k = 1] of lamps) {
-    const H = Math.max(3, y - g), R = 1.9 * H;
-    splat(1, x, z, R, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -2.5) * (1 - sstep(0.6 * R, R, Math.sqrt(r2) * H)) * 1.1 * k; });
-  }
-  // Fittings under bridge decks (bridges.js deckLights): broad LED floods throwing a wide, even pool under the deck
-  // and out past its edges, gone by about 1.7 clearances out. Into the lamps' channel.
-  for (const [x, y, z, g] of deckLights) {
-    const H = Math.max(2.4, y - g), R = 1.7 * H + 3;
-    splat(1, x, z, R, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -1.6) * (1 - sstep(0.55 * R, R, Math.sqrt(r2) * H)) * 0.85; });
-  }
+  LAMPS = lamps; DECKS = deckLights; level = new Float32Array(lamps.length).fill(1); patches.clear();
+  for (const l of lamps) splat(1, l[0], l[2], poolR(l), (px, pz) => pool(l, px, pz));
+  for (const l of deckLights) splat(1, l[0], l[2], deckR(l), (px, pz) => deckPool(l, px, pz));
   // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
   // sideways as it goes. Shops 1, lobbies 0.6.
   for (const { ax, az, bx, bz, nx, nz, cellW, bid, power } of frontage) {
@@ -161,6 +172,45 @@ function lampMap(lamps) {
       data[k * 4 + 2] = Math.round(dx / LAMP_REACH * 127) + 128;
       data[k * 4 + 3] = Math.round(dz / LAMP_REACH * 127) + 128;
     }
+  }
+}
+
+// ---- one lamp at a time (world/lampfail.js) ----
+// Lamp k (its place in buildNightLight's list) at a share v of its light: the square of the map it can reach is worked out again and that square
+// alone sent to the GPU, a few a frame, not the map's 17 MB.
+const patches = new Set();
+let patch = null, patchN = 0;
+export function dimLamp(k, v) { if (LAMPS[k] && level[k] !== v) { level[k] = v; patches.add(k); } }
+export const lampLevel = k => level[k];
+export function sendLamps(most = 8) {
+  if (!patches.size || !renderer) return;
+  if (!patch) {
+    patchN = Math.ceil(2 * LAMP_REACH / res) + 2;
+    patch = new THREE.DataTexture(new Uint8Array(patchN * patchN * 4), patchN, patchN, THREE.RGBAFormat, THREE.UnsignedByteType);
+    patch.name = "lamp patch";
+  }
+  const x0 = uMap.value.x, z0 = uMap.value.y, near2 = (2 * LAMP_REACH + 2) ** 2, at = new THREE.Vector2(), D = patch.image.data;
+  for (const k of patches) {
+    if (most-- <= 0) break;
+    patches.delete(k);
+    const [lx, , lz] = LAMPS[k];
+    const i0 = Math.min(NX - patchN, Math.max(0, Math.floor((lx - LAMP_REACH - x0) / res))), j0 = Math.min(NZ - patchN, Math.max(0, Math.floor((lz - LAMP_REACH - z0) / res)));
+    const by = LAMPS.map((l, i) => i).filter(i => level[i] > 0 && (LAMPS[i][0] - lx) ** 2 + (LAMPS[i][2] - lz) ** 2 < near2), decks = DECKS.filter(l => (l[0] - lx) ** 2 + (l[2] - lz) ** 2 < near2);
+    for (let j = 0; j < patchN; j++) for (let i = 0; i < patchN; i++) {
+      const px = x0 + (i0 + i + 0.5) * res, pz = z0 + (j0 + j + 0.5) * res, q = ((j0 + j) * NX + i0 + i) * 4;
+      let g = 0, best = LAMP_REACH * LAMP_REACH, bx = -128, bz = -128;
+      for (const n of by) {
+        const l = LAMPS[n], dx = l[0] - px, dz = l[2] - pz, r2 = dx * dx + dz * dz;
+        if (r2 < poolR(l) ** 2) g += pool(l, px, pz) * level[n];
+        if (level[n] > 0.5 && r2 < best) { best = r2; bx = Math.round(dx / LAMP_REACH * 127); bz = Math.round(dz / LAMP_REACH * 127); }
+      }
+      for (const l of decks) if ((l[0] - px) ** 2 + (l[2] - pz) ** 2 < deckR(l) ** 2) g += deckPool(l, px, pz);
+      data[q + 1] = Math.min(255, Math.round(g / MAX * 255)); data[q + 2] = bx + 128; data[q + 3] = bz + 128;
+      const e = (j * patchN + i) * 4;
+      D[e] = data[q]; D[e + 1] = data[q + 1]; D[e + 2] = data[q + 2]; D[e + 3] = data[q + 3];
+    }
+    patch.needsUpdate = true;
+    renderer.copyTextureToTexture(patch, tex, null, at.set(i0, j0));
   }
 }
 
@@ -301,6 +351,7 @@ export function updateSignalGlow(fx, fz, rain = false) {
   };
   for (const h of lit ? sigHeads : []) {
     if (h.x < x0 - SN_REACH || h.x > x0 + SIG_SPAN + SN_REACH || h.z < z0 - SN_REACH || h.z > z0 + SIG_SPAN + SN_REACH) continue;
+    if (deadSignals.has(h.g)) continue;                      // its junction has lost its power (lampfail.js)
     if (h.ped) {
       const w = walkState(h.g, h.ph, t), col = w === 0 ? PED_COL[0] : w === 2 || blink ? PED_COL[1] : null;
       if (col) put(h.x, h.z, 2.2, col, (dx, dz) => 0.12 * (1 - sstep(0.4, 2.2, Math.hypot(dx, dz))));

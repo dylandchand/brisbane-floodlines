@@ -12,7 +12,8 @@ import { vehicleMeshes } from "./vehicles.js";
 import { deckOver } from "./bridges.js";
 import { treeMaker, drawnRadius } from "./trees.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
-import { vec3 } from "three/tsl";
+import { vec3, positionWorld } from "three/tsl";
+import { lampOn } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 
 const C = s => new THREE.Color(s);
@@ -277,7 +278,7 @@ export function buildProps(scene, density = 1) {
   group.add(thin(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false)));
   group.add(thin(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false)));
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
-  lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).add(0.2));   // a faint glow by day, lit after dark
+  lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).mul(lampOn(positionWorld)).add(0.2));   // a faint glow by day, lit after dark until the flood puts it out
   group.add(instanced(centred, lamp, heads, false));
   // After dark each lamp throws a pool of light on the ground below it: drawn by the ground from the night light map
   // (nightlight.js), which reads these heads: [x, head height, z, ground].

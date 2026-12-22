@@ -8,6 +8,7 @@
 // the street lamps (index.js), which lights the ground, the floodwater and the walls' solid parts round them, and wet
 // paving mirrors them. Glass walls stay dark beside them (lamplight passes into the unlit rooms). Drawing only.
 import * as THREE from "three/webgpu";
+import { lampOn } from "./nightlight.js";
 import { color, uv, vec3, float, floor, fract, step, max, smoothstep, mix, positionWorld, normalWorld, cameraPosition, distance } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
@@ -155,7 +156,7 @@ export function buildWharf(scene) {
   const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.07, POLE, 8).translate(0, POLE / 2, 0),
     new THREE.MeshStandardNodeMaterial({ color: 0x3b3a36, roughness: 0.5, metalness: 0.5 }), n);
   const lensMat = new THREE.MeshStandardNodeMaterial({ color: 0x2c2c2a, roughness: 0.4 });
-  lensMat.emissiveNode = color(0xfff0d4).mul(uNight.mul(2.2));
+  lensMat.emissiveNode = color(0xfff0d4).mul(uNight.mul(2.2)).mul(lampOn(positionWorld));
   const head = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.12, 0.42, 12).translate(0, POLE + 0.05, 0), lensMat, n);
   wharfLamps.forEach(([x, , z, g], i) => {
     o.position.set(x, g, z); o.updateMatrix();

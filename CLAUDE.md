@@ -177,6 +177,7 @@ What each module is for. Its own header says more.
 | `src/world/doubt.js` | The unsure edge: land the uncertainty runs disagree on (ranges.bin), dotted under Council's outline when the legend switch is on; `setDoubt`, `showDoubt`, `unsureAt` |
 | `src/world/marks.js` | The map's three marks in one texture (Council's outline, the unsure edge, another flood's reach): `setMark`, `marksAt(p)` |
 | `src/world/power.js` | Which buildings have lost power (water at the door so far): `powerOff` for the shaders, `updatePower` |
+| `src/world/lampfail.js` | Street lamps and junctions' signals the flood puts out, half a metre up their posts (`buildLampFail`, `updateLampFail`, `tickLamps`); the light itself is taken out of the night light map a patch at a time (`dimLamp`, `sendLamps`, `lampOn` in nightlight.js) |
 | `src/look/block.js` | When the street look is on: `decideLook`, `LOOK`, `uLook` |
 | `src/look/solids.js` | The city as a 2.5 m grid for the light: ground, tops, deck undersides, leaves, colours (`citySolids`, `wetBits`) |
 | `src/look/light-gpu.js` | Tracing the bounced light on WebGPU compute into one 3D texture (`lightGpu`) |

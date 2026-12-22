@@ -38,7 +38,7 @@
 import { S } from "../sim/solver.js";
 import { groundAt } from "./layout.js";
 import { camera, isLite } from "../render/engine.js";
-import { signalState } from "./streetlife.js";
+import { signalState, deadSignals } from "./streetlife.js";
 import { drawClosures, showClosures } from "./closures.js";
 import { kerbAt } from "./kerb.js";
 import { SHAPES } from "./carbody.js";
@@ -693,7 +693,7 @@ export function moveTraffic(dt, t) {
     const lights = (stops, on) => {
       for (const [q, g, ph] of stops) {
         const d = on + q - 1.5 - half - m.q; if (d < -1) continue;
-        const st = signalState(g, ph, t);
+        const st = deadSignals.has(g) ? 0 : signalState(g, ph, t);
         if (st === 2 || (st === 1 && d > v * v / (2 * BRAKE * 0.7))) mind(d + GAP);
         return true;
       }

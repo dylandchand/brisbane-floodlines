@@ -60,7 +60,7 @@ import { standAt } from "./kerb.js";
 import { city, shopfrontAt } from "./city.js";
 import { doorSpan } from "./shopfronts.js";
 import { buildCafes, isBar, tableWant, kioskWant, takeWant, doorOpen, lit, toServe, served, cafeState } from "./cafelife.js";
-import { walkState } from "./streetlife.js";
+import { walkState, deadSignals } from "./streetlife.js";
 import { carNear } from "./traffic.js";
 import { deckOver, deckWalks } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
@@ -1127,7 +1127,7 @@ function advance(p, dt, t) {
       const c = p.cx, sg = sideOf(p.cs);
       turnTo(p, Math.atan2(-c.nx * sg, -c.nz * sg), 3, dt);
       p.timer += dt;
-      const go = c.g >= 0 ? walkState(c.g, c.ph, t) === 0 : !carNear(c.x, c.z, 20);
+      const go = c.g >= 0 && !deadSignals.has(c.g) ? walkState(c.g, c.ph, t) === 0 : !carNear(c.x, c.z, 20);
       p.goT = go ? p.goT + dt : 0;
       if (waterAt(c.x, c.z) > 0.05 || p.timer > 150) { p.mode = WALK; newWay(p); kerbHeading(p); }
       else if (p.goT > p.react) p.mode = CROSS;

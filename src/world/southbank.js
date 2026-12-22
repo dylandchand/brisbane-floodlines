@@ -23,6 +23,7 @@
 // tiers; the balustrade, lamps (every 24 m) and benches along the promenade; the rainforest's shrubs and tree ferns.
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { lampOn } from "./nightlight.js";
 import { attribute, vertexColor, positionWorld, normalWorld, vec3, float, sin, cos, normalize, transformNormalToView, mx_noise_float, time, mix, smoothstep, color, texture, uniform } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { W, groundAt } from "./layout.js";
@@ -92,7 +93,7 @@ function materials() {
   const paint = () => plainRoof(attribute("color", "vec3")).toVar(), ps = paint(), pf = paint();
   const solid = new THREE.MeshStandardNodeMaterial({ roughness: 0.62, metalness: 0.05 });
   solid.colorNode = ps;
-  solid.emissiveNode = ps.mul(glow).mul(uNight.mul(1.6));
+  solid.emissiveNode = ps.mul(glow).mul(uNight.mul(1.6)).mul(mix(float(1), lampOn(positionWorld), smoothstep(1.1, 1.15, glow)));   // (1.2: the promenade lamps, which the flood can put out)
   const fabric = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide });
   fabric.colorNode = pf;
   fabric.emissiveNode = pf.mul(glow).mul(uNight.mul(0.5));
