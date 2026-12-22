@@ -18,6 +18,7 @@
 import * as THREE from "three/webgpu";
 import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, drawPace, reflectionOutputs, splitOpening, isLite, streetWork } from "../render/engine.js";
 import { probeParts } from "../render/probe.js";
+import { mainWritten } from "../render/shaders.js";
 import { waterParts } from "../water/surface.js";
 import { S } from "../sim/solver.js";
 import { facadeMats } from "./city.js";
@@ -89,7 +90,7 @@ function hook() {
     return direct.call(this, object, material, sc, cam, lights, group, clip, passId);
   };
 }
-const written = (N, ro) => N.get(ro).nodeBuilderState !== undefined || N.nodeBuilderCache.has(N.getForRenderCacheKey(ro));
+const written = (N, ro) => N.get(ro).nodeBuilderState !== undefined || N.nodeBuilderCache.has(N.getForRenderCacheKey(ro)) || mainWritten(renderer, ro) !== undefined;
 const queued = new Map(), urgent = new Set();   // materials on the list (how many items each), and those a frame has met
 let building = null;                         // the material whose shader prepareStreet is writing, over a few frames: one that meets it leaves it out
 const keysOf4 = [null, null, null, null], keysOf5 = [null, null, null, null, null];
