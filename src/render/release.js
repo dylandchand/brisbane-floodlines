@@ -11,6 +11,7 @@
 // marching over the height grid (world/index.js) instead of raycasting these meshes, and bounds are worked out before
 // freeing. Desktop keeps everything (registering is a no-op there).
 import { renderer, quality, params } from "./engine.js";
+import { boot } from "./boot.js";
 
 const queue = [];
 let timer = 0, freed = 0;
@@ -26,6 +27,10 @@ export function releaseLater(geometry, keep = []) {
   if (!timer) timer = setInterval(sweep, 1000);
 }
 
+// Attributes no shader on the phone tier reads (the shopfronts' and streets' own, which only the full facade draws: 24 MB on 22 Dec
+// 2026) are never uploaded, so they waited here for good. Once the city is on show and UNREAD s after the mesh's positions went up,
+// they go too: by then its one facade, and its shadow, have been drawn.
+const UNREAD = 10;
 const done = new WeakSet();
 // Looked up with has() first: get() makes an empty entry, and the WebGL backend then takes the attribute as created
 // and never uploads it.
@@ -39,10 +44,13 @@ function uploaded(a) {
 function free(a) {
   if (done.has(a) || a.isInterleavedBufferAttribute || !a.array?.length) return true;
   if (!uploaded(a)) return false;
+  drop(a);
+  return true;
+}
+function drop(a) {
   freed += a.array.byteLength;
   a.array = new a.array.constructor(0);
   done.add(a);
-  return true;
 }
 // Once a second: free what has been uploaded; an entry leaves the queue once all of it is freed, or its geometry is
 // disposed of (a world rebuild).
@@ -51,7 +59,9 @@ function sweep() {
     const { g, keep, gone } = queue[k];
     let all = true;
     if (gone) { queue.splice(k, 1); continue; }
-    for (const [n, a] of Object.entries(g.attributes)) if (!keep.has(n) && !free(a)) all = false;
+    if (boot.done && !queue[k].up && g.attributes.position && done.has(g.attributes.position)) queue[k].up = performance.now();
+    const unread = queue[k].up && performance.now() - queue[k].up > UNREAD * 1000;
+    for (const [n, a] of Object.entries(g.attributes)) if (!keep.has(n) && !free(a)) { if (unread) drop(a); else all = false; }
     if (g.index && !free(g.index)) all = false;
     if (all) queue.splice(k, 1);
   }

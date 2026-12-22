@@ -16,7 +16,7 @@
 // build steps done, shaders compiled). The time left is the time so far scaled by the share done.
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
 import { bootFile, bootVideo, bootVideoEnd } from "../render/boot.js";
-import { pickQuality, FORCE_WEBGL, splitWanted } from "../render/engine.js";
+import { pickQuality, FORCE_WEBGL, splitWanted, FIREFOX } from "../render/engine.js";
 import { FLIGHT, H264, decodeQuery, measureRate, pickFlight } from "./flightpick.js";
 
 const $ = id => document.getElementById(id);
@@ -92,7 +92,10 @@ const FACTS = {
 
 export function startLoading() {
   active = true; t0 = performance.now(); leftShown = 0;
-  if (splitWanted()) STEPS.find(s => s.id === "shaders").w = 6;
+  // (Firefox: 26 and 17 s; the light tier, phones and computers without WebGPU: about 9. Measured December 2026.)
+  const w = splitWanted() ? 6 : pickQuality() === "low" ? 9 : FIREFOX ? 26 : 0;
+  if (w) STEPS.find(s => s.id === "shaders").w = w;
+  if (FIREFOX) STREET.w = 17;
   if (wantStreet() && !STEPS.includes(STREET)) STEPS.push(STREET);
   placeLoader();
   document.body.classList.add("loading");   // the panel waits under the stage until there is something to show
@@ -251,16 +254,19 @@ function togglePause() {
 }
 
 // The water level: a CSS transition toward a share done, over secs (the browser plays it even while the page is busy).
+// What it shows now is worked out from the same straight line, not read back from the page: asking the browser made it lay
+// the whole page out in every frame of the loading (0.15 s in all, four times that on a slow processor).
+const level = { from: 0, to: 0, at: 0, secs: 0 };
 function setLevel(f, secs) {
   const el = $("loadLevel");
-  el.style.transition = `transform ${Math.max(0, secs).toFixed(2)}s linear`;
+  Object.assign(level, { from: levelNow(), to: f, at: performance.now() / 1000, secs: Math.max(0, secs) });
+  el.style.transition = `transform ${level.secs.toFixed(2)}s linear`;
   el.style.transform = `translateY(${((1 - f) * 104).toFixed(2)}%)`;
 }
 // The level as drawn now, 0–1.
 function levelNow() {
-  const el = $("loadLevel"), m = getComputedStyle(el).transform, h = el.offsetHeight || 1;
-  const ty = m && m !== "none" ? parseFloat(m.split(",")[5]) : h * 1.04;
-  return Math.min(1, Math.max(0, 1 - ty / h / 1.04));
+  const t = level.secs ? Math.min(1, (performance.now() / 1000 - level.at) / level.secs) : 1;
+  return level.from + (level.to - level.from) * t;
 }
 
 // The step under way, in words (the card names only that one; the bar and the time left say how far along).

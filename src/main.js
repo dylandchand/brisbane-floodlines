@@ -11,7 +11,7 @@ import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/400-italic.css";
 import "@fontsource/source-serif-4/600.css";
 import { bootStep, bootTime, boot } from "./render/boot.js";
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork, splitOpening } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork, splitOpening, drawHold, judgeFrom } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
@@ -70,6 +70,7 @@ try {
   await initEngine(view);
   decideLook();                            // the street look (look/block.js): before any material is built
   bootStep("engine started: " + backendName());
+  world.preloadGround();
   initArrival();
   initShare();
   stage("Fetching the ground, buildings and drains", "engine");
@@ -145,7 +146,7 @@ function rest(now) {
   if (want !== resting) { resting = want; pauseAuto(want); boot.resting = want; }
   return resting;
 }
-let moved = false;
+let moved = false, judged = false;
 function frame(now) {
   requestAnimationFrame(frame);
   if (MIN_GAP && now - last < (rest(now) ? IDLE_GAP : MIN_GAP)) return;
@@ -156,6 +157,7 @@ function tick(now) {
   const fdt = Math.min(resting ? 0.1 : 0.05, Math.max(0, now - last) / 1000);   // resting frames keep things at their pace
   profFrame(now - last);           // ?prof: frame gaps and time per part of the loop (lap), for render/prof.js
   last = now;
+  if (!judged && !stageShowing()) { judged = true; judgeFrom(); }   // auto quality settles in the first seconds
   updatePrepare();                 // the split opening: how busy the page is (world/prepare.js)
   applyPaint();
   // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
@@ -232,13 +234,17 @@ function tick(now) {
   boot.renderMs = boot.renderMs * 0.9 + (tAfter - tr) * 0.1;
   lap("render");
   profDrawn();
-  updateLabels();
-  updateFloodLines(fdt);
-  updateBubble();
-  updateInspect(fdt);
-  updateNote(fdt);
-  updateExplain(fdt);
-  updateHud();
+  // Under the loading stage, while nothing is drawn yet, nobody sees the labels and cards either (0.2 s of the opening, four
+  // times that on a slow processor); the frames drawn just before the stage lifts put them in place.
+  if (!drawHold.on) {
+    updateLabels();
+    updateFloodLines(fdt);
+    updateBubble();
+    updateInspect(fdt);
+    updateNote(fdt);
+    updateExplain(fdt);
+    updateHud();
+  }
   lap("labels, cards");
   rateClock += fdt;
   // ?boot's line: the page's own time a frame (the loop, and of it render(): three's work and the GL calls), draw
@@ -247,7 +253,7 @@ function tick(now) {
   boot.cpuMs = boot.cpuMs * 0.9 + (tEnd - t0) * 0.1;
   frameWork(tEnd - t0);                  // auto quality: how much of the frame was the page's own script
   if (rateClock >= 0.5) { app.rate = app.rate * 0.5 + (simDone / rateClock) * 0.5; simDone = 0; rateClock = 0; }
-  if (++frames % 10 === 0) {
+  if (++frames % 10 === 0 && !drawHold.on) {
     readouts();
     perf.textContent = `${backendName()} · ${renderLevel()} quality${settings.quality === "auto" ? " (auto)" : ""} · ${Math.round(currentFps())} fps${sim.solver === "gpu" ? " · model on the GPU" : ""}`;
   }

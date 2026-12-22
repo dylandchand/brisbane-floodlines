@@ -10,6 +10,7 @@ import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from ".
 import { buildGround, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
 import { onFar } from "./farview.js";
 import { inBlocks, keepNear } from "./nearby.js";
+import { releaseLater } from "../render/release.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps, updateTrees, lamps } from "./props.js";
 import { buildNightLight, updateSignalGlow } from "./nightlight.js";
@@ -115,7 +116,20 @@ export let building = false;
 export function buildWorld(probe) { for (const _ of worldSteps(probe)); }
 export async function buildWorldPaced(probe, between) {
   building = true;
-  try { for (const name of worldSteps(probe)) await between(name); } finally { building = false; }
+  try { for (const name of worldSteps(probe)) await between(name); }
+  finally { building = false; if (THREE.Cache.enabled) { THREE.Cache.clear(); THREE.Cache.enabled = false; } }
+}
+// The ground's map images. Without them the ground is built plain and gets its real material when they arrive, a step or two later:
+// its shader, one of the slowest, was compiled twice, and the one that counts 2.5 s late. The split opening asks for the images
+// as soon as the 3D view has started, and doesn't compile the plain one (groundPlain, read by world/prepare.js) while they come.
+const coverMap = () => import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" && !params.has("fullmaps") ? "landcover-2m.webp" : "landcover.webp");   // phones: the 2 m copy (tools/cbd/phonemaps.mjs)
+const streetMap = () => import.meta.env.BASE_URL + "data/cbd/streets.webp";
+let plain = null;
+export const groundPlain = () => plain && ground?.material === plain;
+export function preloadGround() {
+  if (!splitOpening()) return;
+  THREE.Cache.enabled = true;                      // three's image loader keeps them for ground.js, until the world is built
+  for (const u of [coverMap(), streetMap()]) new THREE.ImageLoader().loadAsync(u).catch(() => {});
 }
 function* worldSteps(probe) {
   rebuilds.dispatchEvent(new Event("before"));
@@ -123,18 +137,18 @@ function* worldSteps(probe) {
   const cbd = S.scene === "cbd";
   // Each step's new scene objects carry its name (userData.part), so ?costs (render/costs.js) can hide them by part.
   const step = (name, f) => { const had = new Set(scene.children), r = bootTime(name, f); for (const o of scene.children) if (!had.has(o)) o.userData.part = name; return r; };
-  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? import.meta.env.BASE_URL + "data/cbd/" + (quality === "low" && !params.has("fullmaps") ? "landcover-2m.webp" : "landcover.webp") : null,   // phones: the 2 m copy (tools/cbd/phonemaps.mjs)
-    streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
+  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? coverMap() : null, streets: cbd ? streetMap() : null }));
+  plain = cbd && building ? ground.material : null;
   yield "ground";
-  step("houses", () => buildHouses(scene));
-  step("buildings", () => { buildCity(scene); inBlocks(scene, city.mesh); });
-  yield "buildings";
   // The split opening (world/prepare.js) compiles each step's shaders while the next are built. The water's take longest, so it
   // comes as early as it can: after the bridges, whose piers the river's drawn current needs.
   const waterFirst = splitOpening(), bridges = () => step("bridges", () => buildDecks());
   const river = () => step("river", () => buildRiver());   // the river's drawn current: its own step, it takes a few hundred ms
   const water = () => step("water", () => buildWater(scene, true));
   if (waterFirst) { bridges(); yield "bridges"; river(); yield "river"; water(); yield "water"; }
+  step("houses", () => buildHouses(scene));
+  step("buildings", () => { buildCity(scene); inBlocks(scene, city.mesh); });
+  yield "buildings";
   step("landmarks", () => buildLandmarks(scene));
   yield "landmarks";
   step("South Bank", () => buildSouthBank(scene));
@@ -157,6 +171,7 @@ function* worldSteps(probe) {
   if (!pin) { pin = makePin(); scene.add(pin); drawPin(); }
   buildStand(scene);
   keepNear(scene);                         // small street things: only those near the camera are drawn
+  releasePaint();
   buildBounce();                           // the street look
   tops = null;
   frame();
@@ -171,6 +186,15 @@ function buildDecks() {
   buildBridges(scene);
   const big = scene.children.filter(o => o.isMesh && !o.isInstancedMesh && !had.has(o)).sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
   inBlocks(scene, big);
+}
+
+// Phones: the painted lines' positions and normals, 9 MB that nothing reads again once they are on the graphics card (the height
+// slider lays them afresh).
+function releasePaint() {
+  scene.traverse(o => {
+    const a = o.isMesh && !o.isInstancedMesh && o.material.polygonOffset && o.geometry.attributes;
+    if (a && Object.keys(a).join() === "position,normal" && a.position.count > 2e4 && !["ground", "water", "kerb skin"].includes(o.name)) releaseLater(o.geometry);
+  });
 }
 
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
@@ -206,6 +230,7 @@ export function setVex(v, probe) {
   buildWharf(scene);
   buildPeople(scene);
   keepNear(scene);
+  releasePaint();
   nightLight();
   buildPlinth(scene);
   buildBackdrop(scene);

@@ -23,8 +23,10 @@ export const OLD_OPENING = OPENING === "old";
 // they compile shaders off the page's back. Firefox stops drawing while it compiles one (with ?opening=new the map came after
 // 30 s instead of 47, then froze for up to 5 s at a time) and Safari is untried, so there, as
 // on WebGL 2 and phones, the opening goes as before. splitWanted is the same answer before the engine has started.
+// (Also tried in Firefox: this order with street level still under the stage. No quicker, 49 s against 50: it compiles one shader
+// after another, about 38 s of them, whatever the order.)
 const CHROMIUM = navigator.userAgentData?.brands?.some(b => b.brand === "Chromium") ?? /Chrome\//.test(navigator.userAgent);
-const FIREFOX = /Firefox\//.test(navigator.userAgent);
+export const FIREFOX = /Firefox\//.test(navigator.userAgent);
 export const splitWanted = () => (CHROMIUM || OPENING === "new") && OPENING !== "share" && "gpu" in navigator && !OLD_OPENING && !NOWARM && !FORCE_WEBGL && pickQuality() !== "low";
 export const splitOpening = () => splitWanted() && renderer?.backend.isWebGPUBackend === true;
 const BOOT_INFO = params.has("boot") && !params.has("prof");   // ?prof keeps renderer.info itself
@@ -69,14 +71,19 @@ const uAspect = uniform(1);
 // The low tier (phones) builds the cheap versions of all of that whatever the level, and auto starts it at medium.
 export const LEVELS = ["high", "medium", "low", "lite"];
 // Also read before initEngine (ui/loader.js: whether street level is prepared during the first load).
+// WebGL 2 draws at the light tier on computers too (22 Dec 2026): its shaders are compiled one after another, and the full
+// tier's took 49-90 s before the map showed and 72 s more before the first walk; the light tier's take about 14, and walking
+// starts at once. ?quality=high asks for the full tier there.
+let webgpu = "gpu" in navigator;                   // false once a browser that has it turns out to have no graphics card for it
 export function pickQuality() {
   const q = params.get("quality");
   if (q === "low" || q === "high") return q;
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 820;
-  return phone ? "low" : "high";
+  return phone || FORCE_WEBGL || !webgpu ? "low" : "high";
 }
 
 export async function initEngine(container) {
+  if (!FORCE_WEBGL && webgpu) webgpu = !!await navigator.gpu.requestAdapter({ featureLevel: "compatibility" }).catch(() => null);   // as three asks
   quality = pickQuality();
   // Timestamp queries are asked for so the load-time benchmark (render/gpubench.js) can time the GPU where the
   // device has them; they are switched off again after init and on only while it measures, or always with
@@ -252,7 +259,7 @@ const rank = l => LEVELS.indexOf(l);
 // "auto" starts at the level the load-time benchmark picked (render/gpubench.js; the tier's best until it has run)
 // and moves from there as frames go; a level picks it outright.
 export function setQuality(q) {
-  settings.quality = q;
+  settings.quality = q; trial = null;
   applyLevel(q === "auto" ? (picked && rank(picked) >= rank(best()) ? picked : best()) : q);
 }
 export const renderLevel = () => level;
@@ -281,28 +288,37 @@ export function uploadNext() {
 
 export let canTime = false;                        // timestamp queries on this device (WebGPU with the feature)
 
-// Auto quality: judge 2-second windows of real frame time. Nothing counts while the page is hidden, while the
-// shader warm-up or the benchmark runs (pauseAuto), for 4 s after the page is shown or any level change, or in a
-// window with a long stall (over 0.25 s: a background tab, a breakpoint, a hitch while loading).
-//   Down: two windows in a row under 40 fps drop one level.
+// Auto quality: judge windows of real frame time. Nothing counts while the page is hidden, while the shader warm-up or the
+// benchmark runs (pauseAuto), for 4 s after the page is shown, or in a window with a long stall (over 0.25 s: a background tab,
+// a breakpoint, a hitch while loading), unless every window has one: a page that slow needs the change most.
+//   Down: two windows in a row under 40 fps. How slow says how far: under 28 fps two levels at once, under 16 fps straight to
+//       lite, instead of a level every 24 s (which took over a minute to settle, each step a visible change).
+//   First minute: windows of 1 s, 3 s after opening; afterwards 2 s, and 20 s pass after any change before the next is judged.
 //   Up: a minute of windows all at 55 fps or more (most screens show 60) lifts one level. A level that is left
 //       for being slow within two minutes of being reached needs twice as long the next time (up to 16 minutes),
 //       so a machine on the edge between two levels settles instead of flipping between them.
-//   Hold: after any change, 20 s pass before the next window is judged.
-//   Busy: a window in which the frame loop's own script took over 60% of the time is held up by the page's script
-//       (a recording played fast, as in Watch it rise; a year loading; the near detail rebuilt), not by drawing
-//       pixels, which is what the levels change: it counts neither way. Before, on a fast desktop (RTX 5080) Watch it
-//       rise ran at 32-41 fps at every level, high to lite alike, so auto stepped down three times in two minutes,
-//       took ten minutes to climb back, and any stall on the way wiped the minute of good windows it needed.
-//       A stalled window is left out too, without wiping the good ones before it.
-const HOLD = 20, UP = 60, UP_FPS = 55, DOWN_FPS = 40, BUSY = 0.6;
-let settle = 0, settleFor = 4, winT = 0, winN = 0, winStall = false, winBusy = 0, slow = 0, good = 0, lastNow = 0, paused = 0;
-let upAt = -1e9, upTo = null;
+//   Busy: a window in which the frame loop's own script took over 60% of the time is held up by the page's script, which the
+//       pixels a level saves don't help. Only lite sheds script (the near shadow map, the mirror, the probe, most people and
+//       cars), so a page held up that way under 30 fps tries lite, once: if that isn't a fifth faster it goes back, and busy windows
+//       count neither way from then on. (On a fast desktop Watch it rise ran at 32-41 fps at every level, high to lite alike,
+//       so auto stepped down three times in two minutes and took ten to climb back.)
+const HOLD = 20, UP = 60, UP_FPS = 55, DOWN_FPS = 40, BUSY = 0.6, BUSY_FPS = 30, EARLY = 60;
+let settle = 0, settleFor = 4, winT = 0, winN = 0, winStall = false, winBusy = 0, slow = 0, slowest = 0, stalls = 0, good = 0, lastNow = 0, paused = 0;
+// At lite because the page's own script was slow, at the benchmark (gpubench.js) or in the first minute. Other programs, or street
+// level being prepared, can slow it for a moment on a fast machine, so 8 good seconds with script to spare take it straight back to
+// the best level, once: a fast PC that had one bad second then drew lite at 95 fps for over a minute.
+let hasty = false, returned = false;
+export const startedForScript = () => { hasty = true; };
+let upAt = -1e9, upTo = null, shownAt = 0, trial = null, scriptBound = false;
 const upNeed = {};                                 // seconds of headroom needed to step up to a level
-const autoLog = [];                                // the last level changes: [s since load, from, to, fps, busy share]
-export const autoState = () => ({ level, settle: +settle.toFixed(1), settleFor, slow, good: +good.toFixed(1), need: { ...upNeed }, paused: paused > 0, picked, log: autoLog.slice() });
+const autoLog = boot.levels = [];                                // the last level changes: [s since load, from, to, fps, busy share]
+export const autoState = () => ({ level, settle: +settle.toFixed(1), settleFor, slow, good: +good.toFixed(1), need: { ...upNeed }, paused: paused > 0, picked, trial, scriptBound, log: autoLog.slice() });
 export function pauseAuto(on) { paused = Math.max(0, paused + (on ? 1 : -1)); resetJudge(); }
-function resetJudge(hold = HOLD) { settle = 0; settleFor = hold; winT = winN = 0; winStall = false; winBusy = 0; slow = 0; good = 0; }
+// The city is on show from now (main.js, when the loading stage lifts): the first minute is judged quickly.
+// (Not on the phone tier, which keeps its pace and its look.)
+export function judgeFrom() { if (quality === "low") return; shownAt = performance.now(); resetJudge(3); }
+const firstMinute = () => shownAt && performance.now() - shownAt < EARLY * 1000;
+function resetJudge(hold = firstMinute() ? 3 : HOLD) { settle = 0; settleFor = hold; winT = winN = 0; winStall = false; winBusy = 0; slow = stalls = 0; good = 0; }
 // main.js, once a frame: the ms its frame loop took (render() included: three's own script per frame).
 export function frameWork(ms) { if (winN) winBusy += ms; }
 function logLevel(t, to, fps, busy) { autoLog.push([Math.round(t), level, to, +fps.toFixed(1), +busy.toFixed(2)]); if (autoLog.length > 20) autoLog.shift(); }
@@ -314,20 +330,36 @@ function judgeFrame(now) {
   if ((settle += real) < settleFor) return;
   if (real > 0.25) winStall = true;
   winT += real; winN++;
-  if (winT < 2) return;
-  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000, busy = winBusy / 1000 / winT;
+  if (winT < (firstMinute() ? 1 : 2)) return;
+  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000, busy = winBusy / 1000 / winT, bound = busy > BUSY;
   winT = winN = 0; winStall = false; winBusy = 0;
-  if (stalled || (fpsW < UP_FPS && busy > BUSY)) return;
-  const r = rank(level);
+  if (stalled) { if (++stalls < 3) return; } else stalls = 0;
+  if (trial) {                                       // lite, tried for a page held up by its script: keep it or go back
+    const { from, fps } = trial;
+    trial.sum = (trial.sum || 0) + fpsW; if ((trial.n = (trial.n || 0) + 1) < 2) return;
+    const got = trial.sum / 2; trial = null;
+    if (got > fps * 1.2 || got >= DOWN_FPS) { hasty = !returned && firstMinute(); return; }
+    scriptBound = true; logLevel(t, from, got, busy); applyLevel(from);
+    return;
+  }
+  const r = rank(level), last = LEVELS.length - 1;
+  if (bound && fpsW < UP_FPS && (scriptBound || fpsW >= BUSY_FPS || r === last)) return;
+  slowest = slow ? Math.max(slowest, fpsW) : fpsW;   // the better of the two windows decides how far
   slow = fpsW < DOWN_FPS ? slow + 1 : 0;
-  if (slow >= 2 && r < LEVELS.length - 1) {
+  if (slow >= 2 && r < last) {
     if (upTo === level && t - upAt < 120) upNeed[level] = Math.min(960, (upNeed[level] || UP) * 2);   // reached, then too slow
     upTo = null;
-    logLevel(t, LEVELS[r + 1], fpsW, busy);
-    applyLevel(LEVELS[r + 1]);
+    const to = LEVELS[bound || slowest < 16 ? last : Math.min(last, r + (slowest < 28 ? 2 : 1))];
+    logLevel(t, to, fpsW, busy);
+    if (bound) trial = { from: level, fps: slowest };
+    applyLevel(to);
     return;
   }
   good = fpsW >= UP_FPS ? good + span : 0;
+  if (hasty && good >= 8 && busy < 0.4) {            // it was a busy moment
+    hasty = false; returned = true;
+    if (r > rank(best())) { logLevel(t, best(), fpsW, busy); applyLevel(best()); return; }
+  }
   const up = LEVELS[r - 1];
   if (up && rank(up) >= rank(best()) && good >= (upNeed[up] || UP)) {
     upAt = t; upTo = up;
