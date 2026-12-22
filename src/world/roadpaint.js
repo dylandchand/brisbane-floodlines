@@ -4,17 +4,31 @@
 import * as THREE from "three/webgpu";
 import { attribute, positionLocal, positionWorld, vec2, vec3, float, color, mix, smoothstep, fract, length, fwidth, max, vertexIndex, varying, select } from "three/tsl";
 import { wetAt, depthAt } from "../water/field.js";
+import { uSilt, uWalk } from "../water/surface.js";
 import { noise2 } from "../water/noise.js";
 import { uNight } from "../render/sky.js";
+import { nightLightAt } from "./nightlight.js";
 
 const turned = (q, perM, a) => { const c = Math.cos(a) * perM, s = Math.sin(a) * perM; return noise2(vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))).toVar(); };
 
+// The mud a flood leaves on what lies in the street: its colour as it dries, and how much of it covers (k). Also the drain lids' (pits.js).
+export function siltOver(lump) {
+  const wa = wetAt(positionWorld), peak = smoothstep(0.0, 0.008, wa.peak).mul(0.62).add(smoothstep(0.008, 0.14, wa.peak).mul(0.38)),   // (as the ground round it: from the first centimetre, or lines lay clean on a muddy street)
+    dried = smoothstep(0.5, 6.5, wa.age.mul(48).add(lump.mul(-1.5)).add(0.5));
+  const silt = mix(mix(color("#4b3d2b"), color("#7a6950"), smoothstep(0.0, 0.5, dried)), color("#a8926c"), smoothstep(0.45, 1.0, dried));
+  return { wa, silt, dried, k: peak.mul(mix(float(0.78), float(0.6), dried)).mul(lump.mul(0.25).add(1)).clamp(0, 0.95) };
+}
 // A colour once rain and the flood have been at it, and its roughness: as ground.js, more simply. lump: noise about −0.7 … 0.7.
 function weathered(col, dry, lump) {
-  const wa = wetAt(positionWorld), peak = smoothstep(0.0, 0.1, wa.peak), dried = smoothstep(0.5, 6.5, wa.age.mul(48).add(lump.mul(-1.5)).add(0.5));
-  const silt = mix(mix(color("#4b3d2b"), color("#7a6950"), smoothstep(0.0, 0.5, dried)), color("#a8926c"), smoothstep(0.45, 1.0, dried));
-  const soaked = col.mul(wa.wet.mul(0.36).oneMinus()), k = peak.mul(mix(float(0.78), float(0.6), dried)).mul(lump.mul(0.25).add(1)).clamp(0, 0.95);
+  const { wa, silt, dried, k } = siltOver(lump), soaked = col.mul(wa.wet.mul(0.36).oneMinus());
   return { col: mix(soaked, silt, k).mul(uNight.mul(-0.35).add(1)), rough: mix(mix(float(dry), float(0.4), wa.wet), float(0.9), k.mul(dried)) };
+}
+
+// The lamps and lit shops on it after dark, by its own colour, as the ground takes them (ground.js). Without it white lines were the darkest
+// thing on a lamplit road.
+function lamplit(col, share = 1) {
+  const nl = nightLightAt(positionWorld.xz), soft = x => x.div(x.mul(0.7).add(1));
+  return col.div(col.mul(1.6).add(1)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop).mul(0.5)).add(vec3(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(uNight).mul(share);
 }
 
 // Lines, arrows and tactile pads. The geometry carries `color` (rgb, and in the fourth 1 on a tactile pad) and `uv` (metres on
@@ -35,7 +49,11 @@ export function streetPaint() {
   // it blurs away with distance, where holes left the lines ragged.)
   const worn = smoothstep(0.3, 0.62, specks.x.mul(0.62).add(small.x.mul(0.38)).add(big.x.mul(0.55)).sub(pad.mul(0.15)));
   const w = weathered(mix(c.rgb.mul(mix(float(1), pads, pad)).mul(dirt), vec3(0.09, 0.087, 0.082), worn.mul(0.75)), 0.75, big.x);
-  m.colorNode = w.col; m.roughnessNode = w.rough;
+  // Silty water hides it within 3 or 4 cm. Done here and not only by the water's murk (surface.js): paint is drawn a little toward the
+  // eye, so from ten metres off the water behind it measures next to nothing deep, and lines lay on top of a flooded street.
+  const under = smoothstep(0.004, 0.035, depthAt(p)).mul(uSilt).mul(uWalk);
+  const col = mix(w.col, vec3(0.05, 0.045, 0.036), under).toVar();
+  m.colorNode = col; m.emissiveNode = lamplit(col); m.roughnessNode = w.rough;
   return m;
 }
 
@@ -45,6 +63,7 @@ export function kerbFace() {
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, side: THREE.DoubleSide }), k = vertexIndex.mod(6);
   const foot = varying(select(k.equal(1).or(k.greaterThan(3)), float(1), float(0))), p = positionWorld, n = turned(vec2(p.x.add(p.z), p.x.sub(p.z).add(p.y.mul(2))), 1.3, 0.4);
   const w = weathered(vec3(color("#b3aea1")).mul(smoothstep(0.2, 1.0, foot.add(n.x.mul(0.5))).mul(0.34).oneMinus()).mul(n.y.mul(0.14).add(1)), 0.9, n.x);
-  m.colorNode = w.col; m.roughnessNode = w.rough;
+  const col = w.col.toVar();
+  m.colorNode = col; m.emissiveNode = lamplit(col, 0.4); m.roughnessNode = w.rough;
   return m;
 }

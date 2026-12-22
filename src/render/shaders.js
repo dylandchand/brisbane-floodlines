@@ -9,6 +9,9 @@
 //     (colour, normals, the ambient occlusion mask), so every material was compiled a second time for them. WebGPU lets a
 //     shader write outputs its target doesn't have, so those passes now use the main view's shaders as they are
 //     (reflectionMRT): their pixels are unchanged, the two extra outputs go nowhere.
+//   - three's key for a shader it has written also holds the target's sample count and pictures, so the mirror didn't find the main
+//     view's and wrote some eighty again, word for word (23 Dec 2026: 2.5 s of street level's wait). mainWritten() looks them up
+//     under the key they'd have in the main view.
 // WebGPU only: GLSL needs a function written before its use. ?opening=old leaves all of it out, to compare.
 import * as THREE from "three/webgpu";
 
@@ -81,9 +84,32 @@ function reflectionMRT(pass) {
   refl = { main, node };
   return node;
 }
+// What the main view has written for the thing the mirror or the probe is about to draw, or undefined. Compared text by text for every
+// object at street level: the same, or only in the outputs those passes don't have. Not the wide lines, which cover their edges by
+// the number of samples. The side being drawn (two-sided see-through things are drawn twice) is in the key.
+let mainState = null;
+export function mainWritten(renderer, ro) {
+  if (!refl || mainState === null || renderer.getMRT() !== refl.node || ro.material.isLine2NodeMaterial) return undefined;
+  const c = ro.context;
+  ro.context = { stateKey: mainState };
+  try { return renderer._nodes.nodeBuilderCache.get(ro.getCacheKey()); } finally { ro.context = c; }
+}
+function shareWritten(renderer, scene, scenePass) {
+  const N = renderer._nodes, get = N.getForRender;
+  N.getForRender = function (ro, turn = null) {
+    const d = this.get(ro);
+    if (d.nodeBuilderState === undefined && ro.scene === scene) {
+      const pass = scenePass();
+      if (pass && renderer.getRenderTarget() === pass.renderTarget && renderer.getMRT() === pass.getMRT()) mainState = ro.context.stateKey;
+      else { const had = mainWritten(renderer, ro); if (had) { had.usedTimes++; return d.nodeBuilderState = had; } }
+    }
+    return get.call(this, ro, turn);
+  };
+}
 // Draws of the city into a texture that isn't the scene pass's (the mirror, the probe) go out with those outputs. Not the
 // shadow maps (they set an override material) nor other scenes (the sky's bake, the post passes).
 export function shareReflections(renderer, scene, scenePass) {
+  if (!new URLSearchParams(location.search).has("rewrite")) shareWritten(renderer, scene, scenePass);
   const render = renderer.render;
   renderer.render = function (s, camera) {
     if (s !== scene || s.overrideMaterial || !this.getRenderTarget() || this.getMRT() || !scenePass()?.getMRT()) return render.call(this, s, camera);

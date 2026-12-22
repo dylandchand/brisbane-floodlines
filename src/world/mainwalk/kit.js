@@ -5,6 +5,7 @@
 //
 // World metres (x east, z south from the tile's middle); heights in metres above the building's ground.
 import { steady } from "../nightlight.js";
+import { addClock } from "../clockhands.js";
 import * as THREE from "three/webgpu";
 
 const STYLE = { plain: -1, glass: 0, punched: 1, brick: 2, heritage: 3, flats: 4 };
@@ -14,11 +15,20 @@ export const C = s => new THREE.Color(s);
 
 // One run of triangles with the facade attributes, grown as it is drawn.
 class Run {
-  constructor() { this.pos = []; this.nor = []; this.col = []; this.fa = []; this.fb = []; this.fc = []; this.st = []; }
-  get count() { return this.pos.length / 3; }
+  constructor() { this.count = 0; this.room(3072); }
+  // Typed arrays, doubled when full: lists of a few million numbers took a tenth of a second to grow and to clear away. (Places and
+  // directions in full precision, for the order below.)
+  room(n) {
+    const grow = (a, T, w) => { const b = new T(n * w); if (a) b.set(a); return b; };
+    this.cap = n; this.pos = grow(this.pos, Float64Array, 3); this.nor = grow(this.nor, Float64Array, 3); this.col = grow(this.col, Float32Array, 3);
+    this.fa = grow(this.fa, Float32Array, 3); this.fb = grow(this.fb, Float32Array, 4); this.fc = grow(this.fc, Float32Array, 4); this.st = grow(this.st, Float32Array, 1);
+  }
   v(p, n, q) {
-    this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.col.push(q.col.r, q.col.g, q.col.b);
-    this.fa.push(steady(q.f[0]), steady(q.f[1]), q.f[2]); this.fb.push(q.f2[0], 0, 0, q.f2[1]); this.fc.push(...q.f3); this.st.push(q.street);
+    if (this.count === this.cap) this.room(this.cap * 2);
+    const i = this.count++, a = i * 3, b = i * 4, { pos, nor, col, fa, fb, fc } = this;
+    pos[a] = p[0]; pos[a + 1] = p[1]; pos[a + 2] = p[2]; nor[a] = n[0]; nor[a + 1] = n[1]; nor[a + 2] = n[2]; col[a] = q.col.r; col[a + 1] = q.col.g; col[a + 2] = q.col.b;
+    fa[a] = steady(q.f[0]); fa[a + 1] = steady(q.f[1]); fa[a + 2] = q.f[2]; fb[b] = q.f2[0]; fb[b + 3] = q.f2[1];
+    fc[b] = q.f3[0]; fc[b + 1] = q.f3[1]; fc[b + 2] = q.f3[2]; fc[b + 3] = q.f3[3]; this.st[i] = q.street;
   }
   // ring: the building's outline [[x, z], …]. Its triangles then go outermost first, so that from the street what stands
   // in front hides what is behind it before that is shaded, the same picture for less work: awnings and their undersides,
@@ -40,7 +50,7 @@ class Run {
       }
       order = Array.from(out.keys()).sort((i, j) => out[j] - out[i] || i - j);
     }
-    const sorted = (d, k) => { const e = new Float32Array(d.length), w = k * 3; if (!order) e.set(d); else for (let j = 0, o = 0; j < order.length; j++) for (let c = order[j] * w, z = c + w; c < z; c++) e[o++] = d[c]; return e; };
+    const sorted = (d, k) => { const e = new Float32Array(this.count * k), w = k * 3; if (!order) e.set(d.subarray(0, e.length)); else for (let j = 0, o = 0; j < order.length; j++) for (let c = order[j] * w, z = c + w; c < z; c++) e[o++] = d[c]; return e; };
     const g = new THREE.BufferGeometry(), a = (k, d, n) => g.setAttribute(k, new THREE.BufferAttribute(sorted(d, n), n));
     a("position", this.pos, 3); a("normal", this.nor, 3); a("color", this.col, 3); a("facade", this.fa, 3);
     a("facade2", this.fb, 4); a("facade3", this.fc, 4); a("street", this.st, 1);
@@ -73,6 +83,9 @@ export function kit(ground, seed = 0, ang = 0.01, low = false) {
     return { col, f: [ground + from - g0, ground + top, STYLE[style]], f2: [storey, flags], f3: [gs, bay, ww, wh], street: ground + from - g0 };
   };
   K.roofed = (col, photo = true) => ({ col, f: [ground, ground + 60, STYLE.plain], f2: [3.5, 0], f3: photo ? [ROOF_CAP, ang, 0, 0] : [0, 3.2, 0.6, 0.52], street: ground });
+
+  // A clock's hands (clockhands.js draws and turns them): the face's middle, its outward direction, each hand's size.
+  K.clock = (c, n, o) => addClock({ c, n: [n[0], n[1]], ground, col: new THREE.Color("#1d2226"), ...o });
 
   // ---- Triangles ----
   const tri = (a, b, c, hint, q, run) => {

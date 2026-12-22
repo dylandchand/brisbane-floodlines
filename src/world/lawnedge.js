@@ -123,13 +123,14 @@ export function buildLawnEdge(scene) {
   straps = new THREE.InstancedMesh(strapGeometry(), strapMaterial(), SHRUBS);
   straps.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0)); straps.setColorAt(0, new THREE.Color(0x44602f));
   straps.count = 1; straps.frustumCulled = false; straps.castShadow = straps.receiveShadow = true; straps.name = "bed plants";
+  beds.visible = straps.visible = false;               // (until the first beds are laid: their shaders are street level's, prepare.js)
   scene.add(beds, straps);
   mesh = new THREE.InstancedMesh(tuftGeometry(), tuftMaterial(), MAX);
   // One tuft of no size until the first build, so the shader warm-up has something to compile.
   mesh.setMatrixAt(0, new THREE.Matrix4().makeScale(0, 0, 0));
   mesh.count = 1;
   mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = true;
-  mesh.name = "lawn edges";
+  mesh.name = "lawn edges"; mesh.visible = false;
   scene.add(mesh);
   loading ||= loadField(import.meta.env.BASE_URL + "data/cbd/landcover.webp").then(f => (field = f)).catch(e => { console.warn("lawn edges not loaded:", e); loading = null; });
 }
@@ -284,8 +285,9 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 export function updateLawnEdge(focus, settled = true, sync = false) {
   if (!mesh || !field) return;
   if (beds && (bedJob || settled || sync)) updateBeds(sync);
-  mesh.visible = !isLite();                        // the lite level: no tufts
-  if (!mesh.visible && !sync) return;
+  const on = !isLite();                            // the lite level: no tufts
+  mesh.visible = on && !!last;                     // (nothing laid yet: nothing to draw)
+  if (!on && !sync) return;
   if (job) {
     const t0 = performance.now();
     let r;

@@ -11,10 +11,11 @@ import { sim } from "../sim/client.js";
 import { PRESETS, CBD_PRESETS, SAMPLE_NOTE, gaugeReplay, SCENARIOS } from "../sim/terrain.js";
 import { readDem, resample } from "../sim/dem-import.js";
 import { bathtub } from "../sim/validate.js";
-import { controls, renderer, backendName, drawHold, uploadNext, quality, splitOpening } from "../render/engine.js";
+import { controls, renderer, backendName, drawHold, uploadNext, quality, splitOpening, params } from "../render/engine.js";
 import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
+import { setEvenGround } from "../world/layout.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
 import { openReplay } from "../sim/replay.js";
@@ -604,9 +605,10 @@ async function fetchCbdFiles() {
   const grid = () => fetchTracked(DATA + "grid.bin.gz", "grid.bin").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u).then(x => x.buffer) : b; });
   // Roof shapes from the LiDAR (drawing only), gzipped like grid.bin.
   const roofShapes = () => get("roofshapes.bin", "arrayBuffer").then(b => { const u = new Uint8Array(b); return u[0] === 0x1f && u[1] === 0x8b ? inflate(u) : u; }).then(parseRoofShapes).catch(e => { console.warn("roof shapes not loaded:", e); return null; });
-  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather, southbank, edges, pits, kit, doors, kerbside, walls, lagoon] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
+  const [meta, grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofs, decks, plant, weather, southbank, edges, pits, kit, doors, kerbside, walls, lagoon, even] = await Promise.all([get("meta.json", "json"), grid(), get("buildings.json", "json"), get("features.json", "json"), get("drains.json", "json"), get("gauge.json", "json"),
     optional("survey.json", "aerial survey"), optional("places.json", "place names"), optional("milestones.json", "timeline milestones"), optional("kerbmarks.json", "kerbside markings"), optional("footpath.json", "footpath detail"),
-    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record"), optional("southbank.json", "South Bank's parklands"), optional("edges.json", "fences and walls"), optional("pits.json", "drain inlets and covers"), optional("kit.json", "footpath kit"), optional("doors.json", "doors and car park entrances"), optional("kerbside.json", "crossovers and cycle lanes"), optional("wallcolours.json", "wall colours"), optional("lagoon.json", "Streets Beach")]);
+    get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record"), optional("southbank.json", "South Bank's parklands"), optional("edges.json", "fences and walls"), optional("pits.json", "drain inlets and covers"), optional("kit.json", "footpath kit"), optional("doors.json", "doors and car park entrances"), optional("kerbside.json", "crossovers and cycle lanes"), optional("wallcolours.json", "wall colours"), optional("lagoon.json", "Streets Beach"), get("evenground.bin", "arrayBuffer").catch(e => { console.warn("even footpaths not loaded:", e); return null; })]);
+  await setEvenGround(params.has("noeven") ? null : even).catch(e => console.warn("even footpaths not loaded:", e));   // before anything is built on the ground
   // Wall colours read off the aerial photo live in their own file (CC BY-NC, like the photo; buildings.json is ODbL):
   // put them back on their buildings (city.js styleFor reads `wc`).
   for (const [k, wc] of Object.entries(walls?.wc || {})) if (buildings[k] && buildings[k].wc == null) buildings[k].wc = wc;

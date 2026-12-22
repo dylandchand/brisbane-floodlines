@@ -1,0 +1,12 @@
+{
+  "note": "What a change must stay inside to be merged. Read by gate.mjs. Loosen a number only with the owner's yes, and say why in docs/history.md.",
+  "frameMs": 0.5,
+  "openS": 0.7,
+  "streetS": 1.5,
+  "pageErrors": 0,
+  "storyStopsFailing": 0,
+  "viewChanged": 9,
+  "siteMb": 3,
+  "claudeKb": 40,
+  "modelFiles": ["public/data/cbd/grid.bin", "public/data/cbd/drains.json", "public/data/cbd/replay-*.bin"]
+}

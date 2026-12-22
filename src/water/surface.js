@@ -56,7 +56,7 @@ export const pal = Object.fromEntries(Object.entries(PAL).map(([k, v]) => [k, un
 // The natural river's share of plain grey sky, added all over: close by, always (looking down into it under cloud it went black
 // and olive, where a real river is dull grey-brown), and everywhere at dusk.
 Object.assign(pal, { sky: uniform(new THREE.Color("#66727a")), skyNear: uniform(0.13), skyDusk: uniform(0.4) });
-export const MUD = { shallow: "#b4a179", mid: "#907e56", deep: "#736440", far: "#8f6a2c" };
+export const MUD = { shallow: "#a6946c", mid: "#907e56", deep: "#736440", far: "#8f6a2c" };
 export const uSilt = uniform(SILT ? 1 : 0);   // 0 blue … 1 silty brown
 let siltNow = SILT ? 1 : 0;
 document.body.classList.toggle("silt", SILT);   // the legend's ramp follows
@@ -434,15 +434,15 @@ function walkWater(tex, refl = null, plain = false) {
   const mirrorK = refl ? fres.mul(foam.max(speck).oneMinus()).mul(onPlane).mul(touch).toVar() : float(0);
   // After dark the silt gives back next to nothing: at night street water is dark, and what it shows is the lamps and lit
   // windows in it. (Lit as by day it read as a smooth sheet of tan mud, brighter than the road beside it.)
-  m.colorNode = surf.mul(mix(float(1), fres.mul(foam.oneMinus()).mul(0.75).oneMinus(), onPlane)).mul(uNight.mul(phone ? -0.35 : NIGHT_DARK).add(1));
+  m.colorNode = surf.mul(mix(float(1), fres.mul(foam.oneMinus()).mul(0.75).oneMinus(), onPlane)).mul(uNight.mul(phone ? -0.6 : NIGHT_DARK).add(1));
   m.roughnessNode = mix(float(0.07).add(rv.rough).add(lost), float(0.55), foam);
   const plainSpec = phone ? float(0.7) : mix(float(0.5), float(0.45), uSilt).mul(uNight.mul(-0.45).add(1));
   m.specularIntensityNode = refl ? mix(plainSpec, mix(float(0.35), float(0.6), onPlane.oneMinus()), uFull) : plainSpec;
   // Murk: what lies under is seen by light that went down to it and came back up along the view ray, lost as exp(−7 m⁻¹ ×
   // that length), the way down taken as the view path × cos (as over level ground). Looking down, the kerb, road paint and
-  // paving show faintly through 10–20 cm and are gone by 40 cm; a few metres off, where the ray runs a long way under the
+  // paving show faintly through 10–20 cm of clear water and are gone by 40 cm; silty floodwater (uSilt) hides them within a few centimetres. A few metres off, where the ray runs a long way under the
   // surface, even shallow water is opaque. After dark see-through water shows little, so it is drawn more solid.
-  const body = exp(path.mul(abs(toEye.y).add(1)).mul(-7)).mul(uNight.mul(-0.5).add(1)).oneMinus().mul(touch);
+  const body = exp(path.mul(abs(toEye.y).add(1)).mul(mix(float(7), float(24), uSilt).negate())).mul(uNight.mul(-0.5).add(1)).oneMinus().mul(touch);
   const alpha = max(max(body, foam.max(speck)), mirrorK.mul(0.95)).mul(fade).toVar();
   m.opacityNode = alpha;
   m.envMapIntensity = 1.1;                   // (with the mirror, turned down below: the mirror holds the sky)
@@ -453,7 +453,7 @@ function walkWater(tex, refl = null, plain = false) {
   const nlw = nightLightAt(p);
   const lampsW = vec3(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus())).add(signalGlowAt(p).mul(1.5));
   const glint = lite ? float(0) : smoothstep(0.05, 0.16, length(pert)).mul(0.035);
-  let glow = surf.mul(lite ? 0.08 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.2 : 0.15))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
+  let glow = surf.mul(lite ? 0.045 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.1 : 0.06))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
   if (refl) {
     // The mirror, bent by the waves as a level sheet of water bends it. A slope toward or away from you tilts the ray by
     // twice as much, up and down; a slope to the side turns it only by that times the sine of the angle you look at, so
@@ -466,6 +466,13 @@ function walkWater(tex, refl = null, plain = false) {
     // Blending scales everything by the opacity, but a reflection doesn't fade where the water is clear: divide it
     // back out, so shallow water at your feet mirrors the sky as strongly as deep water does.
     glow = glow.add(seen.mul(mirrorK).mul(uNight.mul(look ? 0.35 : 0.4).add(look ? 0.8 : 0.55)).mul(fade).div(alpha.max(0.08)));
+    // The mirror's own picture of a lamp is a few pixels of its head, not as bright as the head is: the light drawn out toward the eye is
+    // added by rule, as where there is no mirror.
+    glow = glow.add(Fn(() => {
+      const s = vec3(0).toVar();
+      If(uNight.greaterThan(0.01), () => { s.assign(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
+      return s;
+    })());
   }
   // No mirror here (phones and the lowest level): after dark, and in the shade of a low sun under a clear sky, that left street water a
   // flat near-black. What a mirror would mostly show is worked out instead: the sky's own colour, paler toward the skyline and
@@ -495,7 +502,7 @@ function walkWater(tex, refl = null, plain = false) {
 // 1 while the sun is low (up to about 12°, gone by 27°) in a clear sky, 0 at night, under cloud and through the day.
 const ramp = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const uLowSun = uniform(0).onRenderUpdate(() => (1 - ramp(0.2, 0.45, uSun.value.y)) * (1 - uNight.value) * (1 - ramp(0.35, 1, weatherNow().cloud)));
-const NIGHT_DARK = -0.5, MIRROR_BEND = 0.85;   // how far the silt darkens after dark; screens per radian the mirror moves (half the walk camera's cotangent)
+const NIGHT_DARK = -0.78, MIRROR_BEND = 0.85;   // how far the silt darkens after dark; screens per radian the mirror moves (half the walk camera's cotangent)
 
 const BANDS = ["#cfeaf3", "#8cc6e3", "#4a97cf", "#2161a8", "#0e3770"].map(c => color(c));
 function depthMap(tex) {

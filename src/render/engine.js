@@ -1,7 +1,7 @@
 // Render engine: WebGPU renderer (WebGL2 fallback), camera, orbit controls, post pipeline, frame timing.
 // Knows nothing about floods; world, water and sky modules add themselves to `scene`.
 import * as THREE from "three/webgpu";
-import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, mix, float, uniform, smoothstep, step, abs, max, dot, convertToTexture, renderOutput, getViewPosition } from "three/tsl";
+import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, screenSize, mix, float, uniform, smoothstep, step, abs, max, dot, convertToTexture, renderOutput, getViewPosition } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
@@ -220,11 +220,15 @@ function buildPipeline() {
   const aoPass = ao(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
   // Full resolution: at half (0.5) three r187's GTAO came out grainy over the lower half of a tilted view, with a hard
   // edge across the middle of the screen; denoising softened the grain but kept the edge. ?aores=0.5 to compare.
-  aoPass.resolutionScale = +params.get("aores") || 1;
+  aoPass.resolutionScale = Math.min(1, Math.max(0.25, +params.get("aores") || 1));
   aoPass.radius.value = 1.2;
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
-  const occl = mix(float(1), aoPass.getTextureNode().sample(screenUV).r, scenePass.getTextureNode("aoMask").r.mul(onTile(scenePass)));
+  // Its samples are turned a different way at each pixel of a 5 x 5 tile, which showed as a halo of dots round posts and feet: close
+  // to, take the mean of the 4 x 4 pixels round (four filtered reads). Only within 30 m, so roofs don't darken the sky behind them.
+  const aoAt = (x, y) => aoPass.getTextureNode().sample(screenUV.add(vec2(x, y).div(screenSize))).r;
+  const occl0 = mix(aoAt(-1.5, -1.5).add(aoAt(0.5, -1.5)).add(aoAt(-1.5, 0.5)).add(aoAt(0.5, 0.5)).mul(0.25), aoPass.getTextureNode().sample(screenUV).r, params.has("rawao") ? float(1) : smoothstep(20, 30, scenePass.getViewZNode().negate()));
+  const occl = mix(float(1), occl0, scenePass.getTextureNode("aoMask").r.mul(onTile(scenePass)));
   const lit = vec4(color.rgb.mul(occl.mul(0.85).add(0.15)).add(glow.rgb), color.a);
   const plain = vec4(color.rgb.add(glow.rgb), color.a);
   outputs.ao = grade(lit);

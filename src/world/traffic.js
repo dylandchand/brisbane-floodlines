@@ -9,10 +9,11 @@
 //             at its dry ends (closures.js). Cars don't turn into it; one that meets a barrier stops with room
 //             to turn, waits, then turns back if the road is two-way (else it waits, and leaves once out of
 //             sight). Reopens once dry.
-//   how many  at most 45% of the lane cars streets.js places are on the road (all of them made queues at every
+//   how many  at most 60% of the lane cars streets.js places are on the road (all of them made queues at every
 //             corner); the share follows the hour of the flood's own clock (a made-up weekday curve,
-//             lower at weekends) and falls as the river rises (a quarter of normal from 3.4 m at the City gauge):
-//             people were told to stay out of the city. Cars leave and come back out of sight, except when the
+//             lower at weekends) and falls as the river rises (two thirds of normal from 3.4 m at the City gauge).
+//             People were told to stay out of the city, so the real streets were emptier: until 23 Dec 2026 it was a
+//             quarter of 45%, and the city looked deserted at the very moments people come to see. Cars leave and come back out of sight, except when the
 //             clock jumps (a scrub), when it is set at once.
 // A car going off the tile, or meeting water with nowhere to turn, leaves and comes back at the start of a dry way
 // out of sight (where it comes onto the tile, for a way from off it).
@@ -54,10 +55,10 @@ const AHEAD = 10, WET = 0.05;               // a car leaves if this much water s
 const DRAW = 400;                           // m: cars farther than this from the eye aren't redrawn
 const OPEN = 0.02;                          // a closed road reopens once no water over this stands on it
 const AWAY = 180;                           // m from the eye: cars leave and come back only farther off than this
-const DENSITY = 0.45;                       // share of the placed lane cars on the road at the busiest hour
+const [DENSITY, STAY] = (new URLSearchParams(location.search).get("cars") || "0.6,0.66").split(",").map(Number);   // share of the placed lane cars on the road at the busiest hour; the part of them still out once the river is high (?cars=0.45,0.25: as before 23 Dec 2026)
 const SEE = 16;                             // m: grid for the look-ahead
 // Share of the day's busiest traffic by hour (Brisbane time), a made-up weekday curve with two peaks.
-const HOURS = [0.12, 0.08, 0.06, 0.06, 0.08, 0.18, 0.45, 0.85, 1, 0.85, 0.75, 0.75, 0.8, 0.8, 0.8, 0.85, 0.95, 1, 0.8, 0.55, 0.45, 0.38, 0.3, 0.2];
+const HOURS = [0.2, 0.15, 0.12, 0.12, 0.15, 0.25, 0.5, 0.85, 1, 0.9, 0.8, 0.8, 0.85, 0.85, 0.85, 0.9, 0.95, 1, 0.85, 0.65, 0.55, 0.45, 0.38, 0.28];
 const lc = { asked: 0, moved: 0, late: 0 };   // lane changes for turns, for console checks
 let now = 0, R = null, movers = [], active = false, wasActive = false, lastWet = 0, clock = null, lastClock = null, share = 1;
 
@@ -598,10 +599,10 @@ function targetShare() {
   if (clock != null) {
     const d = new Date(clock + 10 * 3600e3), hr = d.getUTCHours() + d.getUTCMinutes() / 60, i = Math.floor(hr) % 24, u = hr - Math.floor(hr);
     f = HOURS[i] * (1 - u) + HOURS[(i + 1) % 24] * u;
-    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) f *= 0.6;
+    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) f *= 0.75;
   }
   const x = Math.max(0, Math.min(1, ((S.stage ?? 0) - 1.8) / 1.6));
-  return Math.max(0.02, Math.min(1, f * (1 - 0.75 * x * x * (3 - 2 * x)))) * DENSITY * (isLite() ? 0.5 : 1);   // the lite render level: half the cars
+  return Math.max(0.02, Math.min(1, f * (1 - (1 - STAY) * x * x * (3 - 2 * x)))) * DENSITY * (isLite() ? 0.5 : 1);   // the lite render level: half the cars
 }
 
 // Once a frame: move every car, and return those to redraw (within DRAW of the eye, or just hidden or back).
@@ -794,6 +795,7 @@ export function moveTraffic(dt, t) {
 }
 
 export const trafficCount = () => movers.length;
+export const trafficCars = () => movers;     // for checks
 // Is a moving car within r metres of (x, z)? people.js looks before stepping onto a zebra.
 export function carNear(x, z, r) {
   for (const c of movers) if (!c.move.off && c.move.v > 0.5 && (c.x - x) ** 2 + (c.z - z) ** 2 < r * r) return true;

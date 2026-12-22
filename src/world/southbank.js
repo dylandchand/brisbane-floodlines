@@ -81,8 +81,15 @@ export function setSouthBankData(d) {
 const centre = r => { let x = 0, y = 0; const m = r.length / 2; for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; } return [x / m, y / m]; };
 const area = r => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += (r[j] - r[i]) * (r[j + 1] + r[i + 1]); return Math.abs(a / 2); };
 const inRing = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > y) !== (r[j + 1] > y) && x < r[i] + (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1])) c = !c; return c; };
-const segDist = (x, y, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)); return Math.hypot(x - ax - dx * t, y - ay - dy * t); };
-const lineDist = (x, y, l) => { let d = Infinity; for (let i = 0; i + 3 < l.length; i += 2) d = Math.min(d, segDist(x, y, l[i], l[i + 1], l[i + 2], l[i + 3])); return d; };
+// How far (x, y) is from a line (flat [x, y, …]): compared as squares, one root at the end.
+const lineDist = (x, y, l) => {
+  let d = Infinity;
+  for (let i = 0; i + 3 < l.length; i += 2) {
+    const ax = l[i], ay = l[i + 1], dx = l[i + 2] - ax, dy = l[i + 3] - ay, L = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)), ex = x - ax - dx * t, ey = y - ay - dy * t, q = ex * ex + ey * ey;
+    if (q < d) d = q;
+  }
+  return Math.sqrt(d);
+};
 // A polyline (flat [x, y, …]) resampled every `step` m: [[x, y, tx, ty, s], …].
 function along(l, step) {
   const out = []; let s = 0, carry = 0;
@@ -648,10 +655,12 @@ export function buildSouthBank(scene) {
   // ======== The rainforest walk: shrubs and tree ferns under the canopy, off the paths ========
   {
     const shrubs = [], ferns = [], step = low ? 2.6 : 1.8;
-    const pathD = (x, y) => { let d = Infinity; for (const l of data.paths) { if (l.length < 4) continue; d = Math.min(d, lineDist(x, y, l)); if (d < 1.6) return d; } return d; };
-    // The mapped walls beside the planting (edges.json, local metres), and the nearest to a point: how far its middle is, the way from
+    // Within 1.6 m of a path (only those whose box is that near are measured).
+    const paths = data.paths.filter(l => l.length >= 4).map(l => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i + 1 < l.length; i += 2) { x0 = Math.min(x0, l[i]); x1 = Math.max(x1, l[i]); y0 = Math.min(y0, l[i + 1]); y1 = Math.max(y1, l[i + 1]); } return { l, x0: x0 - 1.7, y0: y0 - 1.7, x1: x1 + 1.7, y1: y1 + 1.7 }; });
+    const onPath = (x, y) => { for (const p of paths) if (x > p.x0 && x < p.x1 && y > p.y0 && y < p.y1 && lineDist(x, y, p.l) < 1.6) return true; return false; };
+    // The mapped walls and fences beside the planting (edges.json, local metres), and the nearest to a point: how far its middle is, the way from
     // it to the point, half its thickness.
-    const walls = (city.data?.edges?.walls || []).map(w => { const l = []; for (let k = 0; k < w.p.length; k += 3) l.push(w.p[k], w.p[k + 1]); const xs = l.filter((_, k) => k % 2 === 0), ys = l.filter((_, k) => k % 2); return { l, half: (w.t || 0.3) / 2, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+    const walls = [...(city.data?.edges?.walls || []), ...(city.data?.edges?.fences || []).map(f => ({ t: 0.1, l: f.p }))].map(w => { const l = w.l || []; if (!w.l) for (let k = 0; k < w.p.length; k += 3) l.push(w.p[k], w.p[k + 1]); const xs = l.filter((_, k) => k % 2 === 0), ys = l.filter((_, k) => k % 2); return { l, half: (w.t || 0.3) / 2, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
     const wallBy = (x, y) => {
       let b = null;
       for (const { l, half, box } of walls) {
@@ -670,7 +679,7 @@ export function buildSouthBank(scene) {
     const offWall = (px, py, reach, ring) => {
       const w = wallBy(px, py), clear = h => reach ? reach - h : h + 0.25;
       if (!w || w.d >= clear(w.half)) return [px, py, 1];
-      const at = q => [w.x + w.nx * q, w.y + w.ny * q], fits = q => { const [x, y] = at(q); return inRing(x, y, ring) && !inBuilding(x, y) && !onRoad(x, y) && pathD(x, y) >= 1.6; };
+      const at = q => [w.x + w.nx * q, w.y + w.ny * q], fits = q => { const [x, y] = at(q); return inRing(x, y, ring) && !inBuilding(x, y) && !onRoad(x, y) && !onPath(x, y); };
       const sg = !fits(1) && fits(-1) ? -1 : 1, from = sg > 0 ? w.d : 0;
       let q = Math.min(clear(w.half), from + 0.9); while (q > from && !fits(q * sg)) q -= 0.1;
       const [x, y] = at(Math.max(q, from) * sg), v = wallBy(x, y);
@@ -681,7 +690,7 @@ export function buildSouthBank(scene) {
       for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
       for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
         const px = x + (R() - 0.5) * step, py = y + (R() - 0.5) * step;
-        if (!inRing(px, py, ring) || inBuilding(px, py) || onRoad(px, py) || pathD(px, py) < 1.6) continue;
+        if (!inRing(px, py, ring) || inBuilding(px, py) || onRoad(px, py) || onPath(px, py)) continue;
         const k = R(), fern = k < 0.3, h = k < 0.16 ? 2 + R() * 2.6 : 0, s = fern ? (h ? 1 : 0.55) : 0.55 + R() * 0.8, a = R() * 6.28, t = fern ? 0 : R();   // (h 0: a ground fern)
         const [qx, qy, f] = offWall(px, py, h ? 0 : s * (fern ? 2.05 : 1.55), ring), to = [wx(qx), gy(qx, qy), wz(qy)];
         if (fern) ferns.push([...to, h, a, s * f]); else shrubs.push([...to, s * f, a, t]);

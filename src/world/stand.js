@@ -6,7 +6,7 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { camera } from "../render/engine.js";
-import { W, groundAt, sampleCells } from "./layout.js";
+import { W, groundAt, evenAt, sampleCells } from "./layout.js";
 import { standAt } from "./kerb.js";
 
 const COL = { ok: 0xd6127e, wade: 0xc98a1c, no: 0xc0392b };
@@ -40,7 +40,7 @@ export function showStand(s) {
   if (s) { ringMat.color.setHex(COL[s.state] || COL.ok); updateStand(); }
 }
 
-const surface = (x, z) => (groundAt(x, z) / W.vex + Math.max(0, sampleCells(x, z, c => S.h[c]))) * W.vex;
+const surface = (x, z) => { const g = groundAt(x, z), h = sampleCells(x, z, c => S.h[c]) * W.vex; return h > 0 ? Math.max(g, g - evenAt(x, z) + h) : g; };
 const tmp = new THREE.Vector3();
 
 // Once a frame while shown: keep the size readable and the ring on the water as it rises.

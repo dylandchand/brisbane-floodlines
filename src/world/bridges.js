@@ -65,11 +65,14 @@ export let rampCells = null;
 // The underside of the lowest deck over a point (world x, z), or Infinity: props.js keeps lamps out from under decks.
 // The paving between a ramp and the street beside it (below), which isn't a deck with room under it: no tree or lamp stands on it.
 let gapPaving = [];
-export const pavedGap = (x, z) => gapPaving.some(f => inQuad(x, z, f));
+let gapBoxes = [];                       // each one's bounds [x0, z0, x1, z1]: asked for every 2 m of footpath, and nearly always nowhere near
+export const pavedGap = (x, z) => gapPaving.some((f, i) => { const b = gapBoxes[i]; return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inQuad(x, z, f); });
+const cellKey = (i, j) => i * 65536 + j;         // a square of a grid as one number: a text key for every look-up cost a tenth of a second behind the loading card
+const NONE = [];
 const over = new Map(), roofed = new Map();   // (roofed: the discs under the footbridges' own canopies, over their decks)
 export function deckOver(x, z) {
   let lo = Infinity; const i0 = Math.floor(x / 10), j0 = Math.floor(z / 10);
-  for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const [px, pz, r, y] of over.get(`${i},${j}`) || [])
+  for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const [px, pz, r, y] of over.get(cellKey(i, j)) || NONE)
     if (y < lo && (px - x) ** 2 + (pz - z) ** 2 < r * r) lo = y;
   return lo;
 }
@@ -77,7 +80,7 @@ export function deckOver(x, z) {
 export const canopyDiscs = (x0, z0, x1, z1) => deckDiscs(x0, z0, x1, z1, roofed);
 export function deckDiscs(x0, z0, x1, z1, from = over) {
   const out = [];
-  for (let j = Math.floor(z0 / 10) - 1; j <= Math.floor(z1 / 10) + 1; j++) for (let i = Math.floor(x0 / 10) - 1; i <= Math.floor(x1 / 10) + 1; i++) { const b = from.get(`${i},${j}`); if (b) out.push(...b); }
+  for (let j = Math.floor(z0 / 10) - 1; j <= Math.floor(z1 / 10) + 1; j++) for (let i = Math.floor(x0 / 10) - 1; i <= Math.floor(x1 / 10) + 1; i++) { const b = from.get(cellKey(i, j)); if (b) out.push(...b); }
   return out;
 }
 // Per structure over the river: its names, whether it crosses, and the lowest underside over water (m AHD).
@@ -122,7 +125,7 @@ export function buildBridges(scene) {
   deckLights.length = 0; riverPiers.length = 0;
   walkDeck.pieces = []; walkDeck.grid = null; deckWalks.length = 0;
   rampCells = null;
-  over.clear(); roofed.clear(); gapPaving = [];
+  over.clear(); roofed.clear(); gapPaving = []; gapBoxes = [];
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
   rampCells = new Uint8Array(S.NX * S.NY);
   const { meta, features } = city.data, ox = meta.width / 2, oz = meta.height / 2;
@@ -314,10 +317,10 @@ export function buildBridges(scene) {
   // as their own bridges) becomes that deck's footpath, raised a kerb's height, rather than a strip of its own with
   // a gap between. A footway that ends up inside a junction laid by hand (junctions.js) is a street there, not a
   // bridge. And where two decks meet, or a deck meets a street, at the same level, the parapet opens.
-  const B = 10, grid = new Map(), put = (x, y, v) => { const k = `${Math.floor(x / B)},${Math.floor(y / B)}`; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(v); };
+  const B = 10, grid = new Map(), put = (x, y, v) => { const k = cellKey(Math.floor(x / B), Math.floor(y / B)); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(v); };
   const near = (x, y, f) => {
     const i0 = Math.floor(x / B), j0 = Math.floor(y / B);
-    for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const v of grid.get(`${i},${j}`) || []) f(v);
+    for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const v of grid.get(cellKey(i, j)) || NONE) f(v);
   };
   const dirOf = (g, k) => {
     const a = Math.max(0, k - 1), b = Math.min(g.N - 1, k + 1), dx = g.xs[b] - g.xs[a], dy = g.ys[b] - g.ys[a], m = Math.hypot(dx, dy) || 1;
@@ -424,7 +427,7 @@ export function buildBridges(scene) {
     }
   }
   // Streets at ground level (features.json roads), every 3 m, for the parapet openings.
-  const streets = new Map(), putS = (x, y, v) => { const k = `${Math.floor(x / B)},${Math.floor(y / B)}`; if (!streets.has(k)) streets.set(k, []); streets.get(k).push(v); };
+  const streets = new Map(), putS = (x, y, v) => { const k = cellKey(Math.floor(x / B), Math.floor(y / B)); if (!streets.has(k)) streets.set(k, []); streets.get(k).push(v); };
   // Each sample also carries how far along the street its nearer end is when that end is where a road deck starts
   // (a ramp's approach at grade), else Infinity.
   const deckEnds = []; for (const b of features.bridges) if (b.kind === "road") deckEnds.push([b.pts[0], b.pts[1]], [b.pts.at(-2), b.pts.at(-1)]);
@@ -444,7 +447,7 @@ export function buildBridges(scene) {
   }
   const nearS = (x, y, f) => {
     const i0 = Math.floor(x / B), j0 = Math.floor(y / B);
-    for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const v of streets.get(`${i},${j}`) || []) f(v);
+    for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const v of streets.get(cellKey(i, j)) || NONE) f(v);
   };
   // Roads that run side by side meet level. Where a road deck runs beside the at-grade road a ramp starts from, or
   // beside another road deck, within the reach of the fills below (1.3 m of its height from a street, 0.8 m from a deck), the deck is
@@ -951,6 +954,7 @@ export function buildBridges(scene) {
     walkDeck.pieces.push({ q: true, stand: true, x: c.map(q => q[0]), z: c.map(q => q[1]), y: c.map(q => q[2] * W.vex), under: THICK, name: "" });
   }
   gapPaving = fills.map(f => f.map(([x, y]) => [x - ox, y - oz]));
+  gapBoxes = gapPaving.map(f => { const X = f.map(p => p[0]), Z = f.map(p => p[1]); return [Math.min(...X), Math.min(...Z), Math.max(...X), Math.max(...Z)]; });
   if (gp.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3));
@@ -1013,7 +1017,7 @@ export function buildBridges(scene) {
       const r = sig.build({ segs: mine, all: drawn, ox, oz, hx, hz, groundY: (x, y) => ground(x, y) * W.vex });
       parts.push(...r.parts); sigParts.push(...r.parts); clear.push(...(r.clear || []));
       const name = [...mine[0].names].find(n => /bridge/i.test(n)) || "";
-      for (const o of r.roofs || []) { const key = `${Math.floor(o[0] / 10)},${Math.floor(o[1] / 10)}`; if (!roofed.has(key)) roofed.set(key, []); roofed.get(key).push(o); }
+      for (const o of r.roofs || []) { const key = cellKey(Math.floor(o[0] / 10), Math.floor(o[1] / 10)); if (!roofed.has(key)) roofed.set(key, []); roofed.get(key).push(o); }
       for (const o of r.floors || []) walkDeck.pieces.push({ q: true, stand: true, name, ...o });
       for (const o of r.blocks || []) walkDeck.pieces.push({ q: true, stand: false, name, ...o });
     } catch (e) { console.warn("bridge signature failed", e); }
@@ -1035,7 +1039,7 @@ export function buildBridges(scene) {
     }
     decks.push({ xs, ys, Y });
     for (let k = 0; k < N; k++) {
-      const wx = xs[k] - ox, wz = ys[k] - oz, key = `${Math.floor(wx / 10)},${Math.floor(wz / 10)}`;
+      const wx = xs[k] - ox, wz = ys[k] - oz, key = cellKey(Math.floor(wx / 10), Math.floor(wz / 10));
       if (!over.has(key)) over.set(key, []); over.get(key).push([wx, wz, Math.max(out[0][k], out[1][k]) + 3, Y[k] - THICK]);
     }
     // Fittings under the deck (placed once every deck is known, below): every LIGHT_EVERY m, half a spacing in.
@@ -1084,7 +1088,7 @@ export function buildBridges(scene) {
       const { k, t, x, y } = spot;
       if (clear.some(([cx, cy, r]) => (x - cx) ** 2 + (y - cy) ** 2 < r * r)) continue;   // a named bridge draws its own
       if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz) continue;
-      const top = Y[k - 1] + (Y[k] - Y[k - 1]) * t - THICK, bot = ground(x, y) * W.vex - 1;
+      const top = Y[k - 1] + (Y[k] - Y[k - 1]) * t - THICK, bot = Math.min(ground(x, y), gAt(x, y)) * W.vex - 1;
       if (top - bot < 3) continue;
       const p = new THREE.BoxGeometry(pw, top - bot, 1.6).toNonIndexed();
       p.rotateY(-Math.atan2(ys[k] - ys[k - 1], xs[k] - xs[k - 1]) + Math.PI / 2);

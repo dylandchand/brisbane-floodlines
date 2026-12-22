@@ -7,6 +7,8 @@
 // rule (Council's records give the grate size and the lintel's length, not its look). Scenery: the model's pipes
 // are drains.json.
 import * as THREE from "three/webgpu";
+import { siltOver } from "./roadpaint.js";
+import { noise2 } from "../water/noise.js";
 import { S } from "../sim/solver.js";
 import { standAt, KERB } from "./kerb.js";
 import { groundAt } from "./layout.js";
@@ -132,7 +134,9 @@ function pitMaterial() {
   // Lamps and lit shops fall on them as on the ground (ground.js), or they lie there cold blue in a warm pool.
   const nl = nightLightAt(positionWorld.xz), soft = x => x.div(x.mul(0.7).add(1));
   m.emissiveNode = max(tone, vec3(0.06)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop)).add(vec3(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(0.5).mul(uNight);
-  m.colorNode = tone;
+  // Mud lies over them once the flood has gone, thickest on the slabs (a bare one was a pale patch with square corners in it).
+  const mud = siltOver(noise2(positionWorld.xz.mul(0.9)).x), k = mud.k.mul(kind.greaterThan(3.5).and(kind.lessThan(5.5)).select(float(1.3), float(0.7))).min(0.92);
+  m.colorNode = mix(tone, mud.silt.mul(uNight.mul(-0.35).add(1)), k);
   m.roughnessNode = mix(kind.lessThan(3.5).select(float(0.6), float(0.85)), float(0.3), wet);
   m.metalnessNode = kind.lessThan(3.5).select(float(0.25), float(0));
   // Round lids are cut from their square.

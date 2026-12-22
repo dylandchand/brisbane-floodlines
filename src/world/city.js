@@ -8,7 +8,7 @@ import * as THREE from "three/webgpu";
 import { mergeGeometries, toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, normalWorldGeometry, normalView, cameraPosition, cameraViewMatrix, uniform, vec2, vec3, vec4, float, fract, floor, step, smoothstep, mix, dot, abs, max, min, mod, clamp, fwidth, dFdx, dFdy, texture, sin, cos, atan } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
-import { W, rng, pickFrom } from "./layout.js";
+import { W, rng, pickFrom, evenAt } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { cutPassages } from "./passages.js";
 import { hourNow, uNight } from "../render/sky.js";
@@ -1930,7 +1930,7 @@ export function buildCity(scene) {
     let ref = refs.get(b.of ?? k);
     if (ref === undefined) {
       const d = data.buildings[b.of ?? k].door;
-      ref = d ? besideAt(d[0] - ox, d[1] - oz, d[2], d[3]) : beside?.ends.length ? median(beside.ends) : ground;
+      ref = d ? besideOld(d[0] - ox, d[1] - oz, d[2], d[3]) : beside?.ends.length ? median(beside.ends) : ground;
       refs.set(b.of ?? k, ref);
     }
     g.setAttribute("facade", facadeAttr(n, ref, top, st.style));
@@ -2111,6 +2111,9 @@ export function pushOut(p, r, feet = null) {
 // The pavement beside a wall as drawn (the ground, plus the raised footpath near the viewer, kerb.js), the higher
 // of two points 0.4 and 1.5 m out from it.
 const besideAt = (x, z, nx, nz) => Math.max(standAt(x + nx * 0.4, z + nz * 0.4), standAt(x + nx * 1.5, z + nz * 1.5));
+// The same on the model's own ground, before footpaths were evened out (layout.js): a building's storeys and the seed of its pattern are
+// measured from there, so evening the footpath changes how far down its ground storey reaches and nothing else about it.
+const besideOld = (x, z, nx, nz) => { const a = x + nx * 0.4, b = z + nz * 0.4, c = x + nx * 1.5, d = z + nz * 1.5; return Math.max(standAt(a, b) - evenAt(a, b), standAt(c, d) - evenAt(c, d)); };
 const median = v => v.slice().sort((a, b) => a - b)[v.length >> 1];
 const flatAttr = (n, y) => new THREE.BufferAttribute(new Float32Array(n).fill(y), 1);
 // `street` per vertex of a grounded piece: on each wall the level beside its two ends, joined by a straight line
@@ -2136,12 +2139,16 @@ function streetLevels(g) {
     const [[x0, z0], [x1, z1]] = pts, key = `${x0.toFixed(2)},${z0.toFixed(2)},${x1.toFixed(2)},${z1.toFixed(2)}`;
     let w = memo.get(key);
     if (!w) {
-      const s0 = besideAt(x0, z0, nx, nz), s1 = besideAt(x1, z1, nx, nz), k = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2));
-      let lift = 0;
-      for (let i = 1; i < k; i++) { const t = i / k; lift = Math.max(lift, besideAt(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, nx, nz) - (s0 + (s1 - s0) * t)); }
-      w = [s0 + lift + 0.03, s1 + lift + 0.03];
+      const k = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2)), along = at => {
+        const s0 = at(x0, z0, nx, nz), s1 = at(x1, z1, nx, nz);
+        let lift = 0;
+        for (let i = 1; i < k; i++) { const t = i / k; lift = Math.max(lift, at(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, nx, nz) - (s0 + (s1 - s0) * t)); }
+        return [s0 + lift + 0.03, s1 + lift + 0.03];
+      };
+      w = along(besideAt);
       memo.set(key, w);
-      ends.push(w[0], w[1]);
+      let off = false; for (let i = 0; i <= k && !off; i++) { const x = x0 + (x1 - x0) * i / k, z = z0 + (z1 - z0) * i / k; off = !!(evenAt(x + nx * 0.4, z + nz * 0.4) || evenAt(x + nx * 1.5, z + nz * 1.5)); }
+      ends.push(...(off ? along(besideOld) : w));
     }
     for (let i = v; i < v + 3; i++) {
       const x = P[i * 3], z = P[i * 3 + 2];

@@ -125,7 +125,7 @@ export function buildBirds(scene = scene3) {
   const mat = birdMaterial(); meshes = {}; flocks = { ibis: [], gull: [], fox: [] };
   for (const [k, make] of [["ibis", ibis], ["gull", gull], ["fox", fox]]) {
     const { g, buf } = make(), mesh = new THREE.Mesh(g, mat);
-    mesh.name = "birds " + k; mesh.frustumCulled = false; mesh.castShadow = k !== "fox"; mesh.receiveShadow = true;
+    mesh.name = "birds " + k; mesh.frustumCulled = false; mesh.castShadow = k !== "fox"; mesh.receiveShadow = true; mesh.visible = false;   // (until there is one near: its shader is written with street level's, prepare.js)
     scene.add(mesh); meshes[k] = { mesh, buf };
   }
 }

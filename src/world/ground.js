@@ -15,7 +15,7 @@ import { uRainWet, surfaceAt, wetAt } from "../water/field.js";
 import { noise2 } from "../water/noise.js";
 import { uRain } from "../water/surface.js";
 import { wearNodes } from "./wearmaps.js";
-import { reflectGlass } from "../render/probe.js";
+import { reflectGlass, uOn } from "../render/probe.js";
 import { texture, uniform, positionWorld, normalWorld, normalWorldGeometry, transformNormalToView, select, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, abs, fract, cos, sin, atan, floor, round, length, time, min, If, Fn } from "three/tsl";
 import { quality, uploadEarly } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
@@ -284,7 +284,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // Detail by surface within about 35 m of the camera (not over the photo, whose own grain is the detail).
   const wk = photo ? uPhoto.oneMinus() : float(1);
   col = col.mul(groundDetail({
-    p, d: kerbD, ang, calm, noise: { n9, n3, n1, n04, n01, n17 }, fw: fwM, low: LOW, lawn: lawnD, fp: footD,
+    p, up: cover ? normalWorldGeometry : null, d: kerbD, ang, calm, noise: { n9, n3, n1, n04, n01, n17 }, fw: fwM, low: LOW, lawn: lawnD, fp: footD,
     // The places' paving (malls, squares, parks) from the land cover map's G off the lawn: no new texture.
     place: cover ? { tex: coverT, span: [S.NX * S.DX, S.NY * S.DX], size: [cover.image?.width || S.NX * S.DX, cover.image?.height || S.NY * S.DX] } : null,
     w: { grass: wGrass.mul(wk), pave: (slabK ? wPave.mul(slabK) : wPave).mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, mud: cover ? wMud.mul(wk) : null },
@@ -333,7 +333,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const wetK = wa.wet.mul(left).toVar();
   const hollow = urb.b.mul(0.6).add(rut.mul(0.12)).add(gutter.mul(0.3)).add(n9.x.mul(0.3)).add(n3.x.mul(0.3)).add(n1.x.mul(0.16)).add(n04.x.mul(0.05)).add(wPave.mul(0.08)).toVar();
   const film = LOW ? float(0.5) : n3.y.mul(0.5).add(n1.y.mul(0.35)).add(0.5).clamp(0, 1);
-  const fill = mix(float(1.1), float(0.4), smoothstep(0.3, 1, wa.wet)), pud0 = smoothstep(fill, fill.add(LOW ? 0.16 : 0.07), hollow).mul(holds).mul(uUrban).mul(left);
+  const fill = mix(float(1.1), float(0.4), smoothstep(0.3, 1, wa.wet)), pud0 = smoothstep(fill, fill.add(LOW ? 0.16 : mix(float(0.025), float(0.07), smoothstep(6, 40, cameraPosition.sub(p).length()))), hollow).mul(holds).mul(uUrban).mul(left);
   const damp = smoothstep(fill.sub(0.3), fill, hollow).mul(wetK);          // the soaked ground round a puddle
   // (Pale paving darkens most: water fills the pores that made it pale. Asphalt was dark already.)
   col = col.mul(wetK.mul(wPave.clamp(0, 1).mul(0.2).add(0.38).mul(bare).add(wGrass.mul(0.15))).oneMinus()).mul(damp.mul(bare).mul(0.24).oneMinus());
@@ -371,14 +371,14 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const pudM = smoothstep(0.22, 0.3, hollow).mul(smoothstep(0.35, 0.75, mudWet)).mul(uUrban).mul(turf.mul(-0.85).add(1)).toVar();
   const pud = pud0.max(pudM).toVar();
   // Under standing water paving loses its warmth as well as some light.
-  col = LOW ? col.mul(pud.mul(0.16).oneMinus()) : mix(col, vec3(col.dot(vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.66, 0.7, 0.74)), pud.mul(0.8));
+  col = LOW ? col.mul(pud.mul(0.16).oneMinus()) : mix(col, vec3(col.dot(vec3(0.2126, 0.7152, 0.0722))).mul(0.7), pud.mul(0.4));
   rough = mix(rough, float(0.06), pud);
   // How much of the street the ground mirrors (the reflection probe, walking): puddles most; the film on wet paving only where
   // you look along it (straight down it would wash the paving out to a pale blue instead of darkening it).
   const along = LOW ? float(0) : cameraPosition.sub(p).normalize().y.abs().oneMinus().pow(3);
-  // (By day a puddle takes most of its picture from the sky: the probe's is blurred, and near things in it, dark walls or the Arbour's
-  // flowers, lay on the paving as brown and red stains.)
-  const shine = pud.mul(LOW ? float(0.85) : mix(float(0.15), float(0.85), uNight)).add(mudWet.mul(turf.mul(-0.2).add(0.25))).add(wetK.mul(hard).mul(film.mul(0.45).add(0.1)).mul(along).mul(running)).min(0.9);
+  // (By day the probe's picture in a puddle keeps a fifth of its colour, `grey` below: it is blurred, and near things in it, brick walls or
+  // the Arbour's flowers, lay on the paving as brown and red stains.)
+  const shine = pud.mul(0.85).add(mudWet.mul(turf.mul(-0.2).add(0.25))).add(wetK.mul(hard).mul(film.mul(0.45).add(0.1)).mul(along).mul(running)).min(0.9);
   // After dark, pale paving is toned down: lit by the dusk's moonlight and the lamps and shops, the city's pale
   // stone and concrete (Queen Street Mall's setts most) read as a lit tan sheet. Brightness over 0.1 (linear) is
   // compressed (pale paving at 0.43 to about 0.2), hard ground only, so asphalt, grass and mud hardly change;
@@ -411,10 +411,9 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // took almost half its colour again as glow and read as snow, and a floor of 0.2 turned asphalt tan.
   const take = (lo) => max(col.div(col.mul(1.6).add(1)), vec3(lo));
   const soft = (x) => x.div(x.mul(0.7).add(1));
-  // By day a puddle mirrors the low sky, as strongly as water does at the angle it is seen from (Fresnel): bright ahead of you, dark at
-  // your feet. The lighting's own mirror is no brighter there than the wet paving's sheen, and puddles read as shadows. Broken where rain
-  // falls in it and softened by what stands round it (n1, n04: for the look).
-  const mirror = LOW ? vec3(0) : color(uHaze).mul(cameraPosition.sub(p).normalize().y.abs().oneMinus().pow(5).mul(0.98).add(0.02)).mul(pud).mul(shelterAt(p.xz, fine).oneMinus()).mul(n1.x.mul(0.2).add(n04.x.mul(0.1)).add(0.46)).mul(uNight.oneMinus());
+  // By day, where the probe isn't there to mirror the street (uOn is 0), a puddle mirrors the low sky, as strongly as water does at the
+  // angle it is seen from (Fresnel): bright ahead of you, dark at your feet. Laid over the probe's picture it read as frost.
+  const mirror = LOW ? vec3(0) : color(uHaze).mul(cameraPosition.sub(p).normalize().y.abs().oneMinus().pow(5).mul(0.98).add(0.02)).mul(pud).mul(shelterAt(p.xz, fine).oneMinus()).mul(0.46).mul(uNight.oneMinus()).mul(uOn.oneMinus());
   m.emissiveNode = take(0.06).mul(vec3(1, 0.86, 0.68)).mul(soft(nl.shop).mul(SHOP_GAIN))
     .add(take(0.11).mul(vec3(1, 0.76, 0.5)).mul(soft(nl.lamp).mul(LAMP_GAIN)))
     .add(take(0.11).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
@@ -426,7 +425,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   }
   // Walking, wet ground mirrors the street from the reflection probe (probe.js), as glass does; dry ground keeps
   // the sky's environment.
-  reflectGlass(m, shine);
+  reflectGlass(m, shine, { grey: pud.mul(uNight.oneMinus()).mul(0.8) });
   m.userData.photo = photo; m.userData.cover = cover; m.userData.streets = streets;
   if (!LOW && streetsT) wearNodes(streetsT);
   m.metalnessNode = float(0);

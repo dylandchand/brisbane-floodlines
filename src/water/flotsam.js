@@ -156,6 +156,9 @@ function build() {
     scene.add(mesh);
     return { mesh, tint, n: 0 };
   });
+  // One log of no size until the debris first moves, so the shader they share is written with the river's step: first met once all the
+  // others were in, it held the opening back by most of a second.
+  pool[0].mesh.count = 1; pool[0].mesh.visible = true;
 }
 export function showDebris(on) { shown = on; if (pool) for (const p of pool) p.mesh.visible = on && p.n > 0; }
 export const flotsamState = () => (pool ? Object.fromEntries(pool.map((p, k) => [KINDS[k], p.n])) : {});
