@@ -94,10 +94,11 @@ export function updateObstacles(at, dt) {
   if (moved) {
     cx = at.x; cz = at.z; uAt.value.set(cx - SPAN / 2, cz - SPAN / 2);
     // How wide each is at the water: a trunk's collision radius is its waist (0.05 m + 0.0085 × its height), and it is drawn wider
-    // at its flared foot, a fig far wider, with buttresses (trees.js). Posts are 0.12 m or less, bins 0.3.
+    // at its flared foot, a fig far wider, with buttresses (trees.js). Posts are 0.12 m or less, bins 0.3; anything wider than 0.45 is a low
+    // bush, which the water runs through.
     const figs = (treesNear(cx, cz, SPAN / 2 + 5) || []).filter(t => t.roots);
-    near = solidsNear(cx, cz, SPAN / 2).map(([, x, z, r]) => {
-      const fig = r > 0.09 && figs.some(t => Math.hypot(t.x - x, t.z - z) < 4);
+    near = solidsNear(cx, cz, SPAN / 2).filter(d => d[3] < 0.45).map(([, x, z, r]) => {
+      const fig = r > 0.125 && r !== 0.3 && figs.some(t => Math.hypot(t.x - x, t.z - z) < 4);
       return [x, z, fig ? Math.min(1.2, 0.2 + (r - 0.05) / 0.0085 * 0.028) * 1.1 : r > 0.125 && r < 0.29 ? r * 1.4 : r];
     });
     for (const [x, z, , w] of landPiers) if (Math.hypot(x - cx, z - cz) < SPAN / 2) near.push([x, z, w / 2]);

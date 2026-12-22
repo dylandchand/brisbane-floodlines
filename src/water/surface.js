@@ -48,7 +48,7 @@ const MAP_BLUE = { shallow: "#9dbec6", mid: "#62909f", deep: "#365f77", far: "#4
 // sky's light toward the distance as water does.
 export const NATURAL = params.get("river") === "natural";
 document.body.classList.toggle("river-natural", NATURAL);   // the keys' colours (natural.css)
-const MAP_NATURAL = { shallow: "#aa9c80", mid: "#8b7c60", deep: "#625743", far: "#70664f", farShallow: "#918368", chan: "#574f3e", bank: "#837558", near: "#6d6450", nearDeep: "#4a4536", side: "#7d7459", sideDeep: "#332f25" };
+const MAP_NATURAL = { shallow: "#aa9c80", mid: "#8b7c60", deep: "#625743", far: "#5f5643", farShallow: "#7c7058", chan: "#4a4334", bank: "#6c6049", near: "#6d6450", nearDeep: "#4a4536", side: "#7d7459", sideDeep: "#332f25" };
 export const PAL = NATURAL ? MAP_NATURAL : MAP_BLUE;
 // The palette as uniforms, so it can be tried out from the console without a new shader.
 export const pal = Object.fromEntries(Object.entries(PAL).map(([k, v]) => [k, uniform(new THREE.Color(v))]));
@@ -226,7 +226,7 @@ function rainRings(p) {
 
 // ---------- the map's water (and any view that isn't on foot) ----------
 function realistic(tex) {
-  const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: NATURAL ? 1.6 : 1.333 });   // (1.6: the natural river mirrors twice as much sky as flat water would, as a ruffled one shows more of it)
+  const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: NATURAL ? 1.5 : 1.333 });   // (1.5: the natural river mirrors twice as much sky as flat water would, as a ruffled one shows more of it)
   const nBase = lift(m, F);
   const p = positionWorld.xz, f = F.bilinear(toGrid(p)).toVar();
   const h = f.y.max(0), velM = vec2(f.z, f.w), speed = length(velM);   // (the field's depth is signed: below 0 on dry cells, field.js)
