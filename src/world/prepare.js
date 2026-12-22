@@ -124,7 +124,7 @@ const FIRST = 112;                           // about how many pipelines the fir
 export async function openFirst(progress) {
   hook(); pauseAuto(true);
   drawHold.on = drawPace.on = true;
-  const t0 = performance.now(), tell = () => progress?.(Math.min(0.97, (made - inflight.size) / FIRST));
+  const kerbs = [], t0 = performance.now(), tell = () => progress?.(Math.min(0.97, (made - inflight.size) / FIRST));
   try {
     frames ||= outputFrames();
     takeIn(true);
@@ -132,11 +132,15 @@ export async function openFirst(progress) {
     for (let m = -1; m !== made;) {
       m = made;
       for (const f of frames) { draw(f); tell(); await gpuIdle(3000); await breathe(); }
-      if (listed !== gen && inflight.size && !slow()) await writeAhead();
+      if (listed !== gen && inflight.size && !slow()) {
+        await writeAhead();
+        // The kerbs it laid aren't part of the first view: drawn here, the opening waited 2.5 s for their shader on a return visit.
+        scene.traverse(o => { if (o.name === "kerb skin" && o.visible) { o.visible = false; kerbs.push(o); } });
+      }
       while (inflight.size) { await Promise.race([Promise.race(inflight), breathe()]); tell(); }
     }
     await gpuIdle(1500);
-  } finally { for (const o of culled) o.frustumCulled = true; culled.length = 0; drawHold.on = false; pauseAuto(false); }
+  } finally { for (const o of kerbs) o.visible = true; for (const o of culled) o.frustumCulled = true; culled.length = 0; drawHold.on = false; pauseAuto(false); }
   boot.warmFirst = Math.round(performance.now() - t0);
   bootStep("warm-up: done");
   progress?.(1);
