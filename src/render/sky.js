@@ -68,7 +68,8 @@ function cloudDeck(base, d) {
 // it a thin veil from the first few hundred metres (uAir, a few per cent: mixed in linear light, 7% already
 // lifted the shaded sides of the city to a milky grey from 3.5 km), so the far side of the tile reads farther off.
 const uHaze = uniform(new THREE.Color(0.79, 0.86, 0.9)), uHazeLow = uniform(new THREE.Color(0.6, 0.7, 0.8)), uHazeSun = uniform(new THREE.Color(0, 0, 0));
-const uSun = uniform(new THREE.Vector3().copy(SUN_DIR)), uFogNear = uniform(1500), uFogFar = uniform(6000), uAir = uniform(0), uAirLen = uniform(2500);
+export const uSun = uniform(new THREE.Vector3().copy(SUN_DIR));
+const uFogNear = uniform(1500), uFogFar = uniform(6000), uAir = uniform(0), uAirLen = uniform(2500);
 function hazeColour(d) {
   const sunGlow = max(dot(d, uSun), 0).pow(6).mul(smoothstep(-0.25, 0.1, d.y));
   return mix(color(uHazeLow), color(uHaze), smoothstep(-0.5, 0.02, d.y)).add(color(uHazeSun).mul(sunGlow));

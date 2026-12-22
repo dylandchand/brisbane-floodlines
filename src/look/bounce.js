@@ -1,63 +1,84 @@
-// Bounced light on the block of the street look. The city's fill light is one hemisphere the same everywhere: a street between
-// towers gets as much sky as a park, and a sunlit wall lights nothing across from it, so shade is flat and blue. Here
-// the fill is worked out per place (bounce-worker.js): how much sky a point can see and from which side, and the
-// sunlight that comes back off walls, paving and leaves, in their colours. It replaces the hemisphere light inside the
-// block for every lit material at once, through the hemisphere light's own node, so nothing opts in one by one.
+// Bounced light for the street look, over the whole CBD. The city's fill light is one hemisphere the same everywhere: a
+// street between towers gets as much sky as a park, and a sunlit wall lights nothing across from it, so shade is flat and
+// blue. Here the fill is worked out per place (light-gpu.js): how much sky a point can see and from which side, and the
+// sunlight that comes back off walls, paving and leaves, in their colours. It replaces the hemisphere light for every lit
+// material at once, through the hemisphere light's own node, so nothing opts in one by one.
+//
+// Why live and not shipped: a file of how much sky each street point sees is the easy half, and it would be a download; the
+// sunlight coming back changes with the hour and needs the rays traced here anyway, and tracing them gives the sky for free.
 import * as THREE from "three/webgpu";
-import { vec3, float, uniform, If, texture3D, positionWorld, normalWorld, normalWorldGeometry, max, mix, clamp } from "three/tsl";
-import { S, KIND } from "../sim/solver.js";
-import { W, cellAt, groundAt } from "../world/layout.js";
-import { city, topAt, wallColour } from "../world/city.js";
-import { treesNear } from "../world/props.js";
-import { deckOver } from "../world/bridges.js";
+import { vec3, vec4, float, uniform, If, texture3D, positionWorld, normalWorld, normalWorldGeometry, max, min, mix, clamp, fract, smoothstep } from "three/tsl";
+import { S } from "../sim/solver.js";
+import { city } from "../world/city.js";
 import { sunNow } from "../render/sky.js";
-import { LOOK, BOX, inBlock, blockView } from "./block.js";
+import { camera, isLite } from "../render/engine.js";
+import { LOOK, uLook, lookView } from "./block.js";
 import { loadMaterials } from "./materials.js";
+import { CELL, citySolids, wetBits } from "./solids.js";
+import { NEAR, FAR, atlasSize, lightGpu } from "./light-gpu.js";
 
-const DX = 2.5, Y0 = 0;                     // m between probes; the lowest probes' height is set from the ground
-const P = { nx: Math.round((BOX.x1 - BOX.x0) / DX) + 1, ny: 17, nz: Math.round((BOX.z1 - BOX.z0) / DX) + 1, x0: BOX.x0, y0: Y0, z0: BOX.z0, dx: DX, dy: DX };
-const dz = P.nz + 2;
-let tex = null, worker = null, traced = false, busy = false, last = null, stats = {};
-export const uBounce = uniform(0), uGain = uniform(1.9), uFill = uniform(1.8), uY0 = uniform(0);
-export const bounceStats = () => ({ ...stats, on: uBounce.value, traced });
+// uBounce: 0 until there is light to show. uBox: the square of the near grid that may be read (world x0, z0, x1, z1).
+export const uBounce = uniform(0), uGain = uniform(1.9), uFill = uniform(1.8);
+const uBox = uniform(new THREE.Vector4()), uNear = uniform(0), uTint = uniform(new THREE.Vector3(1, 1, 1)), uOrg = uniform(new THREE.Vector2());
+const EDGE = 20;                          // m over which the near grid gives way to the far one, inside its square
+let tex = null, gpu = null, job = null, grid = null, clock = 0, stats = {}, run = 0;
+export const bounceGpu = () => gpu;        // for console checks
+export const bounceStats = () => ({ ...stats, on: uBounce.value, near: uNear.value, box: uBox.value.toArray(), gpu: gpu && { ...gpu.stats } });
 
 function volume() {
-  if (tex) return tex;
-  tex = new THREE.Data3DTexture(new Uint16Array(P.nx * P.ny * dz * 3 * 4), P.nx, P.ny, dz * 3);
-  Object.assign(tex, { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, unpackAlignment: 1, generateMipmaps: false, needsUpdate: true });
+  const { w, h, d } = atlasSize(S.NX * S.DX / CELL, S.NY * S.DX / CELL);
+  if (tex && tex.image.width === w && tex.image.depth === d) return tex;
+  tex?.dispose();
+  tex = new THREE.Storage3DTexture(w, h, d);
+  Object.assign(tex, { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   return tex;
 }
 
-// The hemisphere light inside the block: sky by how much of it is seen, plus the bounce; blends to the plain light at
-// its edges. Also leaves `blockSky` on the build context (the share of the open sky's light), for the sky
-// environment's diffuse light (below).
-class BlockHemisphereNode extends THREE.HemisphereLightNode {
-  static get type() { return "BlockHemisphereNode"; }
+// The hemisphere light in the look: sky by how much of it is seen, plus the bounce. Also leaves `blockSky` on the build
+// context (the share of the open sky's light), for the sky environment's diffuse light (below).
+class StreetHemisphereNode extends THREE.HemisphereLightNode {
+  static get type() { return "StreetHemisphereNode"; }
   setup(builder) {
     if (!LOOK) return super.setup(builder);
     const w = normalWorld.dot(this.lightDirectionNode).mul(0.5).add(0.5);
     const open = mix(this.groundColorNode, this.colorNode, w);
     const E = vec3(open).toVar(), seen = float(1).toVar();
     // Leaves and bark keep half the plain light: light passes through leaves, and a crown already shades its own inside.
-    const k = inBlock().mul(uBounce).mul(builder.material?.userData.blockSoft ? 0.45 : 1).toVar();
+    // (Nothing beyond the tile: the backdrop keeps the plain light.)
+    const inTile = positionWorld.xz.abs().sub(vec3(S.NX, S.NY, 0).xy.mul(S.DX / 2)).add(2);
+    const k = uLook.mul(uBounce).mul(builder.material?.userData.blockSoft ? 0.45 : 1).mul(smoothstep(0, 4, max(inTile.x, inTile.y)).oneMinus()).toVar();
     If(k.greaterThan(0.001), () => {
+      const { w: aw, h: ah, d: ad } = atlasSize(S.NX * S.DX / CELL, S.NY * S.DX / CELL), T = volume();
+      const read = (u, y, v) => texture3D(T, vec3(u.div(aw), y.div(ah), v.div(ad))).level(0);
       // Read a metre and a bit out from the surface, off the wall it lies on.
-      const q = positionWorld.add(normalWorldGeometry.mul(1.4)), n = normalWorld;
-      const g = clamp(q.sub(vec3(P.x0, uY0, P.z0)).div(DX), vec3(0), vec3(P.nx - 1, P.ny - 1, P.nz - 1)).add(0.5);
-      const at = s => texture3D(volume(), vec3(g.x.div(P.nx), g.y.div(P.ny), g.z.add(1 + s * dz).div(dz * 3))).level(0);
-      const a = at(0), b = at(1), d = at(2);
-      const v = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1);
-      const lit = b.rgb.mul(Math.PI).mul(max(d.xyz.dot(n).mul(2 / 3).add(1), 0.12)).mul(uGain);
+      const q = positionWorld.add(normalWorldGeometry.mul(1.4)).toVar(), n = normalWorld;
+      const cell = q.xz.sub(uOrg).div(CELL).toVar();
+      const e = min(min(q.x.sub(uBox.x), uBox.z.sub(q.x)), min(q.z.sub(uBox.y), uBox.w.sub(q.z)));
+      const kn = smoothstep(CELL, EDGE + CELL, e).mul(uNear).toVar();
+      const a = vec4(0).toVar(), b = vec3(0).toVar(), d = vec3(0).toVar();
+      const add = (G, u, v, first, part) => {     // one grid's light, its levels standing on the smoothed ground
+        const y = clamp(q.y.sub(read(u, float(first + 2 * G.ny + 0.5), v).w).sub(G.y0).div(G.dy), 0, G.ny - 1).add(first + 0.5).toVar();
+        a.addAssign(read(u, y, v).mul(part)); b.addAssign(read(u, y.add(G.ny), v).rgb.mul(part)); d.addAssign(read(u, y.add(2 * G.ny), v).xyz.mul(part));
+      };
+      If(kn.greaterThan(0.002), () => { const f = fract(cell.sub(0.5).div(NEAR.n)).mul(NEAR.n).add(1.5).toVar(); add(NEAR, f.x, f.y, 0, kn); });
+      If(kn.lessThan(0.998), () => {
+        const g = cell.div(FAR.step).toVar(), nx = S.NX * S.DX / CELL / FAR.step, nz = S.NY * S.DX / CELL / FAR.step;
+        add(FAR, clamp(g.x, 0.5, nx - 0.5), clamp(g.y, 0.5, nz - 0.5), 3 * NEAR.ny, kn.oneMinus());
+      });
+      // (Never quite dark: under a wide deck or deep in a lane the eye opens up, which one exposure for the frame can't do.)
+      const v0 = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1), v = v0.add(v0.oneMinus().pow(4).mul(0.16)).toVar();
+      const lit = b.mul(uTint).mul(Math.PI).mul(max(d.dot(n).mul(2 / 3).add(1), 0.12)).mul(uGain);
       E.assign(mix(open, this.colorNode.mul(vec3(1, 0.985, 0.95)).mul(v).mul(uFill).add(lit), k));
       // Against what an open field would see facing the same way.
       seen.assign(mix(float(1), clamp(v.div(max(n.y.mul(0.5).add(0.5), 0.15)), 0, 1), k));
     });
+    // Silty water in the full light of a sunlit wall was as bright as the paving: it takes less the more there is.
+    if (builder.material?.userData.blockMirror) E.divAssign(E.dot(vec3(0.2126, 0.7152, 0.0722)).mul(k).mul(0.5).add(1));
     builder.context.irradiance.addAssign(E);
     builder.context.blockSky = seen;
   }
 }
-
-THREE.HemisphereLight.registerNode(BlockHemisphereNode);
+THREE.HemisphereLight.registerNode(StreetHemisphereNode);
 // The sky environment's diffuse light goes through the same share of sky (its reflections are left alone), and water,
 // which mirrors the street by its own pass, reflects the plain sky only where sky is seen.
 const indirect = THREE.PhysicalLightingModel.prototype.indirect;
@@ -65,102 +86,120 @@ THREE.PhysicalLightingModel.prototype.indirect = function (builder) {
   const c = builder.context;
   if (c.blockSky) {
     if (c.iblIrradiance) c.iblIrradiance.mulAssign(c.blockSky);
-    if (builder.material?.userData.blockMirror) c.radiance.mulAssign(c.blockSky);
+    const u = builder.material?.userData;
+    if (u?.blockMirror) c.radiance.mulAssign(c.blockSky);
+    // Glass mirrors a sky the scene draws a deep blue, and over dark panes it read as navy paint: nearer grey in the look.
+    if (u?.glassShare) c.radiance.assign(mix(c.radiance, vec3(0.94, 1, 1.05).mul(c.radiance.dot(vec3(0.2126, 0.7152, 0.0722))), uLook.mul(0.7)));
   }
   return indirect.call(this, builder);
 };
 
-// The block's solids on a 2.5 m grid out to 110 m round it, for the worker.
-function solids() {
-  const M = 110, c = DX, x0 = BOX.x0 - M, z0 = BOX.z0 - M, n = Math.ceil((Math.max(BOX.x1 - BOX.x0, BOX.z1 - BOX.z0) + 2 * M) / c), n2 = n * n;
-  const top = new Float32Array(n2).fill(-1e6), gnd = new Float32Array(n2), slab = new Float32Array(n2).fill(1e6), wall = new Float32Array(n2 * 3).fill(0.35), floor = new Float32Array(n2 * 3), roof = new Float32Array(n2 * 3).fill(0.3);
-  const D = city.data, ox = D.meta.width / 2, oz = D.meta.height / 2;
-  let lo = Infinity;
-  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
-    const x = x0 + (i + 0.5) * c, z = z0 + (j + 0.5) * c;
-    const inside = Math.abs(x) < ox - 3 && Math.abs(z) < oz - 3;
-    gnd[k] = inside ? groundAt(x, z) : -1e3;
-    if (!inside) { gnd[k] = groundAt(Math.max(-ox + 3, Math.min(ox - 3, x)), Math.max(-oz + 3, Math.min(oz - 3, z))); }
-    if (x > BOX.x0 && x < BOX.x1 && z > BOX.z0 && z < BOX.z1) lo = Math.min(lo, gnd[k]);
-    const cell = cellAt(x, z), kind = cell >= 0 ? S.kind[cell] : -1;
-    floor.set(kind === KIND.ROAD ? [0.075, 0.075, 0.078] : kind === KIND.PARK ? [0.09, 0.13, 0.05] : kind === KIND.CHANNEL ? [0.05, 0.055, 0.05] : [0.33, 0.31, 0.27], k * 3);
-    const d = deckOver(x, z); if (d < 1e5 && d > gnd[k] + 2) slab[k] = d;
-  }
-  D.buildings.forEach((b, bi) => {
-    if (b.hidden || b.open) return;
-    const r = b.rings[0]; let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
-    for (let i = 0; i < r.length; i += 2) { X0 = Math.min(X0, r[i]); X1 = Math.max(X1, r[i]); Z0 = Math.min(Z0, r[i + 1]); Z1 = Math.max(Z1, r[i + 1]); }
-    const i0 = Math.max(0, Math.floor((X0 - ox - x0) / c)), i1 = Math.min(n - 1, Math.ceil((X1 - ox - x0) / c)), j0 = Math.max(0, Math.floor((Z0 - oz - z0) / c)), j1 = Math.min(n - 1, Math.ceil((Z1 - oz - z0) / c));
-    if (i0 > i1 || j0 > j1) return;
-    const { wall: w, glass } = wallColour(bi), col = [w.r, w.g, w.b].map(v => v * (1 - glass * 0.85) + 0.03 * glass);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const lx = x0 + (i + 0.5) * c + ox, lz = z0 + (j + 0.5) * c + oz;
-      let inn = false;
-      for (const q of b.rings) for (let a = 0, e = q.length - 2; a < q.length; e = a, a += 2)
-        if ((q[a + 1] > lz) !== (q[e + 1] > lz) && lx < q[a] + (q[e] - q[a]) * (lz - q[a + 1]) / (q[e + 1] - q[a + 1])) inn = !inn;
-      if (!inn) continue;
-      const k = j * n + i, t = b.base * W.vex + topAt(bi, lx, lz);
-      if (t > top[k]) { top[k] = t; wall.set(col, k * 3); }
-    }
-  });
-  // Leaves: each crown's blobs, a cell of crown stopping up to a quarter of the light through it (more in its middle).
-  const y0 = Math.floor(lo) - 1, nl = 26, leaf = new Uint8Array(n2 * nl);
-  const cx = (BOX.x0 + BOX.x1) / 2, cz = (BOX.z0 + BOX.z1) / 2; let crowns = 0;
-  for (const t of treesNear(cx, cz, 260)) for (const [bx, by, bz, rx, ry] of t.crown || []) {
-    crowns++;
-    for (let l = Math.max(0, Math.floor((by - ry - y0) / c)); l <= Math.min(nl - 1, Math.floor((by + ry - y0) / c)); l++)
-      for (let j = Math.max(0, Math.floor((bz - rx - z0) / c)); j <= Math.min(n - 1, Math.floor((bz + rx - z0) / c)); j++)
-        for (let i = Math.max(0, Math.floor((bx - rx - x0) / c)); i <= Math.min(n - 1, Math.floor((bx + rx - x0) / c)); i++) {
-          const d = Math.hypot((x0 + (i + 0.5) * c - bx) / rx, (y0 + (l + 0.5) * c - by) / ry, (z0 + (j + 0.5) * c - bz) / rx);
-          if (d < 1.05) { const v = l * n2 + j * n + i; leaf[v] = Math.max(leaf[v], Math.round(255 * Math.min(0.24, 0.36 * (1.2 - d)))); }
-        }
-  }
-  P.y0 = y0 + 1.6 + 0.6; uY0.value = P.y0;
-  stats.crowns = crowns; stats.cells = n;
-  return { n, nl, c, x0, z0, y0, top, gnd, slab, leaf, wall, floor, roof, p: { ...P } };
-}
-
-let grid = null, wanted = false, fresh = false, clock = 0;
+// ---- what is worked out when ----
+let wanted = false;
 // The world was built (again): forget the old light. The new is worked out once the first view is ready (startLook).
 export function buildBounce() {
-  worker?.terminate(); worker = null; traced = busy = fresh = false; last = null; uBounce.value = 0;
+  run++; gpu?.dispose(); gpu = null; job = null; grid = null; uBounce.value = uNear.value = 0;
   if (wanted) startLook();
 }
 export function startLook() {
   wanted = true;
-  if (!LOOK || worker || S.scene !== "cbd" || !city.data) return;
+  if (!LOOK || job || S.scene !== "cbd" || !city.data) return;
   loadMaterials();
-  const t0 = performance.now(), w = worker = new Worker(new URL("./bounce-worker.js", import.meta.url), { type: "module" });
-  w.onerror = e => { console.warn("bounced light:", e.message); w.terminate(); };
-  w.onmessage = ({ data }) => {
-    if (w !== worker) return;
-    if (data.traced != null) { traced = true; stats.traceMs = Math.round(data.traced); return; }
-    busy = false; stats.lightMs = Math.round(data.ms); stats.runs = (stats.runs || 0) + 1;
-    volume().image.data = data.out; tex.needsUpdate = true; fresh = true;
-  };
-  grid = solids(); stats.solidsMs = Math.round(performance.now() - t0);
-  w.postMessage({ grid });
+  job = work(run);
 }
-
-// Each frame: ask for the light again once the sun, the sky's colour or the water has moved enough to see, while the
-// camera is near. Coming back to the block after a while elsewhere, the old light is dropped and the new eases in.
+// Each frame: the next piece of work. Nothing is done at the lite level, nor from the map once the tile's light has been
+// worked out the first time (so it is there when somebody walks in).
 export function updateBounce() {
   if (!LOOK) return;
-  const active = blockView(), t = performance.now(), dt = Math.min(0.1, (t - clock) / 1000); clock = t;
-  if (!active) { fresh = false; last = null; uBounce.value = 0; return; }
-  uBounce.value = Math.min(1, Math.max(0, uBounce.value + (fresh ? dt : -dt) / 0.6));
-  if (!traced || busy) return;
-  const s = sunNow(), wetN = wetCount();
-  if (last && last.dir.dot(s.dir) > 0.99985 && near(last.sun, s.sun) && near(last.sky, s.sky) && Math.abs(wetN - last.wetN) < 12) return;
-  busy = true; last = { dir: s.dir.clone(), sun: s.sun, sky: s.sky, wetN };
-  const { n, x0, z0 } = grid, wet = new Uint8Array(n * n);
-  for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { const c = cellAt(x0 + (i + 0.5) * DX, z0 + (j + 0.5) * DX); if (c >= 0 && S.h[c] > 0.05) wet[k] = 1; }
-  worker.postMessage({ dir: s.dir.toArray(), sun: s.sun, sky: s.sky, wet });
+  const t = performance.now(), low = lookView();
+  dt = Math.min(0.1, (t - clock) / 1000); clock = t; near = low;
+  const s = sunNow(); if (prev.dot(s.dir) < 0.996) leapt = true; prev.copy(s.dir);   // over 5° in a frame: the clock was moved
+  if (!job || isLite()) return;
+  if (job.next().done) job = null;
+  gpu?.submit();
 }
-const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.03 * Math.max(0.2, v));
-let wetAt = 0, wetLast = 0;
-function wetCount() {
-  const t = performance.now(); if (t - wetAt < 500) return wetLast; wetAt = t; let m = 0;
-  for (let x = BOX.x0 + 2.5; x < BOX.x1; x += 5) for (let z = BOX.z0 + 2.5; z < BOX.z1; z += 5) { const c = cellAt(x, z); if (c >= 0 && S.h[c] > 0.05) m++; }
-  return (wetLast = m);
+let dt = 0, near = false, leapt = false;
+const prev = new THREE.Vector3();
+const seconds = function* (s, f) { for (let t = 0; t < 1;) { t = Math.min(1, t + dt / s); f(t); yield; } };
+const eased = t => t * t * (3 - 2 * t);
+// Probes a second (about 0.22 µs of a fast card's time each): the near grid in under two seconds. `hurry`: after a jump (a
+// scrub, a walk begun somewhere new), not while a flood plays fast.
+const RATE = 160e3;
+const share = hurry => Math.max(256, Math.round(RATE * (hurry ? 5 : 1) * Math.min(dt, 0.034)));
+
+function* work(me) {
+  grid = yield* citySolids();
+  Object.assign(stats, { solidsMs: grid.ms, crowns: grid.crowns });
+  uOrg.value.set(grid.x0, grid.z0);
+  let made = null;
+  lightGpu(grid, volume()).then(g => { if (me === run) made = g; else g.dispose(); }, e => { console.warn("bounced light:", e.message); made = false; });
+  while (made === null) yield;
+  if (!made) return;
+  gpu = made;
+  const bits = wetBits(), old = bits.slice(), box = uBox.value, all = NEAR.n * NEAR.n * NEAR.ny;
+  let L = null, at = null, wetClock = 0;
+  const traceAll = function* (r, n, hurry, blank) { for (let k = 0; k < n;) { const c = Math.min(n - k, share(hurry)); gpu.trace(r, k, c, L, uNear.value > 0.99 ? box.toArray() : null, blank); k += c; yield; } };
+  const farPass = (hurry, blank) => traceAll(null, gpu.farN, hurry, blank);
+  const nearPass = hurry => traceAll({ ...at, sx: NEAR.n, sz: NEAR.n }, all, hurry, false);
+  const sunPass = function* () { gpu.wet(bits); old.set(bits); const n = gpu.cells, c = Math.ceil(n / 6); for (let k = 0; k < n; k += c) { gpu.sunMap(k, Math.min(c, n - k), L); yield; } };
+  const boxOf = o => [grid.x0 + Math.max(0, o.x) * CELL, grid.z0 + Math.max(0, o.z) * CELL, grid.x0 + Math.min(grid.nx, o.x + NEAR.n) * CELL, grid.z0 + Math.min(grid.nz, o.z + NEAR.n) * CELL];
+  const slide = function* (to, s) { const a = box.toArray(); yield* seconds(s, t => box.set(...a.map((v, i) => v + (to[i] - v) * t))); };
+  // Colours follow a change of light at once, before the new light has been worked out: the bounce is scaled by how much
+  // brighter or dimmer the sun and sky now are.
+  const tint = t => { const s = sunNow(), w = i => (s.sun[i] + s.sky[i]) / Math.max(1e-3, L.sun[i] + L.sky[i]); uTint.value.set(...[0, 1, 2].map(i => 1 + (Math.min(1.5, w(i)) - 1) * (t ?? 1))); };
+  const now = () => { const s = sunNow(); return { dir: s.dir.toArray(), sun: s.sun, sky: s.sky }; };
+  const moved = () => {                                   // how much the light has changed: 0, 1 (a little), 2 (a jump)
+    const s = now(), d = s.dir[0] * L.dir[0] + s.dir[1] * L.dir[1] + s.dir[2] * L.dir[2], off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]) / Math.max(0.2, v)));
+    const c = Math.max(off(s.sun, L.sun), off(s.sky, L.sky));
+    if (leapt && (d < 0.985 || c > 0.3)) return 2;
+    if (d < 0.99985 || c > 0.03) return 1;
+    if (clock - wetClock > 700) { wetClock = clock; wetBits(bits); let n = 0; for (let k = 0; k < bits.length; k++) for (let x = bits[k] ^ old[k]; x; x &= x - 1) n++; if (n > 60) return 1; }
+    return 0;
+  };
+
+  // The tile's light, for the first time: three passes, a bounce each.
+  L = now(); wetBits(bits); yield* sunPass();
+  for (let k = 0; k < 3; k++) { yield* farPass(near, k === 0); gpu.show(false, 1); gpu.keep(false); yield; }
+  stats.ready = Math.round(performance.now());
+  let on = false;
+  for (;;) {
+    if (!near && on) { uNear.value = 0; at = null; }       // up on the map: the near square is dropped (nothing shows it)
+    if (!near && !on) { on = true; uBounce.value = 1; }
+    if (!near) { yield; continue; }
+    if (!on) { on = true; yield* seconds(0.6, t => { uBounce.value = t; }); }
+    tint();
+    // The near square follows the walker, in steps of 25 m.
+    const p = camera.position, ox = Math.round((p.x - grid.x0) / CELL) - NEAR.n / 2, oz = Math.round((p.z - grid.z0) / CELL) - NEAR.n / 2;
+    const mx = at ? ox - at.x : 1e9, mz = at ? oz - at.z : 1e9;
+    const how = moved();
+    if (how === 2 || (how && at && Math.abs(mx) < 20 && Math.abs(mz) < 20)) {
+      // The light has changed: the sun's map, the tile and the square again, then across from the old to the new.
+      const jump = how === 2; stats.relit = (stats.relit || 0) + 1; leapt = false;
+      const tile = jump || stats.relit % 2 === 0;          // the tile's grid every other time while the sun moves along
+      const t0 = performance.now(); L = now(); const was = uTint.value.toArray(); wetBits(bits);
+      yield* sunPass(); if (tile) yield* farPass(jump, false);
+      if (jump) { gpu.show(false, 1); gpu.keep(false); yield; yield* farPass(jump, false); }
+      if (at) yield* nearPass(jump);
+      yield* seconds(jump ? 0.25 : 0.5, t => { const k = eased(t); if (tile) gpu.show(false, k); if (at) gpu.show(true, k); uTint.value.set(...was.map(v => v + (1 - v) * k)); });
+      if (tile) gpu.keep(false); if (at) gpu.keep(true);
+      stats.lightMs = Math.round(performance.now() - t0); yield;
+    } else if (Math.abs(mx) >= 10 || Math.abs(mz) >= 10) {
+      const to = { x: ox, z: oz }, t0 = performance.now(), next = boxOf(to); stats.moves = (stats.moves || 0) + 1;
+      if (Math.abs(mx) > 64 || Math.abs(mz) > 64) {        // somewhere new: all of it
+        const u = uNear.value; if (u) yield* seconds(0.2, t => { uNear.value = u * (1 - t); });
+        at = to; yield* nearPass(true);
+        gpu.show(true, 1); gpu.keep(true); box.set(...next); yield;
+        yield* seconds(0.5, t => { uNear.value = eased(t); });
+      } else {                                             // the rows it gains, once the rows they replace have faded out
+        const a = boxOf(at); yield* slide([Math.max(a[0], next[0]), Math.max(a[1], next[1]), Math.min(a[2], next[2]), Math.min(a[3], next[3])], 0.3);
+        const n = NEAR.n, ax = Math.abs(mx), az = Math.abs(mz), xs = mx > 0 ? to.x + n - ax : to.x, zs = mz > 0 ? to.z + n - az : to.z;
+        at = to;
+        if (ax) yield* traceAll({ x: xs, z: to.z, sx: ax, sz: n }, ax * n * NEAR.ny, false, false);
+        if (az) yield* traceAll({ x: mx > 0 ? to.x : to.x + ax, z: zs, sx: n - ax, sz: az }, (n - ax) * az * NEAR.ny, false, false);
+        gpu.show(true, 1); gpu.keep(true); yield;
+        yield* slide(next, 0.5);
+      }
+      stats.moveMs = Math.round(performance.now() - t0);
+    } else yield;
+  }
 }

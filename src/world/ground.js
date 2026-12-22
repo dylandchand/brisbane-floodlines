@@ -15,11 +15,11 @@ import { reflectGlass } from "../render/probe.js";
 import { texture, uniform, positionWorld, normalWorld, normalWorldGeometry, transformNormalToView, select, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, mx_fractal_noise_float, mx_noise_float, mx_worley_noise_vec2, If, Fn } from "three/tsl";
 import { quality, uploadEarly } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
-import { groundDetail, kerbAngle } from "./grounddetail.js";
+import { groundDetail, kerbAngle, kerbGrad, GRID } from "./grounddetail.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell, sampleCells } from "./layout.js";
 import { extentOverlay } from "./extent.js";
-import { LOOK, inBlock } from "../look/block.js";
+import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
 import { nightLightAt, nightReflect, signalGlowAt } from "./nightlight.js";
@@ -159,7 +159,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // (0 on railway corridors, which keep the colours above).
   let rough = mix(float(0.96), float(0.82), smoothstep(0.68, 0.71, rd));
   if (cover) rough = mix(mix(rough, float(0.9), wRock), float(0.5), wMud);       // mud is wet and smooth
-  let kerbD = null, ang = null, seams = null, footD = null;
+  let kerbD = null, ang = null, calm = null, seams = null, footD = null;
   if (streets) {
     const st = texture(streets, puv);
     const d = st.r.mul(16).sub(4), f = st.g.mul(8).sub(4);
@@ -177,6 +177,16 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     // The kerb's direction, for the paving joints: the kerb distance one texel east and south.
     const tx = 1 / (streets.image?.width || S.NX * S.DX), tz = 1 / (streets.image?.height || S.NY * S.DX);
     ang = kerbAngle(st.r, texture(streets, puv.add(vec2(tx, 0))).r, texture(streets, puv.add(vec2(0, tz))).r);
+    if (LOOK) {
+      // Joints that turn with the kerb met at odd angles wherever it bends. The street look lays them by the kerb's
+      // general direction (over 10 m, not 1) and only where the kerb runs straight: round a corner the footpath is
+      // plain poured concrete, as many are. More than 5 m from a kerb they all follow the street grid.
+      const k = (x, z) => texture(streets, puv.add(vec2(x * tx, z * tz))).r;
+      const wide = kerbGrad(k(-5, 0), k(5, 0), k(0, -5), k(0, 5)), here = kerbGrad(st.r, k(1, 0), st.r, k(0, 1));
+      const straight = here.normalize().dot(wide.normalize()).abs(), plaza = smoothstep(4.4, 4.6, d);
+      calm = smoothstep(0.97, 0.985, straight).mul(smoothstep(0.02, 0.05, wide.length()));
+      ang = select(uLook.greaterThan(0.001), select(plaza.greaterThan(0.5), float(GRID), kerbAngle(float(0), wide.x, wide.y)), ang);
+    }
     kerbD = d; footD = f;
     // Kerb and channel: kerb top (0 … 0.2 m outside the line), a dark hairline for the kerb face's shadow,
     // and a concrete channel 0.45 m wide on the road side.
@@ -201,7 +211,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // Detail by surface within about 35 m of the camera (not over the photo, whose own grain is the detail).
   const wk = photo ? uPhoto.oneMinus() : float(1);
   col = col.mul(groundDetail({
-    p, d: kerbD, ang, patch: seams, fw: max(fwidth(p.x), fwidth(p.z)), low: quality === "low", lawn: lawnD, fp: footD,
+    p, d: kerbD, ang, calm, patch: seams, fw: max(fwidth(p.x), fwidth(p.z)), low: quality === "low", lawn: lawnD, fp: footD,
     // The places' paving (malls, squares, parks) from the land cover map's G off the lawn: no new texture.
     place: cover ? { tex: cover, span: [S.NX * S.DX, S.NY * S.DX], size: [cover.image?.width || S.NX * S.DX, cover.image?.height || S.NY * S.DX] } : null,
     w: { grass: wGrass.mul(wk), pave: wPave.mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, mud: cover ? wMud.mul(wk) : null },
@@ -211,9 +221,10 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   let photo3 = null;
   if (LOOK) {
     const kT = wTar.clamp(0, 1).toVar(), kP = wPave.clamp(0, 1).toVar(), near3 = smoothstep(70, 140, p.sub(cameraPosition).length()).oneMinus();
-    photo3 = photoSurface({ uv: vec2(p.x, p.z.negate()), layer: select(kT.greaterThan(kP), float(LAYER.asphalt), float(LAYER.concrete)), k: inBlock(p).mul(near3).mul(max(kT, kP)), second: true });
+    photo3 = photoSurface({ uv: vec2(p.x, p.z.negate()), layer: select(kT.greaterThan(kP), float(LAYER.asphalt), float(LAYER.concrete)), k: uLook.mul(near3).mul(max(kT, kP)), ground: true,
+      cracks: smoothstep(0.7, 0.8, patch).mul(0.75) });   // cracked where the road is old, in patches of a hundred metres or so
     const grey = col.dot(vec3(0.2126, 0.7152, 0.0722));
-    col = mix(col, vec3(1.55, 1.36, 1.14).mul(grey), kT.mul(inBlock(p))).mul(mix(vec3(1), photo3.tone, mix(float(0.65), float(1), kT)));
+    col = mix(col, vec3(1.48, 1.36, 1.2).mul(grey), kT.mul(uLook)).mul(mix(vec3(1), photo3.tone, mix(float(0.65), float(1), kT)));
     rough = mix(rough, photo3.rough.max(0.55), photo3.k);
   }
   // House pads and user-built levees (contour brown).

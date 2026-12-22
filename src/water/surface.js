@@ -9,16 +9,16 @@ import {
   textureLoad, ivec2, vec2, vec3, float, uniform, positionLocal, positionWorld, varying, transformNormalToView,
   normalize, mix, smoothstep, clamp, floor, fract, min, max, abs, length, time, mx_noise_vec3, mx_noise_float,
   hash, select, color, step, cameraPosition, dot, pow, reflector, exp, fwidth,
-  viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
+  Fn, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
 import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField, fieldTex } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
-import { LOOK, inBlock } from "../look/block.js";
+import { LOOK, uLook } from "../look/block.js";
 import { rippleSlope } from "../look/materials.js";
-import { uNight } from "../render/sky.js";
+import { uNight, uSun } from "../render/sky.js";
 import { params, quality, camera, MIRROR_SKIP, isLite, renderer, scenePass } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
 import { wakeNode } from "./wake.js";
@@ -236,7 +236,7 @@ function realistic(tex, refl = null, wake = false, plain = false) {
     const go = (q, L, a, v) => { const c = Math.cos(a), s = Math.sin(a), g = rippleSlope(vec2(q.x.mul(c).add(q.y.mul(s)), q.y.mul(c).sub(q.x.mul(s))).div(L).add(vec2(time.mul(-v / L), 0))); return vec2(g.x.mul(c).sub(g.y.mul(s)), g.x.mul(s).add(g.y.mul(c))); };
     const drift = (L, a, v) => mix(go(p.sub(vel.mul(ph1.mul(period))), L, a, v), go(p.sub(vel.mul(ph0.mul(period))).add(3.7), L, a, v), w0);
     const amp = clamp(speed.mul(0.15), 0, 0.12).add(0.075).mul(smoothstep(0.02, 0.2, h));
-    chop = mix(chop, drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(amp), inBlock());
+    chop = mix(chop, drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(amp), uLook);
   }
 
   // Rain: a ring expanding in some 1.6 m cells each cycle; more cells light up as rain gets heavier.
@@ -278,8 +278,8 @@ function realistic(tex, refl = null, wake = false, plain = false) {
   const mud = wake
     ? mix(mix(color("#796b4d"), color("#56503d"), smoothstep(0, 0.5, h)), color("#454134"), smoothstep(0.5, 1.6, h)).mul(foamN.mul(0.18).add(0.91))
     : ramp(MUD);
-  // (The street look: the milky brown of the real floods, which its lit chop keeps from reading as sand.)
-  const mudT = look ? mix(mud, mix(color("#a99a80"), color("#94846a"), smoothstep(0.1, 1.2, h)).mul(foamN.mul(0.12).add(0.94)), inBlock().mul(0.9)) : mud;
+  // (The street look: the milky brown of the real floods.)
+  const mudT = look ? mix(mud, mix(color("#a99a80"), color("#94846a"), smoothstep(0.1, 1.2, h)).mul(foamN.mul(0.12).add(0.94)), uLook.mul(0.9)) : mud;
   // The river's own water: paler and siltier toward the banks, in eddies, boils and pier wakes; slicks a shade apart.
   // (blue's banks are in riverBlue; the silty river keeps its paler margins by rv.tint) Slicks a shade apart, and
   // from afar the current's broad bands a shade lighter.
@@ -320,7 +320,9 @@ function realistic(tex, refl = null, wake = false, plain = false) {
     const off = vec2(hash(k.add(1.3)), hash(k.add(7.1))).mul(0.6).add(0.2), ang = hash(k.add(3.7)).mul(6.283);
     const d = fq.sub(off), cs = vec2(ang.cos(), ang.sin());
     const r = length(vec2(dot(d, cs), dot(d, vec2(cs.y.negate(), cs.x)).mul(2.4)));
-    return vec2(smoothstep(0.035, 0.07, r).oneMinus().mul(step(hash(k), 0.09)), hash(k.add(5.5)));
+    // (The street look: a third as many, of many sizes. All one size, on brown water in the sun they read as a pattern.)
+    const size = look ? mix(float(1), hash(k.add(9.3)).mul(0.9).add(0.25), uLook) : float(1);
+    return vec2(smoothstep(size.mul(0.035), size.mul(0.07), r).oneMinus().mul(step(hash(k), look ? mix(float(0.09), float(0.03), uLook) : 0.09)), hash(k.add(5.5)));
   };
   const s0 = specks(ph0, cyc, 0), s1 = specks(ph1, cyc.add(0.5), 50);
   // (On the river, with its own floating debris, only within about 15 m: farther off they lined up in rows.)
@@ -377,7 +379,15 @@ function realistic(tex, refl = null, wake = false, plain = false) {
     glow = glow.add(refl.rgb.mul(mirrorK).mul(uNight.mul(look ? 0.15 : 0.4).add(look ? 0.8 : 0.55)).mul(fade).div(alpha.max(0.08)));
   }
   m.emissiveNode = glow;
-  if (look) m.userData.blockMirror = true;
+  if (look) {
+    m.userData.blockMirror = true;
+    // In full sun that brown, lit like paint, was as bright as the paving beside it and read as wet sand. Sunlight goes
+    // into silty water and most of it is lost there, and what comes back shows the waves: brighter on the side of
+    // each that faces the sun, darker behind. So the body takes about a quarter of the sun, by the chop's slope toward it. (Shade,
+    // lit by the sky and the street, is as it was.)
+    const sunXZ = uSun.xz.div(uSun.y.max(0.25)), wave = dot(chop.add(ripple), sunXZ).mul(3.2).add(1).clamp(0.35, 2);
+    m.receivedShadowNode = Fn(([sh]) => sh.mul(mix(float(1), wave.mul(0.28), uLook)));
+  }
   if (refl) reflectGlass(m, onPlane.oneMinus());
   return m;
 }
