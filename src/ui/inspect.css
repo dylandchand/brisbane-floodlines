@@ -1,0 +1,112 @@
+/* The building card (ui/inspect.js): the answer in one look, then its details. Five text sizes, the site's own
+   (styles.css --fs-xs to --fs-xl). Pink is the flood on screen, blue is water. */
+.inspect{position:absolute;left:0;top:0;width:372px;padding:14px 16px 12px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-s);line-height:1.4;will-change:transform;--water:#62a7c6;overflow:auto;overscroll-behavior:contain}
+.inspect p{margin:0}
+.inspect>*{flex:none}
+body.inspecting .hint{display:none}
+body.walking .inspect,body.touring:not(.story) .inspect{display:none}
+.ic-vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.ic-hd{display:flex;justify-content:space-between;align-items:start;gap:8px;margin:-4px -8px 0 0}
+.ic-hd>div{padding-top:4px}
+.ic-hd h3{font:600 var(--fs-l)/1.2 var(--serif);letter-spacing:0;outline-offset:4px}
+.ic-hd p{color:var(--mute);margin-top:2px}
+
+/* the number and its words on the left, the drawing on the right */
+.ic-ans{display:grid;grid-template-columns:minmax(0,1fr) 186px;gap:14px;align-items:end}
+.ic-big b{display:block;font-size:var(--fs-xl);font-weight:700;line-height:1.1;letter-spacing:-.01em;color:var(--hot);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ic-big strong{display:block;font-size:var(--fs-m);font-weight:600;line-height:1.3;margin-top:2px}
+.ic-big span{display:block;color:var(--mute);margin-top:4px}
+.ic-big small{display:flex;align-items:baseline;gap:6px;font-size:inherit;color:var(--ink);margin-top:8px;font-variant-numeric:tabular-nums}
+.ic-big small i{flex:none;width:10px;height:10px;border-radius:2px;background:var(--water)}
+.ic-fig{display:block;width:186px;height:148px;font-size:var(--fs-xs);font-variant-numeric:tabular-nums;overflow:visible}
+.f-man{fill:color-mix(in srgb,var(--ink) 88%,transparent)}
+.f-water{fill:var(--water);fill-opacity:.32}
+.f-now{fill:var(--water);fill-opacity:.55}
+.f-level{fill:var(--hot)}
+.f-bar-on{fill:var(--water)}
+.f-bar{fill:color-mix(in srgb,var(--water) 52%,var(--bg))}
+.f-ground{fill:var(--mute)}
+.ic-fig .f-lab{fill:var(--ink)}.ic-fig .f-lab-on{fill:var(--hot)}.ic-fig .f-mute{fill:var(--mute)}
+.ic-fig .b{font-weight:600}
+.inspect.river .ic-ans{grid-template-columns:minmax(0,1fr)}
+.inspect.river .ic-big b,.inspect.dry .ic-big b{color:var(--ink)}
+.ic-doubt{padding-left:10px;border-left:2px solid var(--water)}
+
+/* one main button, then the quiet ones */
+.ic-main{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;font-size:var(--fs-m);flex:none!important}
+.ic-main svg{width:20px;height:20px}
+.ic-row{display:flex;justify-content:space-between;gap:4px;margin:-6px -8px}
+.ic-q{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:var(--fs-s);font-weight:600;cursor:pointer;white-space:nowrap}
+.ic-q:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.ic-q:disabled{opacity:.5;cursor:default}
+.ic-q svg{width:17px;height:17px}
+.ic-q[aria-expanded] svg{transition:transform .2s}
+.ic-q[aria-expanded=true] svg{transform:rotate(180deg)}
+.inspect :focus-visible{outline-color:var(--hot)}
+.ic-more:focus-visible{outline-offset:-2px}
+.ic-note{font-size:var(--fs-xs);color:var(--mute);border-top:1px solid var(--line);padding-top:9px}
+
+/* the details scroll on their own, so the answer and the note stay in view */
+.inspect.open{overflow:hidden}
+.inspect .ic-more{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;gap:12px;border-top:1px solid var(--line);padding:12px 10px 2px 8px;margin:0 -10px 0 -8px;scrollbar-width:thin}
+.ic-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
+.ic-rows dt{color:var(--mute)}
+.ic-rows dd{margin:0;font-variant-numeric:tabular-nums}
+.ic-small,.ic-odd{font-size:var(--fs-xs);line-height:1.4;color:var(--mute)}
+.ic-odd{border-left:2px solid var(--water);padding-left:10px;margin-top:8px!important;color:var(--ink)}
+#inRange{margin-top:8px}
+.ic-more .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.ic-more .btn svg{width:17px;height:17px}
+/* every flood, beside Council's map */
+.in-tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.in-tab caption{text-align:left;font-weight:600;margin-bottom:4px}
+.in-tab th,.in-tab td{text-align:left;vertical-align:top;padding:5px 0;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
+.in-tab thead th{font-weight:400;font-size:var(--fs-xs);color:var(--mute);border-top:0;padding:0 8px 2px 0}
+.in-tab tbody th{font-weight:600;padding-right:12px;white-space:nowrap}
+.in-tab small{display:block;color:var(--mute);font-size:var(--fs-xs)}
+.in-tab tr.now th,.in-tab tr.now:not(.runs) td:nth-of-type(1){color:var(--hot)}
+.in-tab tr.what th{white-space:normal;max-width:110px;font-weight:400}
+.in-tab .cm{display:inline-block;font-size:var(--fs-xs);font-weight:600;padding:0 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute)}
+.in-tab .cm.on{color:var(--ink);border-color:var(--ink)}
+.in-tab tr.runs td{border-top:0;padding:0 0 6px;font-size:var(--fs-xs);color:var(--mute);line-height:1.4}
+.runs-dots{display:inline-flex;gap:3px;margin-right:6px;vertical-align:1px}
+.runs-dots i{width:7px;height:7px;border-radius:50%;border:1.25px solid color-mix(in srgb,var(--ink) 60%,transparent)}
+.runs-dots i.on{background:color-mix(in srgb,var(--ink) 75%,transparent);border-color:transparent}
+.in-tab tr.runs.now .runs-dots i{border-color:var(--hot)}
+.in-tab tr.runs.now .runs-dots i.on{background:var(--hot)}
+/* the water at the door through each flood (ui/doorchart.js): the flood on screen pink, the river beside it blue */
+.in-chart{margin:0;display:grid;gap:4px;min-width:0}
+.in-chart svg{display:block;max-width:100%;height:auto;overflow:visible;font-size:var(--fs-xs);font-variant-numeric:tabular-nums}
+.in-chart figcaption{font-size:var(--fs-xs);line-height:1.4;color:var(--mute)}
+.in-chart text{fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
+.in-chart .c-mute{fill:var(--mute)}
+.in-chart .c-grid{stroke:color-mix(in srgb,var(--ink) 10%,transparent);stroke-width:1}
+.in-chart .c-axis{stroke:var(--line);stroke-width:1}
+.in-chart .c-peak{stroke:color-mix(in srgb,var(--ink) 22%,transparent);stroke-width:1;stroke-dasharray:2 3}
+.in-chart .c-step{stroke:var(--mute);stroke-width:1;stroke-dasharray:4 3}
+.in-chart .c-river{fill:none;stroke:var(--water);stroke-opacity:.6;stroke-width:2.5;stroke-linejoin:round}
+.in-chart polyline.c-on,.in-chart polyline.c-off{fill:none;stroke-linejoin:round;stroke-linecap:round}
+.in-chart .c-on{stroke:var(--hot);stroke-width:2.25}
+.in-chart .c-off{stroke:color-mix(in srgb,var(--ink) 55%,transparent);stroke-width:1.4}
+.in-chart .c-dash{stroke-dasharray:4 2.5}
+.in-chart .c-what{stroke-dasharray:6 3}
+.in-chart .c-dot{fill:color-mix(in srgb,var(--ink) 70%,transparent)}
+.in-chart .c-dot-on{fill:var(--hot)}
+.in-chart .c-lab{fill:var(--mute);font-weight:600}
+.in-chart .c-lab-on{fill:var(--hot);font-weight:700}
+.in-chart .c-now{stroke:var(--ink);stroke-width:1}
+.in-chart .c-dot-now{fill:var(--hot);stroke:var(--bg);stroke-width:1.5}
+
+/* a phone: at the top of the map, a little tighter */
+@media (max-width:720px){
+  .inspect{left:var(--gap);right:var(--gap);top:calc(var(--gap) + 56px);width:auto;transform:none!important;padding:12px 14px 10px;gap:10px}
+  body.simple .inspect{top:var(--gap)}
+  .ic-ans{grid-template-columns:minmax(0,1fr) 172px;gap:10px}
+  .ic-fig{width:172px;height:142px}
+  /* the story holds the bottom half: the way in moves to the small row, so the note still shows */
+  body.touring .inspect{padding:8px 14px 6px;gap:6px}
+  body.touring .ic-hd p{display:none}
+  body.touring .inspect.open{overflow:auto}
+  body.touring .inspect .ic-more{flex:none;overflow:visible;margin:0;padding-inline:0}
+}

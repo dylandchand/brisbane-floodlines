@@ -6,7 +6,7 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, fog, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
+import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER } from "./engine.js";
 import { sunDirection } from "./solar.js";
@@ -15,11 +15,12 @@ const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoo
 const MOON_DIR = new THREE.Vector3(-0.3, 0.85, 0.42).normalize();     // night light: high, from the south-west, behind the opening view (from in front, the water glinted)
 export const uNight = uniform(0);                                    // 0 by day … 1 at night: lit windows and lamps
 let sky, sun, hemi, pmrem, envRT, span = 960, envLevel = 0.3, centre = new THREE.Vector3();
+const uSkyTop = uniform(1), uDark = uniform(0);   // the brightest the visible sky is drawn; how far it has turned into the night's
 const wx = { rain: 0, cloud: 0, haze: 0 };                            // rain 0–1 (60 mm/h), cloud 0–1 of the sky, haze 0–1
 const sunDir = SUN_DIR.clone(), lightDir = SUN_DIR.clone();
 let clockMs = null, baked = "";
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const C = h => new THREE.Color(h);
+const C = h => new THREE.Color(h), lumOf = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 // Night is drawn as a readable dusk: light blue moonlight strong enough that streets, water and the magenta
 // roofs read as clearly as by day, with the lit windows and lamps saying it is night. A real dark night hid the
 // flood for a third of each event (2022 rose overnight). ?realnight shows the dark version for comparison.
@@ -33,31 +34,39 @@ const tmpC = new THREE.Color(), NIGHT_BG = N.bg, NIGHT_HAZE = N.haze;
 
 // The night sky: deep blue overhead, the city's own light glowing warm-grey along the horizon (the fog fades
 // into the same colour), and a few faint stars high up: a city sky shows only the brightest.
-function nightSky() {
-  const d = positionWorldDirection, up = max(d.y, 0);
+function nightBase(d) {
+  const up = max(d.y, 0);
   const sky = mix(hazeColour(d), color(N.top), smoothstep(0, 0.45, up));
   const cell = floor(d.mul(420)), hash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
   const star = step(0.9984, hash).mul(smoothstep(0.25, 0.7, up)).mul(fract(hash.mul(91.7)).mul(0.5).add(0.15)).mul(N.stars).mul(uDeck.oneMinus());
-  return cloudDeck(sky.add(vec3(star)), d);
+  return sky.add(vec3(star));
 }
+const nightSky = () => cloudDeck(nightBase(positionWorldDirection), positionWorldDirection);
 let nightBg = null;
 // The night background (colour and sky node), for the shader warm-up: renderer.compileAsync leaves the background
 // out, and its pipeline was otherwise compiled on the GPU at the first night moment (a 190 ms frame).
 export const nightBackground = () => ({ color: NIGHT_BG, node: (nightBg ||= nightSky()) });
 
 // The cloud deck: a low grey layer under the physical sky's own fair-weather cumulus, for broken to overcast skies
-// (uDeck 0 … 1, from the cover: none under about 3 oktas). Seen from below as a plane about 600 m up, a few octaves of
-// noise drifting slowly, thin and pale in places and dark and heavy in others (uDeckLit, uDeckDark: the
-// underside lit by day, or by the city's own light at night), fading to the haze at the horizon. At full cover it
-// closes over the whole sky; between, the sky shows through the gaps.
+// (uDeck 0 … 1, from the cover: none under about 3 oktas). Seen from below as a plane about 600 m up. One slow, broad
+// noise says where the layer is heavy and where it thins, and bends a finer one (four octaves) that gives it its rolls
+// and ragged edges; the thin parts are lit through (uDeckLit), the heavy bases dark (uDeckDark), and it is brighter round
+// where the sun stands behind it (uDeckSun), as a real grey sky is. At full cover it closes over the whole sky;
+// between, the sky shows through the gaps. It fades into the haze over the lowest few degrees only (uDeckLow: more in
+// rain and poor visibility): from a street, between buildings, the lowest 20 degrees are most of the sky you see, and
+// faded over all of them it was one flat grey.
 const uDeck = uniform(0), uDeckLit = uniform(new THREE.Color(0.5, 0.52, 0.55)), uDeckDark = uniform(new THREE.Color(0.25, 0.27, 0.3)), uDeckHaze = uniform(new THREE.Color(0.6, 0.62, 0.65));
+const uDeckSun = uniform(0), uDeckLow = uniform(0.12);
 function cloudDeck(base, d) {
-  const up = max(d.y, 0), plane = d.xz.div(up.add(0.07));
-  const n = mx_fractal_noise_float(vec3(plane.mul(0.55).add(time.mul(0.006)), time.mul(0.002)), 4, 2.1, 0.55).mul(0.5).add(0.5);   // about 0 … 1
-  const cov = uDeck, a = smoothstep(cov.mul(-0.95).add(0.66), cov.mul(-0.95).add(0.88), n).mul(smoothstep(0, 0.12, cov));
-  const thick = smoothstep(0.35, 0.85, n).mul(cov);
-  const deck = mix(color(uDeckLit), color(uDeckDark), thick);
-  return mix(base, mix(color(uDeckHaze), deck, smoothstep(0.0, 0.3, up)), a);
+  const up = max(d.y, 0), plane = d.xz.div(up.add(0.1)).toVar(), cov = uDeck;
+  const broad = mx_noise_float(vec3(plane.mul(0.3).add(time.mul(0.004)), time.mul(0.0015))).toVar();              // about −0.7 … 0.7
+  const n = mx_fractal_noise_float(vec3(plane.mul(0.7).add(broad.mul(0.55)).add(time.mul(0.007)), time.mul(0.002)), 4, 2.15, 0.52).mul(0.5).add(0.5).toVar();   // about 0 … 1
+  const body = n.add(broad.mul(0.22)).toVar();
+  const a = smoothstep(cov.mul(-0.95).add(0.66), cov.mul(-0.95).add(0.88), body).mul(smoothstep(0, 0.12, cov));
+  const thick = smoothstep(0.26, 0.8, body).mul(mix(float(0.75), float(1), cov));
+  const glow = max(dot(d, uSun), 0).pow(5).mul(thick.oneMinus()).mul(uDeckSun);
+  const deck = mix(color(uDeckLit), color(uDeckDark), thick).mul(glow.add(1));
+  return mix(base, mix(color(uDeckHaze), deck, smoothstep(0, uDeckLow, up)), a);
 }
 // Aerial perspective. The fog was one flat colour, and from the map the far floor and the sky's lower edge met it as
 // a grey wall with a band where the sky began. Now the haze has a colour by the direction you look through it
@@ -95,8 +104,16 @@ function hazeFog() {
 function dress(s, horizon = false) {
   const base = s.material.colorNode;
   s.material.colorNode = Fn(() => {
-    const d = positionWorldDirection, c = cloudDeck(base.xyz, d);
-    return vec4(horizon ? mix(hazeColour(d), c, smoothstep(-0.02, 0.26, d.y).pow(0.8)) : c, 1);
+    const d = positionWorldDirection;
+    if (!horizon) return vec4(cloudDeck(base.xyz, d), 1);
+    // The visible one also turns into the night sky as the light goes (uDark), so the hand-over to the night's own
+    // background (applyLight) can't be seen; under a deck the haze takes less of it, or the clouds never reached the rooftops.
+    const c = cloudDeck(mix(base.xyz, nightBase(d), uDark), d).toVar();
+    // The physical sky is several times brighter than white round the sun: it set off the frame's bloom, which laid a
+    // milky blue over every tree and tower standing against it. Held to uSkyTop here, and paler
+    // the more it was held, as skies are toward the sun (not in the baked light).
+    const m = max(max(c.r, c.g), c.b), over = min(m, uSkyTop).div(max(m, 1e-3)), held = mix(c.mul(over), vec3(min(m, uSkyTop)), over.oneMinus().mul(0.35));
+    return vec4(mix(hazeColour(d), held, smoothstep(-0.02, mix(float(0.26), float(0.1), uDeck), d.y).pow(0.8)), 1);
   })();
 }
 
@@ -322,6 +339,13 @@ export function setClock(ms) {
 export const sunNow = () => ({ dir: lightDir, sun: sun.color.toArray().map(v => v * sun.intensity), sky: hemi.color.toArray().map(v => v * hemi.intensity) });
 export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after civil twilight
 
+// Tuned by eye on the map and in the street. Under a full deck: how much all the lights are raised (open), the share of the sun
+// it takes (sunCut), the sky's light it adds (hemi) and its colours from above and below (neutral: warmer, the streets went
+// brown), the deck's thin and heavy parts, how far shadows' edges soften, and the grade's extra colour, contrast and warmth.
+// By day: the brightest the sky is drawn (skyTop) and how far pale things are held back (hold); at dusk, `least`.
+const M = { open: 0.88, sunCut: 0.8, hemi: 0.5, sky: 0xd8dde4, gnd: 0x5d5b57, lit: [0.76, 0.78, 0.81], dark: [0.34, 0.365, 0.405], soft: 4, sat: 0.03, con: 0.1, warm: 0.004, skyTop: 1, hold: 0.06, least: 1.2 };
+const SWAP = 0.0;                         // the sun's height (sine) at which the sun gives way to the moon
+
 function applyLight() {
   const y = sunDir.y, { rain, cloud, haze } = wx;
   const day = ss(-0.1, 0.08, y), up = ss(0, 0.14, y), warm = 1 - ss(0.04, 0.42, y), night = 1 - day;
@@ -330,7 +354,9 @@ function applyLight() {
   const t = ss(0.35, 1, cloud);
   sky.sunPosition.value.copy(sunDir);
   // The physical sky goes a muddy brown-black once the sun is well down; full night is a plain dark blue.
-  sky.visible = night < 0.9;
+  sky.visible = night < 0.97;
+  uSkyTop.value = M.skyTop;
+  uDark.value = ss(0.45, 0.95, night);
   scene.background = sky.visible ? null : NIGHT_BG;
   const bg = sky.visible ? null : (nightBg ||= nightSky());
   if (scene.backgroundNode !== bg) scene.backgroundNode = bg;
@@ -341,27 +367,42 @@ function applyLight() {
   // The deck's underside: pale grey where thin, slate where heavy (more so in rain), dimming with the day; after
   // dark lit from below by the city, a warm grey that keeps the night sky readable.
   const dim = 0.25 + 0.75 * up;
-  uDeckLit.value.setRGB(0.58, 0.6, 0.63).multiplyScalar(dim * (1 - 0.25 * rain)).lerp(C(0x4a4a55), night);
-  uDeckDark.value.setRGB(0.3, 0.32, 0.36).multiplyScalar(dim * (1 - 0.35 * rain)).lerp(C(0x2c2d36), night);
+  uDeckLit.value.setRGB(...M.lit).multiplyScalar(dim * (1 - 0.2 * rain)).lerp(C(0x4a4a55), night);
+  uDeckDark.value.setRGB(...M.dark).multiplyScalar(dim * (1 - 0.25 * rain)).lerp(C(0x2c2d36), night);
+  uDeckSun.value = 0.55 * day * up;
+  uDeckLow.value = 0.1 + 0.14 * haze;
   // The light: the sun while it is up (never lower than 3°, so shadows stay on the tile), the moon after.
-  if (y > 0.02) lightDir.set(sunDir.x, Math.max(0.05, y), sunDir.z).normalize(); else lightDir.copy(MOON_DIR);
+  if (y > SWAP) lightDir.set(sunDir.x, Math.max(0.05, y), sunDir.z).normalize(); else lightDir.copy(MOON_DIR);
   placeSun();
   sun.color.copy(WARM).lerp(LOW, warm * up * 0.8 * (1 - t)).lerp(C(0xe8edf2), t * 0.6);
-  if (y <= 0.02) sun.color.copy(MOON);
+  if (y <= SWAP) sun.color.copy(MOON);
   // Keep the fill low on a clear day so shadows read; cloud swaps direct sun for soft sky light: under a full deck
   // the sun keeps a tenth (shadows all but gone), the sky's light rises to make up most of it. The moon is barely
   // dimmed by cloud: the readable dusk is kept for the flood's sake. Under a full deck the sun keeps a fifth (was a
   // tenth): bright overcast still has a direction, faint soft shadows and lit and shaded walls, which the flat
   // overcast lacked. The light from below stays darker than the sky's, so roofs stand out from streets.
-  sun.intensity = y > 0.02 ? 3.6 * (1 - 0.8 * t ** 1.2) * (0.25 + 0.75 * up) : N.moonI * night * (1 - 0.25 * t);
-  hemi.color.copy(HEMI_SKY).lerp(C(0xdcdcdc), t).lerp(NIGHT_SKY, night);
-  hemi.groundColor.copy(HEMI_GND).lerp(C(0x5e574b), t).lerp(NIGHT_GND, night);
+  // Sun and moon hand over at SWAP, where both are out: each fades over the few degrees next to it, and the sky's light
+  // carries the street across the gap (`least`, below). They used to change places at full strength, a jump in one frame.
+  const sunUp = ss(SWAP, 0.09, y), moonUp = ss(SWAP, -0.1, y);
+  // Thin cloud spreads the sun over a patch of sky: what shadow is left has a soft edge.
+  for (const s of maps ? [maps.near.shadow, maps.far.shadow] : [sun.shadow]) s.radius = 2 + M.soft * t * day * (maps && s === maps.near.shadow ? 1 : 0.4);
+  // `open`: as a photographer would set the camera under cloud. There is a fifth of the light, and the frame was left that
+  // dark (the city's middle tone half of what it is in sun, brown and shut in); all the lights are raised together,
+  // so nothing else in the frame (haze, sky, signs, lit windows) moves.
+  const open = 1 + M.open * t ** 1.3 * day;           // (little of it under half a sky of cloud: the sun still sets the exposure)
+  sun.intensity = (y > SWAP ? 3.6 * (1 - M.sunCut * t ** 1.2) * (0.25 + 0.75 * up) * sunUp : N.moonI * moonUp * (1 - 0.25 * t)) * open;
+  hemi.color.copy(HEMI_SKY).lerp(C(M.sky), t).lerp(NIGHT_SKY, night);
+  hemi.groundColor.copy(HEMI_GND).lerp(C(M.gnd), t).lerp(NIGHT_GND, night);
   // The physical sky's environment is bright and blue: at 0.3 it lit walls facing away from the sun almost as
   // brightly as sunlit ones, pale lavender. Less of it, and a little more hemisphere light with warm ground
   // bounce, keeps the shadow sides neutral and the colours deeper. With the sun low the sky still lights the
   // shade (a little more hemisphere light), so shadowed streets at golden hour aren't brown-black.
-  hemi.intensity = (0.32 + 0.12 * warm * up + 0.5 * t * dim) * day + N.hemiI * night * (1 + 0.15 * t);
-  envLevel = (0.13 + 0.32 * t) * (N.env + (1 - N.env) * day);
+  hemi.intensity = ((0.32 + 0.12 * warm * up + M.hemi * t * dim) * day + N.hemiI * night * (1 + 0.15 * t)) * open;
+  // The least light level ground gets as the sun goes: rising to nearly the readable dusk's own (above), so evening goes
+  // down to it once and stays. It sank to two thirds of it at sunset, and "night" then brightened by half.
+  const level = lumOf(sun.color) * sun.intensity * lightDir.y + lumOf(hemi.color) * hemi.intensity, least = (REAL ? 0.4 : M.least) * (1 - ss(0.04, 0.42, y));
+  hemi.intensity += Math.max(0, least - level) / lumOf(hemi.color);
+  envLevel = (0.13 + 0.32 * t) * (N.env + (1 - N.env) * day) * open;
   scene.environmentIntensity = envLevel;
   // Haze: greyer and closer with cloud, rain and poor visibility (from 15 km down to 1 km), never so close that the
   // map view loses the far side of the tile.
@@ -393,11 +434,14 @@ function applyLight() {
   const golden = warm * up * (1 - t), dull = t * day;
   look.bloom.value = 0.12 + N.bloom * night;
   look.threshold.value = 1.4 - N.thr * night;
-  look.sat.value = (1.04 + 0.02 * golden) * (1 - 0.02 * t) * (1 - N.sat * night);
-  look.contrast.value = 0.15 + 0.1 * dull - 0.06 * night;
-  look.warm.value = 0.04 * dull * (1 - 0.7 * rain) - 0.01 * golden;   // rain: cooler again (it went beige at dusk)
+  look.sat.value = (1.04 + 0.02 * golden) * (1 + M.sat * dull) * (1 - N.sat * night);
+  look.contrast.value = 0.15 + M.con * dull - 0.06 * night;
+  look.hold.value = M.hold * day * (1 + 0.6 * t);   // (more under cloud, where the lights are raised: pale roofs burnt out)
+  look.warm.value = M.warm * dull * (1 - 0.7 * rain) - 0.01 * golden;
   look.vignette.value = 0.16 + 0.04 * dull + N.vig * night;
-  // Re-bake the environment only on coarse steps of weather and sun.
-  const key = `${Math.round(t * 4)}|${Math.round(rain * 2)}|${Math.round(Math.asin(Math.min(1, Math.max(-1, y))) / 0.1)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
+  // Re-bake the environment only on coarse steps of weather and sun; finer ones round sunset and sunrise, when its light
+  // changes fastest (at 6° a step it fell away in jumps, plain to see under cloud).
+  const alt = Math.asin(Math.min(1, Math.max(-1, y))), fine = alt > -0.13 && alt < 0.2 ? (quality === "low" ? 0.05 : 0.025) : 0.1;
+  const key = `${Math.round(t * 4)}|${Math.round(rain * 2)}|${fine}|${Math.round(alt / fine)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
   if (key !== baked) { baked = key; bakeEnvironment(); }
 }

@@ -39,6 +39,7 @@ const SETS = [
 const go = v => `(async () => {
   const F = window.__flood, { sim, walk, hud, tour, app } = F, v = ${JSON.stringify(v)};
   if (walk.walker.active) hud.leaveWalk();
+  for (let i = 0; i < 100 && walk.swooping(); i++) await new Promise(r => setTimeout(r, 100));   // the climb back out moves the camera until it lands
   document.querySelector("#inspect:not([hidden]) button[aria-label^=Close]")?.click();
   await sim.seek((Date.parse(v.at + ":00+10:00") - app.replay.clock0) / 1000);
   if (v.map) {
