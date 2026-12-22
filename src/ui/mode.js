@@ -18,7 +18,7 @@ import { sharedLink } from "./share.js";
 import { FIRST } from "./firstflood.js";
 import { spillingCount } from "../world/pipes.js";
 import { hidePin } from "../world/index.js";
-import { camera, controls, params } from "../render/engine.js";
+import { camera, controls } from "../render/engine.js";
 import { AT_PEAK, clock12, dayLong, local, toPeak } from "./when.js";
 
 const $ = id => document.getElementById(id), body = document.body.classList;
@@ -163,11 +163,10 @@ function trend() {
 }
 const GOING = { up: "The river is rising", down: "The river is falling", level: "The river is steady", top: "The river is at its highest" };
 const going = () => GOING[trend()] || `The river is ${S.stage.toFixed(1)} m above sea level`;
-const MARK = params.has("pinkedge") && params.get("pinkedge") !== "both" ? "edge" : "roof";   // ?pinkedge draws those instead (city.js)
 function sentence() {
   if (sim.dry) return "This is a normal day: the river at an ordinary high tide, and every street dry.";
   const wet = summary().housesWet, r = sim.recording;
-  if (wet) return `${going()}, and <b class="wet">${n(wet)} ${wet === 1 ? "building has" : "buildings have"}</b> water at the door: <span class="nb">the <span class="sw roof" aria-hidden="true"></span> pink ${MARK}${wet === 1 ? "" : "s"}</span>.`;
+  if (wet) return `${going()}, and <b class="wet">${n(wet)} ${wet === 1 ? "building has" : "buildings have"}</b> water at the door: <span class="nb">the <span class="sw roof" aria-hidden="true"></span> pink ${wet === 1 ? "roof" : "roofs"}</span>.`;
   return `${going()}. No building has water at the door ${r && sim.playTime > r.header.peak ? "now" : "yet"}.`;
 }
 // Then a line for each other colour, once it is on the map: the ones chosen under More, and the drains' rings once the
