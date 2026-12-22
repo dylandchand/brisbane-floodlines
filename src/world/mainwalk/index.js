@@ -25,6 +25,7 @@ import smellies from "./smellies.js";
 import portoffice, * as portAt from "./portoffice.js";
 import wintergarden, * as winterAt from "./wintergarden.js";
 import banknsw from "./banknsw.js";
+import naldham from "./naldham.js";
 
 // What city.js draws below `cut`: its styleFor's fields, an old building's front (heritage) with shopfronts (flag 1).
 const front = ({ wall, storey, flags = 1, bay = 3, ww = 0.4, wh = 0.56 }) => ({ wall, style: 3, storey, flags, doorW: 1.8, gs: ww * wh, bay, ww, wh, bal: 0 });
@@ -45,6 +46,7 @@ const SPECS = [
   { key: "portoffice", at: [382, -62], awnings: [[367.8, -66.1]], build: portoffice, posts: portAt.posts, style: front({ wall: C("#d2c2a0"), storey: 3.9, flags: 0 }) },
   { key: "wintergarden", at: [52, -319], awnings: [[45.5, -375.5], [36.4, -367.7], [31.4, -363.5], [27.9, -360.4], [23, -356.2], [6.7, -342.2], [-2.8, -334.1]], build: wintergarden, ...lower(winterAt), style: { ...front(winterAt.STREET), style: 1 } },
   { key: "banknsw", at: [-208, -135], build: banknsw, style: front({ wall: C("#cbb192"), storey: 5, flags: 4 }), recut: [[[-216.2, -143.8], [-216.6, -144.7]], [[-206.25, -152.24], [-207.5, -153.7]]] },
+  { key: "naldham", at: [403, -237], build: naldham, style: front({ wall: C("#ebe1cb"), storey: 4.75, flags: 2 }) },
   { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
