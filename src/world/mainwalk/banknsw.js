@@ -25,7 +25,7 @@ export default function (K, { ring, shops }) {
     if (door != null) holes.push({ s: door, w: 3.1, y0: st - 0.4, y1: 9.3, rise: 1.55, back: 1.2, glass: false, jamb: trim, hood: { q: trim, w: 0.55, out: 0.1, key: 0.5 } });
     F.wall([0, F.L, -1, Y.bal], holes, wall);
     const gaps = y => { const l = [[0, F.L]]; for (const h of holes) if (y + 0.42 > h.y0 && y < h.y1 + (h.rise ? 0.55 : 0)) { const w = h.rise ? h.w / 2 + 0.58 : h.w / 2 + 0.05, i = l.findIndex(([a, b]) => h.s > a && h.s < b); if (i >= 0) l.splice(i, 1, [l[i][0], h.s - w], [h.s + w, l[i][1]]); } return l; };
-    for (let y = Y.plinth + 0.12; y < Y.bal - 0.3; y += 0.47) for (const [a, b] of gaps(y)) if (b - a > 0.15) F.rect(a, b, y + 0.41, y + 0.47, 0.012, groove, K.fine);
+    for (let y = Y.plinth + 0.12; y < Y.bal - 0.3; y += 0.47) for (const [a, b] of gaps(y)) if (b - a > 0.15) F.rect(a, b, y + 0.41, y + 0.47, 0.022, groove, K.fine);
     const cut = door == null ? [[0, F.L]] : [[0, door - 1.62], [door + 1.62, F.L]];
     for (const [a, b] of cut) { F.box(a, b, -1, 2.35, granite, 0, 0.24); F.box(a, b, 2.35, Y.plinth - 0.12, granite, 0, 0.16); F.band(a, b, Y.plinth - 0.12, Y.plinth + 0.06, 0.24, granite); }
   };

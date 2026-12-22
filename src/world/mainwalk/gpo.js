@@ -43,6 +43,8 @@ export default function (K, { ring, shops }) {
   gallery(F, 0, T[0], [[2.2], [4.65], [6.9], [9.1], [11.25, 1.5], [14.05], [16.3, 1.7, 1], [18.55], [21.3, 1.5], [23.4], [25.55], [27.2, 1.0, 1]], [3.5, 5.8, 8.0, 10.2, cl - 4, cl - 3.35, cl - 1.13, cl + 1.13, cl + 3.35, cl + 4, 22.35, 24.5, 26.6], { r0: deep });
   gallery(F, T[1], L, [[35.4, 1.0, 1], [37.2], [39.4], [41.55], [43.6, 1.5], [46.33], [cr, 1.7, 1], [50.87], [53.5, 1.5], [55.45, 1.4]], [36.1, 38.3, 40.5, 42.6, cr - 4, cr - 3.35, cr - 1.13, cr + 1.13, cr + 3.35, cr + 4, 54.5]);
   pier(F, -0.12, 1.0); pier(F, L - 1.0, L);
+  // The far end of the arcade and the verandah: stone, where the neighbour's glass wall would show through.
+  { const e = L - 0.4, p = F.xz(e - 1), q = F.xz(e), n = [p[0] - q[0], 0, p[1] - q[1]]; for (const [y0, y1, m] of [[1, Y.str, shade], [Y.bal, Y.cap + 0.05, wall]]) K.quad(F.at(e, y0, 0), F.at(e, y0, -deep), F.at(e, y1, -deep), F.at(e, y1, 0), n, m); }
   // The side toward the Manor: the same verandah turned round the corner.
   const G = K.front(NE, ring[3], mid), far = Math.hypot(G.xz(0)[0] - NE[0], G.xz(0)[1] - NE[1]) > 1, S = s => far ? G.L - s : s, side = [2.3, 4.6, 6.9, 9.2, 11.5, 13.8], end = 15.2, lo = Math.min(S(0), S(end)), hi = Math.max(S(0), S(end));
   gallery(G, lo, hi, side.map(s => [S(s)]).sort((a, b) => a[0] - b[0]), [3.45, 5.75, 8.05, 10.35, 12.65].map(S).sort((a, b) => a - b), far ? { r1: hi - deep } : { r0: lo + deep });
@@ -56,7 +58,7 @@ export default function (K, { ring, shops }) {
     for (const e of [-1, 1]) { const x = c + e * 1.05, w = e * 1.55; K.quad(F.at(x, 12.75, 0.05), F.at(x + w, 12.75, 0.05), F.at(x, 13.35, 0.05), F.at(x, 13.35, 0.05), [F.n[0], 0, F.n[1]], base, K.fine); }
   }
   F.text("GENERAL   POST   OFFICE", cr, 7.2, 0.27, K.plain(DARK), { o: 0.14, gap: 0.55 });
-  if (shops[0]) F.text(shops[0], cr, 6.0, 0.24, K.plain(WHITE), { o: -deep + 0.06 });       // over the door, inside the arcade
+  if (shops[0]) F.text(shops[0], cr, 5.6, 0.13, K.plain(WHITE), { o: -deep + 0.06 });      // over the door inside the arcade, small enough to show whole through its arch
 
   // ---- The tower ----
   const [t0, t1] = T, o = 0.55, box = (d0, d1, a, b) => [F.xz(a, d0), F.xz(b, d0), F.xz(b, d1), F.xz(a, d1)];

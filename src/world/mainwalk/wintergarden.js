@@ -13,7 +13,7 @@ const BACK = C("#4a5153"), PALE = C("#cfc8ba"), GLASS = C("#b4cfc3"), LID = C("#
 const SILVER = ["#b9bfc3", "#9fa9b0", "#cbcdca"], WARM = ["#c9c6b2", "#c68f4e", "#aeb45c", "#8d8f8a", "#c4bda6", "#a9a0b2"], BRIGHT = ["#7f8d86", "#9da24c", "#b9874f", "#66795f", "#b5b09a", "#a3a558", "#8a8496", "#55696a", "#b98a4a", "#a2604c"], WING = ["#d8c6c0", "#a9806f", "#dcdbd6", "#98604f"];
 
 export const CUT = 7.0;
-export const STREET = { wall: C("#d6d0c1"), storey: 4.3 };
+export const STREET = { wall: C("#d6d0c1"), storey: 4.3, bay: 4, ww: 0.86, wh: 0.7 };   // the wide panes are for phones, which have no shopfronts
 
 export default function (K, { ring }) {
   const E = ring[ring.length - 1], R = ring[1], mid = [52, -319], F = K.front(E, R, mid), L = F.L, low = K.low;
