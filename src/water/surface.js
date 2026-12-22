@@ -8,7 +8,7 @@ import * as THREE from "three/webgpu";
 import {
   textureLoad, ivec2, vec2, vec3, float, uniform, positionLocal, positionWorld, varying, transformNormalToView,
   normalize, mix, smoothstep, clamp, floor, fract, min, max, abs, length, time, hash, select, color, step, cameraPosition, dot, pow, reflector, exp, fwidth, sqrt,
-  Fn, If, vec4, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
+  Fn, If, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
@@ -369,10 +369,10 @@ function walkWater(tex, refl = null, plain = false) {
     const behind = perspectiveDepthToViewZ(walkDepth().x, cameraNear, cameraFar);
     path = mix(path, positionView.z.sub(behind).max(0).mul(positionView.length().div(positionView.z.negate().max(0.01))), uFull).toVar();
     // Against walls, posts and kerbs the surface thins over the last couple of centimetres instead of ending in a cut line,
-    // and a little scum gathers in broken lengths, more where the water runs along it.
+    // and a little scum gathers in broken lengths where the water runs along it, next to none where it stands.
     touch = smoothstep(0, 0.03, path);
     line = smoothstep(0.02, 0.12, path).oneMinus().mul(smoothstep(0.1, 0.22, h)).mul(smoothstep(12, 30, camDist).oneMinus())
-      .mul(smoothstep(0.5, 0.8, foamN)).mul(clamp(speed.mul(1.2), 0, 0.5).add(0.25)).mul(uFull);
+      .mul(smoothstep(0.5, 0.8, foamN)).mul(smoothstep(0.04, 0.4, speed).mul(0.7).add(0.04)).mul(uFull);
   }
 
   // Foam and scum: fast water; a thread of froth along the edge, broken by the flowing noise; lines drawn out along the flow.
@@ -385,17 +385,17 @@ function walkWater(tex, refl = null, plain = false) {
     const v = two((q, n) => vec2(noise1(q.mul(5).add(n)), noise1(q.mul(17).add(n.add(9))))).mul(flow.even).toVar(), T = mix(float(0.95), float(0.2), push.z);
     foam = max(foam, smoothstep(T, T.add(0.5), v.x.mul(0.8).add(v.y.mul(0.9))).mul(smoothstep(0.02, 0.2, push.z)).mul(0.5));
   } else {
-    // The froth a post sheds: soft patches of bubbles, nearly closed beside the post, that open up and break into flecks as they
-    // drift off. (Lines along a noise's zero read as handwriting, an even film as one more pale reflection. Carried in the flow's two
-    // layers, like everything else here: moved by speed × time it shears without end.) x: how thick, y: its bubbles.
-    const lather = two((q, n) => { const a = noise2(q.mul(2.3).add(n)), b = noise2(q.mul(7).add(n.add(5))), c = noise2(q.mul(23).add(n.add(9))); return vec2(a.x.add(b.x.mul(0.7)), c.x.add(b.y.mul(0.6))); }).mul(flow.even).toVar();
-    const open = mix(float(0.45), float(-0.7), push.z.mul(1.25).min(1)), patch = smoothstep(open, open.add(0.8), lather.x);
-    const fleck = smoothstep(0.1, 0.9, lather.y.add(lather.x.mul(0.6))).mul(0.4);
-    const shed = max(patch.mul(lather.y.mul(0.5).add(0.42).clamp(0.12, 0.65)), fleck).mul(smoothstep(0.02, 0.3, push.z));
-    foam = max(max(max(foam, line.mul(lather.y.mul(0.9).add(0.35).clamp(0, 0.8))), scumLines(flow, vel, speedD).mul(near)), shed);
+    // Where the current works on something (`stir`: along a wall or a shallow kerb, behind a post, a pier, a car or somebody's legs,
+    // and wherever shallow water runs fast enough to break by itself, near the speed of its own waves): broken threads of fine froth,
+    // drawn out along the flow, nearly closed at the wall and opening into flecks as they drift off; none in still water. (Lines
+    // along a noise's zero read as handwriting, round patches as soap. Carried in the flow's two layers, like everything else here.)
+    const stir = max(push.z, smoothstep(0.5, 1, speed.div(sqrt(h.max(0.04).mul(9.81)))).mul(smoothstep(0.25, 0.5, speed)).mul(0.6)).toVar();
+    const lace = two((q, n) => { const a = [-0.42, -0.14, 0.14, 0.42].map(t => noise1(q.add(dir.mul(t)).mul(3.4).add(n))).reduce((a, b) => a.add(b)).mul(0.5), g = noise2(q.mul(17).add(n.add(9))); return vec3(a, g); }).mul(flow.even).toVar();
+    const T = mix(float(0.95), float(-0.2), stir), shed = smoothstep(T, T.add(0.6), lace.x.mul(1.2).add(lace.y.mul(0.55)).add(lace.z.mul(0.25))).mul(mix(float(0.35), float(0.75), stir)).mul(smoothstep(0.02, 0.15, stir));
+    foam = max(max(max(foam, line.mul(lace.y.mul(0.8).add(0.4).clamp(0, 0.8))), scumLines(flow, vel, speedD).mul(near)), shed);
   }
   foam = foam.clamp(0, 1).toVar();
-  const froths = color("#efe7d5");
+  const froths = color("#e0d5bf");                                 // (brown-white: river froth, with silt in it)
   let surf = mix(col, froths, foam), speck = float(0);
   if (!lite) {
     // Floating leaves, sticks and litter, carried by the flow: a scatter of specks in each flow layer, scattered

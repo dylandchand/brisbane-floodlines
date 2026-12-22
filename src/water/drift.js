@@ -55,7 +55,7 @@ function odds(x, z) {
   water(x, z);
   if (at.h > 0.08) return 0.07 + 0.93 * ease(0.02, 0.4, Math.hypot(at.u, at.v));
   const was = wetTex?.image.data[c * 4 + 1] ?? 0;                // how deep it has been (field.js): 255 at 0.6 m
-  return at.h < 0 && was > 40 && !(S.stage < -5) ? (d < 1.1 ? 0.4 : 0.05) : 0;
+  return at.h < 0 && was > 40 ? (d < 1.1 ? 0.4 : 0.05) : 0;
 }
 // Close enough, and before you: nothing comes or goes there while you look.
 function seen(x, z) { const dx = x - camera.position.x, dz = z - camera.position.z, e = camera.matrixWorld.elements; return dx * dx + dz * dz < (range * 0.6) ** 2 && -(dx * e[8] + dz * e[10]) > -3; }
@@ -165,7 +165,7 @@ export function updateDrift(dt, w) {
   wx = w.x; wz = w.z;
   const jump = !(Math.hypot(wx - lastX, wz - lastZ) < 14) || !(S.time - lastT > -60 && S.time - lastT < JUMP);
   lastX = wx; lastZ = wz; lastT = S.time;
-  if (!updateNearmap(wx, wz, jump)) { if (jump) unseen = SETTLE; return; }
+  if (!updateNearmap(wx, wz)) { if (jump) unseen = SETTLE; return; }
   if (jump || unseen === SETTLE) {
     // Somewhere else, or another hour: all laid out afresh and played on a while unseen, so it has already gathered where it would.
     for (const it of items) it.on = false;

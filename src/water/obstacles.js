@@ -5,14 +5,17 @@
 //   ahead    the water banks up by v²/2g (1.3 cm at 0.5 m/s, 5 cm at 1 m/s) with a few short standing ripples in front of it
 //   sides    two low ridges trailing back in a V
 //   behind   a swaying, broken wake, with foam once the water runs at about 0.3 m/s
+// Along building walls, fences and garden walls, and over kerbs lying shallow, the same texture says how near they are and how hard
+// the current a few metres off runs at them or by them: how much foam lies there (surface.js draws it).
 // The speed and direction are the model's own; the shapes are drawn by rule, not modelled. Where the water stands still, nothing.
 // Trunks, posts and bollards, piers on land (the named bridges' own too), cars that have come to rest (at their nose and tail, or
-// along their side when they lie across the current), and people wading, you too, by the water's speed past their legs. Walls are
-// left to the foam line along them.
+// along their side when they lie across the current), and people wading, you too, by the water's speed past their legs.
 import * as THREE from "three/webgpu";
-import { texture, uniform, uniformArray, int, vec2, vec4, select, Fn, If, Loop, length, dot, exp, sin, cos, abs, max, sign, smoothstep, step, time } from "three/tsl";
+import { textureLoad, uniform, uniformArray, int, ivec2, vec2, vec4, select, Fn, If, Loop, length, dot, exp, sin, cos, abs, floor, max, mix, sign, smoothstep, step, time } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { fieldTex } from "./field.js";
+import { updateNearmap, nearest, nearCorner, hit } from "./nearmap.js";
+import { kerbAt, raiseAt } from "../world/kerb.js";
 import { solidsNear } from "../camera/solids.js";
 import { landPiers } from "../world/bridges.js";
 import { handPiers } from "../world/signature/piers.js";
@@ -27,14 +30,15 @@ const SPAN = 51.2, SLOW = 0.12, MOST = 120;                   // currents under 
 let N = 256, RES = SPAN / N, data = null, best = null;        // 20 cm texels (phones 40), set once the device is known
 const things = Array.from({ length: MOST + 1 }, () => new THREE.Vector4());   // x, z, half width, speed; the first is nobody
 const uAt = uniform(new THREE.Vector2(1e6, 1e6));             // the square's corner, world x and z
-let tex = null, near = [], piers = [], cx = Infinity, cz = Infinity, clock = 0, drawn = false;
+let tex = null, near = [], piers = [], cx = Infinity, cz = Infinity, clock = 0, drawn = false, foamed = false, nearTurn = 0;
 export let standing = [];                                     // what stands in a current now: { x, z, r, v, ux, uz, y }, for the spray (wake.js)
 
 function map() {
   if (tex) return tex;
   if (quality === "low") { N = 128; RES = SPAN / N; }
-  data = new Uint8Array(N * N * 2); best = new Float32Array(N * N * 2);
-  tex = new THREE.DataTexture(data, N, N, THREE.RGFormat, THREE.UnsignedByteType);
+  // R, G the two things (their numbers in the list); B how far a wall or a kerb is, 0 … EDGE m; A how much foam lies along it.
+  data = new Uint8Array(N * N * 4); best = new Float32Array(N * N * 2); edgeB = new Uint8Array(N * N).fill(255); edgeBNext = new Uint8Array(N * N);
+  tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.needsUpdate = true;
   return tex;
 }
@@ -65,7 +69,10 @@ const legsAt = uniformArray(legs.map(l => l.at), "vec4"), legsDir = uniformArray
 // TSL, at world xz `p` with the drawn flow's unit direction `dir`: `around` for the two things that matter most there, and for
 // whoever wades by. (With one thing a texel, two wakes that met were cut along the texels' edges, in steps.)
 export function pushNode(p, dir) {
-  const who = texture(map(), p.sub(uAt).div(SPAN)).xy.mul(255).round().toVar(), list = uniformArray(things, "vec4");
+  const near = map(), u = p.sub(uAt).div(RES).sub(0.5).toVar(), i0 = floor(u).toVar(), f = u.sub(i0), ld = (a, b) => textureLoad(near, ivec2(i0.add(vec2(a, b)).clamp(0, N - 1))).toVar();
+  const t00 = ld(0, 0), t10 = ld(1, 0), t01 = ld(0, 1), t11 = ld(1, 1);
+  const who = select(f.y.lessThan(0.5), select(f.x.lessThan(0.5), t00.xy, t10.xy), select(f.x.lessThan(0.5), t01.xy, t11.xy)).mul(255).round().toVar(), list = uniformArray(things, "vec4");
+  const edge = mix(mix(t00.zw, t10.zw, f.x), mix(t01.zw, t11.zw, f.x), f.y).toVar();
   return Fn(() => {
     const out = vec4(0).toVar(), beat = time.mul(0.36).toVar();
     const add = o => out.assign(vec4(out.xy.add(o.xy), max(out.zw, o.zw)));
@@ -79,6 +86,7 @@ export function pushNode(p, dir) {
         If(l.z.greaterThan(0.01).and(dot(d, d).lessThan(64)), () => { add(around(d, l.z, l.w, legsDir.element(i).xy, beat).toVar()); });
       });
     });
+    out.z.assign(max(out.z, edge.y.mul(smoothstep(edge.y.mul(0.1), edge.y.mul(0.6).add(0.12), edge.x.mul(EDGE)).oneMinus())));
     return out;
   })();
 }
@@ -112,8 +120,41 @@ function body(c) {
   const s = SHAPES[c.shape], a = s.L / 2 - 0.12, b = s.W / 2, fx = Math.sin(c.h), fz = Math.cos(c.h), p = (u, v) => [c.x + fx * u - fz * v, c.z + fz * u + fx * v];
   return { x: c.x, z: c.z, r: [...p(a, b * 0.8), ...p(a, -b * 0.8), ...p(-a, -b * 0.8), ...p(-a, b * 0.8), ...p(0, b), ...p(0, -b)] };
 }
+// ---------- walls and kerbs ----------
+// Worked out for the square round a place a slice a frame (`survey`), and taken up when done: per texel within EDGE of one, where the
+// current there is asked for (a few metres off it) and which way it faces; a kerb's row is told by facing no way. Then twice a
+// second how much foam lies there, by that current: most where it runs straight at a wall, less along it, least behind.
+const EDGE = 0.8;
+let edgeB = null, edgeBNext = null, rows = null, rowsNext = [], job = null;
+function* survey(X, Z) {
+  rowsNext = []; edgeBNext.fill(255);
+  for (let b = 1; b < N - 1; b++) {
+    for (let a = 1; a < N - 1; a++) {
+      const x = X + (a + 0.5) * RES, z = Z + (b + 0.5) * RES, k = b * N + a, d = nearest(x, z, true);
+      if (d < EDGE && d > -0.4) { edgeBNext[k] = Math.max(0, d) / EDGE * 255; rowsNext.push(k, x + hit.x * (3 - d), z + hit.z * (3 - d), hit.x, hit.z); continue; }
+      const q = kerbAt(x, z); if (q != null && Math.abs(q) < 0.6 && raiseAt(x, z) > (q > 0.15 ? 0.05 : -1)) { edgeBNext[k] = Math.abs(q) / EDGE * 255; rowsNext.push(k, x, z, 0, 0); }
+    }
+    if (b % 6 === 0) yield;
+  }
+}
+const ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function lines() {
+  for (let k = 0; k < N * N; k++) { data[k * 4 + 2] = edgeB[k]; data[k * 4 + 3] = 0; }
+  if (!rows) return false;
+  let any = false; const d = fieldTex.image.data;
+  for (let q = 0; q < rows.length; q += 5) {
+    const i = Math.round(rows[q + 1] / S.DX + (S.NX - 1) / 2), j = Math.round(rows[q + 2] / S.DX + (S.NY - 1) / 2);
+    if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) continue;
+    const o = (j * S.NX + i) * 4, h = d[o + 1]; if (h < 0.05) continue;
+    const u = d[o + 2], v = d[o + 3], s = Math.sqrt(u * u + v * v); if (s < SLOW) continue;
+    const gx = rows[q + 3], gz = rows[q + 4], into = -(u * gx + v * gz) / s;
+    const k = gx || gz ? ease(SLOW, 0.6, s) * (0.75 + (into > 0 ? 0.25 : 0.55) * into) : ease(0.18, 0.7, s) * (1 - ease(0.2, 0.42, h)) * 0.8;   // (a kerb shows only while little water lies over it)
+    if (k > 0.02) { data[rows[q] * 4 + 3] = k * 255; any = true; }
+  }
+  return any;
+}
 function stamp() {
-  if (drawn) { data.fill(0); best.fill(0); }
+  if (drawn) { for (let k = 0; k < N * N; k++) data[k * 4] = data[k * 4 + 1] = 0; best.fill(0); }
   const x0 = uAt.value.x, z0 = uAt.value.y, was = drawn;
   standing = []; drawn = false;
   const cars = vehicles().filter(c => c.state !== 1 && !c.move && SHAPES[c.shape] && Math.hypot(c.x - cx, c.z - cz) < SPAN / 2).map(body);
@@ -127,12 +168,14 @@ function stamp() {
     for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
       const dx = x0 + (a + 0.5) * RES - x, dz = z0 + (b + 0.5) * RES - z, s = dx * ux + dz * uz, m = Math.abs(dz * ux - dx * uz);
       if (s < -R || m > R + Math.max(0, s) * 0.45) continue;
-      const w = (s > 0 ? 1 - s / L : 1 + s / R) * (1 - m / (R + Math.max(0, s) * 0.45)) * v, k = (b * N + a) * 2;
-      if (w > best[k]) { best[k + 1] = best[k]; data[k + 1] = data[k]; best[k] = w; data[k] = n; drawn = true; }
-      else if (w > best[k + 1]) { best[k + 1] = w; data[k + 1] = n; }
+      const w = (s > 0 ? 1 - s / L : 1 + s / R) * (1 - m / (R + Math.max(0, s) * 0.45)) * v, k = (b * N + a) * 2, t = k * 2;
+      if (w > best[k]) { best[k + 1] = best[k]; data[t + 1] = data[t]; best[k] = w; data[t] = n; drawn = true; }
+      else if (w > best[k + 1]) { best[k + 1] = w; data[t + 1] = n; }
     }
   }
-  if (drawn || was) map().needsUpdate = true;
+  const foam = lines();
+  if (drawn || was || foam || foamed) map().needsUpdate = true;
+  foamed = foam;
 }
 
 // Who wades: you, and whoever of the others stands in water within 18 m, each frame. A person keeps their place in the list while
@@ -153,17 +196,28 @@ function waders(me, dt) {
   uLegs.value = n;
 }
 
-// Each frame: at, the walker ({ x, z }), or null when not walking. Written again twice a second, as the current and the cars
+// Each frame: at, the walker (walk.js), or null when not walking. Written again twice a second, as the current and the cars
 // change, and when the walker has gone 8 m from its middle.
 export function updateObstacles(at, dt) {
-  if (!at || !tex || !fieldTex) { cx = Infinity; standing = []; if (uLegs.value) { uLegs.value = 0; for (const l of legs) { l.who = null; l.at.z = 0; } } return; }
+  if (!at || !tex || !fieldTex) { cx = Infinity; job = null; standing = []; if (uLegs.value) { uLegs.value = 0; for (const l of legs) { l.who = null; l.at.z = 0; } } return; }
   if (dt > 0) waders(at, dt);
   clock += dt;
-  const moved = !(Math.hypot(at.x - cx, at.z - cz) < 8);
+  // The square moves on when its walls have been worked out for the new place; until then the old one, which reaches 13 m farther, stays.
+  const ready = updateNearmap(at.x, at.z), away = Math.hypot(at.x - cx, at.z - cz), far = !(away < 14);
+  if (ready && (far || ((away > 8 || nearTurn !== nearCorner.turn) && !job))) {
+    const x = Math.round((at.x - SPAN / 2) / RES) * RES, z = Math.round((at.z - SPAN / 2) / RES) * RES;
+    nearTurn = nearCorner.turn; job = { x, z, steps: survey(x, z) };
+  }
+  let moved = far && !ready;
+  if (job) {
+    const t = performance.now();
+    while (far || performance.now() - t < 0.7) if (job.steps.next().done) { [edgeB, edgeBNext] = [edgeBNext, edgeB]; rows = rowsNext; moved = true; break; }
+  }
   if (!moved && clock < 0.5) return;
   clock = 0;
   if (moved) {
-    cx = at.x; cz = at.z; uAt.value.set(cx - SPAN / 2, cz - SPAN / 2);
+    const x = job ? job.x : at.x - SPAN / 2, z = job ? job.z : at.z - SPAN / 2; if (!job) { rows = null; edgeB.fill(255); }
+    job = null; cx = x + SPAN / 2; cz = z + SPAN / 2; uAt.value.set(x, z);
     // How wide each is at the water: a trunk's collision radius is its waist (0.05 m + 0.0085 × its height), and it is drawn wider
     // at its flared foot. Posts are 0.12 m or less, bins 0.3; anything wider than 0.45 is a low bush, which the water runs through, but
     // for the figs (far wider, with buttresses: their roots reach 2.4 times their foot, props.js) and the hand-made buildings' columns.

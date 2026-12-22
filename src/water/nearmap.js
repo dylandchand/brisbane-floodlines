@@ -1,6 +1,6 @@
 // How far it is to whatever stands round the walker: building walls, fences, posts, trunks, kiosks, piers. A square of 96 m in
 // 50 cm cells, written again a few milliseconds a frame once the walker has gone 10 m from its middle. What floats is kept off
-// things by it and gathers against them (drift.js). Cars move, so they aren't in it (drift.js asks vehicles.js).
+// things by it and gathers against them (drift.js), and foam runs along the walls (obstacles.js). Cars move, so they aren't in it (drift.js asks vehicles.js).
 // It reads the city as drawn; the model's own walls are its 5 m building cells.
 import { S } from "../sim/solver.js";
 import { city } from "../world/city.js";
@@ -9,8 +9,9 @@ import { solidsWithin } from "../camera/solids.js";
 export const N = 192, RES = 0.5, SPAN = N * RES, FAR = 3;     // FAR: m; nothing is told apart beyond it
 const STEP = 10, BUDGET = 1.2;                                // m gone before the next, ms a frame spent on it
 let now = new Float32Array(N * N), next = new Float32Array(N * N), inside = new Uint8Array(N * N);
+let walls = new Float32Array(N * N), wallsNext = new Float32Array(N * N);   // the same without posts and trunks (what foam lines run along)
 let x0 = NaN, z0 = NaN, key = "", job = null, rings = null, ringsOf = null;
-export const nearCorner = { x: 0, z: 0, turn: 0 };            // the drawn square's corner, and how many have been written
+export const nearCorner = { turn: 0 };                        // how many squares have been written
 
 // Building outlines in world metres with their boxes, once per city.
 function outlines() {
@@ -59,14 +60,15 @@ function* write(X, Z) {
     yield;
   }
   const { discs, segs, polys } = solidsWithin(X - 1, Z - 1, X1 + 1, Z1 + 1);
-  for (let k = 0; k < discs.length; k += 3) { line(discs[k], discs[k + 1], discs[k], discs[k + 1], discs[k + 2], X, Z); if (k % 60 === 0) yield; }
   for (let k = 0; k < segs.length; k += 5) { line(segs[k], segs[k + 1], segs[k + 2], segs[k + 3], segs[k + 4], X, Z); if (k % 50 === 0) yield; }
   for (const r of polys) { let b0 = Infinity, b1 = -Infinity; for (let k = 1; k < r.length; k += 2) { b0 = Math.min(b0, r[k]); b1 = Math.max(b1, r[k]); } fill([r], b0, b1, X, Z); edges(r, X, Z); yield; }
-  for (let k = 0; k < N * N; k++) if (inside[k]) next[k] = -Math.abs(next[k]);
+  wallsNext.set(next); yield;
+  for (let k = 0; k < discs.length; k += 3) { line(discs[k], discs[k + 1], discs[k], discs[k + 1], discs[k + 2], X, Z); if (k % 60 === 0) yield; }
+  for (let k = 0; k < N * N; k++) if (inside[k]) { next[k] = -Math.abs(next[k]); wallsNext[k] = -Math.abs(wallsNext[k]); }
 }
 
-// Each frame, at the walker. Returns whether there is a square to read. all: finish it now.
-export function updateNearmap(x, z, all = false) {
+// Each frame, at the walker. Returns whether there is a square to read. A first one, or one somewhere else, is finished at once.
+export function updateNearmap(x, z) {
   const k = S.scene + "|" + (city.data?.buildings?.length ?? 0);
   if (k !== key) { key = k; x0 = NaN; job = null; }
   if (!job && !(Math.hypot(x - x0 - SPAN / 2, z - z0 - SPAN / 2) < STEP)) {
@@ -74,19 +76,18 @@ export function updateNearmap(x, z, all = false) {
     job = { X, Z, steps: write(X, Z) };
   }
   if (job) {
-    const t = performance.now(), far = !(Math.hypot(x - job.X - SPAN / 2, z - job.Z - SPAN / 2) < SPAN / 2);
-    if (far) { job = null; x0 = NaN; }                         // gone from there before it was done
-    else while (all || performance.now() - t < BUDGET) if (job.steps.next().done) { [now, next] = [next, now]; x0 = nearCorner.x = job.X; z0 = nearCorner.z = job.Z; nearCorner.turn++; job = null; break; }
+    const t = performance.now(), all = !(Math.hypot(x - x0 - SPAN / 2, z - z0 - SPAN / 2) < STEP * 2);
+    if (all && Math.hypot(x - job.X - SPAN / 2, z - job.Z - SPAN / 2) > STEP) { job = null; return updateNearmap(x, z); }   // gone from there before it was done
+    while (all || performance.now() - t < BUDGET) if (job.steps.next().done) { [now, next] = [next, now]; [walls, wallsNext] = [wallsNext, walls]; x0 = job.X; z0 = job.Z; nearCorner.turn++; job = null; break; }
   }
   return x0 === x0;
 }
-export const nearCells = () => now;
 // How far to the nearest thing at world x, z (m, less than 0 inside it, FAR at most), and which way is away from it.
 export const hit = { d: FAR, x: 0, z: 0 };
-export function nearest(x, z) {
+export function nearest(x, z, wallsOnly = false) {
   const u = (x - x0) / RES - 0.5, v = (z - z0) / RES - 0.5, i = Math.floor(u), j = Math.floor(v);
   if (!(i >= 0 && j >= 0 && i < N - 1 && j < N - 1)) { hit.d = FAR; hit.x = hit.z = 0; return FAR; }
-  const f = u - i, g = v - j, k = j * N + i, a = now[k], b = now[k + 1], c = now[k + N], d = now[k + N + 1];
+  const m = wallsOnly ? walls : now, f = u - i, g = v - j, k = j * N + i, a = m[k], b = m[k + 1], c = m[k + N], d = m[k + N + 1];
   hit.d = (a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g;
   hit.x = (b - a) * (1 - g) + (d - c) * g; hit.z = (c - a) * (1 - f) + (d - b) * f;
   const L = Math.sqrt(hit.x * hit.x + hit.z * hit.z) || 1; hit.x /= L; hit.z /= L;
