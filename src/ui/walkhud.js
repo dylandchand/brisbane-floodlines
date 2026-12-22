@@ -293,10 +293,10 @@ function start(x, z, yaw, fly = true, level = null) {
   enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
   uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater || "lite"); world.setRoofFlags(false); world.pinWalking(true);
   paintMini(); lastText = ""; drawTime(); how = { x, z, gone: 0, pushed: 0, at: performance.now() }; walkHint();
-  shopNote(quality !== "low" && shopSigns.at.some(s => Math.hypot(s[0] - x, s[1] - z) < 60));
+  shopNote(shopSigns.at.some(s => Math.hypot(s[0] - x, s[1] - z) < 60));
 }
 
-// The floods are old and the shop names are today's: said for the first ten seconds of a walk where there are shops (phones draw no signs).
+// The floods are old and the shop names are today's: said for the first ten seconds of a walk where there are shops.
 let shopT = 0;
 function shopNote(on) {
   clearTimeout(shopT); $("gShops").hidden = !on;

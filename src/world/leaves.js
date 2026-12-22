@@ -224,6 +224,21 @@ export function coreGeometry(seed, detail, dome = false) {
   return g;
 }
 
+// A phone's crown close to: seven lumps in one shape, so it isn't a ball; no see-through leaves, which cost phones most (560 triangles).
+export function lumpGeometry(seed) {
+  const parts = [], q = k => { const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); }, c = new THREE.Vector3();
+  for (let k = 0; k < 7; k++) {
+    const g = coreGeometry(seed + k, 1), p = g.attributes.position, a = k * 2.4 + q(k) * 0.9, r = k ? 0.42 + q(k + 9) * 0.12 : 0.7;
+    c.set(k ? Math.cos(a) * 0.56 : 0, k ? (q(k + 20) - 0.42) * 0.85 : 0.1, k ? Math.sin(a) * 0.56 : 0);
+    for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * r + c.x, p.getY(i) * r * 1.1 + c.y, p.getZ(i) * r + c.z);
+    parts.push(g);
+  }
+  const g = new THREE.InstancedBufferGeometry();
+  for (const n of ["position", "normal"]) { const A = new Float32Array(parts.reduce((s, t) => s + t.attributes[n].array.length, 0)); let o = 0; for (const t of parts) { A.set(t.attributes[n].array, o); o += t.attributes[n].array.length; } g.setAttribute(n, new THREE.BufferAttribute(A, 3)); }
+  parts.forEach(t => t.dispose());
+  return g;
+}
+
 // One record per clump (or per far blob), STRIDE floats in one interleaved buffer:
 //   0–2 centre, 3 turn about the vertical; 4 radius, 5 half height, 6 colour (24 bits, square roots), 7 kind + 8 × (depth
 //   to width, 200ths); 8–10 its crown's centre, 11 the crown's radii (20ths of a metre, R × 1000 + Ry); 12–14 its tree's
@@ -324,7 +339,7 @@ export function coreMaterial(std, sway, lumps, fixed = 0) {
   // Leaves over it, from the atlas's masses laid on from the side it faces (mirrored at each edge, so there is no seam),
   // 4.5 m a repeat (9 m on the far blobs, whose bunches are whole boughs; 4 m on phones, where blobs are all there is), shifted about by the lumps, averaged out before a repeat is a few pixels across. The gaps are dark
   // and, on computers, open, so a core's outline is as ragged as the leaves round it.
-  const phone = quality === "low", tile = phone ? 4 : fixed ? 9 : 4.5, on = varying(positionGeometry.mul(size).add(at.zxy.mul(0.37))), flat = normalGeometry.abs(), uvA = select(flat.y.greaterThan(max(flat.x, flat.z)), on.xz, select(flat.x.greaterThan(flat.z), on.zy, on.xy)).div(tile).add(bend.xy.mul(0.35));
+  const phone = quality === "low", tile = phone ? 4 : fixed ? 9 : 4.5, on0 = positionGeometry.mul(size).add(at.zxy.mul(0.37)), on = varying(phone ? on0.add(sin(on0.yzx.mul(1.3)).mul(0.6)) : on0), flat = normalGeometry.abs(), uvA = select(flat.y.greaterThan(max(flat.x, flat.z)), on.xz, select(flat.x.greaterThan(flat.z), on.zy, on.xy)).div(tile).add(bend.xy.mul(0.35));
   const tc = texture(leafAtlas(), vec2(varying(kind), 1).add(uvA.fract().sub(0.5).abs().mul(0.96).add(0.26)).mul(vec2(0.25, 0.5)));
   const far = smoothstep(tile * 0.04, tile * 0.12, distance(cameraPosition, pos).mul(uPix)), leafy = mix(mix(float(phone ? 0.6 : 0.42), tc.r.mul(1.5).add(0.22), smoothstep(0.15, 0.7, tc.a)), float(0.9), far), tilt = vec3(tc.g.sub(0.5), tc.g.add(tc.b).sub(1).mul(0.5), tc.b.sub(0.5));
   m.normalNode = transformNormalToView(normalize(nW.add(bend).add(tilt.mul(far.oneMinus())).add(uSun.mul(0.25))));

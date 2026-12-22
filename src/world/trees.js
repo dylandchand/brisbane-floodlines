@@ -13,7 +13,7 @@ import { positionLocal, vec3, float, uv, smoothstep, mix, texture3D, abs, sin, f
 import { rng } from "./layout.js";
 import { FAR_LAYER, isLite, camera, renderer } from "../render/engine.js";
 import { treeSway, leafSway, frondSway } from "./wind.js";
-import { uEye, uPix, uReach, KIND, STRIDE, packColour, packKind, leafMesh, cardGeometry, coreGeometry, leaves as sharedLeaves, coreMaterial, cover } from "./leaves.js";
+import { uEye, uPix, uReach, KIND, STRIDE, packColour, packKind, leafMesh, cardGeometry, coreGeometry, lumpGeometry, leaves as sharedLeaves, coreMaterial, cover } from "./leaves.js";
 import { BARK, barkMaterial, loadBark, trunkGeometry, limbGeometry, limbFine } from "./bark.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -524,7 +524,9 @@ export function treeMaker(low) {
     if (low) {
       const t = { mesh: lodMesh(trunkGeometry(5), bark, trunks.length), src: tsrc }, tf = { mesh: far(lodMesh(farTrunkGeometry(), barkFar, trunks.length)), src: tsrc };
       const b = part(coreGeometry(11, 1), blobM, blobs.length, bsrc), bf = part(coreGeometry(11, 0), blobM, blobs.length, bsrc); far(bf.mesh);
-      lod.bands = [[[tf, "t"], [bf, "b"]], [[tf, "t"], [bf, "b"]], [[t, "t"], [b, "b"]]];
+      const tn = { mesh: lodMesh(trunkGeometry(10), bark, trunks.length), src: tsrc };
+      const lump = part(lumpGeometry(11), blobM, blobs.length, bsrc);     // within CLOSE
+      lod.bands = [[[tf, "t"], [bf, "b"]], [[tf, "t"], [bf, "b"]], [[t, "t"], [b, "b"]], [[tn, "t"], [lump, "b"]]];
     } else {
       const leaves = sharedLeaves(), coreM = coreMaterial(std, () => leafSway(0.4), lumpy([[1.6, 0.6]]));
       const n = clumps.length, frondM = std({ roughness: 0.7, side: THREE.DoubleSide }); frondLook(frondM);
@@ -552,7 +554,7 @@ export function treeMaker(low) {
 
   // Each frame, with the camera's position: which band each tree is in, and each part's instances to suit.
   // settled false (the camera moving fast): wait for it to settle, unless it has gone 100 m.
-  // Bands (lod.near): 4 within CLOSE, 3 within NEAR, 2 within FAR1, 1 within FAR2, 0 beyond (phones: 2 or 0).
+  // Bands (lod.near): 4 within CLOSE, 3 within NEAR, 2 within FAR1, 1 within FAR2, 0 beyond (phones: 3 within CLOSE, 2 within FAR1, else 0).
   // A camera high over the map moves farther before the bands are looked at again (5% of its height, up to 80 m).
   function update(p, settled = true) {
     uEye.value.copy(p);
@@ -566,7 +568,7 @@ export function treeMaker(low) {
     for (let i = 0; i < trees.length; i++) {
       const t = trees[i], dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz;
       let nr = d2 < CLOSE * CLOSE ? 4 : d2 < NEAR * NEAR ? 3 : d2 < FAR1 * FAR1 ? 2 : d2 < FAR2 * FAR2 ? 1 : 0;
-      if (low) nr = nr >= 2 ? 2 : 0;
+      if (low) nr = nr >= 4 && trees[i].form !== "conifer" ? 3 : nr >= 2 ? 2 : 0;   // (a pine's tall crown drew the lumps out into drops)
       else if (lite && nr === 4) nr = 3;
       if (nr !== lod.near[i]) { lod.near[i] = nr; changed = true; }
       if (nr === 4) lod.close = true;

@@ -45,7 +45,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **The tile:** EPSG:7856, E 501570–503570, N 6960210–6962310. Local metres are x east, y south from the north-west corner.
 - **Scores** against Council's maps, open land, CSI: 0.79 (2022), 0.85 (2011), 0.73 (1974).
 - **Quality:** the device tier is fixed at load (`quality`: `high` on desktops, `low` on phones and on computers without WebGPU, where `?quality=high` asks for the full tier), read only after `initEngine` (in a function, never at module load). Within it the level (high, medium, low, lite; `isLite()`) steps up and down by itself.
-- **Phones:** WebGL 2 on iPhones, FXAA not MSAA, one shadow map, a facade shader of their own (`phoneFacade`), no shop signs, no probe or mirror, at most 80 fps, resting when still. The cost there is pixels, and memory: static geometry is freed once uploaded (`release.js`).
+- **Phones:** WebGL 2 on iPhones, FXAA not MSAA, one shadow map, a facade shader of their own (`phoneFacade`, with flat shopfronts by `phoneShop`), no probe or mirror, at most 80 fps, resting when still. The cost there is pixels, and memory: static geometry is freed once uploaded (`release.js`).
 - **Data pipeline** (inputs in `data-raw/`, never committed): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the trees' bark. Each script's header says what it reads and writes.
 
 ## Lessons that cost time
@@ -108,7 +108,7 @@ What each module is for. Its own header says more.
 | `src/world/lawnedge.js` | Grass tufts along lawn edges and the plants in garden beds near the viewer (shrubs from leaves.js, strappy plants along the front), rebuilt a few ms a frame (`buildLawnEdge`, `updateLawnEdge`); decorative |
 | `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced |
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative |
-| `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond and on phones (`treeMaker` → `add`, `meshes`, `update`, `state`) |
+| `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond and on phones (lumpy ones within 90 m) (`treeMaker` → `add`, `meshes`, `update`, `state`) |
 | `src/world/leaves.js` | Leaves for trees and beds: sprays drawn in code into one atlas, the cards that carry them, the ragged cores, how both thin out with distance (`leaves`, `coreMaterial`, `cardGeometry`, `shrubMesh` for planters) |
 | `src/world/arbour.js` | The Grand Arbour's bougainvillea close to: sprays of leaves and bracts within 92 m, over the lumps southbank.js draws for the distance (`buildArbour`, `updateArbour`); computers only |
 | `src/world/bark.js` | Bark by a tree's form, trunk and limb shapes (`barkMaterial`; `loadBark` fetches bark.avif near the first trees, computers only) |

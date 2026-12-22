@@ -247,6 +247,46 @@ const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262
 // scatter of single windows, warm or (glass towers) cool. No shopfronts, signs, doors, floor bands, blinds, louvres,
 // heritage trim, weathering or wall light: the full shader's per-pixel maths was about a third of an iPhone's frame
 // from the map view (`?costs`, 19 Dec 2026), for detail under a pixel there.
+// A phone's shopfront, on the walls shopfronts.js planned one for: the same place, width, floor, colours and name as on a computer,
+// drawn flat: a low wall, panes with goods in them, a door, a fascia with its name. Worked out only where there is one. → rgb, and
+// a: −1 no shop here, 0 solid, up to 1 glass, 2 lettering.
+function phoneShop({ names, p, u, base, top, style, storey, side, bid, hash, isGlass }) {
+  const street = attribute("street", "vec4"), front = attribute("shopn", "vec4"), v3 = c => vec3(c.r, c.g, c.b);
+  const pick = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
+  const old = step(1.5, style).mul(step(style, 4.5)), g0 = storey.mul(mix(float(1.3), float(1.12), old)), L = base.add(g0);
+  const fw = front.z.sub(front.y), ys = p.y.sub(street.x), x = u.sub(front.y);
+  const h0 = clamp(min(min(max(L.sub(street.x), 3.3), g0.add(1.2)), min(street.w.sub(street.x).div(0.95), top.sub(street.x).sub(0.4))), 2.6, 12);
+  const dU = max(fwidth(u), 0.02).toVar(), dY = max(fwidth(p.y), 0.02).toVar();
+  const lo = h0.mul(0.78), hi = h0.mul(0.95), packed = floor(front.x.add(0.5)), rest = mod(packed, 8192), nm = mod(rest, 1024);
+  const sc = clamp(min(fw.sub(0.36).div(max(floor(packed.div(8192).add(1e-4)).div(60), 0.05).mul(7.8)), hi.sub(lo).mul(0.91 / 0.8)), 0.05, 1);
+  const nx = float(0.5).sub(x.sub(fw.mul(0.5)).div(sc.mul(7.8))).toVar(), ny = float(0.5).add(ys.sub(lo.add(hi).mul(0.5)).div(sc.mul(0.8))).toVar();
+  const dx = vec2(dFdx(nx), dFdx(ny)).toVar(), dy = vec2(dFdy(nx), dFdy(ny)).toVar();
+  const letters = signName({ names, has: step(0.5, fw).mul(step(lo, ys)).mul(step(ys, hi)).mul(step(0.5, nm)), idx: nm.sub(1), x: nx, y: ny, dx, dy }).toVar();
+  return Fn(() => {
+    const o = vec4(0, 0, 0, -1).toVar();
+    If(fw.greaterThan(0.5).and(ys.greaterThan(-0.6)).and(ys.lessThan(h0)).and(side.greaterThan(0.5)), () => {
+      const span = (a, b, q, w) => smoothstep(a.sub(w), a, q).mul(smoothstep(b, b.add(w), q).oneMinus());
+      const pk = floor(front.w.add(0.5)), fid = mod(mod(pk, 16384), 4096).toVar();
+      const h = k => hash(fid.mul(k).add(bid).add(k)), headY = h0.mul(0.72);
+      const sign = pick(SIGNS, hash(fid.sub(2048).mul(7.3).add(bid))).toVar(), frame = pick(FRAMES, h(4.3)), pale = step(0.4, dot(sign, vec3(0.3, 0.59, 0.11)));
+      const doorX = mix(float(0.7), fw.sub(1.8).max(0.7), step(0.5, h(2.1))), door = span(doorX, doorX.add(1.1), x, dU);
+      // Panes about 1.6 m wide between frames; over a low wall, but for the door.
+      const n = max(floor(fw.sub(0.4).div(1.6).add(0.5)), 1), pw = fw.sub(0.4).div(n), q = x.sub(0.2).div(pw), px = fract(q).mul(pw);
+      const bars = span(float(0.05), pw.sub(0.05), px, dU).mul(step(0.2, x)).mul(step(x, fw.sub(0.2)));
+      const glass = max(bars.mul(span(float(0.45), headY, ys, dY)), door.mul(span(float(0.02), min(headY, 2.4), ys, dY))).mul(smoothstep(0.05, 0.6, dU).mul(0.3).oneMinus()).toVar();
+      // The room behind: pale at the ceiling, dim at the floor, with a row of goods along the window in muted colours.
+      const gx = x.add(sin(x.mul(2.7).add(fid)).mul(0.14)).mul(1.9), col = floor(gx), hg = hash(col.mul(5.7).add(fid)), goods = step(ys, hg.mul(hg).mul(1.1).add(0.55)).mul(step(0.3, hg)).mul(step(0.16, fract(gx))).mul(door.oneMinus()).mul(smoothstep(0.1, 0.3, dU).oneMinus());
+      const lit = mix(float(0.45), float(1), step(0.34, h(3.7)));
+      const inside = mix(vec3(0.07, 0.06, 0.05), vec3(0.22, 0.19, 0.15), smoothstep(0.3, 2.8, ys)).mul(lit);
+      const h2 = hash(col.mul(3.3).add(fid)), thing = mix(vec3(0.05, 0.045, 0.04), vec3(0.24, 0.21, 0.17), h2).mul(mix(vec3(1), mix(vec3(1.25, 0.9, 0.75), vec3(0.8, 0.95, 1.2), step(0.5, h2)), 0.6));
+      const solid = mix(frame, sign, step(lo, ys).mul(step(ys, hi)));
+      const ink = mix(v3(INK), v3(INK_DARK), pale);
+      o.assign(vec4(mix(mix(solid, mix(inside, thing, goods), glass), ink, letters), mix(glass, float(2), step(0.35, letters))));
+    });
+    return o;
+  })().toVar();
+}
+
 function phoneFacade({ names = null } = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
   const wallA = attribute("color", "vec3"), fa = attribute("facade", "vec3"), fb = attribute("facade2", "vec4"), fc = attribute("facade3", "vec4");
@@ -267,23 +307,27 @@ function phoneFacade({ names = null } = {}) {
   const inWall = side.mul(step(-0.5, style)).mul(step(p.y, top.sub(1.1))).mul(step(base.add(0.5), p.y));
   const sharp = band(winTop.sub(winH), winTop, fy, dF).mul(band(winW.mul(-0.5).add(0.5), winW.mul(0.5).add(0.5), fract(gU), dU));
   const far = smoothstep(0.25, 0.6, max(dF, dU));                     // a window under a few pixels: its share of the wall
-  const win = mix(sharp, farWindows({ f, gU, winTop, winH, winW, gs }), far).mul(inWall).toVar();   // from afar the rows of floors, softly, round the wall's glass share (as the full shader)
+  const grid = mix(sharp, farWindows({ f, gU, winTop, winH, winW, gs }), far).mul(inWall);   // from afar the rows of floors, softly, round the wall's glass share (as the full shader)
   const pane = mix(vec3(0.13, 0.15, 0.17), wall.mul(0.42), isGlass);   // the full shader's panes: glass tinted by its wall
+  const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
+  const shop = names?.tex ? phoneShop({ names, p, u, base, top, style, storey, side, bid, hash, isGlass }) : null;
+  const win = (shop ? grid.mul(step(-0.5, shop.a).oneMinus()) : grid).toVar();   // no windows of the grid's behind a shopfront
   const cur = surfaceAt(p).toVar(), over = p.y.sub(cur.mul(W.vex));
   const wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
   // Past floods' lines on the walls (world/highwater.js), as the full shader draws them.
   const lines = floodLinePaint({ p, n, top, cur, side }).toVar(), paint = lines.x;
-  const base0 = mix(wall, pane, win);
+  const base0 = shop ? mix(mix(wall, pane, win), shop.rgb, step(-0.5, shop.a)).toVar() : mix(wall, pane, win), glassy = shop ? shop.a.clamp(0, 1).mul(step(shop.a, 1.5)).toVar() : float(0);
   m.colorNode = mix(mix(mix(base0, mudColour(), lines.z), base0.mul(0.35), lines.y), paintColour(), paint).mul(wet.mul(0.45).oneMinus());
-  const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
   const id = floor(gU).add(row.mul(131));
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const litOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
   const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool);
   const on = powerOff(p, n).oneMinus();                               // flooded: its lights are out (power.js)
-  m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(on).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW))).mul(uNight);
-  m.roughnessNode = mix(mix(mix(float(0.82), float(0.2), win), float(0.75), paint), float(0.9), lines.z);
+  // A shop's glass shows its lit room by day a little, after dark in full (two in three); its name is lit then.
+  const room = shop ? shop.rgb.mul(glassy.mul(mix(float(0.5), float(2.2), uNight)).add(step(1.5, shop.a).mul(uNight).mul(0.5))).mul(on).mul(paint.max(lines.z).oneMinus()) : vec3(0);
+  m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(on).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW))).mul(uNight).add(room);
+  m.roughnessNode = mix(mix(mix(float(0.82), float(0.2), win.max(glassy)), float(0.75), paint), float(0.9), lines.z);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win).mul(paint.oneMinus()).mul(lines.z.oneMinus());
   m.userData.glassShare = win.mul(0.5).mul(paint.oneMinus());
   if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
