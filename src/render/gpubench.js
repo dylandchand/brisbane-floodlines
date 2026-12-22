@@ -13,7 +13,7 @@
 //                meanwhile, so it reads high: a safe side to err on, since auto can step back up.
 // Skipped on the low tier (phones keep their own start), when a level is set by hand, and in a hidden page (its
 // frames are throttled and would read slow; ?gpubench runs it anyway, for checks).
-import { renderer, quality, settings, LEVELS, canTime, benchLevel, benchFrame, startLevel, setQuality, pauseAuto, params } from "./engine.js";
+import { renderer, quality, settings, LEVELS, canTime, benchLevel, benchFrame, startLevel, startedForScript, setQuality, pauseAuto, params } from "./engine.js";
 import { newFrame } from "./prof.js";
 
 // GPU ms a frame a level may take at the opening view. A 60 Hz frame is 16.7 ms; the flood model's compute,
@@ -25,6 +25,11 @@ const BUDGET = 9, WARM = 2, FRAMES = 6, MIN = 2;
 // counts, and if none was within budget the next level down is taken; if nothing was timed, auto starts at the best
 // and steps down by itself if it must.
 const CAP = 1500;
+// The page's own script a frame (ms) at the best level above which auto starts at lite: past this the frame rate can't reach 40
+// whatever the graphics card does, and only lite sheds script (engine.js judgeFrame, BUSY).
+const SCRIPT = 22;
+let script = [];
+const drawn = () => { newFrame(); const t = performance.now(); benchFrame(); script.push(performance.now() - t); };
 export const gpuBench = { ran: false, method: null, ms: {}, picked: null, skipped: "" };
 if (import.meta.env?.DEV) window.__gpuBench = gpuBench;
 
@@ -44,10 +49,10 @@ async function timeLevel() {
     const b = renderer.backend;
     b.trackTimestamp = true;
     try {
-      newFrame(); benchFrame();
+      drawn();
       if (await inTime(renderer.resolveTimestampsAsync("render")) === LATE) return null;   // starts the pool clean
       for (let i = 0; i < FRAMES; i++) {
-        newFrame(); benchFrame();
+        drawn();
         const ms = await inTime(renderer.resolveTimestampsAsync("render"));             // the last frame's passes
         if (ms === LATE) break;
         if (ms > 0) out.push(ms);
@@ -59,7 +64,7 @@ async function timeLevel() {
   }
   for (let i = 0; i < FRAMES; i++) {
     const t0 = performance.now();
-    newFrame(); benchFrame();
+    drawn();
     if (await inTime(done()) === LATE) break;
     out.push(performance.now() - t0);
   }
@@ -79,7 +84,9 @@ export async function benchGpu() {
   try {
     for (let k = 0; k < LEVELS.length; k++) {
       benchLevel(LEVELS[k]);
-      const ms = await timeLevel();
+      script = [];
+      const ms = await timeLevel(), own = median(script);
+      if (k === 0 && script.length >= MIN) { gpuBench.script = +own.toFixed(1); if (own > SCRIPT) { startedForScript(); pick = LEVELS[LEVELS.length - 1]; break; } }
       if (ms === null) { gpuBench.capped = true; break; }
       gpuBench.ms[LEVELS[k]] = +ms.toFixed(2); last = k;
       if (ms <= BUDGET) { pick = LEVELS[k]; break; }
