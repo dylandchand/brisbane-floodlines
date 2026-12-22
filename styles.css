@@ -424,77 +424,12 @@ body.walking .maptip,body.walking .roofnote{display:none}
 .placelist small{color:var(--mute);font-size:12px;flex:none}
 .placelist .none{padding:8px;color:var(--mute);font-size:14px}
 .places .small{margin:0}
-/* tap to inspect (ui/inspect.js): stands beside the magenta pin, moved by transform each frame */
-.inspect{position:absolute;left:0;top:0;width:300px;padding:12px 14px 12px;display:grid;gap:9px;font-size:14px;line-height:1.4;will-change:transform}
-.in-hd{display:flex;justify-content:space-between;align-items:start;gap:8px;margin:-4px -8px -2px 0}
-.in-hd h3{font-size:17px;line-height:1.25}
-.in-hd span{display:block;color:var(--mute);font-size:13px;margin-top:1px}
-.in-now{margin:0;font-size:15.5px}
-.in-now b{color:var(--hot);font-weight:800;font-variant-numeric:tabular-nums}
+/* the water balance in the full view's panel (the building card is ui/inspect.css) */
 .in-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px}
 .in-rows:empty{display:none}
 .in-rows dt{color:var(--mute)}
 .in-rows dd{margin:0;font-variant-numeric:tabular-nums}
-.in-council{border-top:1px solid var(--line);padding-top:8px;font-size:13.5px}
-.in-tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.in-tab caption{text-align:left;font-weight:700;margin-bottom:3px}
-.in-tab th,.in-tab td{text-align:left;vertical-align:top;padding:3px 0;border-top:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
-.in-tab thead th{font-weight:400;font-size:12px;color:var(--mute);border-top:0;padding-top:0}
-.in-tab tbody th{font-weight:700;padding-right:10px;white-space:nowrap}
-.in-tab td:last-child{text-align:right;padding-left:8px;white-space:nowrap}
-.in-tab small{display:block;color:var(--mute);font-size:12px}
-.in-tab .rg,.in-range .rg{color:var(--mute);font-weight:600;font-size:12px;white-space:nowrap}
-.in-range{margin:4px 0 0;font-size:12px;color:var(--mute);line-height:1.35}
-.in-range .rg{font-size:inherit}
-.in-tab tr.now th,.in-tab tr.now td:first-of-type{color:var(--hot)}
-.in-tab tr.what th{font-weight:600;font-style:italic}
-.in-tab .cm{display:inline-block;font-size:11.5px;font-weight:700;padding:0 6px;border-radius:5px;border:1px solid var(--line);color:var(--mute)}
-.in-tab .cm.on{color:var(--ink);border-color:var(--ink);background:repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--ink) 14%,transparent) 3px 5px)}
-.in-act{display:flex;flex-wrap:wrap;gap:6px}
-.in-act .btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:6px 12px}
-.in-act svg{width:17px;height:17px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round}
-.in-note{margin:0;font-size:12px;color:var(--mute)}
-.in-odd{margin:-2px 0 0;font-size:12.5px;color:var(--mute);border-left:2px solid var(--brown);padding-left:8px}
-.in-note a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:2px}
-body.walking .inspect,body.touring:not(.story) .inspect,body.walking .places,body.touring .places{display:none}
-/* The building's own floods (ui/doorchart.js): a chart of the water at the door through each flood, the one playing
-   pink, the river beside it faint blue; and the uncertainty runs as a row of dots, filled where water reached. */
-.in-chart{margin:0 0 8px;display:grid;gap:2px;min-width:0}
-.in-chart svg{display:block;max-width:100%;height:auto;overflow:visible;font-size:10.5px;font-variant-numeric:tabular-nums}
-.in-chart figcaption{font-size:11.5px;line-height:1.35;color:var(--mute)}
-.in-chart text{fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:3px;stroke-linejoin:round}
-.in-chart .c-mute{fill:var(--mute)}
-.in-chart .c-grid{stroke:color-mix(in srgb,var(--ink) 10%,transparent);stroke-width:1}
-.in-chart .c-axis{stroke:var(--line);stroke-width:1}
-.in-chart .c-peak{stroke:color-mix(in srgb,var(--ink) 22%,transparent);stroke-width:1;stroke-dasharray:2 3}
-.in-chart .c-step{stroke:var(--brown);stroke-width:1;stroke-dasharray:4 3}
-.in-chart .c-river{fill:none;stroke:#86c0dc;stroke-opacity:.55;stroke-width:2.5;stroke-linejoin:round}
-.in-chart polyline.c-on,.in-chart polyline.c-off{fill:none;stroke-linejoin:round;stroke-linecap:round}
-.in-chart .c-on{stroke:var(--mag);stroke-width:2.25}
-.in-chart .c-off{stroke:color-mix(in srgb,var(--ink) 55%,transparent);stroke-width:1.4}
-.in-chart .c-dash{stroke-dasharray:4 2.5}
-.in-chart .c-what{stroke-dasharray:6 3}
-.in-chart .c-dot{fill:color-mix(in srgb,var(--ink) 70%,transparent)}
-.in-chart .c-dot-on{fill:var(--mag)}
-.in-chart .c-lab{fill:var(--mute);font-weight:600}
-.in-chart .c-lab-on{fill:var(--mag);font-weight:700}
-.in-chart .c-now{stroke:var(--ink);stroke-width:1}
-.in-chart .c-dot-now{fill:var(--mag);stroke:var(--bg);stroke-width:1.5}
-@media (min-width:721px){.inspect{max-height:calc(100dvh - var(--bar-h, 0px) - 36px);overflow:auto;overscroll-behavior:contain}}
-.chart-toggle{display:none;justify-self:start;font-size:12.5px;font-weight:600}
-.in-tab tr.runs td{border-top:0;padding:0 0 4px;font-size:12px;color:var(--mute);line-height:1.35;white-space:normal;text-align:left}
-.in-tab tr.runs.now td:first-of-type{color:var(--mute)}
-.runs-dots{display:inline-flex;gap:3px;margin-right:6px;vertical-align:1px}
-.runs-dots i{width:7px;height:7px;border-radius:50%;border:1.25px solid color-mix(in srgb,var(--ink) 60%,transparent)}
-.runs-dots i.on{background:color-mix(in srgb,var(--ink) 75%,transparent);border-color:transparent}
-.in-tab tr.runs.now .runs-dots i{border-color:var(--mag)}
-.in-tab tr.runs.now .runs-dots i.on{background:var(--mag)}
-@media (max-width:720px){
-  .chart-toggle{display:inline}
-  .in-chart:not(.open) svg,.in-chart:not(.open) figcaption{display:none}
-  .in-chart figcaption{display:none}
-  .in-chart{margin-bottom:4px}
-}
+body.walking .places,body.touring .places{display:none}
 /* loading (ui/loader.js): on the map where the tools sit, or inside the welcome card on a first visit */
 /* After the first view, the small card while street level's shaders compile (ui/loader.js showDetail) */
 .detail{position:absolute;bottom:calc(var(--gap) + 70px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(300px,calc(100vw - var(--side) - var(--gap) * 4));padding:9px 14px 10px;display:grid;gap:6px;font-size:12.5px;color:var(--mute);transition:opacity .5s}   /* above the hint pill */
@@ -738,18 +673,6 @@ body.loading .dock{visibility:hidden}
   .ldstage .choice:not(.main) span,.ldstage .welcome-full .more{display:none}
   .ld-fact{font-size:14.5px;min-height:calc(4.35em + 16px)}
   .ld-pause{left:auto;right:12px;top:12px;bottom:auto;padding:7px 12px;font-size:12.5px}
-  .inspect{top:calc(var(--gap) + 56px);left:var(--gap);right:var(--gap);width:auto;transform:none!important;padding:9px 12px;gap:6px;font-size:13px}
-  .inspect .in-hd span{display:none}
-  .in-note{font-size:11.5px}
-  .in-hd h3{font-size:16px}
-  .in-now{font-size:14.5px}
-  .in-rows{font-size:12.5px}
-  .in-council{padding-top:6px;font-size:12.5px}
-  .in-tab thead,.in-tab small{display:none}
-  .in-tab th,.in-tab td{padding:2px 0}
-  .inspect{max-height:calc(100dvh - var(--sheet-h, 200px) - 90px);overflow:auto}
-  .in-act .btn{min-height:40px;padding:4px 12px;font-size:13px}
-  body.inspecting .hint{display:none}
   .places{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);width:auto;max-height:calc(100dvh - var(--sheet-h) - 90px)}
   #placesBtn .mlab{display:none}
 
@@ -763,8 +686,7 @@ body.loading .dock{visibility:hidden}
   .mapctl.open .mapmore{display:flex}
   .mapctl .mlab{display:none}
   .hint{font-size:12.5px;padding:5px 11px}
-  /* The card for a tapped spot: the water now, every flood there, and the way in; the detail stays on desktop. */
-  .in-rows,.in-range,.in-tab tr.what,.in-tab .rg{display:none}
+  .in-rows{display:none}
   .panel.folded .tlnext,.panel.folded .probe,.panel.folded .wi-cmp{display:none}   /* folded, the full view keeps its clock, timeline and figures */
   /* The full view's sheet: the round Play beside the clock too, so playing needs no unfolding (its own Play sits
      deep in the unfolded controls). Same grid as the simple sheet's. */
@@ -904,7 +826,6 @@ body.story .tour-close{margin-left:auto;font-size:var(--fs-s);border:1px solid v
 .sn-box span{font-size:var(--fs-xs);color:#4b5d66;font-variant-numeric:tabular-nums}
 .sn-box small{font-size:var(--fs-xs);color:#4b5d66;white-space:normal;max-width:230px;line-height:1.3;margin-top:2px}
 /* What a depth means for a person (ui/depth.js), under the depth on the building card and the hover tag */
-.in-now .mean{display:block;margin-top:3px;font-size:13.5px;line-height:1.35;color:var(--mute)}
 .maptip span.mean{display:block;color:var(--mute);font-size:12px;line-height:1.3}
 /* One line of limits where people look: under the simple view's headline, and on the story's first and last cards */
 .limits{margin:0;font-size:var(--fs-xs);line-height:1.4;color:var(--mute)}
@@ -953,7 +874,6 @@ body.story .tour p.limits{font-size:var(--fs-xs);line-height:1.4}
   .morecard{left:var(--gap);right:var(--gap);width:auto;bottom:calc(var(--sheet-h) + var(--gap));max-height:calc(100dvh - var(--top-h) - var(--sheet-h) - var(--gap) * 3)}
   body.simple .settings,body.simple .places{bottom:auto;top:var(--gap)}
   body.simple .navhelp,body.simple .detail{left:var(--gap);bottom:auto}
-  body.simple .inspect{top:var(--gap)}
   body.simple .status{left:50%;top:calc(var(--top-h) + var(--gap) * 2)}
   body.simple.inspecting .desk-top,body.simple:has(#places:not([hidden])) .desk-top,body.simple:has(#navHelp:not([hidden])) .desk-top,body.simple:has(#settings:not([hidden])) .desk-top{display:none}
   .sn-box{padding:5px 9px}

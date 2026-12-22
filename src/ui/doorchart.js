@@ -8,7 +8,8 @@
 // the building through the flood playing, as a height above the ground at the door (the same scale as the water:
 // where the blue line stands above the door's line, the river is higher than the water that reached it). The step
 // (0.15 m, where the card counts a building wet) is a dashed line. Other floods' recordings are fetched in the
-// background the first time a chart needs them and kept (panels.js recordingFor). Phones: behind "Show the chart".
+// background the first time a chart needs them and kept (panels.js recordingFor), which is when the card's details are
+// first opened.
 //
 // The runs: ranges.bin (spots.js spotRuns) holds each uncertainty run's deepest water at every cell where the runs
 // differ, so the card counts them: "Water reached this door in 6 of 8 runs of the model; 0.1–0.4 m deep", drawn as a
@@ -23,7 +24,6 @@ import { spotFlood, spotRange, spotRuns } from "./spots.js";
 const REAL = ["2022", "2011", "1974"];
 const WET = 0.05, STEP = 0.15;
 const phone = () => matchMedia("(max-width:720px)").matches;
-let shown = false;          // phones: the visitor asked to see the chart (kept for the visit)
 let cur = null;             // { id, cells, keys, series: Map(key → Float32Array), rec: Map(key → recording), failed }
 const f2 = v => v.toFixed(2);
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -56,15 +56,10 @@ export function drawChart(host, { id, cells, door }) {
   const any = REAL.some(k => (spotFlood(k, cells)?.peak ?? 0) >= WET) || (play && !REAL.includes(play) && (spotFlood(play, cells)?.peak ?? 0) >= WET);
   host.hidden = !any || S.scene !== "cbd";
   if (host.hidden) return;
-  const btn = host.querySelector(".chart-toggle"), svg = host.querySelector("svg"), cap = host.querySelector("figcaption");
-  if (!btn.onclick) btn.onclick = () => { shown = !shown; drawChart(host, { id, cells, door }); };
-  btn.textContent = shown ? "Hide the chart" : "Show the chart";
-  btn.setAttribute("aria-expanded", String(shown));
-  host.classList.toggle("open", shown);
-  if (phone() && !shown) return;
+  const svg = host.querySelector("svg"), cap = host.querySelector("figcaption");
   if (!cur || cur.id !== id || (play && !cur.keys.includes(play))) load(id, cells);
   cap.textContent = `${door ? "Water at the door" : "Water here"} through each flood, lined up on the river's peak at the City gauge. Faint blue: the river beside it${play ? " in this flood" : ""}.`;
-  const w = Math.round(host.clientWidth || 272), h = phone() ? 112 : 128;
+  const w = Math.round(host.clientWidth || 272), h = phone() ? 124 : 136;
   const { body, label } = plot(w, h, cells, door);
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
   svg.setAttribute("width", w); svg.setAttribute("height", h);
@@ -73,7 +68,7 @@ export function drawChart(host, { id, cells, door }) {
 }
 
 function plot(W, H, cells, door) {
-  const play = playingKey(), L = 30, R = 8, T = 14, B = 17, pw = W - L - R, ph = H - T - B;
+  const play = playingKey(), L = 34, R = 8, T = 16, B = 19, pw = W - L - R, ph = H - T - B;
   const ser = cur.series, keys = cur.keys.filter(k => ser.has(k));
   if (!ser.has(play || keys[0] || "2022")) {
     return { body: `<text x="${L}" y="${T + ph / 2}" class="c-mute">${cur.failed ? "The recordings couldn't be read." : "Reading the floods' recordings…"}</text>`, label: "Loading the chart" };
@@ -114,7 +109,7 @@ function plot(W, H, cells, door) {
   const placed = [];
   for (const l of labels) {
     let y = l.y - 5;
-    for (const p of placed) if (Math.abs(p.x - l.x) < 70 && Math.abs(p.y - y) < 11) y = p.y + 11;
+    for (const p of placed) if (Math.abs(p.x - l.x) < 78 && Math.abs(p.y - y) < 13) y = p.y + 13;
     y = Math.max(9, Math.min(T + ph - 2, y));
     placed.push({ x: l.x, y });
     const anchor = l.x > L + pw - 40 ? "end" : l.x < L + 40 ? "start" : "middle";
