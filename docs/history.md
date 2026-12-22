@@ -919,3 +919,6 @@ New entries go below, oldest first.
   - *Phones* keep the balls and the lumps; benches and umbrellas change there too.
   - *Made up:* which spray is a flower (about three in five on top and in the falls, three in ten underneath), as before.
   - *Seen:* the Arbour from four places, a bench in the flooded Gardens, the mall's planters and tables, 14:30 on 12 January 2011.
+- **Bridge roads like the streets** (22 Dec 2026, overnight branch). *What:* `deckSurface` in bridges.js: on computers with the street look the roadway takes the street's photographed asphalt and warm grey (plain vertex grey read as navy under a blue sky), the footpaths and rails its concrete, within 70 to 140 m; everywhere the roadway darkens and shines when wet. Road is told from path by the vertex colour's brightness.
+  - *Went wrong first:* a `colorNode` that reads `vertexColor()` on a material with `vertexColors: true` has the colour multiplied in twice: set it false.
+  - *Left:* rain still falls under the Neville Bonner Bridge's canopy (cover.js knows awnings and decks, not a bridge's own roof), and it goes wet there.

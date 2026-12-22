@@ -8,7 +8,7 @@
 // clearance of its navigation span; one that runs along the river (the Riverside Expressway, riverwalks) clears
 // the tide like land. The flow model ignores decks: water passes under every bridge.
 import * as THREE from "three/webgpu";
-import { vertexColor, normalWorld, positionWorld, smoothstep, vec3 } from "three/tsl";
+import { vertexColor, normalWorld, normalWorldGeometry, positionWorld, cameraPosition, distance, smoothstep, mix, max, select, float, vec2, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundCell, groundAt } from "./layout.js";
@@ -19,6 +19,9 @@ import { SIGNATURES } from "./signature/index.js";
 import { JUNCTIONS, streetLevel, levelAt, DROP_ENDS, HAND_STAIRS } from "./junctions.js";
 import { uNight, uShadowTexel } from "../render/sky.js";
 import { nightLightAt } from "./nightlight.js";
+import { LOOK, uLook } from "../look/block.js";
+import { photoSurface, LAYER } from "../look/materials.js";
+import { uRainWet } from "../water/field.js";
 import { releaseLater } from "../render/release.js";
 import { markPosts } from "../camera/decks.js";
 
@@ -1101,12 +1104,31 @@ export function buildBridges(scene) {
   for (const p of parts) p.dispose();
   mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide }));
   mesh.material.emissiveNode = underLight();
+  deckSurface(mesh.material);
   // Its shadow is looked up 1.6 of the shadow map's squares out from the surface (12 cm on foot, 25 on phones): both sides of a
   // deck cast, so within a square and its blur it shaded itself, in fine dark stripes (0.9 still showed them with the sun low).
   mesh.material.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(uShadowTexel.mul(1.6).min(0.7)));
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   releaseLater(merged);   // phones: freed once uploaded (render/release.js)
+}
+
+// What the decks are made of, close to: the roadway takes the street's asphalt (the same photograph and warm grey, ground.js: plain
+// vertex grey under a blue sky read as navy), the footpaths its concrete; the road darkens and shines when it is wet.
+// Which is which goes by the vertex colour (TOP.road has a brightness of its own among the upward faces).
+function deckSurface(m) {
+  const c = vertexColor().rgb.toVar(), lum = c.dot(vec3(0.2126, 0.7152, 0.0722)).toVar(), up = smoothstep(0.7, 0.85, normalWorldGeometry.y.abs()).toVar();
+  const road = smoothstep(0.075, 0.088, lum).mul(smoothstep(0.101, 0.106, lum).oneMinus()).mul(up).toVar(), wet = road.mul(uRainWet);
+  let col = c, rough = float(0.85);
+  if (LOOK) {
+    const path = smoothstep(0.2, 0.3, lum).mul(up), near = smoothstep(70, 140, distance(cameraPosition, positionWorld)).oneMinus();
+    const photo = photoSurface({ uv: vec2(positionWorld.x, positionWorld.z.negate()), layer: select(road.greaterThan(0.5), float(LAYER.asphalt), float(LAYER.concrete)), k: uLook.mul(near).mul(max(road, path.mul(0.8))), ground: true, cracks: float(0) });
+    col = mix(c, vec3(1.56, 1.45, 1.26).mul(lum), road.mul(uLook)).mul(mix(vec3(1), max(photo.tone, vec3(road.mul(0.8))), mix(float(0.55), float(1), road)));
+    rough = mix(rough, photo.rough.max(0.55), photo.k.mul(0.7));
+  }
+  m.vertexColors = false;                  // (read above: with it on, the vertex colour is multiplied in a second time)
+  m.colorNode = col.mul(wet.mul(0.42).oneMinus());
+  m.roughnessNode = mix(rough, float(0.32), wet);
 }
 
 // The walking surfaces for walk mode (walkDeck, read by camera/decks.js), from the decks as drawn: a strip per 5 m step

@@ -67,6 +67,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Seeded random draws:** props.js, trees.js and city.js place things from fixed seeds, in order. Use a new random stream for anything new, or everything after it moves.
 - Things on the footpath stand on `standAt(x, z)` (ground plus the kerb's rise). Keep posts out from under decks (`deckOver`). What stops the walker is in `solids.js`; what people walk round in people.js's clearance field.
 - Names from OpenStreetMap go through `esc()` before they reach HTML.
+- **A `colorNode` that reads `vertexColor()`** needs `vertexColors: false`, or the colour is multiplied in twice.
 - CSS class names are global: prefix new ones.
 - Emissive is linear light: 0.16 already reads as a cream wall.
 
