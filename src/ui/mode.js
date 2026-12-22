@@ -13,6 +13,7 @@ import { placeLoader, pickedEarly } from "./loader.js";
 import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { sharedLink } from "./share.js";
+import { FIRST } from "./firstflood.js";
 import { depthWords, meaning, speedAt } from "./depth.js";
 
 const $ = id => document.getElementById(id);
@@ -83,7 +84,7 @@ async function simpleState() {
   document.querySelector('#tools [data-t="look"]').click();
   const year = currentYear();
   if (year && sim.recording && !app.handoff) council = comparingYear() !== 0;
-  else await pick(year || 2022);
+  else await pick(year || FIRST);
   $("sCouncil").checked = council;
 }
 

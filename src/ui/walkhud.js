@@ -324,7 +324,7 @@ export function initWalkHud() {
   world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
     if (e.key !== "Escape" || !$("drawer").hidden) return;   // Esc with the drawer open only closes the drawer
-    if (!placing && !walker.active) return;
+    if (!placing && (!walker.active || walker.directed)) return;   // a story shot on foot: Esc is the story's (ui/tour.js)
     // Esc with the mouse looking (pointer lock) only lets the mouse go: the browser ends the lock on the same key,
     // and the keydown can come either side of it.
     if (!placing && (document.pointerLockElement || performance.now() - unlocked < 400)) { e.stopImmediatePropagation(); return; }
@@ -358,7 +358,7 @@ export function initWalkHud() {
   cv.addEventListener("pointerleave", () => { if (placing && aimEv) { aimEv = null; showSpot(null); } });
   cv.addEventListener("pointerup", e => {
     dragging = null;
-    if (walker.active && !walker.flying && e.pointerType === "mouse" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && !document.pointerLockElement) {
+    if (walker.active && !walker.flying && !walker.directed && e.pointerType === "mouse" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && !document.pointerLockElement) {
       try { const r = cv.requestPointerLock(); r?.catch?.(() => {}); } catch { /* not allowed here (a frame, a sandbox) */ }
     }
     if (placing && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {

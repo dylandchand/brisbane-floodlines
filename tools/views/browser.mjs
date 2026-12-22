@@ -1,10 +1,11 @@
 // A test browser that takes turns with the others on this machine's graphics card.
 //
-// Several sessions work on this site at once, each in its own worktree, and all of them open it in headless Chrome. Two
-// at a time is what the card holds comfortably; more run it out of memory and make every timing meaningless. So open()
-// waits for one of SLOTS places (files in the system's temp folder, freed when their process ends), and with
-// `quiet: true` it waits until it is alone, and keeps others out until it closes: use that for timings only, and keep
-// it under a minute.
+// Several sessions work on this site at once, each in its own worktree, and all of them open it in headless Chrome. Too
+// many run the card out of memory and make every timing meaningless. So open() queues, first come first served, for one
+// of the places (files in the system's temp folder, freed when their process ends): two, and a third while the card has
+// ROOM to spare. With `quiet: true` it waits its turn like the rest, then until it is alone, and keeps others out until
+// it closes: use that for timings only, and keep it under a minute. A browser left open is closed after `limit` seconds.
+// The wait can be long when many sessions are busy, so ask for several views in one run rather than one run a view.
 //
 //   import { open, sleep } from "../../tools/views/browser.mjs";
 //   const p = await open({ url: "http://localhost:5173/?novideo#flood=2022&at=2022-02-28T09:20", phone: false });
@@ -13,10 +14,11 @@
 //   await p.shot("out.jpg"); console.log(p.errors()); await p.close();
 //
 // Chrome's path: CHROME in the environment, else the usual places. `ws` comes in with wrangler.
-import { spawn } from "node:child_process"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+import { spawn, execFileSync } from "node:child_process"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import WebSocket from "ws";
 
-const SLOTS = 2, DIR = path.join(os.tmpdir(), "floodlines-browsers");
+const DIR = path.join(os.tmpdir(), "floodlines-browsers"), QUEUE = path.join(DIR, "queue"), PLACES = ["place0", "place1", "place2"];
+const ROOM = 6000, STALE = 30000;   // MB of the card's memory free before a third browser opens; ms without a sign of life before a ticket is dropped
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 const file = n => path.join(DIR, n);
@@ -28,29 +30,47 @@ function holder(n) {
   return null;
 }
 const grab = n => { try { fs.writeFileSync(file(n), String(process.pid), { flag: "wx" }); return true; } catch { return false; } };
-const places = Array.from({ length: SLOTS }, (_, i) => "place" + i);
+const drop = f => { try { fs.unlinkSync(f); } catch {} };
+function room() {
+  try { return +execFileSync("nvidia-smi", ["--query-gpu=memory.free", "--format=csv,noheader,nounits"], { stdio: ["ignore", "pipe", "ignore"], timeout: 3000 }).toString().split("\n")[0] > ROOM; } catch { return false; }
+}
+// The tickets waiting, oldest first: "<time>-<pid>-<n>", kept fresh while its process waits.
+function line() {
+  return fs.readdirSync(QUEUE).filter(t => {
+    const p = path.join(QUEUE, t), pid = +t.split("-")[1];
+    try { if (alive(pid) && Date.now() - fs.statSync(p).mtimeMs < STALE) return true; } catch { return false; }
+    drop(p); return false;
+  }).sort();
+}
 
 // Wait for a turn; returns the function that gives it back.
+let tickets = 0;
 export async function turn({ quiet = false } = {}) {
-  fs.mkdirSync(DIR, { recursive: true });
-  const mine = [], free = () => { for (const n of mine.splice(0)) try { fs.unlinkSync(file(n)); } catch {} };
+  fs.mkdirSync(QUEUE, { recursive: true });
+  const name = [String(Date.now()).padStart(15, "0"), process.pid, tickets++].join("-"), ticket = path.join(QUEUE, name), mine = [];
+  fs.writeFileSync(ticket, quiet ? "quiet" : "");
+  const free = () => { drop(ticket); for (const n of mine.splice(0)) drop(file(n)); };
   process.once("exit", free);
-  for (let said = false; ; said = true) {
-    if (quiet) {                                                   // ask for quiet first, so newcomers hold back, then wait for the rest to finish
-      if (!mine.includes("quiet") && !holder("quiet") && grab("quiet")) mine.push("quiet");
-      if (mine.includes("quiet") && places.every(n => !holder(n))) return free;
-    } else if (!holder("quiet")) for (const n of places) if (!holder(n) && grab(n)) {
-      mine.push(n); if (!holder("quiet")) return free;
-      free(); break;
+  for (let said = 0; ; ) {
+    const now = new Date(); try { fs.utimesSync(ticket, now, now); } catch { fs.writeFileSync(ticket, quiet ? "quiet" : ""); }
+    const ahead = line().indexOf(name);
+    if (ahead === 0) {
+      if (quiet) {                                                 // first in line: keep newcomers out, then wait for the rest to finish
+        if (!mine.length && !holder("quiet") && grab("quiet")) mine.push("quiet");
+        if (mine.length && PLACES.every(n => !holder(n))) { drop(ticket); return free; }
+      } else if (!holder("quiet")) {
+        const busy = PLACES.filter(holder).length, n = busy < 2 || (busy === 2 && room()) ? PLACES.find(n => !holder(n) && grab(n)) : null;
+        if (n) { mine.push(n); await sleep(busy === 2 ? 4000 : 0); drop(ticket); return free; }   // a third browser: let it fill the card before the next one measures the room
+      }
     }
-    if (!said) console.error("waiting for a turn on the graphics card…");
-    await sleep(700 + Math.random() * 600);
+    if (Date.now() - said > 60000) { said = Date.now(); console.error(ahead > 0 ? `waiting for the graphics card: ${ahead} ahead` : "waiting for the graphics card: next in line"); }
+    await sleep(500 + Math.random() * 400);
   }
 }
 
 const CHROME = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(f => f && fs.existsSync(f));
 
-export async function open({ url, phone = false, w = 1440, h = 900, quiet = false, before = "" }) {
+export async function open({ url, phone = false, w = 1440, h = 900, quiet = false, before = "", limit = 300 }) {
   if (phone) { w = 375; h = 812; }
   const done = await turn({ quiet });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "floodlines-chrome-"));
@@ -59,9 +79,10 @@ export async function open({ url, phone = false, w = 1440, h = 900, quiet = fals
   const kill = () => { try { ch.kill(); } catch {} };
   process.once("exit", kill);
   const wait = new Map(), said = []; let id = 0, ws;
+  const late = setTimeout(() => { console.error(`this test browser was open for ${limit} s: closing it so others get a turn`); close(); }, limit * 1000);
   const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const close = async () => {
-    if (closed) return; closed = true;
+    if (closed) return; closed = true; clearTimeout(late);
     try { await Promise.race([send("Browser.close"), sleep(2500)]); } catch {}
     await sleep(600); kill(); done();
     for (let i = 0; i < 6; i++) { try { fs.rmSync(dir, { recursive: true, force: true }); break; } catch { await sleep(400); } }

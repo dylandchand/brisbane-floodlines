@@ -34,7 +34,8 @@ const STRIDE = 0.78, STRIDE_RUN = 1.54, STROKE = 1.6;   // one footfall each (so
 // held: look around but don't move (ui/watch.js, watching the water rise at a door): no steps, no drift.
 // feet: the height of what you stand on (the ground, or a deck: camera/decks.js); deck: its name ("" unnamed) while
 // on a deck, else null.
-export const walker = { active: false, flying: false, held: false, x: 0, z: 0, yaw: 0, pitch: 0, depth: 0, u: 0, v: 0, swimming: false, feet: 0, deck: null };
+// directed: a flood story shot has the camera (camera/direct.js); the walker stands under it.
+export const walker = { active: false, flying: false, held: false, directed: false, x: 0, z: 0, yaw: 0, pitch: 0, depth: 0, u: 0, v: 0, swimming: false, feet: 0, deck: null };
 export const stick = { x: 0, y: 0 };            // touch stick: x strafe, y forward, each −1…1
 const keys = new Set();
 let saved = null, eyeY = 0;

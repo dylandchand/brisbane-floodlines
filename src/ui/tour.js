@@ -10,16 +10,21 @@ import { S, KIND, summary, houseWet } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { cellX, cellZ, groundAt, tileSpan } from "../world/layout.js";
 import * as world from "../world/index.js";
-import { orbitPose, flyTo, updateFlight, endFlights, liftView, clearLift, cardLift, placeOnScreen, cardBox } from "../camera/tour.js";
-import { view } from "../render/engine.js";
+import { playShot, updateShot, endShot, release, takeCamera, directed, streetSoon } from "../camera/direct.js";
+import { swooping } from "../camera/walk.js";
+import "./storyshots.css";
+import { orbitPose, flyTo, updateFlight, endFlights, liftView, clearLift, cardLift, placeOnScreen, cardBox, poseCamera } from "../camera/tour.js";
+import { view, controls } from "../render/engine.js";
 import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater, playEvent, readouts, setWhatIf } from "./panels.js";
 import { drawWhatIf } from "./whatif.js";
 import { setFold } from "./hud.js";
+import { flyToView } from "./arrival.js";
 import { walkAt, walkNear, walkExact, isWalking } from "./walkhud.js";
 import { sceneNote } from "./note.js";
 import { inspect, closeInspect } from "./inspect.js";
+import { FIRST } from "./firstflood.js";
 import { compareWith, comparingYear } from "./scorecard.js";
-import { storyStations, wetPoints } from "./story.js";
+import { storyStations, wetPoints, wetAt as depthsAt } from "./story.js";
 
 const $ = id => document.getElementById(id);
 const MIN = 60, FAST = 1200, WATCH = 60;
@@ -123,8 +128,8 @@ const SAMPLE = [
 let STATIONS = SAMPLE, story = null;
 // The moment a story stop goes to: its own, or for the guess (gate) before it's answered, the moment it asks at.
 const target = st => (st.gate && !st.open ? st.ask : st.at);
-// "3 of 7 · 17:50, 27 Feb" on a main stop; "More on this · 20:10, 27 Feb" on a side trip, which isn't counted.
-const stepLabel = st => (st.isSide ? "More on this" : `${idx + 1} of ${STATIONS.length}`) + (story && (idx || st.isSide) ? ` · ${story.when(target(st)).replace(" on ", ", ")}` : "");
+// "3 of 7" on a main stop; "More on this" on a side trip, which isn't counted. The live line has the time.
+const stepLabel = st => (st.isSide ? "More on this" : `${idx + 1} of ${STATIONS.length}`);
 let active = false, idx = 0, phase = "hold", runFrom = 0, saved = null, liveClock = 0;
 // The story's side trip showing (story.js `more`), or null on a main stop. idx stays on the main stop it came from.
 let trip = null;
@@ -196,6 +201,7 @@ const actCtx = {
   // move the recording, then refresh the readouts and the card
   seek: t => sim.seek(t).then(() => { readouts(); const st = cur(); if (story && st) $("tourBody").textContent = st.body(); }),
   art: state => art?.update(state),                  // the stop's drawing, with a control's own value
+  look: name => { const st = cur(), s = st.shots?.[name]; if (s) Promise.resolve(s()).then(p => { if (active && cur() === st) playShot(p); }); },   // another picture of this stop
   explore: () => end(true),                         // leave the story for the map, as Explore freely does
   walkStreets: () => walkStory(),                   // the ending: step into the street where the flood rose fastest
   story: y => { end(false); startStory(y); },       // the ending: another flood's story, from its start
@@ -207,7 +213,7 @@ const actCtx = {
   // A cell can be a function of the moment (the deepest spot at the peak): asked before the stop's moment has loaded,
   // the walk waits for it.
   walk: cell => {
-    const go = () => { const c = typeof cell === "function" ? cell() : cell; endFlights(); clearLift(); walkExact(c.i, c.j); };
+    const go = () => { const c = typeof cell === "function" ? cell() : cell; if (directed()) release(); else { endFlights(); clearLift(); } walkExact(c.i, c.j); };   // on foot already: endFlights would hand the camera to the map's orbit
     if (story && (seeking || phase === "run")) walkLater = { st: cur(), go }; else go();
   },
   // open the building card on the building at a spot (the stop's own), as a tap on its roof would
@@ -262,6 +268,7 @@ function show(st) {
   drawAct(st);
   drawMore(st);
   setWaterMode(st.mode || "real");
+  document.body.classList.toggle("wide", !!(story && st.wide));   // a wide view keeps the map's place names; a close one has only its own label
   if (story) { goStory(st); return; }
   const watching = st.watch && wetAt === null;
   flyTo(st.pose(), () => { if (watching && phase === "watch" && STATIONS[idx] === st) setPlaying(true); });
@@ -277,14 +284,29 @@ function goStory(st) {
   compareWith(st.compare || 0);
   if (st.pin) setProbe(st.pin);
   world.hidePin(!st.pin);                            // a stop that doesn't use the marker doesn't show it
-  const pose = st.pose();                            // a view that frames the water waits for the recording's frame
-  if (pose.then) pose.then(p => { if (active && cur() === st) flyTo(p); });
-  else flyTo(pose);
-  const at = target(st), now = sim.playTime, gap = at - now;
+  const at = target(st), now = sim.playTime, gap = at - now, roll = st.roll && !still.matches ? st.roll : null;
+  arrived = null;
+  Promise.resolve(st.pose()).then(p => {             // a view that frames the water waits for the recording's frame
+    if (active && cur() === st) playShot(p, () => { if (cur() === st) arrived = st; if (idx) streetSoon(); });
+  });
+  if (roll) { cueRoll(st, roll); return; }
   if (gap > 60 && idx > 0) { phase = "run"; runFrom = now; app.speed = gap / HOP; setPlaying(true); }
   else jumpTo(st);
   liveClock = 1;
 }
+// A stop that shows the water moving (`roll`: { from, secs }): the recording waits at `from` until the camera is there,
+// then plays on to the stop's moment over that many seconds, and holds.
+let arrived = null;
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+function cueRoll(st, roll) {
+  phase = "cue"; setPlaying(false); seeking = st; liveClock = 1;
+  sim.seek(roll.from).then(() => { if (seeking === st) seeking = null; if (cur() === st) { readouts(); st.cued = true; } });
+  st.cued = false;
+}
+function startRoll(st) {
+  phase = "run"; runFrom = sim.playTime; app.speed = Math.max(1, (target(st) - runFrom) / st.roll.secs); setPlaying(true);
+}
+
 // Jump the recording to a story stop's moment and hold there. Until its frames are in, the live line says where
 // it's going rather than the moment still showing.
 function jumpTo(st) {
@@ -334,7 +356,7 @@ const until = (ok, ms = 20000) => new Promise(res => {
   tick();
 });
 async function startStory(pick) {
-  const year = pick || app.replayYear || comparingYear() || 2022;
+  const year = pick || app.replayYear || comparingYear() || FIRST;
   if (!active) saved = { folded: $("panel").classList.contains("folded"), speed: app.speed, mode: waterMode(), compare: comparingYear(), probe: app.probe };
   // The story is of the real flood (its cards speak of Council's map), so a what-if gives way to it.
   if (app.whatif) { $("tourBtn").disabled = true; await setWhatIf(""); drawWhatIf(); $("tourBtn").disabled = false; }
@@ -348,6 +370,7 @@ async function startStory(pick) {
   }
   const sc = storyStations();
   if (!sc) { saved = null; return; }
+  await sc.settle();                                 // the moments it reads from the recording
   story = sc; STATIONS = sc.stations; trip = null;
   active = true;
   watchSeen(true);
@@ -362,9 +385,12 @@ async function startStory(pick) {
 function end(resume = true) {
   if (!active) return;
   active = false;
+  const onFoot = directed(), st = cur();
   endFlights();
+  endShot();
   clearLift();
-  document.body.classList.remove("touring", "story");
+  if (onFoot && st?.pin) { const x = cellX(st.pin.i), z = cellZ(st.pin.j); flyToView(orbitPose(new THREE.Vector3(x, groundAt(x, z), z), -40, 46, 420)); }   // up out of the street, over the same spot
+  document.body.classList.remove("touring", "story", "wide");
   $("tour").hidden = true;
   if (story) { drawAct({}); art?.el.remove(); art = null; closeInspect(); sceneNote(null); world.hidePin(false); view.story = false; watchSeen(false); trip = null; }
   setFold(saved.folded);
@@ -411,13 +437,15 @@ export function initTour() {
   $("sStory")?.addEventListener("click", () => start());
   $("tourClose").addEventListener("click", () => end(true));
   addEventListener("keydown", e => {
-    if (!active || isWalking() || e.target.closest?.("input, textarea, select")) return;   // walking, the keys move you
+    if (!active || (isWalking() && !directed()) || e.target.closest?.("input, textarea, select")) return;   // walking, the keys move you
+    if (directed() && e.key.startsWith("Arrow")) e.stopPropagation();   // the story's keys here, not the walker's
     if (e.key === "Escape" && $("drawer").hidden) end(true);
     else if (e.key === "ArrowRight" && !STATIONS[idx].last) go(idx + 1);      // main stop to main stop
     else if (e.key === "ArrowLeft" && trip) go(idx);                          // out of a side trip, back to its stop
     else if (e.key === "ArrowLeft" && idx > 0) go(idx - 1);
   }, true);                                          // capture: decide before hud.js closes the drawer on Esc
   // The tour knows the sample suburb and the CBD's recordings; a dropped DEM hides it (and ends a tour in progress).
+  controls.addEventListener("start", takeCamera);    // a drag, pinch or scroll ends a shot's slow move where it is
   world.rebuilds.addEventListener("before", () => end(false));
   world.rebuilds.addEventListener("after", () => { $("tourBtn").hidden = !S.proc && S.scene !== "cbd"; });
 }
@@ -425,9 +453,40 @@ export function initTour() {
 // ---------- checking the story's views (dev console) ----------
 // __storyCheck(): for every stop of the 2022, 2011 and 1974 stories, project the land over 30 cm deep at the stop's
 // moment through the stop's camera (no rendering) and say how much of it lies on screen, under the card and in
-// the part of the screen left free, and whether the marker is in that free part. A stop passes with the marker in
-// the free part and 40% of the water (over 5 cm) within 150 m of it there; a stop with no marker, with 40% of all
-// the water over 30 cm. Run it at the window size to judge: the card takes more of a small window.
+// the part of the screen left free, and whether the marker is in that free part. From the air a stop passes with the
+// marker in the free part and 40% of the water (over 5 cm) within 150 m of it there; a stop with no marker, with 40% of
+// all the water over 30 cm. On foot that measure means little (most of the water is behind you), so there, and at the
+// guess, which looks at the river, `seen` counts instead: the share of the free picture that is water, following a line of
+// sight from the camera through each part of it, walls in the way. It passes at 12% with nothing between the camera and
+// the marker. `seen` is given for every stop. Run it at the window size to judge: the card takes more of a small window.
+const cellAt = (x, z) => { const i = Math.round((x + S.NX * S.DX / 2) / S.DX - 0.5), j = Math.round((z + S.NY * S.DX / 2) / S.DX - 0.5); return i < 0 || j < 0 || i >= S.NX || j >= S.NY ? -1 : j * S.NX + i; };
+const STOREYS = 9;   // m: a wall's height for these lines of sight (the check has no roofs; from a street any wall is taller than the view)
+function inSight({ pos }, x, z) {
+  const n = Math.ceil(Math.hypot(x - pos.x, z - pos.z));
+  for (let k = 1; k < n - 3; k++) { const c = cellAt(pos.x + (x - pos.x) * k / n, pos.z + (z - pos.z) * k / n); if (c < 0 || S.kind[c] === KIND.BUILDING) return false; }
+  return true;
+}
+function waterSeen(pose, deep) {
+  const { cam, w, h } = poseCamera(pose), card = cardBox(), q = new THREE.Vector3(), d = new THREE.Vector3();
+  let all = 0, wet = 0;
+  for (let y = 12; y < h; y += 24) for (let x = 12; x < w; x += 24) {
+    if (card && x > card.l && x < card.r && y > card.t && y < card.b) continue;
+    all++;
+    d.set(x / w * 2 - 1, 1 - y / h * 2, 0.5).unproject(cam).sub(cam.position).normalize();
+    if (d.y > 0) continue;
+    const step = pose.street ? 1 : 5;
+    for (let s = step; s < 4000; s += step) {
+      q.copy(cam.position).addScaledVector(d, s);
+      const c = cellAt(q.x, q.z);
+      if (c < 0) { if (pose.street) break; if (q.y < 0) break; continue; }
+      const g = groundAt(q.x, q.z);
+      if (S.kind[c] === KIND.BUILDING) { if (q.y < g + STOREYS) break; continue; }
+      if (S.kind[c] === KIND.CHANNEL) { if (q.y < S.stage) { wet++; break; } continue; }
+      if (q.y <= g + deep[c]) { if (deep[c] > 0.03) wet++; break; }
+    }
+  }
+  return all ? wet / all : 0;
+}
 async function storyCheck(years = [2022, 2011, 1974]) {
   const rows = [], pc = v => (v == null ? "–" : `${Math.round(v * 100)}%`);
   for (const y of years) {
@@ -446,15 +505,16 @@ async function storyCheck(years = [2022, 2011, 1974]) {
       nav(st); drawAct(st); drawMore(st); drawChapters();
       const pose = await st.pose();
       const pts = await wetPoints(sim.recording, target(st), 0.3), all = placeOnScreen(pts, pose);
+      const deep = await depthsAt(sim.recording, target(st)), seen = waterSeen(pose, deep);
       let marker = "none", near = null;
       if (st.pin) {
-        const x = cellX(st.pin.i), z = cellZ(st.pin.j), m = placeOnScreen([[x, groundAt(x, z) + 5, z, 1]], pose);
-        marker = m.free ? "free" : m.under ? "under card" : "off screen";
+        const x = cellX(st.pin.i), z = cellZ(st.pin.j), m = placeOnScreen([[x, groundAt(x, z) + (pose.street ? 0.5 : 5), z, 1]], pose);
+        marker = m.free ? (pose.street && !inSight(pose, x, z) ? "behind a wall" : "free") : m.under ? "under card" : "off screen";
         const close = (await wetPoints(sim.recording, target(st), 0.05)).filter(p => Math.hypot(p[0] - x, p[2] - z) < 150);
         near = close.length ? placeOnScreen(close, pose).free : null;
       }
-      const pass = st.pin ? marker === "free" && (near === null || near >= 0.4) : !pts.length || all.free >= 0.4;
-      rows.push({ flood: y, stop: st.isSide ? `${k + 1}+` : k + 1, title: st.title, words: st.body().split(/\s+/).length, wetCells: pts.length, onScreen: pc(all.on), underCard: pc(all.under), free: pc(all.free), nearMarker: pc(near), marker, pass });
+      const pass = pose.street || (st.gate && !st.open) ? seen >= 0.12 && (!st.pin || marker === "free") : st.pin ? marker === "free" && (near === null || near >= 0.4) : !pts.length || all.free >= 0.4;
+      rows.push({ flood: y, stop: st.isSide ? `${k + 1}+` : k + 1, title: st.title, words: st.body().split(/\s+/).length, wetCells: pts.length, onScreen: pc(all.on), underCard: pc(all.under), free: pc(all.free), nearMarker: pc(near), seen: pc(seen), marker, pass });
     }
     end(false);
   }
@@ -463,6 +523,9 @@ async function storyCheck(years = [2022, 2011, 1974]) {
 }
 if (import.meta.env.DEV) {
   window.__storyCheck = storyCheck;
+  // __shot({ eye: [x, z, h], look: [x, z, h] }), on foot, or __shot({ at: [x, z], az, el, dist }), from the air: try a shot from the
+  // console (h: metres over the ground), at the stop showing.
+  window.__shot = ({ street = true, eye, look, at, az, el, dist }) => { if (at) { playShot(orbitPose(new THREE.Vector3(at[0], groundAt(...at), at[1]), az, el, dist)); return true; } const v = ([x, z, h]) => new THREE.Vector3(x, groundAt(x, z) + h, z); playShot({ street, pos: v(eye), target: v(look) }); return true; };
   // __storyGo(k) shows main stop k (0-based), __storyGo(k, n) its side trip n; returns the card's title.
   window.__storyGo = (k, n) => { go(k); if (n != null) openTrip(STATIONS[idx].more[n]); return cur().title; };
   // __storyOpen(year, k, n): that flood's story, at main stop k (0-based) or its side trip n.
@@ -475,14 +538,23 @@ if (import.meta.env.DEV) {
   };
 }
 
+let strolled = false;   // the visitor is walking on their own from a stop
 // Once a frame.
 export function updateTour(dt) {
-  if (!active || isWalking()) return;              // stepped into the street from a stop: the walk has the camera
+  if (!active) return;
+  if ((isWalking() && !directed()) || (strolled && swooping())) { strolled = true; return; }   // stepped into the street from a stop: the walk has the camera
+  if (strolled) {                                    // back out of it: over the spot, whatever the stop's own shot
+    strolled = false;
+    const p = cur().pin, x = p && cellX(p.i), z = p && cellZ(p.j);
+    if (story && p) playShot(orbitPose(new THREE.Vector3(x, groundAt(x, z), z), -40, 46, 300));
+  }
   // Phones: the card spans the bottom of the screen, so centre the view in what is left above it. Desktop:
   // the card covers only the middle of the bottom edge, so a smaller nudge is enough.
-  liftView(cardLift());
+  if (!directed()) liftView(cardLift());
   updateFlight(dt);
+  updateShot(dt);
   const st = cur();
+  if (phase === "cue" && arrived === st && st.cued) startRoll(st);
   if (story) { if (phase === "run" && (sim.playTime >= target(st) - 1 || !app.playing)) hold(); }
   else if (phase === "run" && S.time >= st.until) hold();
   if (phase === "watch") {
@@ -501,8 +573,9 @@ export function updateTour(dt) {
   }));
   let run, frac;
   if (story) {
-    run = phase === "run" ? `Playing to ${story.when(target(st))}` : idx === 0 && !trip ? "Paused at the start of the recording" : `Paused at ${story.when(sim.playTime)} while you read`;
-    frac = phase === "run" ? (sim.playTime - runFrom) / Math.max(1, target(st) - runFrom) : 1;
+    run = phase === "run" || phase === "cue" ? `Playing to ${story.when(target(st))}` : idx === 0 && !trip ? "Paused at the start of the recording" : `Paused at ${story.when(sim.playTime)} while you read`;
+    $("tour").classList.toggle("playing", phase !== "hold");
+    frac = phase === "cue" ? 0 : phase === "run" ? (sim.playTime - runFrom) / Math.max(1, target(st) - runFrom) : 1;
   } else if (phase === "run") { run = `Running the model to ${fmtT(st.until)}`; frac = (S.time - runFrom) / Math.max(1, st.until - runFrom); }
   else if (phase === "watch") { run = app.playing ? "Running at 1 minute a second" : "Starting when the camera lands"; frac = Math.min(1, S.time / st.until); }
   else { run = idx === 0 ? "Paused at the start" : `Paused at ${fmtT(S.time)} while you read`; frac = 1; }
