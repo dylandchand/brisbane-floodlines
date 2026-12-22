@@ -77,4 +77,5 @@ export function updatePower() {
   }
   if (changed) tex.needsUpdate = true;
 }
+export const powerOffAt = (x, z) => { const i = Math.floor(x / S.DX + S.NX / 2), j = Math.floor(z / S.DX + S.NY / 2); return i >= 0 && j >= 0 && i < S.NX && j < S.NY && !!tex?.image.data[j * S.NX + i]; };   // for people.js: at a point (world metres) inside a building
 export const powerState = () => ({ off: off.reduce((a, b) => a + b, 0), of: off.length });   // console checks
