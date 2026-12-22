@@ -20,12 +20,19 @@ import station, * as stationAt from "./station.js";
 import fox, * as foxAt from "./fox.js";
 import fishlane, * as fishAt from "./fishlane.js";
 import bcec, * as bcecAt from "./bcec.js";
+import gpo from "./gpo.js";
+import smellies from "./smellies.js";
+import portoffice, * as portAt from "./portoffice.js";
+import wintergarden, * as winterAt from "./wintergarden.js";
+import banknsw from "./banknsw.js";
+import naldham from "./naldham.js";
 
 // What city.js draws below `cut`: its styleFor's fields, an old building's front (heritage) with shopfronts (flag 1).
 const front = ({ wall, storey, flags = 1, bay = 3, ww = 0.4, wh = 0.56 }) => ({ wall, style: 3, storey, flags, doorW: 1.8, gs: ww * wh, bay, ww, wh, bal: 0 });
 const lower = m => ({ cut: m.CUT, style: front(m.STREET) });
 // at: a point inside the outline (world metres); also: points inside other outlines this one is drawn over; awnings: the
-// middles of footpath.json's street awnings that this one draws itself.
+// middles of footpath.json's street awnings that this one draws itself; recut: corners of a neighbour's mapped outline that
+// runs into this one, and what to put for them (the bus station by the Bank of New South Wales, 13 m into its front).
 const SPECS = [
   { key: "macarthur", at: [135, -422], build: macarthur, style: front({ wall: C("#d3b99b"), storey: 4, flags: 4 }) },
   { key: "tattersalls", at: [90, -385], also: [[88, -400]], build: tattersalls, ...lower(tatts) },
@@ -35,6 +42,12 @@ const SPECS = [
   { key: "fox", at: [-845, 217], also: [[-836, 230]], build: fox, ...lower(foxAt) },
   { key: "fishlane", at: [-905, 255], build: fishlane, ...lower(fishAt) },
   { key: "bcec", at: [-740, 500], also: [[-588, 500]], build: bcec, posts: bcecAt.posts, style: { ...front({ wall: C("#d5cdb6"), storey: 5.5, flags: 0 }), style: 1, gs: 0.5 } },
+  { key: "smellies", at: [392, -42], awnings: [[409.7, -43.3]], build: smellies, style: front({ wall: C("#bf8268"), storey: 5, flags: 8 }) },
+  { key: "portoffice", at: [382, -62], awnings: [[367.8, -66.1]], build: portoffice, posts: portAt.posts, style: front({ wall: C("#d2c2a0"), storey: 3.9, flags: 0 }) },
+  { key: "wintergarden", at: [52, -319], awnings: [[45.5, -375.5], [36.4, -367.7], [31.4, -363.5], [27.9, -360.4], [23, -356.2], [6.7, -342.2], [-2.8, -334.1]], build: wintergarden, ...lower(winterAt), style: { ...front(winterAt.STREET), style: 1 } },
+  { key: "banknsw", at: [-208, -135], build: banknsw, style: front({ wall: C("#cbb192"), storey: 5, flags: 4 }), recut: [[[-216.2, -143.8], [-216.6, -144.7]], [[-206.25, -152.24], [-207.5, -153.7]]] },
+  { key: "naldham", at: [403, -237], build: naldham, style: front({ wall: C("#ebe1cb"), storey: 4.75, flags: 2 }) },
+  { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
 export const handPosts = [];
@@ -52,11 +65,14 @@ const inside = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 2; i
 export function findWalk(d) {
   hand.clear(); cuts.clear(); found = []; handPosts.length = 0;
   const bs = d?.buildings, ox = d.meta.width / 2, oz = d.meta.height / 2, out = [];
-  if (new URLSearchParams(location.search).has("nomainwalk")) return out;
+  const off = new URLSearchParams(location.search).get("nomainwalk");   // "" leaves them all out, "gpo,fox" just those
+  if (off === "") return out;
   for (const sp of SPECS) {
+    if (off?.split(",").includes(sp.key)) continue;
     const has = ([x, z]) => bs.findIndex(b => !b.part && b.of == null && inside(x + ox, z + oz, b.rings[0])), k = has(sp.at);
     if (k < 0) continue;
-    const skip = [];
+    const skip = [], [was, now] = sp.recut || [];
+    if (was) for (const b of bs) { const r = b.rings[0], i = r.findIndex((v, i) => i % 2 === 0 && Math.hypot(v - ox - was[0][0], r[i + 1] - oz - was[0][1]) < 0.2); if (i >= 0) { r.splice(i, was.length * 2, ...now.flatMap(([x, z]) => [x + ox, z + oz])); break; } }
     bs.forEach((t, i) => { if (t.of === k || (i !== k && (sp.also || []).some(([x, z]) => inside(x + ox, z + oz, t.rings[0])))) skip.push(i); });
     if (sp.cut == null) skip.push(k); else { cuts.set(k, sp.cut); }
     if (sp.style) hand.set(bs[k], sp.style);
@@ -75,7 +91,7 @@ export function buildHand(L, b, W, meta) {
   L.build(K, { ring, b, shops: (b.sn || []).map(s => s[2]) });
   if (L.posts && !L.stood) { handPosts.push(...L.posts); L.stood = true; }   // once, however often it is built
   if (K.fine.count) fine.push({ key: L.key, g: K.fine.geometry() });
-  return { roof: K.roof.count ? [K.roof.geometry()] : [], rest: K.rest.count ? [K.rest.geometry()] : [] };
+  return { roof: K.roof.count ? [K.roof.geometry()] : [], rest: K.rest.count ? [K.rest.geometry(quality === "low" ? null : ring)] : [] };
 }
 
 // The small parts (glazing bars, dentils, balusters, lettering): a mesh a building, hidden from farther than they show.
@@ -85,7 +101,7 @@ export function buildFine(scene, material) {
   forgetFar(o => o.userData.far === "mainwalk");
   for (const m of meshes) { scene.remove(m); m.geometry.dispose(); }
   meshes = fine.map(({ key, g }) => {
-    const m = material(g); m.name = `mainwalk ${key}`; m.receiveShadow = true; m.userData.far = "mainwalk"; m.layers.set(MIRROR_SKIP);
+    const m = material(g); m.name = `mainwalk ${key}`; m.receiveShadow = true; m.userData.far = "mainwalk"; m.layers.set(MIRROR_SKIP); m.renderOrder = -2;   // before the walls they stand in front of (landmarks.js: -1)
     scene.add(m); hideBeyond(m, quality === "low" ? NEAR.low : NEAR.high); releaseLater(g);
     return m;
   });

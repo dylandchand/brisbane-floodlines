@@ -642,6 +642,9 @@ export function buildLandmarks(scene) {
   if (!mat) useFacade(mesh);
   mesh.name = "landmarks";
   mesh.castShadow = mesh.receiveShadow = true;
+  // Drawn before the rest of the city: one beside the walker then hides the walls behind it before they are shaded
+  // (measured with the main walks' buildings: 0.6 ms a frame less by the old bank at Queen and George streets).
+  mesh.renderOrder = -1;
   scene.add(mesh);
   if (!mat) buildFine(scene, g => { shopAttrs(g, null); const m = new THREE.Mesh(g, facadeMats.map); useFacade(m); return m; });
   releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (render/release.js)
