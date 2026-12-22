@@ -1,5 +1,5 @@
 // Even footpaths, for the drawing only: public/data/cbd/evenground.bin, how far the drawn ground stands off the model's
-// at each 5 m cell. Run: npm run cbd:even (after cbd:build, cbd:streets and the recordings).
+// at each 5 m cell. Run: npm run cbd:even (after cbd:build, cbd:streets, cbd:landcover and the recordings).
 //
 // The model's ground is the mean of the 1 m survey over 5 m cells. Where a planter, a raised forecourt a few metres wide or a
 // piece of building the survey kept as ground runs beside a street at a slant, the cells catch it by turns, and the footpath
@@ -129,7 +129,14 @@ export async function floodedShare(log = () => {}) {
     if (x > CHOSEN[0] && x < CHOSEN[2] && y > CHOSEN[1] && y < CHOSEN[3]) { chosen[c] = 1; share[c] = 1; continue; }
     if (kind[c] !== KIND.PARK && !lawn(i, j) && near(i, j, 2, k => kind[k] === KIND.BUILDING)) cand[c] = 1;
   }
-  // Only stretches whose bumps show: three cells or more off by over 12 cm among those that touch, one of them by 20.
+  // Only where the ground waves: within two cells of one that stands 10 cm or more off the plane that best fits the footpath round it (5 x 5
+  // cells). One that only slopes up from its kerb or down to it, the same all along, looks right and stays.
+  const all = cand.slice(), wave = c => {
+    const P = []; let mx = 0, my = 0, mv = 0; for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const k = c + b * NX + a; if (all[k]) { P.push([a, b, z[k]]); mx += a; my += b; mv += z[k]; } }
+    const n = P.length; if (n < 6) return false; mx /= n; my /= n; mv /= n; let xx = 1e-6, yy = 1e-6, xy = 0, xv = 0, yv = 0; for (const [a, b, v] of P) { xx += (a - mx) ** 2; yy += (b - my) ** 2; xy += (a - mx) * (b - my); xv += (a - mx) * (v - mv); yv += (b - my) * (v - mv); }
+    const d = xx * yy - xy * xy || 1e-6, p = (xv * yy - yv * xy) / d, q = (yv * xx - xv * xy) / d; return Math.abs(z[c] - (mv - p * mx - q * my)) > 0.1;
+  };
+  const waves = Uint8Array.from(all, (v, c) => (v && wave(c) ? 1 : 0)); for (let c = 0; c < N; c++) if (cand[c] && !near(c % NX, (c / NX) | 0, 2, k => waves[k])) cand[c] = 0;
   const seen = new Uint8Array(N); let flat = 0;
   for (let c0 = 0; c0 < N; c0++) if (cand[c0] && !seen[c0]) { const Q = [c0]; seen[c0] = 1; for (let k = 0; k < Q.length; k++) for (const o of [1, -1, NX, -NX, NX + 1, NX - 1, 1 - NX, -1 - NX]) { const n = Q[k] + o; if (cand[n] && !seen[n]) { seen[n] = 1; Q.push(n); } } if (Q.filter(c => Math.abs(want[c]) > 0.12).length < 3 || !Q.some(c => Math.abs(want[c]) > 0.2)) { flat++; for (const c of Q) cand[c] = 0; } }
   const first = cand.slice(), ground = () => { for (let c = 0; c < N; c++) if (cand[c]) { let k = 1; for (const o of [1, -1, NX, -NX]) if (first[c + o] && !cand[c + o]) k = 0.5; share[c] = k; } else if (!chosen[c]) share[c] = 0; return Float32Array.from(z, (v, c) => { const s = Math.max(dryShare(c), share[c]), q = Math.round(want[c] * s * 50) / 50; return q ? v + q : v; }); };
