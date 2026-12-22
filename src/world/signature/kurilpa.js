@@ -16,6 +16,7 @@
 // spars hang, every cable, the panels' size, tilt and which carry photovoltaics, the platforms' size, the pier
 // shapes and every colour. Scenery: the flood model never sees it.
 import { C, member, beam, slab, tris, pier, along } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const WHITE = C("#e9e9e4"), SPAR = C("#dedfda"), CABLE = C("#8e969b"), PANEL = C("#d2d5d3"), PV = C("#4b5866");
 const CONCRETE = C("#b3ad9f"), PALE = C("#c7c2b6"), GLASS = C("#a9c3cc"), DECK = C("#a59e8e");
@@ -53,6 +54,7 @@ function clearAlong(seg, all, at, s0, s1, out) {
 
 export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   const parts = [], clear = [];
+  const stand = feet("kurilpa");
   const seg = segs.filter(g => g.wet.includes(true)).sort((a, b) => b.s.at(-1) - a.s.at(-1))[0];
   if (!seg) return { parts, clear };
   const { at, side, len } = along(seg, ox, oz);
@@ -76,19 +78,19 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   };
   for (let k = 1; k < 7; k++) {
     const D = at(sT0 * k / 7), bed = groundY(D.x, D.y) - 0.5, top = D.Y - 1.4;
-    if (top - bed > 1.5) put(blade(D, bed, top, 2 * D.h + 1.4, 0.7, 0, PALE), [D.wx, top, D.wz]);
+    if (top - bed > 1.5) { put(blade(D, bed, top, 2 * D.h + 1.4, 0.7, 0, PALE), [D.wx, top, D.wz]); stand(D.wx, D.wz, D.dx, D.dy, 0.7, 2 * D.h + 1.4); }
   }
   // Tie-downs at the outer ends of the side spans.
   for (const q of [sT0, sT1]) {
     const D = at(q), bed = groundY(D.x, D.y) - 0.5, top = D.Y - 1.4;
-    if (top - bed > 1) put(blade(D, bed, top, 2 * D.h + 2, 2.4, 0, CONCRETE), [D.wx, top, D.wz]);
+    if (top - bed > 1) { put(blade(D, bed, top, 2 * D.h + 2, 2.4, 0, CONCRETE), [D.wx, top, D.wz]); stand(D.wx, D.wz, D.dx, D.dy, 2.4, 2 * D.h + 2); }
   }
 
   // ---- The river piers: a pile cap at the water, a twisted blade, a head across the deck.
   const pierTop = [];
   for (const [q, cap] of [[sP1, 2.6], [sP2, 4.2]]) {
     const D = at(q), bed = groundY(D.x, D.y), top = D.Y - 1.4, capY = cap + D.lift;
-    put(pier(D, bed, capY, 7, 12, CONCRETE, 16), [D.wx, top, D.wz]);
+    put(pier(D, bed, capY, 7, 12, CONCRETE, 16), [D.wx, top, D.wz]); stand(D.wx, D.wz, D.dx, D.dy, 7, 12, 16);
     const n = 12;
     for (let i = 0; i < n; i++) {
       const y0 = capY + (top - 1.2 - capY) * i / n, y1 = capY + (top - 1.2 - capY) * (i + 1) / n;

@@ -9,6 +9,7 @@
 // left edge; every colour (weathered concrete). The deck's line and height are OSM's and the 2019 LiDAR's. Scenery:
 // the flood model never sees it.
 import { C, beam, member, strip, along } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const GIRDER = C("#a7a297"), HEAD = C("#a19c91"), COLUMN = C("#aaa599"), POLE = C("#8e959a"), LAMP = C("#d8d6cc");
 const THICK = 1.4;                                     // the deck slab bridges.js draws, top to soffit
@@ -26,6 +27,7 @@ const onCaptainCook = (x, y) => {
 
 export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   const parts = [], clear = [];
+  const foot = feet("riverside");
   // Another deck under a column (a lower carriageway, a ramp, a riverwalk): the column would stand in it, so it goes.
   const decksAt = (g0, x, y, top) => (all || segs).some(o => o !== g0 && o.xs.some((ox2, k) =>
     o.Y[k] < top - 1 && Math.hypot(ox2 - x, o.ys[k] - y) < o.hw[k] + 1.5));
@@ -62,7 +64,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
         for (const o of cols) {
           const [x, , z] = A.side(P, 1, o, 0), bed = groundY(x + ox, z + oz) - 0.5;
           if (top - hd - bed < 1 || decksAt(g, x + ox, z + oz, top - hd)) continue;
-          parts.push(member([x, bed, z], [x, top - hd + 0.05, z], 0.75, 0.75, COLUMN, 12));
+          parts.push(member([x, bed, z], [x, top - hd + 0.05, z], 0.75, 0.75, COLUMN, 12)); foot(x, z, 1, 0, 1.5, 1.5, 12);
         }
       }
       // Lamp posts on the left edge, on the parapet, the arm reaching over the outer lane.

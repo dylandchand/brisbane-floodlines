@@ -5,6 +5,7 @@ import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { standAt as groundAt } from "./kerb.js";
 import { city } from "./city.js";
+import { handAwning } from "./mainwalk/index.js";
 import { awningLit } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
@@ -44,6 +45,7 @@ export function buildFootpath(scene) {
     kint: [], kshelf: [], counter: [], khouse: [], shutter: [], awning: [], ksign: [], grate: [], rgrate: [], bedwall: [], ring: [], mulch: [], rmulch: [], groundcover: [] };
   // ---------- awnings: level slabs off the wall, stepping with the street every 10 m or so ----------
   F.awnings.forEach(([h, x0, y0, x1, y1, nx, ny, depth], a) => {
+    if (handAwning(x0 - ox, y0 - oz, x1 - ox, y1 - oz)) return;   // drawn with its building (mainwalk/)
     const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 10)), hd = Math.atan2(nx, ny), lit = awningLit(a);
     for (let k = 0; k < n; k++) {
       const s0 = k / n, s1 = (k + 1) / n, wx = x0 + (x1 - x0) * (s0 + s1) / 2 - ox, wz = y0 + (y1 - y0) * (s0 + s1) / 2 - oz;

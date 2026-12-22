@@ -14,6 +14,7 @@
 // 36.6 m on the outer edges, and every colour (weathered concrete). The tile's south edge cuts the bridge before its
 // fourth pier and the Kangaroo Point abutment. Scenery: the flood model never sees it.
 import { C, HAT, tris, slab, beam, member, along } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const CONCRETE = C("#b4b0a6"), SOFFIT = C("#a29e95"), PIERC = C("#a9a59b"), JOINT = C("#4b4a47");
 const CAP = C("#8f8b82"), POLE = C("#8e959a"), LAMP = C("#d8d6cc");
@@ -107,6 +108,7 @@ const octagon = (P, wx, wz, a, b) => { const ha = a / 2, hb = b / 2, ch = Math.m
 
 export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   const parts = [], clear = [];
+  const foot = feet("captain cook");
   const mine = (all || segs).filter(isMine);
   if (!mine.length) return { parts, clear };
   const inside = P => Math.abs(P.x - ox) <= hx && Math.abs(P.y - oz) <= hz;
@@ -155,7 +157,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
       if (!inside(P)) continue;
       const main = MAINP.includes(tp), d = depth(tp), top = P.Y - d + 0.05, bed = groundY(P.x, P.y) - 0.5;
       const a = main ? 4.6 : 3.0, b1 = bw * 2 * 0.95, b0 = b1 * (main ? 0.82 : 0.9);
-      parts.push(wallPier(P, P.wx, P.wz, bed, top, a, b0, b1, PIERC));
+      parts.push(wallPier(P, P.wx, P.wz, bed, top, a, b0, b1, PIERC)); foot(P.wx, P.wz, P.dx, P.dy, a, b0);
       if (P.wet) {
         const c0 = HAT - 1.2 + P.lift, c1 = HAT + 0.7 + P.lift;
         if (c1 > bed) parts.push(slab(octagon(P, P.wx, P.wz, a + 4.5, b1 + 4), Math.max(bed, c0), c1, CAP));

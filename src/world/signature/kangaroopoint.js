@@ -21,6 +21,7 @@
 // stays, pale concrete). The decks' heights are bridges.js's, not the bridge's measured profile. Scenery: the flood
 // model never sees it.
 import { C, HAT, member, beam, slab, tris, strip, pier, along } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const WHITE = C("#ecebe6"), STAY = C("#9ba3a8"), CONCRETE = C("#b8b2a5"), DECK = C("#a8a293");
 const CANOPY = C("#e8e6df"), SOLAR = C("#2b3542"), GLASS = C("#a6c0c9"), GREEN = C("#5d7a43"), PLANTER = C("#8f877a");
@@ -60,6 +61,7 @@ const pt = (P, u, v, y) => [P.wx + P.dx * u - P.dy * v, y, P.wz + P.dy * u + P.d
 
 export function build({ segs, ox, oz, groundY }) {
   const parts = [], clear = [];
+  const stand = feet("kangaroo point");
   const wet = segs.filter(g => g.wet.some(Boolean)).map(norm).sort((a, b) => b.s[b.N - 1] - a.s[a.N - 1]);
   if (!wet.length) return { parts, clear };
   const S0 = wet[0], S1 = wet[1] || null;
@@ -123,7 +125,7 @@ export function build({ segs, ox, oz, groundY }) {
     box(-3, 3, 0.9, deckM, deckM + 0.7, PLANTER); box(-2.7, 2.7, 0.65, deckM + 0.7, deckM + 1.3, GREEN);
   }
   // The mast pier: an oval concrete pier from the bed to under the platform.
-  parts.push(pier(M, groundY(M.x, M.y), deckM - 1.4, 16, 13, CONCRETE, 24));
+  parts.push(pier(M, groundY(M.x, M.y), deckM - 1.4, 16, 13, CONCRETE, 24)); stand(M.wx, M.wz, M.dx, M.dy, 16, 13, 24);
 
   // The mast: four white legs from a square ±8 m about the deck's middle, meeting under the pyramidion, which rises to
   // 95 m above the river; a cruciform tie between opposite legs.
@@ -170,7 +172,7 @@ export function build({ segs, ox, oz, groundY }) {
     const off = Math.max(1.2, P.h - 1.5);
     for (const sg of [1, -1]) {
       const c = pt(P, 0, sg * off, 0);
-      parts.push(pier({ wx: c[0], wz: c[2], dx: P.dx, dy: P.dy }, bed, capTop - 1.2, col, col, CONCRETE, 4));
+      parts.push(pier({ wx: c[0], wz: c[2], dx: P.dx, dy: P.dy }, bed, capTop - 1.2, col, col, CONCRETE, 4)); stand(c[0], c[2], P.dx, P.dy, col, col, 4);
     }
     parts.push(beam(pt(P, 0, P.h, capTop - 0.6), pt(P, 0, -P.h, capTop - 0.6), 2.2, 1.2, CONCRETE));
   };
@@ -239,7 +241,7 @@ export function build({ segs, ox, oz, groundY }) {
     const P = at(Math.min(len - 8, qp + 45)), bed = groundY(P.x, P.y), y1 = P.Y + 3.4, v = fs * (P.h + 2.6);
     if (P.Y - bed > 3) {
       const sq = [[-1.6, -1.6], [1.6, -1.6], [1.6, 1.6], [-1.6, 1.6]].map(([a, b]) => { const p = pt(P, a, v + b, 0); return [p[0], p[2]]; });
-      parts.push(slab(sq, bed, y1, GLASS));
+      parts.push(slab(sq, bed, y1, GLASS)); { const m = pt(P, 0, v, 0); stand(m[0], m[2], P.dx, P.dy, 3.5, 3.5); }
       for (const [a, b] of [[-1.7, -1.7], [1.7, -1.7], [1.7, 1.7], [-1.7, 1.7]]) parts.push(member(pt(P, a, v + b, bed), pt(P, a, v + b, y1 + 0.3), 0.14, 0.14, WHITE, 4));
       parts.push(slab([[-2, -2], [2, -2], [2, 2], [-2, 2]].map(([a, b]) => { const p = pt(P, a, v + b, 0); return [p[0], p[2]]; }), y1, y1 + 0.35, WHITE));
       const link = [[-1.3, 0], [1.3, 0], [1.3, v], [-1.3, v]].map(([a, b]) => { const p = pt(P, a, b, 0); return [p[0], p[2]]; });
