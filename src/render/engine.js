@@ -220,7 +220,7 @@ function buildPipeline() {
   const aoPass = ao(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
   // Full resolution: at half (0.5) three r187's GTAO came out grainy over the lower half of a tilted view, with a hard
   // edge across the middle of the screen; denoising softened the grain but kept the edge. ?aores=0.5 to compare.
-  aoPass.resolutionScale = +params.get("aores") || 1;
+  aoPass.resolutionScale = Math.min(1, Math.max(0.25, +params.get("aores") || 1));
   aoPass.radius.value = 1.2;
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
