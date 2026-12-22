@@ -20,6 +20,7 @@ import { groundCell } from "../world/layout.js";
 import { app, recordingFor } from "./panels.js";
 import { cellsSeries } from "./watch.js";
 import { spotFlood, spotRange, spotRuns } from "./spots.js";
+import { clock12 } from "./when.js";
 
 const REAL = ["2022", "2011", "1974"];
 const WET = 0.05, STEP = 0.15;
@@ -27,7 +28,7 @@ const phone = () => matchMedia("(max-width:720px)").matches;
 let cur = null;             // { id, cells, keys, series: Map(key → Float32Array), rec: Map(key → recording), failed }
 const f2 = v => v.toFixed(2);
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${clock12(d)} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 
 // The recording playing, if it is one of the floods (or a what-if): its key, else "".
 const playingKey = () => (sim.recording && app.replay ? app.replayKey : "");

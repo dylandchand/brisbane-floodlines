@@ -52,6 +52,7 @@ export function initSettings() {
   $("tiltChk").checked = settings.tilt;
 
   $("setBtn").addEventListener("click", () => open($("settings").hidden));
+  $("setClose").addEventListener("click", () => open(false));
   $("soundBtn").addEventListener("click", () => sound(!soundOn()));
   $("qualSeg").addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;

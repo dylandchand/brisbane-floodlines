@@ -33,6 +33,7 @@ import { loadBackdrop } from "../world/backdrop.js";
 import { drawBeside } from "./beside.js";
 import { DEPTH } from "../sim/replay.js";
 import { drawWhatIf, drawCompare } from "./whatif.js";
+import { clock12 } from "./when.js";
 
 const $ = id => document.getElementById(id);
 
@@ -204,7 +205,7 @@ function drawUnsure() {
 // far it is from the gauge peak. "Live model" runs the quick rise live instead.
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const local = ms => new Date(ms + 10 * 3600e3);   // Brisbane, UTC+10 all year
-const dayTime = d => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+const dayTime = clock12;
 const dayDate = d => `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
 const hm = t => { const m = Math.round(t / 60), h = Math.floor(m / 60); return h ? `${h} h ${String(m % 60).padStart(2, "0")} min` : `${m} min`; };
 function clockText() {
@@ -433,7 +434,7 @@ function legendText() {
 // The map hint, in the words of the device: touch or mouse. Once the visitor has moved the map themselves it
 // has done its job and hides (setHint brings it back for any other advice, e.g. placing a walker).
 const coarsePointer = matchMedia("(pointer: coarse)"), phoneWidth = matchMedia("(max-width: 720px)");
-export const mapHint = () => phoneWidth.matches ? "Tap a spot to see the water there" : coarsePointer.matches ? "Drag to turn, pinch to zoom, tap a spot to see the water there" : "Drag to orbit, scroll to zoom, click a spot to see the water there";
+export const mapHint = () => phoneWidth.matches ? "Tap a building to see its water" : coarsePointer.matches ? "Drag to look around. Tap a building to see its water." : "Drag to look around, scroll to zoom. Click a building to see its water.";
 let mapMoved = false;
 export function setHint(text) {
   const h = $("hint");

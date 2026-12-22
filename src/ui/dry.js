@@ -42,7 +42,7 @@ function draw() {
     b.setAttribute("aria-pressed", String(on));
     b.querySelector("span").textContent = on && latched ? "Back to the flood" : "See it dry";
   }
-  document.body.classList.toggle("dry", on);
+  document.body.classList.toggle("dry", on); document.body.classList.toggle("stays", on && latched);   // stays: until pressed again, not while held
   const note = $("dryNote");
   note.hidden = !on;
   if (on) note.textContent = `A normal day: the river at an ordinary high tide, ${NORMAL.toFixed(1)} m at the City gauge, and every street dry. ${latched ? "Tap Back to the flood" : "Let go"} to see the flood again.`;

@@ -2,7 +2,7 @@
 // (places.json, ui/places.js), the tallest named towers (OpenStreetMap names) and the river bridges. Each
 // appears as the camera comes within its range; where two would overlap, the more prominent one wins
 // (suburbs, then bridges, big parks, towers by height, small parks, then streets by class). Street names lie
-// along their street, turned to match it on screen. Hidden in walk mode and on the sample suburb.
+// along their street, turned to match it on screen. A name that would stand half behind a card is left out. Hidden in walk mode and on the sample suburb.
 import * as THREE from "three/webgpu";
 import { camera } from "../render/engine.js";
 import { S } from "../sim/solver.js";
@@ -11,6 +11,7 @@ import { places, midpoint } from "./places.js";
 import { city } from "../world/city.js";
 import { bridgeLabels } from "../world/bridges.js";
 import { uNight } from "../render/sky.js";
+import { cardRects } from "./clear.js";
 
 const TOWER_MIN = 100, TOWER_RANGE = 800, BRIDGE_RANGE = 1700;   // the opening view stands ~1300 m off
 const STREET_RANGE = 900, STREET_EVERY = 260;                      // a label per 260 m of street
@@ -70,7 +71,7 @@ export function updateLabels() {
   if (!on) return;
   if (builtFor !== city.data) build();
   layer.classList.toggle("night", uNight.value > 0.5);   // light letters with dark halos after dark, in either theme
-  const W2 = layer.clientWidth, H2 = layer.clientHeight, placed = [];
+  const W2 = layer.clientWidth, H2 = layer.clientHeight, placed = cardRects().map(r => [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4]);   // the page's cards come first
   for (const it of items) {
     v.set(it.p[0], it.p[1], it.p[2]);
     const d = v.distanceTo(camera.position);

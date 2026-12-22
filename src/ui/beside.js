@@ -4,10 +4,9 @@
 // 19 Dec 2026, and Dylan found the furthest reach easier to read. A line under the buttons gives that flood's most
 // buildings wet and land wet (milestones.json). Only one comparison shows at a time (two outlines on the map
 // read as a tangle): setting a flood beside turns Council's map off, and turning Council's map on clears it.
-// In the simple view one row of chips in the top card picks the outline on the map: none, Council's map, or
-// another flood (`drawChips`); it says what the outline is under it. The buttons also sit under Council's switch (simple view) and Council's
-// map row (full view); they offer the real 2022, 2011 and 1974 floods, less the one playing (a what-if can be set
-// beside its own real flood). Picking the flood shown beside makes the two swap. A shared link carries it.
+// In the simple view one row of chips under More picks the outline on the map: none, Council's map, or another flood
+// (`drawChips`), with a line saying what the outline is. The full view has buttons under Council's map row; both offer
+// the real 2022, 2011 and 1974 floods, less the one playing (a what-if can be set beside its own real flood). Picking the flood shown beside makes the two swap. A shared link carries it.
 import { S } from "../sim/solver.js";
 import { EVENTS } from "../sim/validate.js";
 import { compareWith, comparingYear } from "./scorecard.js";
@@ -24,7 +23,7 @@ let playing = "", drawn = null, chipsDrawn = null;
 export function initBeside() {
   const s = sharedLink();
   if (s?.beside && YEARS.includes(s.beside)) app.beside = s.beside;
-  for (const id of ["sBesideSeg", "fBesideSeg"]) $(id)?.addEventListener("click", e => {
+  $("fBesideSeg")?.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return;
     app.beside = app.beside === b.dataset.k ? "" : b.dataset.k;
     if (app.beside) councilOff();
@@ -75,10 +74,8 @@ export function drawBeside() {
   const real = key.split("-")[0], wi = key.includes("-");
   const html = YEARS.filter(y => y !== key).map(y =>
     `<button data-k="${y}" aria-pressed="${y === show}">${wi && y === real ? `Real ${y}` : `${MONTH[y]} ${y}`}</button>`).join("");
-  for (const id of ["sBesideSeg", "fBesideSeg"]) { const el = $(id); if (el) el.innerHTML = html; }
-  // The simple view picks the outline with its chips (drawChips); the More card's own buttons stay hidden.
+  const seg = $("fBesideSeg"); if (seg) seg.innerHTML = html;   // the simple view picks with its chips (drawChips)
   const f = $("fBeside"); if (f) f.hidden = !ok;
-  const s = $("sBeside"); if (s) s.hidden = true;
 
   words(show, key);
 }
@@ -91,9 +88,9 @@ function words(show, key) {
   const most = a => (a?.length ? Math.max(...a) : null);
   const html = !show ? "" : `<span class="sw bside"></span><span>Purple line: the furthest the ${name} flood reached${
     m ? `. At its worst, <b>${most(m.wet)}</b> buildings with water at the door and <b>${Math.round(most(m.land) / 10)} ha</b> under water` : ""}.</span>`;
-  for (const id of ["sBesideT", "fBesideT"]) { const el = $(id); if (el) { el.innerHTML = html; el.hidden = !show; } }
+  const t = $("fBesideT"); if (t) { t.innerHTML = html; t.hidden = !show; }
   $("keyBeside").hidden = !show;
-  $("keyBesideT").textContent = show ? `How far ${MONTH[show]} ${show} reached` : "";
+  $("keyBesideT").textContent = show ? `How far the ${show} flood reached` : "";
 }
 
 // The simple view's chips: which outline is on the map, and a line under them saying what it is.
@@ -106,8 +103,9 @@ function drawChips(ok, key, show) {
   if (!ok) return;
   const real = key.split("-")[0], wi = key.includes("-"), cur = show || (cy ? "council" : "");
   const chip = (k, sw, label) => `<button data-c="${k}" aria-pressed="${k === cur}" title="${k === "council" ? "Where Brisbane City Council mapped this flood" : k ? `The furthest the ${MONTH[k]} ${k} flood reached` : "No outline"}">${sw ? `<span class="sw ${sw}" aria-hidden="true"></span>` : ""}${label}</button>`;
-  $("sCmpChips").innerHTML = chip("", "", "None") + chip("council", "hatch", "Council") +
+  $("sCmpChips").innerHTML = chip("", "", "Off") + chip("council", "hatch", "Council's map") +
     YEARS.filter(y => y !== key).map(y => chip(y, "bside", wi && y === real ? `Real ${y}` : y)).join("");
-  $("sCmpT").textContent = show ? `The furthest the ${wi && show === real ? "real " : ""}${MONTH[show]} ${show} flood reached`
-    : cy ? `Where Brisbane City Council mapped the ${cy} flood` : "";
+  $("sCmpT").textContent = show ? `A purple line shows the furthest the ${wi && show === real ? "real " : ""}${show} flood reached.`
+    : cy ? `Hatching shows where Brisbane City Council mapped the ${cy} flood, to set beside the model's water.`
+    : "Where Council mapped it, or how far another flood reached.";
 }

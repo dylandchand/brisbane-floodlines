@@ -28,6 +28,7 @@ import { city } from "../world/city.js";
 import * as world from "../world/index.js";
 import { esc } from "./esc.js";
 import { depthWords, meaning } from "./depth.js";
+import { clock12 } from "./when.js";
 import { answer, nowWords, waterNow, m2, WET, REAL } from "./answer.js";
 import { figure, svg, ADULT } from "./depthfig.js";
 
@@ -37,7 +38,7 @@ let spot = null, clock = 0, card = null, w = 0, h = 0, closedH = 0, open = false
 
 const BIT = { 2022: 1, 2011: 2, 1974: 4 };
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
+const when = ms => { const d = new Date(ms + 10 * 3600e3); return `${clock12(d)} ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`; };
 
 export { depthWords };
 

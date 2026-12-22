@@ -18,6 +18,7 @@ import { answer, WET, REAL } from "./answer.js";
 import { figure, paint } from "./depthfig.js";
 import { shareLink } from "./share.js";
 import { streetNear } from "./places.js";
+import { clock12 } from "./when.js";
 
 const $ = id => document.getElementById(id);
 const CW = 1080, CH = 1350;                         // the card (the picture's height on it follows the words)
@@ -129,7 +130,7 @@ async function compose(spot) {
   const r = sim.recording;
   if (r) {
     const d = new Date(r.header.clock0 + sim.playTime * 1000 + 10 * 3600e3);
-    const what = `${r.header.scenario ? "What if: " : ""}${MON[d.getUTCMonth()]} ${r.header.event} flood · ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}, ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+    const what = `${r.header.scenario ? "What if: " : ""}${MON[d.getUTCMonth()]} ${r.header.event} flood · ${clock12(d)}, ${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
     g.font = `600 26px ${SANS}`;
     const tw = g.measureText(what).width;
     g.fillStyle = "rgba(15,31,40,0.82)"; roundRect(g, 40, 40, tw + 36, 50, 25); g.fill();

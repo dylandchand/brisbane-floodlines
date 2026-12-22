@@ -29,6 +29,8 @@ import { uPreview, wallLine, FLOODS, highwater } from "../world/highwater.js";
 import * as world from "../world/index.js";
 import { deckOver } from "../world/bridges.js";
 import { esc } from "./esc.js";
+import { visitLines } from "./floodlines.js";
+import { clock12, local } from "./when.js";
 
 const $ = id => document.getElementById(id);
 const RISE = 30;          // s of playback from the start to the door's peak
@@ -143,7 +145,7 @@ function aim(d, foot, top) {
 const m2 = x => `${x.toFixed(2)} m`;
 const hours = s => { const h = s / 3600; return h < 0.9 ? `${Math.max(10, Math.round(h * 6) * 10)} minutes` : h < 1.5 ? "an hour" : `${Math.round(h)} hours`; };
 const rate = mh => { const a = Math.abs(mh); return a < 0.01 ? "steady" : `${mh > 0 ? "rising" : "falling"} ${a < 1 ? `${Math.round(a * 100)} cm` : `${a.toFixed(1)} m`} an hour`; };
-const clockOf = ms => { const d = new Date(ms + 10 * 3600e3); return `${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
+const clockOf = ms => clock12(local(ms));
 
 // The ring's water shown now: the card's "Water at the door" (inspect.js).
 function doorNow(hs) {
@@ -170,6 +172,7 @@ export function hasLines(hs) {
 function begin(mode, hs, near, depth) {
   if (w) end(false);
   const { d, st } = placeFor(hs, near, depth);
+  if (mode === "lines") visitLines(true);         // the lines show for this visit whatever the switch says
   w = { mode, hs, d, st, r: sim.recording, phase: "going", entered: false, ready: false, clock: 0,
     saved: { t: sim.playTime, playing: app.playing, speed: app.speed, walkSpeed: app.walkSpeed, r: sim.recording, time: S.time } };
   setPlaying(false);
@@ -230,7 +233,7 @@ export async function linesHere(hs, near) {
 function end(leave = true, back = true) {
   const v = w; if (!v) return;
   w = null;
-  uPreview.value = 0; walker.held = false;
+  uPreview.value = 0; walker.held = false; visitLines(false);
   document.body.classList.remove("watching");
   $("watch").hidden = true;
   if (leave && walker.active) leaveWalk();
@@ -286,7 +289,7 @@ function draw(v) {
   } else $("wtRate").textContent = `${cap(depthWords(d))} · ${Math.abs(t - v.tPeak) < v.step / 2 ? "at its highest here" : rate(mh)}`;
   const hz = hazard(d, speed);
   $("wtMean").hidden = !hz;
-  if (hz) { $("wtMean").innerHTML = `<span class="haz" style="--hz:${hz.colour}">${hz.cls}</span> ${hz.line}`; }
+  if (hz) { $("wtMean").innerHTML = `<span class="haz" style="--hz:${hz.colour}"><span><span class="full-only">${hz.cls}: </span>${hz.line}</span></span>`; }
 }
 
 // At the peak: one sentence from the recording, and the other two real floods there.
