@@ -44,6 +44,7 @@ const AIR_DEFAULT = 11.4;
 const WIDTH = { "Goodwill Bridge": 6.5, "Kurilpa Bridge": 6.5 };
 // Walkways along the bank sit just above it: a boardwalk 0.6 m over the ground, 1.2 m over the tide offshore.
 const LOW = /boardwalk|riverwalk|mangrove walk/i;
+const PATCHES = [[[-679.2, -338.1, 10.8], [-675.4, -334.8, 10.8], [-668.6, -339.5, 10.45], [-672.5, -343.8, 10.88]]];
 const TOP = { road: new THREE.Color("#55585c"), rail: new THREE.Color("#6d655b"), foot: new THREE.Color("#a59e8e") };
 const STEEL = new THREE.Color("#3a3531");
 const SIDE = new THREE.Color("#bdb7aa"), UNDER = new THREE.Color("#8d887e"), PIER = new THREE.Color("#b3ad9f"), HOUSING = new THREE.Color("#3a3d40");
@@ -62,6 +63,9 @@ const LIGHT_EVERY = 17;                  // { name, x, y, z } in world space, fo
 // treats them as walls (ui/walkhud.js). Null on the sample.
 export let rampCells = null;
 // The underside of the lowest deck over a point (world x, z), or Infinity: props.js keeps lamps out from under decks.
+// The paving between a ramp and the street beside it (below), which isn't a deck with room under it: no tree or lamp stands on it.
+let gapPaving = [];
+export const pavedGap = (x, z) => gapPaving.some(f => inQuad(x, z, f));
 const over = new Map(), roofed = new Map();   // (roofed: the discs under the footbridges' own canopies, over their decks)
 export function deckOver(x, z) {
   let lo = Infinity; const i0 = Math.floor(x / 10), j0 = Math.floor(z / 10);
@@ -118,7 +122,7 @@ export function buildBridges(scene) {
   deckLights.length = 0; riverPiers.length = 0;
   walkDeck.pieces = []; walkDeck.grid = null; deckWalks.length = 0;
   rampCells = null;
-  over.clear(); roofed.clear();
+  over.clear(); roofed.clear(); gapPaving = [];
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
   rampCells = new Uint8Array(S.NX * S.NY);
   const { meta, features } = city.data, ox = meta.width / 2, oz = meta.height / 2;
@@ -820,7 +824,7 @@ export function buildBridges(scene) {
   // the bank keep their gap. Always to the nearer edge of the other road, never over a building or the river.
   // Neither deck keeps a parapet along it, and its edge line there is white, not the viaduct's yellow (deckMarks).
   const islands = [], fills = []; bridgeAudit.islands = islands;   // fills: each piece's corners (local), for piers   // [x, y, gap] per 5 m of fill drawn, for console checks
-  const GORE = 6, WIDE = 16, gored = segs.map(g => [new Uint8Array(g.N), new Uint8Array(g.N)]), gp = [], gc = [];
+  const strips = [], GORE = 6, WIDE = 16, TAPER = 4, gored = segs.map(g => [new Uint8Array(g.N), new Uint8Array(g.N)]), gp = [], gc = [];
   const gq = (p0, p1, p2, p3, c) => { gp.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); for (let i = 0; i < 6; i++) gc.push(c.r, c.g, c.b); };
   // A level quad facing up (sky > 0) or down, whichever way its corners were given.
   const flat = (p0, p1, p2, p3, c, sky) => {
@@ -892,8 +896,43 @@ export function buildBridges(scene) {
         const L = Math.hypot(a[3] - a[0], a[4] - a[1]) || 1, ux = (a[3] - a[0]) / L * 0.1, uz = (a[4] - a[1]) / L * 0.1;
         a[0] -= ux; a[1] -= uz; a[3] += ux; a[4] += uz;
       }
+      strips.push({ si, g, pairs });
+    }
+  }
+  // Where the paving ends along the road (the two part, or the ramp is far enough from its foot) it narrows to a point at this
+  // deck's edge over its last TAPER steps, as a gore does, with a kerb along the slant: it used to stop in one straight cut
+  // across the footpath, through trees and beds. Not at a deck's own end (the next road carries on), nor where another deck or
+  // strip carries on beyond it at the same level: there the cut lies on road and never shows.
+  const overRoad = (si, x, y, h) => { let on = false; near(x, y, ([ti, m]) => { const t = segs[ti]; if (ti !== si && !t.merged && t.kind === "road" && Math.abs(t.Y[m] - h) < 0.8 && Math.hypot(t.xs[m] - x, t.ys[m] - y) < Math.max(t.out[0][m], t.out[1][m])) on = true; }); return on; };
+  const quadAt = (P, k) => { const p = P[k], q = P[k + 1]; return p && q ? [[p[0], p[1]], [q[0], q[1]], [q[3], q[4]], [p[3], p[4]]] : null; };
+  const ends = P => { const out = []; for (let k = 0; k < P.length; k++) if (P[k] && !P[k - 1]) { let e = k; while (P[e + 1]) e++; out.push([k, e]); k = e; } return out; };
+  // Whether a strip other than st covers a point (its last `skip` steps aside), x, z in world metres.
+  const onStrip = (st, x, z, h, skip) => strips.some(o => o !== st && ends(o.pairs).some(([k, e]) => { for (let q = k + (k ? skip : 0); q < e - (e < o.g.N - 1 ? skip : 0); q++) { const Q = quadAt(o.pairs, q); if (Math.abs(o.pairs[q][2] - h) < 0.8 && inQuad(x, z, Q)) return true; } return false; }));
+  const cuts = [];
+  for (const st of strips) for (const [k, e] of ends(st.pairs)) for (const [end, dir] of [[k, 1], [e, -1]]) {
+    const { si, g, pairs } = st, z = pairs[end];
+    if (end === 0 || end === g.N - 1 || z[6] < 2.5 || e === k) continue;
+    const [dx, dy] = dirOf(g, end); let on = false;
+    for (const u of [0.5, 0.75]) for (const w of [1.5, 5]) { const x = z[0] + (z[3] - z[0]) * u - dx * dir * w, y = z[1] + (z[4] - z[1]) * u - dy * dir * w; on ||= overRoad(si, x + ox, y + oz, z[2]) || onStrip(st, x, y, z[2], TAPER); }
+    if (!on) cuts.push([st, end, dir, Math.min(TAPER, Math.max(1, (e - k) >> 1))]);
+  }
+  for (const [st, end, dir, m] of cuts) {
+    st.slant ||= new Uint8Array(st.g.N);
+    for (let q = 0; q < m; q++) {
+      const p = st.pairs[end + dir * q]; for (const c of [0, 1, 2]) p[3 + c] = p[c] + (p[3 + c] - p[c]) * q / m;
+      st.slant[Math.min(end + dir * q, end + dir * (q + 1))] = 1;
+    }
+  }
+  for (const st of strips) {
+    const { si, g, pairs } = st;
+    {
       for (let k = 0; k + 1 < g.N; k++) {
         const a = pairs[k], b = pairs[k + 1]; if (!a || !b) continue;
+        if (st.slant?.[k]) {
+          const L = Math.hypot(b[3] - a[3], b[4] - a[4]) || 1, ix = (a[0] + b[0] - a[3] - b[3]) / 2, iz = (a[1] + b[1] - a[4] - b[4]) / 2, il = Math.hypot(ix, iz) || 1, w = 0.3;
+          const at = (p, h, i) => [p[3] + ix / il * i, p[5] + h, p[4] + iz / il * i], mx = (a[3] + b[3]) / 2 - ix / il * 0.8, mz = (a[4] + b[4]) / 2 - iz / il * 0.8;
+          if (L > 0.5 && !overRoad(si, mx + ox, mz + oz, a[5]) && !onStrip(st, mx, mz, a[5], 0)) { gq(at(a, -1.6, 0), at(b, -1.6, 0), at(b, 0.15, 0), at(a, 0.15, 0), SIDE); flat(at(a, 0.15, 0), at(b, 0.15, 0), at(b, 0.15, w), at(a, 0.15, w), SIDE, 1); gq(at(a, 0, w), at(b, 0, w), at(b, 0.15, w), at(a, 0.15, w), SIDE); }
+        }
         islands.push([Math.round(a[0] + ox), Math.round(a[1] + oz), +a[6].toFixed(1)]);
         fills.push([[a[0] + ox, a[1] + oz], [b[0] + ox, b[1] + oz], [b[3] + ox, b[4] + oz], [a[3] + ox, a[4] + oz]]);
         walkDeck.pieces.push({ q: true, stand: true, x: [a[0], b[0], b[3], a[3]], z: [a[1], b[1], b[4], a[4]], y: [a[2], b[2], b[5], a[5]], under: THICK, name: "" });
@@ -903,6 +942,15 @@ export function buildBridges(scene) {
       }
     }
   }
+  // A hole the rules leave, 6 m by 5 on the ramp beside the Kurilpa Bridge, where one strip starts and the next has ended: paved by hand
+  // (its corners [x, z, height], world metres, read off the drawn decks round it).
+  for (const c of PATCHES) {
+    const P = (q, h) => [q[0], (q[2] + h) * W.vex, q[1]];
+    flat(...c.map(q => P(q, -0.012)), TOP.road, 1); flat(...c.map(q => P(q, -THICK)), UNDER, -1);
+    fills.push(c.map(([x, z]) => [x + ox, z + oz]));
+    walkDeck.pieces.push({ q: true, stand: true, x: c.map(q => q[0]), z: c.map(q => q[1]), y: c.map(q => q[2] * W.vex), under: THICK, name: "" });
+  }
+  gapPaving = fills.map(f => f.map(([x, y]) => [x - ox, y - oz]));
   if (gp.length) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3));

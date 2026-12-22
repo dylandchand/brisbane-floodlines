@@ -63,7 +63,7 @@ import { doorSpan } from "./shopfronts.js";
 import { buildCafes, isBar, tableWant, kioskWant, takeWant, doorOpen, lit, toServe, served, cafeState } from "./cafelife.js";
 import { walkState, deadSignals } from "./streetlife.js";
 import { carNear } from "./traffic.js";
-import { deckOver, deckWalks } from "./bridges.js";
+import { deckOver, deckWalks, pavedGap } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
 import { southbankSolids } from "./southbank.js";
 import { drawnRain, drawn as weather } from "./weather.js";
@@ -119,7 +119,7 @@ let lowDecks = new Map();
 function lowDeck(x, z) {
   const key = Math.floor(x / 2) * 65536 + Math.floor(z / 2);
   let v = lowDecks.get(key);
-  if (v === undefined) { v = deckOver(x, z) - standAt(x, z) < 2.4; lowDecks.set(key, v); }
+  if (v === undefined) { v = deckOver(x, z) - standAt(x, z) < 2.4 || pavedGap(x, z); lowDecks.set(key, v); }
   return v;
 }
 const G = (x, z) => lowDeck(x, z) ? -1 : Math.min(4 - samp(F.g, x, z, 255) / 255 * 8, B(x, z) - 0.35);
