@@ -11,7 +11,7 @@
 //   grass      colour drifting over a metre or so, clumps, tufts and blade-scale stipple;
 //   under trees  soil and leaf litter;
 //   lawn edges a thin line of soil where the grass meets a path or bed (with the land cover map's edge);
-//   rock       stones of a revetment or seawall, 0.3–0.9 m, with dark gaps between them;
+//   rock       stones of a revetment or seawall, 0.2–0.7 m, rounded, with dark gaps between them;
 //   mud        wet sheen and grit, and mangrove pneumatophores (pencil roots) as dark dots.
 // Procedural (nothing downloaded) and returned as a colour multiplier, so the photo survey's colours stay the base.
 // Every feature fades to its average (a multiplier of 1) before it is a few pixels across, measured with fwidth
@@ -19,7 +19,7 @@
 // run toward the eye outlast those across the view), so nothing shimmers at middle distance; derivatives and
 // texture reads stay outside the branches that skip the work far from the camera (WGSL allows derivatives only in
 // uniform control flow). The noise is read once, in ground.js, and shared (`noise`).
-import { Fn, If, vec2, vec3, float, uint, floor, fract, abs, min, max, dot, length, smoothstep, mix, cos, sin, atan, round, select, cameraPosition, dFdx, dFdy } from "three/tsl";
+import { Fn, If, vec2, vec3, float, uint, floor, fract, abs, min, max, dot, length, smoothstep, step, mix, cos, sin, atan, round, select, cameraPosition, dFdx, dFdy } from "three/tsl";
 import { BED, HK, bedAt } from "./beds.js";
 export { BED, bedAt };
 
@@ -303,23 +303,30 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, f
       // ---- the lawn's edge: 4 cm of soil just inside it, where mowing and feet wear the grass back ----
       if (le) f = f.mul(float(1).sub(line(le.add(0.04).abs(), 0.03).mul(0.25).mul(show(0.06, 2))));
 
-      // ---- rock: stones on a jittered 0.6 m grid, each its own shade, dark gaps between (distance to the nearest
+      // ---- rock: pitched stones on a jittered 0.46 m grid, each its own shade, dark gaps between (distance to the nearest
       // two centres, as Worley's F2 − F1) ----
       const fv = vec3(f).toVar();
       // (Each only where its weight is, so ordinary streets don't pay for them.)
       if (w.rock) If(w.rock.greaterThan(0.002), () => {
         let rk = vec3(1);
         if (!low) {
-          const rc = xz.div(0.6), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar();
+          // (The grid is bent by noise a hand's breadth, so the stones' sides aren't straight and no two are of a size.)
+          const rc = xz.div(0.46).add(n1.mul(0.22)).add(n01.mul(0.05)), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar(), own = vec2(0).toVar();
           for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
-            const c = cb.add(vec2(a, b)), q = c.add(h22(c.add(61)).mul(0.8).add(0.1)), dd = length(rc.sub(q));
-            If(dd.lessThan(f1), () => { f2.assign(f1); f1.assign(dd); id.assign(c); }).ElseIf(dd.lessThan(f2), () => { f2.assign(dd); });
+            const c = cb.add(vec2(a, b)), q = c.add(h22(c.add(61)).mul(0.86).add(0.07)), v = rc.sub(q).toVar(), dd = length(v);
+            If(dd.lessThan(f1), () => { f2.assign(f1); f1.assign(dd); id.assign(c); own.assign(v); }).ElseIf(dd.lessThan(f2), () => { f2.assign(dd); });
           }
-          const gap = smoothstep(0.0, 0.12, f2.sub(f1)).mul(show(0.6, 4)).add(show(0.6, 4).oneMinus());
-          const tone = h12(id.add(67)).sub(0.5).mul(0.3).mul(show(0.6, 3));
-          rk = vec3(tone.add(1)).mul(mix(float(0.45), float(1), gap));
-        }
-        rk = rk.mul(stip(0.04, 71).sub(0.5).mul(0.16).mul(show(0.04, 2)).add(1));          // lichen and grit
+          // Each stone: its own grey, some warmer, some rusty; rounded, so lighter to the north where the sun stands and dark
+          // toward its edge; the gap deep, with weeds in it here and there.
+          const e = f2.sub(f1), far = show(0.46, 4), gap = smoothstep(0.015, 0.06, e), h = h12(id.add(67)), k = h12(id.add(73));
+          const hue = mix(vec3(1.02, 0.99, 0.95), mix(vec3(0.95, 0.99, 1.02), vec3(1.06, 0.97, 0.88), step(0.84, k)), step(0.45, k));
+          const round = smoothstep(0, 0.42, e).mul(0.3).add(0.74).add(own.y.mul(-0.32)).add(own.x.mul(0.1));
+          const stone = hue.mul(h.sub(0.5).mul(0.5).add(1)).mul(round), weed = mix(vec3(0.3, 0.28, 0.25), vec3(0.33, 0.37, 0.23), smoothstep(0.15, 0.6, n3.x.add(n01.y.mul(0.5))));
+          rk = mix(vec3(0.94), mix(weed, stone, gap), far);
+          // Pale lichen in blotches, and a grain at two sizes.
+          rk = rk.mul(smoothstep(0.35, 0.7, n01.y.add(n04.x.mul(0.6))).mul(0.16).add(n01.x.mul(0.1)).add(1))
+            .mul(stip(0.014, 71).sub(0.5).mul(0.2).mul(show(0.014, 1.5)).add(stip(0.006, 79).sub(0.5).mul(0.22).mul(show(0.006, 1.5))).add(1));
+        } else rk = rk.mul(stip(0.04, 71).sub(0.5).mul(0.16).mul(show(0.04, 2)).add(1));
         fv.assign(mix(fv, rk, w.rock));
       });
       // ---- mud: fine grit and shell, and the pencil roots of grey mangroves (5–8 mm, about 8 cm apart in patches) ----
