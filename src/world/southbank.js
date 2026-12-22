@@ -539,8 +539,9 @@ export function buildSouthBank(scene) {
     const syaw = yawFor(-fy, fx);                               // along the stage's front
     P.box(wx(stX), g0 + 0.6, wz(stY), syaw, 14, 1.2, 8, "#3a3633");
     P.box(wx(stX - fx * 4.2), g0 + 4.2, wz(stY - fy * 4.2), syaw, 15, 8.4, 0.4, "#24272a");
+    const SEGS = 24, last = new Array(SEGS).fill(-1);             // the outermost row drawn in each segment: its back is what the street sees
     for (let t = 0; t < 18; t++) {
-      const rad = 9 + t * 1.15, h = 0.32 + t * 0.32, segs = 24;
+      const rad = 9 + t * 1.15, h = 0.32 + t * 0.32, segs = SEGS;
       for (let s = 0; s < segs; s++) {
         const a0 = -1.05 + 2.1 * s / segs, a1 = -1.05 + 2.1 * (s + 1) / segs, am = (a0 + a1) / 2;
         const dirx = fx * Math.cos(am) - fy * Math.sin(am), diry = fy * Math.cos(am) + fx * Math.sin(am);
@@ -548,7 +549,25 @@ export function buildSouthBank(scene) {
         if (!inRing(px, py, b.rings[0]) || lineDist(px, py, b.rings[0]) < 1.5) continue;
         const L = rad * (a1 - a0) + 0.05, yaw = yawFor(-diry, dirx);
         P.box(wx(px), g0 + h / 2, wz(py), yaw, L, h, 1.15, t % 2 ? "#8d8a84" : "#9a968f");
+        last[s] = t;
       }
+    }
+    // The back of the seating (by eye): concrete frames that carry the rows, steel sheeting in ribs between them, a coping
+    // with a handrail along the top, and a door under every fifth bay. It was one plain grey wall 40 m long.
+    for (let s = 0; s < SEGS; s++) {
+      const t = last[s]; if (t < 3) continue;
+      const rad = 9 + t * 1.15 + 0.575, h = 0.32 + t * 0.32, da = 2.1 / SEGS, aAt = u => -1.05 + da * (s + u);
+      const put = (u, out, y, L, H, D, col) => { const a = aAt(u), dx = fx * Math.cos(a) - fy * Math.sin(a), dy = fy * Math.cos(a) + fx * Math.sin(a); P.box(wx(stX + dx * (rad + out)), g0 + y, wz(stY + dy * (rad + out)), yawFor(-dy, dx), L, H, D, col); };
+      const W = rad * da;
+      put(0, 0.2, h / 2, 0.42, h, 0.62, "#b9b5ab");
+      if (s === SEGS - 1 || last[s + 1] < 3) put(1, 0.2, h / 2, 0.42, h, 0.62, "#b9b5ab");
+      const door = s % 5 === 2 && h > 3;
+      for (let r = 0; r < 9; r++) { const u = (r + 0.5) / 9; if (door && r > 2 && r < 6) put(u, 0.05, 2.35 + (h - 2.6) / 2, 0.1, Math.max(0.1, h - 2.6), 0.12, "#747a7a"); else put(u, 0.05, h / 2, 0.1, h - 0.3, 0.12, "#747a7a"); }
+      if (door) { put(0.5, 0.04, 1.1, W * 0.3, 2.2, 0.1, "#2b3033"); put(0.5, 0.1, 2.28, W * 0.36, 0.14, 0.24, "#b9b5ab"); }
+      put(0.5, 0.05, h + 0.02, W + 0.1, 0.34, 0.5, "#c4c0b6");
+      put(0.5, 0.12, 0.12, W + 0.1, 0.24, 0.2, "#8f8b83");
+      for (const y of [0.62, 1.12]) put(0.5, 0.05, h + y, W + 0.06, 0.05, 0.05, "#c9cdcc");
+      put(0, 0.05, h + 0.6, 0.06, 1.1, 0.06, "#c9cdcc");
     }
   }
 

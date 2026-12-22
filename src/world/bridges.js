@@ -8,7 +8,7 @@
 // clearance of its navigation span; one that runs along the river (the Riverside Expressway, riverwalks) clears
 // the tide like land. The flow model ignores decks: water passes under every bridge.
 import * as THREE from "three/webgpu";
-import { vertexColor, normalWorld, normalWorldGeometry, positionWorld, cameraPosition, distance, smoothstep, step, mix, max, select, float, vec2, vec3 } from "three/tsl";
+import { vertexColor, normalWorld, normalWorldGeometry, positionWorld, cameraPosition, distance, smoothstep, step, mix, max, select, fwidth, float, vec2, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundCell, groundAt } from "./layout.js";
@@ -1186,6 +1186,17 @@ function deckSurface(m) {
   m.vertexColors = false;                  // (read above: with it on, the vertex colour is multiplied in a second time)
   // Where water lies in a film a few metres across, in the low places of a deck: a still, dark mirror of the sky.
   const q = positionWorld.xz, film = quality === "low" ? float(0) : smoothstep(0.02, 0.3, noise2(q.mul(0.42)).x.add(noise2(q.yx.mul(1.3)).y.mul(0.45))).mul(wet.max(damp));
+  // The concrete of walls, parapets and piers: a joint every 2.4 m, soft blotches, and streaks where rain runs down (darker while it
+  // rains). Along the wall is x or z, whichever it runs with: the same all round a curve, where the face's own direction would jump.
+  const n = normalWorldGeometry, y = positionWorld.y, wall = smoothstep(0.25, 0.45, n.y.abs()).oneMinus().mul(smoothstep(0.28, 0.34, lum)).toVar();
+  const u = select(n.x.abs().greaterThan(n.z.abs()), positionWorld.z, positionWorld.x).toVar(), px = fwidth(u).max(0.002).toVar();
+  const off = u.div(2.4).fract().sub(0.5).abs().sub(0.5).abs().mul(2.4), joint = smoothstep(px.mul(0.5).add(0.012), px.mul(1.5).add(0.02), off).oneMinus().mul(float(0.03).div(px.add(0.03)));
+  let mark = joint.mul(0.42);
+  if (quality !== "low") {
+    const run = noise2(vec2(u.mul(2.3), y.mul(0.11))), blot = noise2(vec2(u.mul(0.31), y.mul(0.5)));
+    mark = mark.add(smoothstep(0.05, 0.6, run.x.add(run.y.mul(0.5))).mul(rained.mul(0.22).add(0.13))).add(blot.x.mul(0.06)).add(rained.mul(0.1));
+  }
+  col = col.mul(mark.mul(wall).oneMinus());
   m.colorNode = col.mul(wet.mul(0.42).add(damp.mul(0.46)).oneMinus()).mul(film.mul(0.3).oneMinus());
   m.roughnessNode = mix(mix(mix(rough, float(0.32), wet), float(0.36), damp), float(0.07), film);
 }
