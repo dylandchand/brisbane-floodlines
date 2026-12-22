@@ -9,27 +9,35 @@
 // and toward the skin's edge. `standAt` is the drawn surface a thing stands on: props, the walker and the paint
 // use it. Scenery: the model doesn't see the kerb.
 import * as THREE from "three/webgpu";
-import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float } from "three/tsl";
+import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { groundAt, cellAt } from "./layout.js";
 import { sendFirst } from "../render/upload.js";
+import { depthAt } from "../water/field.js";
+import { wantWear } from "./wearmaps.js";
+import { kerbFace } from "./roadpaint.js";
 
 export const KERB = 0.15;
 const R = 140, MOVE = 30, FAR = 400;      // m: skin half-width, rebuild when the focus moves this far, map range
 let F = null;                                // { r, b, W, H, ramps: Map bucket → [x, z, tx, tz] }
 // The rise as drawn round the focus, for the water (surface.js): shallow water on the footpath is drawn over the
-// raised skin, not under it. One float per 1 m grid point of the skin; uRise = (x, z of point 0, points a side, on).
-const N = 2 * R + 1;
-const riseTex = new THREE.DataTexture(new Float32Array(N * N), N, N, THREE.RedFormat, THREE.FloatType);
+// raised skin, not under it. Per 1 m grid point of the skin: R the rise; on the road within REACH m of the kerb, R the rise of
+// the footpath beside it and G, B the way there (m, to a point STAND m behind the kerb). uRise = (x, z of point 0, points a side, on).
+// The road's part is because the water lifts only at its own corners, 2.5 m apart: with none lifted on the road side, its
+// triangles sloped down across the footpath's edge and dipped under the skin, and a puddle there was cut off in straight,
+// jagged edges. Lifted only where the footpath there is wet, or water in the channel would climb the kerb.
+const N = 2 * R + 1, REACH = 3.8, STAND = 1.2;
+const riseTex = new THREE.DataTexture(new Float32Array(N * N * 4), N, N, THREE.RGBAFormat, THREE.FloatType);
 riseTex.magFilter = riseTex.minFilter = THREE.NearestFilter;
 riseTex.needsUpdate = true;
 const uRise = uniform(new THREE.Vector4(0, 0, N, 0));
 // TSL: the footpath's rise (m) at world xz, bilinear between grid points; 0 off the skin or with none built.
 export function riseNode(xz) {
   const g = clamp(xz.sub(vec2(uRise.x, uRise.y)), vec2(0), vec2(N - 1)), g0 = floor(g), f = g.sub(g0), g1 = g0.add(1).min(N - 1);
-  const ld = q => textureLoad(riseTex, ivec2(q)).x;
+  const to = textureLoad(riseTex, ivec2(clamp(floor(g.add(0.5)), vec2(0), vec2(N - 1)))).yz, off = to.dot(to).greaterThan(1e-4);
+  const ld = q => textureLoad(riseTex, ivec2(q)).x, wet = off.select(smoothstep(0.0, 0.02, depthAt(xz.add(to))), float(1));
   const inside = xz.x.greaterThan(uRise.x).and(xz.y.greaterThan(uRise.y)).and(xz.x.lessThan(uRise.x.add(N - 1))).and(xz.y.lessThan(uRise.y.add(N - 1)));
-  return mix(mix(ld(g0), ld(vec2(g1.x, g0.y)), f.x), mix(ld(vec2(g0.x, g1.y)), ld(g1), f.x), f.y).mul(uRise.w).mul(inside.select(float(1), float(0)));
+  return mix(mix(ld(g0), ld(vec2(g1.x, g0.y)), f.x), mix(ld(vec2(g0.x, g1.y)), ld(g1), f.x), f.y).mul(wet).mul(uRise.w).mul(inside.select(float(1), float(0)));
 }
 let skin = null, face = null, last = null, lastAt = 0, mat = null, matOf = null;
 
@@ -110,7 +118,7 @@ function* buildJob(cx, cz) {
     for (let a = 0; a < n; a++) {
       const i = ci - R + a, j = cj - R + b, k = b * n + a, x = i + 0.5 - F.W / 2, z = j + 0.5 - F.H / 2;
       X[k] = x; Z[k] = z;
-      if (i < 0 || j < 0 || i >= F.W || j >= F.H) { D[k] = -1; continue; }
+      if (i < 0 || j < 0 || i >= F.W || j >= F.H) { D[k] = -1; E[k] = 0; DR[k] = -4; continue; }
       const d = F.r[j * F.W + i] / 255 * 16 - 4, edge = 1 - ss(R - 30, R - 2, Math.max(Math.abs(a - R), Math.abs(b - R)));
       D[k] = d < 10.8 ? d : 10.8 - d;                             // inside where 0 < d < 10.8
       G[k] = groundAt(x, z); E[k] = edge; DR[k] = d;
@@ -118,8 +126,17 @@ function* buildJob(cx, cz) {
     }
     if (over()) yield;
   }
-  const rise = new Float32Array(n * n);
-  for (let k = 0; k < n * n; k++) rise[k] = D[k] > 0 ? Y[k] - G[k] : 0;
+  const rise = new Float32Array(n * n * 4);
+  for (let b = 0, k = 0; b < n; b++) {
+    for (let a = 0; a < n; a++, k++) {
+      if (D[k] > 0) { rise[4 * k] = Y[k] - G[k]; continue; }
+      if (DR[k] <= -REACH || DR[k] > 0 || E[k] <= 0 || !a || !b || a > n - 2 || b > n - 2) continue;
+      const gx = DR[k + 1] - DR[k - 1], gz = DR[k + n] - DR[k - n], l = Math.hypot(gx, gz); if (l < 0.4) continue;
+      const m = (STAND - DR[k]) / l, dx = gx * m, dz = gz * m, d = kerbDist(X[k] + dx, Z[k] + dz);
+      rise[4 * k] = KERB * riseAt(X[k] + dx, Z[k] + dz, d) * E[k]; rise[4 * k + 1] = dx; rise[4 * k + 2] = dz;
+    }
+    if (over()) yield;
+  }
   const x0 = X[0], z0 = Z[0];
   let tv = 0, wv = 0;
   // Smooth normals from the ground's slope (over 2 m, near the ground mesh's own 2.5 m spacing), so the skin
@@ -199,7 +216,7 @@ function place(scene, o) {
   g.setDrawRange(0, o.tv); g.boundingSphere = sphere.clone();
   skin.visible = true;
   if (o.wv) {
-    if (!face) { face = new THREE.Mesh(holder(null, o.wv), faceMat ||= new THREE.MeshStandardNodeMaterial({ color: 0xbbb6aa, roughness: 0.9, side: THREE.DoubleSide })); face.receiveShadow = true; face.name = "kerb face"; scene.add(face); }
+    if (!face) { face = new THREE.Mesh(holder(null, o.wv), faceMat ||= kerbFace()); face.receiveShadow = true; face.name = "kerb face"; scene.add(face); }
     const fg = holder(face, o.wv), P = fg.attributes.position.array, N = fg.attributes.normal.array;
     P.set(WP.subarray(0, 3 * o.wv));
     for (let t = 0; t < o.wv; t += 3) {                           // flat normals, as computeVertexNormals: (C − B) × (A − B)
@@ -227,6 +244,7 @@ function drop() {
 // one is started once it settles. `sync` finishes any build at once (the shader warm-up).
 export function updateKerb(scene, ground, focus, settled = true, sync = false) {
   if (!F || S.scene !== "cbd" || !ground || !focus) { drop(); last = null; job = null; return; }
+  if (!sync) wantWear();
   if (matOf !== ground.material) {
     mat?.dispose(); matOf = ground.material;
     mat = ground.material.clone();

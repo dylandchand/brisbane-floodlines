@@ -48,6 +48,14 @@ export function surfaceAt(p) {
   return mix(mix(load(g0), load(vec2(g1.x, g0.y)), f.x), mix(load(vec2(g0.x, g1.y)), load(g1), f.x), f.y);
 }
 
+// TSL: the signed depth (channel G) at world xz, bilinear over cells: above 0 where water is drawn.
+export function depthAt(xz) {
+  const tex = fieldTexture(), top = vec2(S.NX - 1, S.NY - 1), load = g => textureLoad(tex, ivec2(g)).y;
+  const g = clamp(vec2(xz.x.div(S.DX).add((S.NX - 1) / 2), xz.y.div(S.DX).add((S.NY - 1) / 2)), vec2(0), top);
+  const g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), top);
+  return mix(mix(load(g0), load(vec2(g1.x, g0.y)), f.x), mix(load(vec2(g0.x, g1.y)), load(g1), f.x), f.y);
+}
+
 // ---------- wet ground ----------
 // Ground that has been under water stays wet for a few hours after it leaves, and a flood leaves mud behind. Per
 // cell, in a second texture (RGBA8, read with linear filtering, so wet ground fades out over a cell or so):

@@ -7,11 +7,14 @@
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
-import { standAt } from "./kerb.js";
+import { standAt, kerbAt } from "./kerb.js";
 import { city } from "./city.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { initTraffic } from "./traffic.js";
 import { bridgeRoads } from "./bridges.js";
+import { streetPaint } from "./roadpaint.js";
+import { wearInput } from "./wearmaps.js";
+import { releaseLater } from "../render/release.js";
 
 let group = null, paint = [], paintOn = true;
 // Painted markings show only with the map colours; the aerial photo has the real ones.
@@ -43,6 +46,7 @@ export function buildStreets(scene) {
   paint = [];
   const F = city.data?.features;
   if (S.scene !== "cbd" || !F?.roads) return;
+  wearInput(F.roads, city.data.buildings, city.data.meta.width);
   group = new THREE.Group();
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   // On the carriageway: within its kerb-to-kerb half width (rd.k, as in streets.webp) of a centreline, less
@@ -70,7 +74,7 @@ export function buildStreets(scene) {
   const r = rng(90210);
 
   // ---------- paint: quads lying on the ground ----------
-  const pos = [], ypos = [];
+  const pos = [], ypos = [], pads = [];
   const quad = (x, z, dx, dz, len, wid, out = pos) => {    // centred at (x, z), long axis (dx, dz)
     const nx = -dz * wid / 2, nz = dx * wid / 2, ax = dx * len / 2, az = dz * len / 2;
     const c = [[x - ax - nx, z - az - nz], [x + ax - nx, z + az - nz], [x + ax + nx, z + az + nz], [x - ax + nx, z - az + nz]];
@@ -184,7 +188,25 @@ export function buildStreets(scene) {
   // the bar 2.2 m out. Polylines run with the road to their right (normal (−dy, dx)).
   const K = city.data?.kerbmarks, bays = [];
   if (K) {
-    for (const p of K.y) walk(p, 1, (x, y, dx, dy) => quad(x - ox + dx * 0.5, y - oz + dy * 0.5, dx, dy, 1.02, KERB_LINE, ypos));
+    // (Council's lines are chords a few metres long: each metre is moved onto the kerb as drawn, 0.3 m out in the channel, or
+    // round a corner they ran straight across it.)
+    const onKerb = (x, z) => {
+      for (let it = 0; it < 2; it++) {
+        const d = kerbAt(x, z); if (d === null) return [x, z];
+        const gx = (kerbAt(x + 0.4, z) - d) / 0.4, gz = (kerbAt(x, z + 0.4) - d) / 0.4, g2 = gx * gx + gz * gz, e = Math.max(-0.8, Math.min(0.8, d + 0.3));
+        if (g2 < 0.25) return [x, z];
+        x -= gx / g2 * e; z -= gz / g2 * e;
+      }
+      return [x, z];
+    };
+    for (const p of K.y) {
+      let last = null; const end = (x, z) => {
+        const q = onKerb(x, z);
+        if (last) { const dx = q[0] - last[0], dz = q[1] - last[1], L = Math.hypot(dx, dz); if (L > 0.05 && L < 2.5) quad((q[0] + last[0]) / 2, (q[1] + last[1]) / 2, dx / L, dz / L, L + 0.04, KERB_LINE, ypos); }
+        last = q;
+      };
+      walk(p, 1, (x, y) => end(x - ox, y - oz)); end(p[p.length - 2] - ox, p[p.length - 1] - oz);
+    }
     for (const p of K.bays) {
       const len = walk(p, BAY, (x, y, dx, dy) => {
         const wx = x - ox, wz = y - oz, nx = -dy, nz = dx;
@@ -196,19 +218,26 @@ export function buildStreets(scene) {
   }
   // Tactile pads at kerb ramps (footpath.json, OSM kerb=lowered or flush): 1.2 m along the kerb, 0.6 m deep,
   // just behind it, yellow as Brisbane lays them.
-  for (const [lx, ly, ux, uy, tactile] of city.data?.footpath?.ramps || []) if (tactile) quad(lx - ox - ux * 0.15, ly - oz - uy * 0.15, -uy, ux, 1.2, 0.6, ypos);
-  const paintMesh = (list, color) => {
-    if (!list.length) return;
+  for (const [lx, ly, ux, uy, tactile] of city.data?.footpath?.ramps || []) if (tactile) quad(lx - ox - ux * 0.15, ly - oz - uy * 0.15, -uy, ux, 1.2, 0.6, pads);
+  // One mesh for it all: white, yellow, and the pads with their own place on the pad in metres, for the studs (roadpaint.js).
+  const nw = pos.length / 3, ny = ypos.length / 3, np = pads.length / 3, n = nw + ny + np;
+  if (n) {
+    const at = new Float32Array(n * 3), col = new Uint8Array(n * 4), uv = new Float32Array(n * 2), dye = (k0, k1, c, w) => { for (let k = k0; k < k1; k++) { col[4 * k] = c[0]; col[4 * k + 1] = c[1]; col[4 * k + 2] = c[2]; col[4 * k + 3] = w; } };
+    for (let k = 0; k < pos.length; k++) at[k] = pos[k];
+    for (let k = 0; k < ypos.length; k++) at[3 * nw + k] = ypos[k];
+    for (let k = 0; k < pads.length; k++) at[3 * (nw + ny) + k] = pads[k];
+    const linear = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b].map(v => Math.round(v * 255)); };
+    dye(0, nw, linear(0xdedbd0), 0); dye(nw, nw + ny, linear(0xe0b52c), 0); dye(nw + ny, n, linear(0xe3b428), 255);
+    for (let k = 0; k < np; k++) uv.set([[0, 0], [1.2, 0.6], [1.2, 0], [0, 0], [0, 0.6], [1.2, 0.6]][k % 6], 2 * (nw + ny + k));
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(list, 3));
+    g.setAttribute("position", new THREE.BufferAttribute(at, 3));
     g.computeVertexNormals();
-    const m = new THREE.MeshStandardNodeMaterial({ color, roughness: 0.75, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const mesh = new THREE.Mesh(g, m);
-    mesh.receiveShadow = true; mesh.visible = paintOn;
+    g.setAttribute("color", new THREE.BufferAttribute(col, 4, true)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const mesh = new THREE.Mesh(g, streetPaint());
+    mesh.receiveShadow = true; mesh.visible = paintOn; mesh.name = "street paint";
     paint.push(mesh); group.add(mesh);
-  };
-  paintMesh(pos, 0xe9e6dc);
-  paintMesh(ypos, 0xe0b52c);
+    releaseLater(g);
+  }
 
   // ---------- traffic: cars and buses in the lanes ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#e9e9e4", "#c9ccce", "#a7abae", "#8d9194", "#2b2e31", "#1f2226", "#a32a2a", "#2d4f86", "#3f5f4a", "#e8e2d2"].map(c => new THREE.Color(c));
