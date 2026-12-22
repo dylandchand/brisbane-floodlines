@@ -6,20 +6,23 @@
 //   sides    two low ridges trailing back in a V
 //   behind   a swaying, broken wake, with foam once the water runs at about 0.3 m/s
 // The speed and direction are the model's own; the shapes are drawn by rule, not modelled. Where the water stands still, nothing.
-// Trunks, posts and bollards, piers on land, and cars that have come to rest; walls are left to the foam line along them.
+// Trunks, posts and bollards, piers on land (the named bridges' own too), and cars that have come to rest; walls are left to the
+// foam line along them.
 import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, vec4, float, Fn, If, length, dot, exp, sin, cos, abs, max, min, sign, smoothstep, step, floor, time } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { fieldTex } from "./field.js";
 import { solidsNear } from "../camera/solids.js";
 import { landPiers } from "../world/bridges.js";
-import { treesNear } from "../world/props.js";
+import { handPiers } from "../world/signature/piers.js";
+import { handPosts } from "../world/mainwalk/index.js";
+import { obstacles } from "../world/props.js";
 import { vehicles } from "../world/vehicles.js";
 
 const N = 256, SPAN = 51.2, RES = SPAN / N, SLOW = 0.12;      // 20 cm texels; currents under SLOW m/s leave no mark
 const data = new Uint16Array(N * N * 4), best = new Float32Array(N * N), half = THREE.DataUtils.toHalfFloat;
 const uAt = uniform(new THREE.Vector2(1e6, 1e6));             // the square's corner, world x and z
-let tex = null, near = [], cx = Infinity, cz = Infinity, clock = 0, drawn = false;
+let tex = null, near = [], piers = [], cx = Infinity, cz = Infinity, clock = 0, drawn = false;
 export let standing = [];                                     // what stands in a current now: { x, z, r, v, ux, uz, y }, for the spray (wake.js)
 
 function map() {
@@ -61,12 +64,30 @@ const flowAt = (x, z) => {
   const o = (j * S.NX + i) * 4;
   return d[o + 1] > 0.05 ? [d[o + 2], d[o + 3], d[o]] : null;
 };
+// A named bridge's pier, by its outline (flat [x, z, …]): anything from a slim column to a wall 18 m long.
+const outline = r => {
+  const n = r.length / 2, p = { x: 0, z: 0, r, far: 0 };
+  for (let k = 0; k < n; k++) { p.x += r[2 * k] / n; p.z += r[2 * k + 1] / n; }
+  for (let k = 0; k < n; k++) p.far = Math.max(p.far, Math.hypot(r[2 * k] - p.x, r[2 * k + 1] - p.z));
+  return p;
+};
+// As the current meets it: round things (what the shader draws) at its nose and its tail, as wide as it stands across the flow,
+// a wide face as several side by side.
+const WIDE = 1.2;
+function faces({ x, z, r }) {
+  const f = flowAt(x, z), v = f ? Math.hypot(f[0], f[1]) : 0; if (v < SLOW) return [];
+  const ux = f[0] / v, uz = f[1] / v; let s0 = 0, s1 = 0, n0 = 0, n1 = 0;
+  for (let k = 0; k < r.length; k += 2) { const dx = r[k] - x, dz = r[k + 1] - z, s = dx * ux + dz * uz, n = dz * ux - dx * uz; s0 = Math.min(s0, s); s1 = Math.max(s1, s); n0 = Math.min(n0, n); n1 = Math.max(n1, n); }
+  const w = (n1 - n0) / 2, R = Math.min(w, WIDE), many = Math.max(1, Math.round(w / R)), ends = s1 - s0 > 3 * R ? [s0 + R, s1 - R] : [(s0 + s1) / 2], out = [];
+  for (const s of ends) for (let i = 0; i < many; i++) { const n = many > 1 ? n0 + R + (n1 - n0 - 2 * R) * i / (many - 1) : (n0 + n1) / 2; out.push([x + ux * s - uz * n, z + uz * s + ux * n, R]); }
+  return out;
+}
 function stamp() {
   if (drawn) { data.fill(0); best.fill(0); }
   const x0 = uAt.value.x, z0 = uAt.value.y, was = drawn;
   standing = []; drawn = false;
   const cars = vehicles().filter(c => c.state !== 1 && !c.move && Math.hypot(c.x - cx, c.z - cz) < SPAN / 2).map(c => [c.x, c.z, 0.95]);
-  for (const [x, z, r] of near.concat(cars)) {
+  for (const [x, z, r] of near.concat(piers.flatMap(faces), cars)) {
     const f = flowAt(x, z); if (!f) continue;
     const v = Math.min(2.5, Math.hypot(f[0], f[1])); if (v < SLOW) continue;
     const ux = f[0] / v, uz = f[1] / v, L = r * 14 + v * 6 + 1, R = r + 2 + v;
@@ -95,14 +116,14 @@ export function updateObstacles(at, dt) {
   if (moved) {
     cx = at.x; cz = at.z; uAt.value.set(cx - SPAN / 2, cz - SPAN / 2);
     // How wide each is at the water: a trunk's collision radius is its waist (0.05 m + 0.0085 × its height), and it is drawn wider
-    // at its flared foot, a fig far wider, with buttresses (trees.js). Posts are 0.12 m or less, bins 0.3; anything wider than 0.45 is a low
-    // bush, which the water runs through.
-    const figs = (treesNear(cx, cz, SPAN / 2 + 5) || []).filter(t => t.roots);
-    near = solidsNear(cx, cz, SPAN / 2).filter(d => d[3] < 0.45).map(([, x, z, r]) => {
-      const fig = r > 0.125 && r !== 0.3 && figs.some(t => Math.hypot(t.x - x, t.z - z) < 4);
-      return [x, z, fig ? Math.min(1.2, 0.2 + (r - 0.05) / 0.0085 * 0.028) * 1.1 : r > 0.125 && r < 0.29 ? r * 1.4 : r];
-    });
-    for (const [x, z, , w] of landPiers) if (Math.hypot(x - cx, z - cz) < SPAN / 2) near.push([x, z, w / 2]);
+    // at its flared foot. Posts are 0.12 m or less, bins 0.3; anything wider than 0.45 is a low bush, which the water runs through, but
+    // for the figs (far wider, with buttresses: their roots reach 2.4 times their foot, props.js) and the hand-made buildings' columns.
+    const by = (x, z) => Math.hypot(x - cx, z - cz) < SPAN / 2;
+    near = solidsNear(cx, cz, SPAN / 2).filter(d => d[3] < 0.45).map(([, x, z, r]) => [x, z, r > 0.125 && r < 0.29 ? r * 1.4 : r]);
+    for (const [x, z, r, roots] of obstacles) if (roots && r < 0.45 && by(x, z)) near.push([x, z, roots / 2.4 * 1.1]);
+    for (const [x, z, r] of handPosts) if (r >= 0.45 && by(x, z)) near.push([x, z, r]);
+    for (const [x, z, , w] of landPiers) if (by(x, z)) near.push([x, z, w / 2]);
+    piers = handPiers().map(outline).filter(p => Math.hypot(p.x - cx, p.z - cz) < SPAN / 2 + p.far);
   }
   stamp();
 }
