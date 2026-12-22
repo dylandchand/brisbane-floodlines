@@ -894,3 +894,7 @@ New entries go below, oldest first.
   - *Tried:* switching over at 0.55 m: only the shoes were sharp.
   - *Cost:* none measurable (2.6 to 2.9 ms a frame at three spots on the graphics card, both ways, each twice).
   - *Checked:* standing, walking and running in the mall, South Bank and the Botanic Gardens at 2:30 and 4:50 pm; phone tier; `?webgl`. *Not checked:* Firefox and Safari on a computer.
+- **Night water on phones, and four small faults** (22 Dec 2026, agent `night-water`, merged into the overnight branch). *Water without a mirror* (phones and the lowest level) was near black after dark and in the shade of a low sun: 5 of 255 at Merivale Street at midnight on 29 January 1974, 25 now. surface.js works out what a mirror would mostly show: the sky's colour greyed by silt, and the nearest lamps drawn out toward the eye (`lampStreaks` in nightlight.js, two reads; phones build the lamp offsets too now). By day unchanged.
+  - *Current round the named bridges' piers* (obstacles.js): the 333 hand-drawn piers left no mark; each is met at its nose and tail, wide ones as several side by side. At most 1.2 ms twice a second beside the Riverside Expressway.
+  - *Fig roots* (solids.js): 6,616 of 6,784 tries ended inside a fig's roots; now 3, between two that touch.
+  - *Sample suburb* (bounce.js): switching to it freed the bounced light's texture mid-frame; it keeps it now.

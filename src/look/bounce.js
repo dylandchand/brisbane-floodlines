@@ -27,8 +27,10 @@ export const bounceStats = () => ({ ...stats, on: uBounce.value, near: uNear.val
 
 function volume() {
   const { w, h, d } = atlasSize(S.NX * S.DX / CELL, S.NY * S.DX / CELL);
-  if (tex && tex.image.width === w && tex.image.depth === d) return tex;
-  tex?.dispose();
+  // The sample's materials are built with whatever texture there is and never read it (uBounce stays 0). A new size there freed
+  // the CBD's in the middle of a frame that was still drawing with it.
+  if (tex && (S.scene !== "cbd" || (tex.image.width === w && tex.image.depth === d))) return tex;
+  const old = tex; if (old) setTimeout(() => old.dispose(), 1000);
   tex = new THREE.Storage3DTexture(w, h, d);
   Object.assign(tex, { format: THREE.RGBAFormat, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   return tex;

@@ -12,7 +12,7 @@
 // channels and halves of existing ones (with a separate lamp map and signal map it reached 18 and the ground's
 // reflections silently vanished).
 import * as THREE from "three/webgpu";
-import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
+import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, step, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { quality, uploadEarly } from "../render/engine.js";
 import { signalState, walkState } from "./streetlife.js";
@@ -121,7 +121,7 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
     data[k * 4 + 2] = data[k * 4 + 3] = 0;
   }
   acc = null;
-  if (quality !== "low") lampMap(lamps);
+  lampMap(lamps);
   tex.needsUpdate = true;
   uploadEarly(tex);                            // 17 MB: up to the GPU before the first frame (render/engine.js)
   stats = { lamps: lamps.length, frontage: frontage.length, awnings: awnings?.length || 0, deckLights: deckLights.length };
@@ -218,6 +218,25 @@ export function nightReflect(a, n = normalWorld) {
   const near = smoothstep(8, 30, e).oneMinus().mul(smoothstep(120, 220, d.length()).oneMinus()).mul(seen);
   return vec3(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.25).mul(fres)))
     .add(signalReflect(p, n, v, r, d, a)).mul(near);
+}
+
+// The lamps mirrored in floodwater where it has no mirror of its own (phones and the lowest level: water/surface.js), as wet
+// paving mirrors them but far cheaper: two reads of the map and no highlight model. n: the rippled surface (world), so
+// a streak breaks up in the waves as a real one does. The light at each lamp's mirror image, 0 … 1, before Fresnel.
+export function lampStreaks(n) {
+  ensure();
+  const p = positionWorld, d = p.xz.sub(cameraPosition.xz), dh = normalize(d.add(vec2(1e-5, 0)));
+  const r = reflect(normalize(p.sub(cameraPosition)), n), t = along(p, vec3(r.x, r.y.abs(), r.z), LAMP_H);   // (a ray sent down meets the next wave and comes back up)
+  const lampAt = k => {
+    const cellI = floor(t.add(dh.mul(k)).sub(uMap.xy).div(res)).add(0.5), lt = texture(tex, cellI.mul(res).mul(uMap.zw));
+    const lxz = cellI.mul(res).add(uMap.xy).add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH)), o = t.sub(lxz), D = lxz.sub(cameraPosition.xz).length();
+    // As long as the waves draw it out (a share of how far off the lamp is) and about as wide as its head.
+    const qa = dot(o, dh).div(D.mul(0.4).clamp(5, 24)), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(D.mul(0.012).add(0.4));
+    // By the light under it (the lamps' channel at its foot): small lamps over doors, lower than this takes them to be, don't count.
+    const foot = smoothstep(0.5, 1, texture(tex, lxz.sub(uMap.xy).mul(uMap.zw)).g.mul(MAX));
+    return smoothstep(0, 1, qa.mul(qa).add(qc.mul(qc))).oneMinus().pow(2).mul(foot).mul(step(0.002, lt.b)).mul(smoothstep(50, 120, D).oneMinus());
+  };
+  return max(lampAt(-7), lampAt(7));
 }
 
 // ---- traffic signals: coloured light round the viewer ----
