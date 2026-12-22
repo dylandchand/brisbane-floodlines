@@ -113,13 +113,21 @@ export function updateBounce() {
   if (!LOOK) return;
   const t = performance.now(), low = lookView();
   dt = Math.min(0.1, (t - clock) / 1000); clock = t; near = low;
-  const s = sunNow(); if (prev.dot(s.dir) < 0.996) leapt = true; prev.copy(s.dir);   // over 5° in a frame: the clock was moved
+  const s = sunNow(), turned = prev.distanceTo(s.dir);
+  // Over 5° in a frame: the clock was moved. Less: how fast the sun is going (radians a second of ours, smoothed).
+  if (turned > 0.09) { leapt = true; pace.set(0, 0, 0); } else if (dt > 0) pace.lerp(_v.subVectors(s.dir, prev).divideScalar(dt), Math.min(1, dt * 4));
+  prev.copy(s.dir);
   if (!job || isLite()) return;
   if (job.next().done) job = null;
   gpu?.submit();
 }
 let dt = 0, near = false, leapt = false;
-const prev = new THREE.Vector3();
+const prev = new THREE.Vector3(), pace = new THREE.Vector3(), _v = new THREE.Vector3();
+// Playing fast (over about 1° a second: ten minutes a second is 2.5°), a whole relighting took 2–5 s, and by then the sun
+// had moved 5–12° on. Then the light round the walker goes first (INNER: 160 m square, the lowest levels), worked
+// out for where the sun will be when it shows, twice a second; the rest follows in slices (the near square's far parts, then the
+// tile). Once the clock slows or stops, one whole relighting puts everything right.
+const FAST = 0.017, INNER = { n: 64, ny: 7 };
 const seconds = function* (s, f) { for (let t = 0; t < 1;) { t = Math.min(1, t + dt / s); f(t); yield; } };
 const eased = t => t * t * (3 - 2 * t);
 // Probes a second (about 0.22 µs of a fast card's time each): the near grid in under two seconds. `hurry`: after a jump (a
@@ -129,7 +137,7 @@ const share = hurry => Math.max(256, Math.round(RATE * (hurry ? 5 : 1) * Math.mi
 
 function* work(me) {
   grid = yield* citySolids();
-  Object.assign(stats, { solidsMs: grid.ms, crowns: grid.crowns });
+  Object.assign(stats, { solidsMs: grid.ms, crowns: grid.crowns, lids: grid.lids });
   uOrg.value.set(grid.x0, grid.z0);
   let made = null;
   lightGpu(grid, volume()).then(g => { if (me === run) made = g; else g.dispose(); }, e => { console.warn("bounced light:", e.message); made = false; });
@@ -142,17 +150,33 @@ function* work(me) {
   const farPass = (hurry, blank) => traceAll(null, gpu.farN, hurry, blank);
   const nearPass = hurry => traceAll({ ...at, sx: NEAR.n, sz: NEAR.n }, all, hurry, false);
   const sunPass = function* () { gpu.wet(bits); old.set(bits); const n = gpu.cells, c = Math.ceil(n / 6); for (let k = 0; k < n; k += c) { gpu.sunMap(k, Math.min(c, n - k), L); yield; } };
+  let took = 0.5, rest = 0, stale = false;                // the last fast round's seconds, how far the slices have come, whether any was made
+  const fastRound = function* () {
+    const t0 = performance.now(), i0 = at.x + (NEAR.n - INNER.n) / 2, j0 = at.z + (NEAR.n - INNER.n) / 2;
+    L = now(Math.min(1.2, took * 0.9)); wetBits(bits); gpu.wet(bits); old.set(bits);
+    // The sun's map only for the rows of cells the square's rays reach.
+    const a = Math.max(0, j0 - 48) * grid.nx, n = Math.min(grid.nz, j0 + INNER.n + 48) * grid.nx - a, c = Math.ceil(n / 2);
+    for (let k = 0; k < n; k += c) { gpu.sunMap(a + k, Math.min(c, n - k), L); yield; }
+    yield* traceAll({ x: i0, z: j0, sx: INNER.n, sz: INNER.n, ny: INNER.ny }, INNER.n * INNER.n * INNER.ny, false, false);
+    const tile = rest >= all, end = tile ? all + gpu.farN : all;
+    for (let k = 0; k < 5 && rest < end; k++) { const q = tile ? rest - all : rest, m = Math.min(end - rest, share(false)); gpu.trace(tile ? null : { ...at, sx: NEAR.n, sz: NEAR.n }, q, m, L, uNear.value > 0.99 ? box.toArray() : null, false); rest += m; yield; }
+    if (rest >= all + gpu.farN) rest = 0;
+    const was = uTint.value.toArray();
+    yield* seconds(0.2, t => { gpu.show(true, t); if (tile) gpu.show(false, t); uTint.value.set(...was.map(v => v + (1 - v) * t)); });
+    gpu.keep(true); if (tile) gpu.keep(false);
+    stats.lit = L.dir; stale = true; took = (performance.now() - t0) / 1000; stats.fastMs = Math.round(took * 1000); stats.fast = (stats.fast || 0) + 1; yield;
+  };
   const boxOf = o => [grid.x0 + Math.max(0, o.x) * CELL, grid.z0 + Math.max(0, o.z) * CELL, grid.x0 + Math.min(grid.nx, o.x + NEAR.n) * CELL, grid.z0 + Math.min(grid.nz, o.z + NEAR.n) * CELL];
   const slide = function* (to, s) { const a = box.toArray(); yield* seconds(s, t => box.set(...a.map((v, i) => v + (to[i] - v) * t))); };
   // Colours follow a change of light at once, before the new light has been worked out: the bounce is scaled by how much
   // brighter or dimmer the sun and sky now are.
   const tint = t => { const s = sunNow(), w = i => (s.sun[i] + s.sky[i]) / Math.max(1e-3, L.sun[i] + L.sky[i]); uTint.value.set(...[0, 1, 2].map(i => 1 + (Math.min(1.5, w(i)) - 1) * (t ?? 1))); };
-  const now = () => { const s = sunNow(); return { dir: s.dir.toArray(), sun: s.sun, sky: s.sky }; };
+  const now = (ahead = 0) => { const s = sunNow(); return { dir: (ahead ? _v.copy(s.dir).addScaledVector(pace, ahead).normalize() : s.dir).toArray(), sun: s.sun, sky: s.sky }; };
   const moved = () => {                                   // how much the light has changed: 0, 1 (a little), 2 (a jump)
     const s = now(), d = s.dir[0] * L.dir[0] + s.dir[1] * L.dir[1] + s.dir[2] * L.dir[2], off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]) / Math.max(0.2, v)));
     const c = Math.max(off(s.sun, L.sun), off(s.sky, L.sky));
     if (leapt && (d < 0.985 || c > 0.3)) return 2;
-    if (d < 0.99985 || c > 0.03) return 1;
+    if (d < 0.99985 || c > 0.03 || (stale && pace.length() < FAST)) return 1;
     if (clock - wetClock > 700) { wetClock = clock; wetBits(bits); let n = 0; for (let k = 0; k < bits.length; k++) for (let x = bits[k] ^ old[k]; x; x &= x - 1) n++; if (n > 60) return 1; }
     return 0;
   };
@@ -171,18 +195,20 @@ function* work(me) {
     // The near square follows the walker, in steps of 25 m.
     const p = camera.position, ox = Math.round((p.x - grid.x0) / CELL) - NEAR.n / 2, oz = Math.round((p.z - grid.z0) / CELL) - NEAR.n / 2;
     const mx = at ? ox - at.x : 1e9, mz = at ? oz - at.z : 1e9;
-    const how = moved();
+    const how = moved(), fast = pace.length() > FAST && !leapt;
+    if (fast && how === 1 && at && Math.abs(mx) < 20 && Math.abs(mz) < 20) { yield* fastRound(); continue; }
     if (how === 2 || (how && at && Math.abs(mx) < 20 && Math.abs(mz) < 20)) {
       // The light has changed: the sun's map, the tile and the square again, then across from the old to the new.
       const jump = how === 2; stats.relit = (stats.relit || 0) + 1; leapt = false;
-      const tile = jump || stats.relit % 2 === 0;          // the tile's grid every other time while the sun moves along
+      const tile = jump || stale || stats.relit % 2 === 0; // the tile's grid every other time while the sun moves along
+      stale = false; rest = 0;
       const t0 = performance.now(); L = now(); const was = uTint.value.toArray(); wetBits(bits);
       yield* sunPass(); if (tile) yield* farPass(jump, false);
       if (jump) { gpu.show(false, 1); gpu.keep(false); yield; yield* farPass(jump, false); }
       if (at) yield* nearPass(jump);
       yield* seconds(jump ? 0.25 : 0.5, t => { const k = eased(t); if (tile) gpu.show(false, k); if (at) gpu.show(true, k); uTint.value.set(...was.map(v => v + (1 - v) * k)); });
       if (tile) gpu.keep(false); if (at) gpu.keep(true);
-      stats.lightMs = Math.round(performance.now() - t0); yield;
+      stats.lit = L.dir; stats.lightMs = Math.round(performance.now() - t0); yield;
     } else if (Math.abs(mx) >= 10 || Math.abs(mz) >= 10) {
       const to = { x: ox, z: oz }, t0 = performance.now(), next = boxOf(to); stats.moves = (stats.moves || 0) + 1;
       if (Math.abs(mx) > 64 || Math.abs(mz) > 64) {        // somewhere new: all of it
