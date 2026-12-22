@@ -1,8 +1,8 @@
 // The city as the bounced light sees it (light-gpu.js): a grid of 2.5 m cells over the whole tile, each with its
-// ground, the top of any building, the underside of any deck over it, the leaves of any crown, and the colours of its
+// ground, the top of any building, the underside of any deck, canopy or awning over it, the leaves of any crown, and the colours of its
 // wall and floor. Built once, a few milliseconds a frame (a generator: `yield` hands the frame back).
 import { S, KIND } from "../sim/solver.js";
-import { W, groundCell } from "../world/layout.js";
+import { W, groundCell, groundAt } from "../world/layout.js";
 import { city, topAt, wallColour } from "../world/city.js";
 import { treesNear } from "../world/props.js";
 import { deckOver } from "../world/bridges.js";
@@ -43,7 +43,7 @@ export function* citySolids(slice = 4) {
   // Buildings: the drawn roof over each cell whose centre lies in the outline (courtyards stay open).
   const D = city.data, ox = D.meta.width / 2, oz = D.meta.height / 2;
   for (let bi = 0; bi < D.buildings.length; bi++) {
-    const b = D.buildings[bi]; if (b.hidden || b.open) continue;
+    const b = D.buildings[bi]; if (b.hidden) continue;
     const o = b.rings[0]; let X0 = Infinity, X1 = -Infinity, Z0 = Infinity, Z1 = -Infinity;
     for (let i = 0; i < o.length; i += 2) { X0 = Math.min(X0, o[i]); X1 = Math.max(X1, o[i]); Z0 = Math.min(Z0, o[i + 1]); Z1 = Math.max(Z1, o[i + 1]); }
     const i0 = Math.max(0, Math.floor((X0 - ox - x0) / CELL)), i1 = Math.min(nx - 1, Math.ceil((X1 - ox - x0) / CELL)), j0 = Math.max(0, Math.floor((Z0 - oz - z0) / CELL)), j1 = Math.min(nz - 1, Math.ceil((Z1 - oz - z0) / CELL));
@@ -58,8 +58,29 @@ export function* citySolids(slice = 4) {
       if (!inn) continue;
       const k = j * nx + i;
       if (canopy) { geo[k * 4 + 2] = Math.min(geo[k * 4 + 2], geo[k * 4] + 13); continue; }
+      // A canopy or a roof on posts (OSM's building=roof): a lid with open air under it, as city.js draws it.
+      if (b.open) { const u = b.base * W.vex + Math.max(b.mh || 0, b.h - 0.6); if (u > geo[k * 4] + 2) geo[k * 4 + 2] = Math.min(geo[k * 4 + 2], u); continue; }
       const t = b.base * W.vex + topAt(bi, lx, lz);
       if (t > geo[k * 4 + 1]) { geo[k * 4 + 1] = t; col[k * 3] = c; }
+    }
+    if (due()) { rest(); yield; t0 = performance.now(); }
+  }
+  // Awnings over the footpath (footpath.js draws them as level slabs, a piece every 10 m or so): lids too, in the cells
+  // they cover at least four tenths of. Without them the pavement in front of the shops was lit as if under open sky.
+  let lids = 0;
+  for (const [h, ax, ay, bx, by, wx, wz, depth] of D.footpath?.awnings || []) {
+    const L = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.round(L / 10)), ux = (bx - ax) / L, uz = (by - ay) / L;
+    for (let q = 0; q < m; q++) {
+      const s0 = q / m * L, s1 = (q + 1) / m * L, cx = ax + ux * (s0 + s1) / 2 + wx * depth / 2 - ox, cz = ay + uz * (s0 + s1) / 2 + wz * depth / 2 - oz;
+      const under = groundAt(cx, cz) + h - 0.3, hl = (s1 - s0) / 2, R = hl + depth;
+      for (let j = Math.max(0, Math.floor((cz - R - z0) / CELL)); j <= Math.min(nz - 1, Math.floor((cz + R - z0) / CELL)); j++)
+        for (let i = Math.max(0, Math.floor((cx - R - x0) / CELL)); i <= Math.min(nx - 1, Math.floor((cx + R - x0) / CELL)); i++) {
+          let on = 0;
+          for (let a = 0; a < 9; a++) { const px = x0 + (i + (a % 3 + 0.5) / 3) * CELL - cx, pz = z0 + (j + (Math.floor(a / 3) + 0.5) / 3) * CELL - cz; if (Math.abs(px * ux + pz * uz) <= hl && Math.abs(px * wx + pz * wz) <= depth / 2) on++; }
+          const k = j * nx + i;
+          if (on < 4 || geo[k * 4 + 1] > under) continue;       // (or it is mostly the building behind)
+          geo[k * 4 + 2] = Math.min(geo[k * 4 + 2], Math.max(under, geo[k * 4] + 2.2)); lids++;
+        }
     }
     if (due()) { rest(); yield; t0 = performance.now(); }
   }
@@ -96,7 +117,7 @@ export function* citySolids(slice = 4) {
   }
   const f = new Uint32Array(base.buffer); for (let k = 0; k < n; k++) col[k * 3 + 2] = f[k];
   rest();
-  return { nx, nz, x0, z0, geo, col, crowns, ms: Math.round(spent) };
+  return { nx, nz, x0, z0, geo, col, crowns, lids, ms: Math.round(spent) };
 }
 // One bit per model cell, set where floodwater stands.
 export function wetBits(into) {
