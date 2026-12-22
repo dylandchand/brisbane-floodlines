@@ -48,6 +48,7 @@ camera.layers.enable(MIRROR_SKIP);
 // (render/sky.js). Every camera that draws the scene sees it (the mirror's is a clone of this one; the probe's set it).
 export const FAR_LAYER = 2;
 camera.layers.enable(FAR_LAYER);
+export const OWN_LAYER = 3;            // only the sun's sharp map sees it: the walker's own shadow (world/ownshadow.js)
 export let renderer, controls, pipeline, quality;
 // orbit: false while walking or flying the tour, so OrbitControls stops steering the camera.
 // tilt: false while walking (no miniature effect at eye level).

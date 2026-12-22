@@ -127,6 +127,7 @@ What each module is for. Its own header says more.
 | `src/world/traffic.js` | Moving lane traffic on the CBD: a driver's gap, stopping at red and for people, brake lights and indicators, buses at mapped stops, turning back at flooded stretches; `carNear` |
 | `src/world/people.js` | Where the people on the CBD footpaths near the viewer go and what they do: following the kerb, crossing at mapped crossings (waiting for the green man), sitting, queueing, watching the flood (`peopleList`) |
 | `src/world/figure.js` | The people's figure, sculpted in code: one mesh a level holding every garment and prop, shown by two bit masks (bit 23 of the first must stay unused), one material, joints worked out on the CPU (`figure`, `pose`) |
+| `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |
 | `src/world/looks.js`, `cafelife.js` | Who people are and what they wear for the hour's weather (`makeLook`, `worn`); which café tables are in use, opening hours, who serves (`tableWant`, `doorOpen`) |
 | `src/world/closures.js` | Road closures drawn at the dry ends of flooded stretches: barriers, a "ROAD CLOSED" board, a flashing lamp (`buildClosures`, `drawClosures`) |
 | `src/world/nightlight.js` | The night light map: lamp pools, spill from lit shopfronts and lobbies, awning downlights, as a texture (`buildNightLight`), read by `nightLightAt(xz)` in the ground |
@@ -152,7 +153,9 @@ What each module is for. Its own header says more.
 | `src/water/obstacles.js` | How a current pushes round trunks, posts, bins, piers and stopped cars near the walker (`pushNode`, `updateObstacles`) |
 | `src/water/wake.js` | Rings, churn and spray round a wading walker (`wakeNode` for the walk material, `updateWake` each frame) |
 | `src/water/river.js` | The river's drawn current: channel coordinates, speed share and pier wakes as textures (`buildRiver`, `riverAt(p)` in TSL), the speed from stage and slope (`riverSpeed`) |
-| `src/water/rain.js` | GPU rain streaks in a camera-following box; sets `uRain` for the water's rings |
+| `src/water/rain.js` | GPU rain streaks in a camera-following box, leaning with the wind, stopped by cover; sets `uRain` for the water's rings and `uMist` for the haze |
+| `src/water/splash.js` | Where rain lands near the walker: droplets on the ground and drips off awnings (`updateSplash`) |
+| `src/world/cover.js` | What keeps rain off: awnings and bridge decks as a window round the walker (`setAwnings`, `coverWindow`), carried in the signals' light texture (`shelterAt` in nightlight.js) |
 | `src/ui/panels.js` | Model controls, readouts, sparkline, tools, `loadFile`, `showSample`; page state in `app` |
 | `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk` (with the swoop down and up, `updateSwoop`), keys (W S walk, A D step aside, ← → Q E turn, Shift run), eased speed, head bob, kerb steps |
 | `src/camera/solids.js` | What stops the walker in the street: trunks, posts, furniture, kiosks, fences, piers and cars, bucketed by 10 m (`pushOffSolids`, `solidsState`) |

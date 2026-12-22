@@ -50,6 +50,7 @@
 // Decorative: the model never sees them.
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
+import { buildOwnShadow } from "./ownshadow.js";
 import { figure, figureMaterial, figureBuffer, pose, STRIDE, CYCLE, RUN_CYCLE, G as GEST } from "./figure.js";
 import { makeLook, worn, plainLooks } from "./looks.js";
 import { S, KIND } from "../sim/solver.js";
@@ -353,6 +354,7 @@ export function buildPeople(scene) {
     return { m, g, d, cap, n: 0, r2: 0 };
   };
   plainLooks(low);
+  buildOwnShadow(scene, mat);
   LV = low ? [make(0, MAXW + 400, "people")] : [make(3, CLOSE_CAP, "people-close"), make(2, FINE_CAP, "people-near"), make(1, MAXW + 400, "people")];
 }
 // Small things on the footpaths as discs [x, y, radius] in local metres: the main walks' awning posts, trunks, figs' roots and lamp poles (props.js), signal,

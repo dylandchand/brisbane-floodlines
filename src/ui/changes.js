@@ -5,6 +5,8 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "On a computer you now have a shadow of your own on foot: it walks and runs with you when the sun is out.",
+    "Shadows are sharp where people, benches and cars touch the ground, and soften with height, as they do in real sun. They used to be smudges.",
     "Rain feels like rain on foot: you can see it fall and lean with the wind, it splashes on the road, rings spread on puddles and floodwater, and a downpour hides the far end of the street in haze. Under an awning or a bridge the ground stays dry, and water drips off the edge.",
     "Fixed: opening the page in the middle of a downpour no longer shows dry streets.",
     "Fixed: at night a car's headlights no longer turn the whole road in front of it pale.",

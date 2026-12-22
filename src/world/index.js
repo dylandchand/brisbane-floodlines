@@ -34,6 +34,7 @@ import { buildKit } from "./kit.js";
 import { buildDoors, doorLamps } from "./doors.js";
 import { buildCycle, setCyclePaint } from "./cycle.js";
 import { buildPeople, updatePeople } from "./people.js";
+import { updateOwnShadow } from "./ownshadow.js";
 import { settings, params } from "../render/engine.js";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
@@ -250,7 +251,7 @@ export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on)
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
 export function setCityData(d) { setCity(d); setLandmarkData(d); setSouthBankData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta, d?.kerbside); }
-export { updateVehicles, updatePeople };
+export { updateVehicles, updatePeople, updateOwnShadow };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.
 

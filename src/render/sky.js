@@ -6,9 +6,9 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld } from "three/tsl";
+import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vogelDiskSample, vec2, texture, abs } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
-import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER } from "./engine.js";
+import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER } from "./engine.js";
 import { sunDirection } from "./solar.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
@@ -244,6 +244,22 @@ THREE.ShadowNode.prototype.setupRenderTarget = function (shadow, builder) {
   return r;
 };
 
+// How a shadow's edge is drawn in the sharp map (computers): crisp where the thing casting it is near the ground it falls on, softening with
+// the height it falls from, as the sun's do. One softness for all of it, half a metre under thin cloud, melted a person's or a chair's shadow
+// into a smudge under them, begun before their feet. Three sets of five looks at the map: a tight ring (A), the wide ring the sky asks for (B),
+// and the wide ring counting only what stands more than RISE m toward the sun (F). Where the wide ring's shade comes from such things it is
+// B, else A. ?oldshadows: B alone, as before.
+const RISE = 3, TIGHT = 1.3;                                        // m; texels (8 cm)
+const contactFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
+  const texel = vec2(1).div(reference("mapSize", "vec2", shadow)), wide = reference("radius", "float", shadow);
+  const range = reference("far", "float", shadow.camera).sub(reference("near", "float", shadow.camera));
+  const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718).toVar(), z = shadowCoord.z.toVar(), zUp = z.sub(float(RISE).div(range)).toVar();
+  const look1 = (r, k, d) => texture(depthTexture, shadowCoord.xy.add(vogelDiskSample(k, 5, phi).mul(texel).mul(r))).compare(d);
+  const five = (r, d) => { let a = look1(r, 0, d); for (let k = 1; k < 5; k++) a = a.add(look1(r, k, d)); return a.mul(0.2); };
+  const A = five(TIGHT, z).toVar(), B = five(wide, z).toVar(), F = five(wide, zUp).toVar();
+  return mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1));
+});
+
 // The sun's two maps and the node that picks between them per pixel.
 class TwoMapShadow extends THREE.ShadowBaseNode {
   constructor(light, near, far, uNear) {
@@ -280,6 +296,7 @@ let maps = null;
 function twoMaps() {
   const mk = () => { const o = new THREE.Object3D(); o.target = new THREE.Object3D(); o.castShadow = true; o.shadow = sun.shadow.clone(); scene.add(o, o.target); return o; };
   maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0 };
+  if (!params.has("oldshadows")) maps.near.shadow.filterNode = contactFilter;
   maps.near.shadow.autoUpdate = maps.far.shadow.autoUpdate = false;
   maps.near.shadow.camera.name = "sun near map"; maps.far.shadow.camera.name = "sun far map";   // for __prof.passes()
   sun.shadow.shadowNode = new TwoMapShadow(sun, maps.near, maps.far, maps.uNear);
@@ -291,7 +308,7 @@ function twoMaps() {
       // while all of it lies within 520 m of the camera (80 m for the trees' bands to lag the camera), so the near
       // map leaves them out then; otherwise it draws what the camera does.
       const c = camera.position, h = Math.hypot(c.x - focus.x, c.z - focus.z) + focus.half * 1.415, v = c.y + 10;
-      maps.near.shadow.camera.layers.mask = Math.hypot(h, v) < 520 ? camera.layers.mask & ~(1 << FAR_LAYER) : camera.layers.mask;
+      maps.near.shadow.camera.layers.mask = (Math.hypot(h, v) < 520 ? camera.layers.mask & ~(1 << FAR_LAYER) : camera.layers.mask) | 1 << OWN_LAYER;
     }
     if (maps.farDirty || ++maps.n % 3 === 0) { maps.far.shadow.needsUpdate = true; maps.farDirty = false; }
   });
