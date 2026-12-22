@@ -21,6 +21,7 @@ import fox, * as foxAt from "./fox.js";
 import fishlane, * as fishAt from "./fishlane.js";
 import bcec, * as bcecAt from "./bcec.js";
 import gpo from "./gpo.js";
+import smellies from "./smellies.js";
 
 // What city.js draws below `cut`: its styleFor's fields, an old building's front (heritage) with shopfronts (flag 1).
 const front = ({ wall, storey, flags = 1, bay = 3, ww = 0.4, wh = 0.56 }) => ({ wall, style: 3, storey, flags, doorW: 1.8, gs: ww * wh, bay, ww, wh, bal: 0 });
@@ -36,6 +37,7 @@ const SPECS = [
   { key: "fox", at: [-845, 217], also: [[-836, 230]], build: fox, ...lower(foxAt) },
   { key: "fishlane", at: [-905, 255], build: fishlane, ...lower(fishAt) },
   { key: "bcec", at: [-740, 500], also: [[-588, 500]], build: bcec, posts: bcecAt.posts, style: { ...front({ wall: C("#d5cdb6"), storey: 5.5, flags: 0 }), style: 1, gs: 0.5 } },
+  { key: "smellies", at: [392, -42], awnings: [[409.7, -43.3]], build: smellies, style: front({ wall: C("#bf8268"), storey: 5, flags: 8 }) },
   { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
