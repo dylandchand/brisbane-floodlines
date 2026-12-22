@@ -9,12 +9,15 @@
 // It is illustrative: loudness follows the model, but the sound itself is not modelled.
 import { walker } from "../camera/walk.js";
 import { drawnRain } from "../world/weather.js";
+import { params } from "../render/engine.js";
+import { buildStreet, updateStreet } from "./street.js";
 
 let ctx = null, master, rainG, patterG, white;
 let on = false, volume = 0.7, clock = 0;
 // Quiet on purpose: sound sits in the background under the picture. The loudest setting of the volume slider is
 // this share of full scale, and turning sound on fades it in over about two seconds, never a sudden burst.
 const QUIET = 0.3;
+const STREET = params.has("street");            // the street's own sounds (street.js), hidden until they have been listened to
 
 function noise(seconds) {
   const n = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
@@ -31,6 +34,7 @@ function build() {
   white = noise(3);
   rainG = gain();   src(white).connect(filter("highpass", 500)).connect(filter("lowpass", 6000)).connect(rainG).connect(master);
   patterG = gain(); src(white).connect(filter("bandpass", 3200, 0.9)).connect(patterG).connect(master);
+  if (STREET) buildStreet(ctx, master, white);
   document.addEventListener("visibilitychange", () => { if (document.hidden) ctx.suspend(); else if (on) ctx.resume(); });
 }
 
@@ -45,6 +49,7 @@ export function setSound(enable) {
 }
 export function setVolume(v) { volume = v; if (ctx && on) ease(master.gain, v * QUIET, 0.1); }
 export const soundOn = () => on;
+export const audioParts = () => ({ ctx, master, white });   // for checks from the console
 
 // One footstep: a burst of filtered noise. Dry, a short scuff; wading, a splash; swimming, a slow stroke.
 function footstep(depth, swimming) {
@@ -84,4 +89,5 @@ export function updateSound(dt) {
   const rain = Math.min(1, drawnRain() / 60) ** 0.7 * (walker.active && !walker.flying ? 1 : 0.3);
   ease(rainG.gain, 0.2 * rain, 1);
   ease(patterG.gain, 0.07 * rain, 1);
+  if (STREET) updateStreet(0.1, on);
 }

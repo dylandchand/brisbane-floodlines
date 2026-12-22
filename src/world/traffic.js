@@ -799,6 +799,12 @@ export function carNear(x, z, r) {
   for (const c of movers) if (!c.move.off && c.move.v > 0.5 && (c.x - x) ** 2 + (c.z - z) ** 2 < r * r) return true;
   return false;
 }
+// The moving cars nearest (x, z) within r metres, `n` at most, for their sound (audio/street.js).
+export function carsAbout(x, z, r, n) {
+  const out = [];
+  for (const c of movers) if (!c.move.off && c.move.v > 0.8) { const d = (c.x - x) ** 2 + (c.z - z) ** 2; if (d < r * r) out.push([d, c]); }
+  return out.sort((a, b) => a[0] - b[0]).slice(0, n).map(a => a[1]);
+}
 // For checks from the console: cars on the road, share wanted, closed stretches.
 export const trafficState = () => ({ on: movers.filter(c => !c.move.off).length, of: movers.length, share,
   closed: R ? R.ways.reduce((a, w) => a + w.sec.filter(x => x.closed).length, 0) : 0, clock,
