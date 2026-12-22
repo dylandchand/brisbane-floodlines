@@ -25,6 +25,7 @@ import { deckTopsAt } from "../camera/decks.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath, plazaLamps } from "./footpath.js";
 import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
+import { updateArbour } from "./arbour.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
@@ -288,6 +289,7 @@ export function updateKerbView(walking, sync = filmSync) {
   updateTrees(camera.position, settled);
   lap("trees");
   // Grass at the lawns' edges: round the viewer walking, or under a map camera within 40 m of the ground.
+  updateArbour(camera.position);
   updateLawnEdge(walking || camera.position.y - controls.target.y < 40 ? { x: camera.position.x, z: camera.position.z } : null, settled, sync);
   lap("lawn edges");
   updateStreetLife(camera, controls.target, walking);

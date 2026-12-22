@@ -11,6 +11,7 @@ import { setAwnings } from "./cover.js";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
+import { shrubMesh } from "./leaves.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
 
@@ -40,7 +41,7 @@ export function buildFootpath(scene) {
 
   // ---------- bus stops, benches, bins: instanced boxes ----------
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const parts = { roof: [], glass: [], post: [], seat: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [], prop: [], rod: [], ad: [], adframe: [],
+  const parts = { roof: [], glass: [], post: [], seat: [], bench: [], sign: [], bin: [], soffit: [], fascia: [], lamp: [], prop: [], rod: [], ad: [], adframe: [],
     kiosk: [], kglass: [], kroof: [], kband: [], mpole: [], mhead: [], planter: [], rplanter: [], soil: [], shrub: [], ttop: [], chair: [], upole: [], canopy: [],
     plinth: [], bronze: [], steel: [], phone: [], stage: [],
     kint: [], kshelf: [], counter: [], khouse: [], shutter: [], awning: [], ksign: [], grate: [], rgrate: [], bedwall: [], ring: [], mulch: [], rmulch: [], groundcover: [] };
@@ -109,7 +110,7 @@ export function buildFootpath(scene) {
   }
   for (const [lx, ly, ux, uy, kind] of F.furniture) {
     const x = lx - ox, z = ly - oz, h = Math.atan2(-uy, ux);    // local x along the kerb, local +z away from the road
-    if (kind === 1) { at(parts.seat, x, z, h, 0, 0, 0.42, 1.8, 0.06, 0.45); at(parts.seat, x, z, h, 0, 0.22, 0.45, 1.8, 0.45, 0.05); for (const a of [-0.75, 0.75]) at(parts.post, x, z, h, a, 0, 0, 0.06, 0.42, 0.4); }
+    if (kind === 1) at(parts.bench, x, z, h, 0, 0, 0, 1, 1, 1);
     else at(parts.bin, x, z, h, 0, 0, 0, 0.55, 0.95, 0.55);
   }
   plazaFurniture(F.plaza || [], parts, at, ox, oz);
@@ -158,6 +159,7 @@ export function buildFootpath(scene) {
     group.add(m);
   }
   make(parts.seat, std({ color: 0x8a6a48, roughness: 0.85 }));
+  make(parts.bench, std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }), true, benchGeometry());
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
   make(parts.bin, std({ color: 0x2f3437, roughness: 0.7 }));
   // Malls and squares (footpath.json plaza and beds).
@@ -174,11 +176,17 @@ export function buildFootpath(scene) {
   make(parts.planter, std({ color: 0xb7b2a6, roughness: 0.9 }));
   make(parts.rplanter, std({ color: 0xb7b2a6, roughness: 0.9 }), true, cyl(16));
   make(parts.soil, std({ color: 0x3d3226, roughness: 1 }), false);
-  make(parts.shrub, std({ color: 0xffffff, roughness: 0.85 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
+  // The planters' shrubs: sprays of leaves on computers (leaves.js), a plain ball on phones.
+  if (quality === "low" || !parts.shrub.length) make(parts.shrub, std({ color: 0xffffff, roughness: 0.85 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
+  else {
+    const list = parts.shrub.flatMap(([p, h, s, c], k) => [[p.clone().setY(p.y + 0.12), h, new THREE.Vector3(s.x * 1.12, s.y * 1.35, s.x * 1.12), c],
+      ...[0, 1, 2, 3].map(j => { const a = h + Math.PI / 4 + j * Math.PI / 2, q = 0.74 + 0.2 * hashOf(k * 3.3 + j), r = s.x * (0.5 + 0.18 * hashOf(k + j * 7.1)); return [new THREE.Vector3(p.x + Math.sin(a) * s.x * q, p.y + 0.12, p.z + Math.cos(a) * s.x * q), a, new THREE.Vector3(r, r * 1.05, r), c]; })]);
+    const m = shrubMesh(list); m.name = "planter shrubs"; m.userData.far = "footpath"; hideBeyond(m, SMALL); group.add(m);
+  }
   make(parts.ttop, std({ color: 0xd9d6cf, roughness: 0.5, metalness: 0.3 }), false, cyl(20));
   make(parts.chair, std({ color: 0xffffff, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }), false, chairGeometry());
   make(parts.upole, std({ color: 0xcfcac0, roughness: 0.5, metalness: 0.4 }), false, cyl(6));
-  make(parts.canopy, std({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), true, new THREE.ConeGeometry(1, 1, 8, 1, true).translate(0, 0.5, 0));
+  make(parts.canopy, std({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), true, umbrellaGeometry());
   make(parts.plinth, std({ color: 0xa9a294, roughness: 0.9 }));
   make(parts.bronze, std({ color: 0x5b4630, roughness: 0.35, metalness: 0.8 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
   make(parts.steel, std({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.8 }));
@@ -378,6 +386,39 @@ function kioskMeshes(parts, make, std) {
   own(parts.ksign, box, sm, g => g.setAttribute("word", new THREE.InstancedBufferAttribute(new Float32Array(parts.ksign.map(it => it[4] ?? 0)), 1)));
 }
 const CHAIR = [0xa9adb0, 0x2c2e30, 0x7d5a3c, 0xc9c2b4, 0x355345].map(c => new THREE.Color(c));
+// A street bench, 1.8 m long, its back on +z: hardwood slats, each a little its own tone, on two dark cast legs with arms.
+let benchGeo = null;
+function benchGeometry() {
+  if (benchGeo) return benchGeo;
+  const parts = [], c = new THREE.Color(), put = (sx, sy, sz, x, y, z, tilt, col) => {
+    const g = new THREE.BoxGeometry(sx, sy, sz).rotateX(tilt).translate(x, y, z), n = g.attributes.position.count; c.set(col);
+    g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3)); parts.push(g);
+  };
+  const wood = ["#8a6642", "#7d5b39", "#94704a", "#836040"];
+  for (let k = 0; k < 5; k++) put(1.8, 0.03, 0.078, 0, 0.445 + 0.006 * Math.abs(k - 2), -0.2 + k * 0.094, 0, wood[k % 4]);
+  for (let k = 0; k < 4; k++) put(1.8, 0.078, 0.028, 0, 0.545 + k * 0.096, 0.232 + k * 0.024, 0.24, wood[(k + 2) % 4]);
+  for (const x of [-0.72, 0.72]) {
+    put(0.045, 0.43, 0.05, x, 0.215, -0.17, -0.1, "#2c3134"); put(0.045, 0.92, 0.05, x, 0.45, 0.235, 0.2, "#2c3134"); put(0.045, 0.045, 0.44, x, 0.41, 0.0, 0, "#2c3134");
+    put(0.05, 0.035, 0.44, x, 0.665, 0.04, 0, "#2c3134"); put(0.045, 0.24, 0.04, x, 0.55, -0.16, 0, "#2c3134");
+  }
+  return (benchGeo = mergeGeometries(parts));
+}
+// A café umbrella of radius 1 and height 1: eight panels sagging between their ribs, a drop round the edge, a cap over the vent.
+let umbrellaGeo = null;
+function umbrellaGeometry() {
+  if (umbrellaGeo) return umbrellaGeo;
+  const v = [], P = (r, k, y) => [r * Math.sin(k * Math.PI / 4), y, r * Math.cos(k * Math.PI / 4)], tri = (a, b, c) => v.push(...a, ...b, ...c), quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+  const ring = [[0.16, 0.86, 0.85], [0.55, 0.46, 0.4], [1, 0, -0.05]];   // radius, height at a rib, height between ribs
+  for (let k = 0; k < 16; k++) {
+    const q = 0.93, A = (j, i) => { const mid = (k + i) % 2, [r, y0, y1] = ring[j]; return P(mid ? r * (j === 2 ? q : 0.96) : r, (k + i) / 2, mid ? y1 : y0); };
+    for (let j = 0; j < 2; j++) quad(A(j, 0), A(j + 1, 0), A(j + 1, 1), A(j, 1));
+    const a = A(2, 0), b = A(2, 1); quad(a, [a[0], a[1] - 0.26, a[2]], [b[0], b[1] - 0.26, b[2]], b);
+    tri([0, 1.12, 0], P(0.26, k / 2, 0.88), P(0.26, (k + 1) / 2, 0.88));
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(v.length / 3 * 2), 2)); g.computeVertexNormals();
+  return (umbrellaGeo = g);
+}
+
 // A bistro chair, 1 m units: a round seat on four thin legs, the back two running up to a curved backrest (on +z,
 // away from the table).
 let chairGeo = null;

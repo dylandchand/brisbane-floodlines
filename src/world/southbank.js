@@ -24,7 +24,7 @@
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { lampOn } from "./nightlight.js";
-import { attribute, vertexColor, positionWorld, normalWorld, vec3, float, sin, cos, normalize, transformNormalToView, mx_noise_float, time, mix, smoothstep, color, texture, uniform } from "three/tsl";
+import { Fn, attribute, varying, distance, positionLocal, vertexColor, positionWorld, normalWorld, vec3, float, sin, cos, normalize, transformNormalToView, mx_noise_float, time, mix, smoothstep, color, texture, uniform } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { W, groundAt } from "./layout.js";
 import { standAt, kerbAt } from "./kerb.js";
@@ -33,6 +33,8 @@ import { beforeRender, quality } from "../render/engine.js";
 import { LANDMARKS } from "./landmarks.js";
 import { addRoof, city, plainRoof } from "./city.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
+import { buildArbour } from "./arbour.js";
+import { uEye } from "./leaves.js";
 import { releaseLater } from "../render/release.js";
 // Small parts (the columns, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
 const thin = m => { m.userData.far = "southbank"; hideBeyond(m, SMALL); };
@@ -132,7 +134,13 @@ function materials() {
   const bract = mix(color(new THREE.Color("#a51e63")), color(new THREE.Color("#c93a86")), mx_noise_float(pw.mul(3.3)).mul(0.5).add(0.5));
   const green = mix(color(new THREE.Color("#2f5223")), color(new THREE.Color("#4c7335")), mx_noise_float(pw.mul(4.4).add(9)).mul(0.5).add(0.5));
   const bloom = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 });
-  bloom.colorNode = mix(green, bract, smoothstep(-0.02, 0.14, fl));
+  // Near a viewer on a computer, sprays of leaves stand over these (arbour.js): there a clump is only the dark heart of them.
+  if (quality === "low") bloom.colorNode = mix(green, bract, smoothstep(-0.02, 0.14, fl));
+  else {
+    const mid = attribute("mid", "vec3"), far = varying(smoothstep(48, 84, distance(uEye, mid)));
+    bloom.positionNode = Fn(() => mid.add(positionLocal.sub(mid).mul(mix(float(0.16), float(1), far))))();
+    bloom.colorNode = mix(green.mul(0.4), mix(green, bract, smoothstep(-0.02, 0.14, fl)), far);
+  }
   bloom.normalNode = transformNormalToView(normalize(normalWorld.add(nb.mul(0.7))));
   return (mats = { solid, fabric, steel, leaf, flat, water, bloom });
 }
@@ -250,9 +258,11 @@ export function buildSouthBank(scene) {
     const g = lumpy(1, 1, 91 + v * 17, 0.32);
     const m = new THREE.InstancedMesh(g, M.bloom, list.length), o = new THREE.Object3D();
     list.forEach(([x, y, z, s, sy, a], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s, s * sy, s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+    if (!low) g.setAttribute("mid", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(c => c.slice(0, 3))), 3));
     m.castShadow = true; m.receiveShadow = true; m.name = "arbour-bougainvillea-" + v;
     group.add(m);
   });
+  if (!low) buildArbour(group, clumps.flat());
 
   // ======== Flat things on the ground: the Arbour's walk, Streets Beach's sand ========
   const F = [];
@@ -445,8 +455,8 @@ export function buildSouthBank(scene) {
         if (R() < 0.55) {
           const bx = x - nx * 3.4, by = y - ny * 3.4, bg = gy(bx, by), yaw = yawFor(-ny, nx);   // along the wall, facing the river
           if (!inBuilding(bx, by)) {
-            P.box(wx(bx), bg + 0.44, wz(by), yaw, 2.0, 0.06, 0.48, "#8a6a4a");
-            P.box(wx(bx) - nx * 0.24, bg + 0.72, wz(by) - ny * 0.24, yaw, 2.0, 0.42, 0.05, "#8a6a4a");
+            for (const [k, q] of [-0.18, -0.06, 0.06, 0.18].entries()) P.box(wx(bx) + nx * q, bg + 0.44, wz(by) + ny * q, yaw, 2.0, 0.035, 0.1, k % 2 ? "#8a6a4a" : "#7d5e3f");
+            for (const [k, h] of [0.58, 0.7, 0.82].entries()) P.box(wx(bx) - nx * (0.23 + k * 0.025), bg + h, wz(by) - ny * (0.23 + k * 0.025), yaw, 2.0, 0.095, 0.03, k % 2 ? "#7d5e3f" : "#8f6e4c");
             for (const s of [-0.8, 0.8]) P.box(wx(bx) - ny * s, bg + 0.21, wz(by) + nx * s, yaw, 0.08, 0.42, 0.45, "#3e4543");
           }
         }
