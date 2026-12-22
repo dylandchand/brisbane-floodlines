@@ -304,9 +304,9 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, f
         const rel = xz.sub(lc.sub(seed * 0.37).add(lh.mul(0.6).add(0.2)).mul(size)), a = h12(lc.add(seed + 6)).mul(Math.PI);
         const ca2 = cos(a), sa2 = sin(a);
         const rot = vec2(rel.x.mul(ca2).add(rel.y.mul(sa2)), rel.y.mul(ca2).sub(rel.x.mul(sa2))).mul(vec2(1, 2.4));
-        const leaf = disc(rot, h12(lc.add(seed + 2)).mul(size * 0.1).add(size * 0.17)).mul(h12(lc.add(seed + 9)).lessThan(0.5).select(1, 0));
+        const leaf = disc(rot, h12(lc.add(seed + 2)).mul(size * 0.1).add(size * 0.17)).mul(h12(lc.add(seed + 9)).lessThan(low ? 0.5 : 0.62).select(1, 0));
         const tone = h12(lc.add(seed + 4));
-        un = mix(un, mix(vec3(0.82, 0.72, 0.58), vec3(1.22, 1.02, 0.7), tone.mul(tone)), leaf.mul(0.75).mul(show(size * 0.5, 3)));
+        un = mix(un, mix(vec3(0.78, 0.68, 0.55), low ? vec3(1.22, 1.02, 0.7) : vec3(1.75, 1.4, 0.92), tone.mul(tone)), leaf.mul(0.8).mul(show(size * 0.5, 3)));
       }
       un = un.mul(stip(0.03, 53).sub(0.5).mul(0.18).mul(show(0.03, 2)).add(1));
       f = mix(f, un, w.under);

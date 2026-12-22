@@ -9,7 +9,7 @@ const CHANGES = [
     "Debris drifts down flooded streets on foot: branches, leaves, planks, bottles, boxes and now and then a wheelie bin, carried by the flood's own current. It turns, gathers against walls and fences, and is left lying where the water goes down.",
     "On the river, logs and mats of leaves go round the bridges' piers, and a piece of a pontoon comes past now and then.",
     "The current parts round your legs as you wade, and thin broken lines of foam run along walls, kerbs and behind posts where the water is fast. Still water stays clear.",
-    "Lawns look like grass at your feet, and the grass along their edges is soft and green instead of dark spikes.",
+    "Lawns look like grass at your feet, the grass along their edges is soft and green instead of dark spikes, and the ground under park trees is worn earth, thin grass and fallen leaves.",
     "The stone on steep banks and cuttings looks like laid stone up close: rounded blocks in their own greys, with grit, lichen and weeds in the gaps.",
     "Six more buildings in the city look like themselves: the General Post Office, the Wintergarden's metal front on Queen Street Mall, the old Bank of New South Wales, Naldham House with its green dome, the Port Office Hotel and Smellie's warehouse.",
     "Shop shelves seen from across the street look like shelves, bus shelters stand clear of the trees, and the brown walls at the ends of streets on the map's edge are gone.",

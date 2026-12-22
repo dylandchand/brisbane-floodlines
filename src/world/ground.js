@@ -149,8 +149,10 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     const dl = lc.r.mul(4).sub(2), aaL = max(fwidth(dl), 0.02);
     lawnD = dl.add(fine.mul(0.05).add(LOW ? 0 : n01.x.mul(0.02)).mul(nearS));
     const kLawn = smoothstep(aaL.negate(), aaL, lawnD).oneMinus().mul(uUrban);
-    const soil = smoothstep(0.1, 0.9, lc.g);
-    const under = mix(color("#56713c"), color("#6e6447"), broad).mul(fine.mul(0.08).add(1));
+    // Near the viewer the map's even share of soil breaks up into what it stands for: thin grass and patches of bare earth
+    // half a metre to three metres across (one olive tone read as felt).
+    const soil0 = smoothstep(0.1, 0.9, lc.g), soil = LOW ? soil0 : mix(soil0, smoothstep(0.34, 0.66, lc.g.mul(0.62).add(0.12).add(n1.x.mul(0.26)).add(n3.y.mul(0.3)).add(n04.x.mul(0.24)).add(n01.y.mul(0.2))).mul(lc.g.mul(0.5).add(0.5)).add(smoothstep(0.15, 0.7, lc.g).mul(0.16)).min(1), nearS).toVar();
+    const under = mix(mix(color("#56713c"), color("#6e6447"), broad), mix(color("#665b40"), color("#7d7050"), n04.y.mul(0.5).add(0.5)), LOW ? float(0) : nearS.mul(0.7)).mul(fine.mul(0.08).add(1));
     col = mix(col, mix(lawn, under, soil), kLawn);
     lay(kLawn, float(1).sub(soil), 0, 0, soil);
     // The bank's mud and rock from the map, and steep drawn ground (cliff faces, cuttings, a seawall's face) as rock.
