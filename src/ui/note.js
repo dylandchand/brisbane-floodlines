@@ -27,7 +27,7 @@ function words() {
 
 export function updateNote(dt) {
   const el = $("sceneNote"), b = document.body.classList;
-  const show = title !== null && b.contains("story") && !b.contains("walking") && !b.contains("inspecting") && S.scene === "cbd";
+  const show = title !== null && b.contains("story") && (!b.contains("walking") || b.contains("directed")) && !b.contains("inspecting") && S.scene === "cbd";
   if (!show) { el.hidden = true; return; }
   clock += dt;
   if (clock > 0.25) { clock = 0; words(); }

@@ -7,7 +7,8 @@
 // place says where the card puts it ("card": above the thing to do; "act": inside it; "side": beside it), and
 // update redraws it for the moment showing (tour.js calls it a few times a second, and the stop's controls with
 // their own values). SVGs are drawn in pixels at the figure's own width, so the lettering keeps its size on phones.
-// On phones a drawing waits behind "Show the drawing", so the card doesn't cover the map unasked.
+// The picture comes first, so a drawing waits behind a link ("How the drains let it in"), except the river's long section
+// and the gauge on a window with room for them: those are what their cards are about.
 import { S, KIND } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { TYPE } from "../sim/drains.js";
@@ -22,9 +23,10 @@ const fmt = n => n.toLocaleString("en-AU");
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // A figure with an SVG drawn at its own width, a one-line caption, and on phones a button that shows it.
-function figure(cls, caption, draw) {
+// `ask`: the link that shows the drawing, on every window; without it only phones wait for one.
+function figure(cls, caption, draw, ask = "") {
   const el = document.createElement("figure");
-  el.className = `tour-art ${cls}${shown ? " open" : ""}`;
+  el.className = `tour-art ${cls}${ask ? " fold" : ""}${shown ? " open" : ""}`;
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("role", "img");
   const cap = document.createElement("figcaption");
@@ -32,21 +34,20 @@ function figure(cls, caption, draw) {
   const btn = document.createElement("button");
   btn.className = "linkbtn art-toggle";
   btn.type = "button";
-  btn.textContent = "Show the drawing";
   btn.setAttribute("aria-expanded", String(shown));
   btn.addEventListener("click", () => {
     shown = !el.classList.contains("open");
     el.classList.toggle("open", shown);
-    btn.textContent = shown ? "Hide the drawing" : "Show the drawing";
+    btn.textContent = shown ? "Hide the drawing" : ask || "Show the drawing";
     btn.setAttribute("aria-expanded", String(shown));
     redraw();
   });
-  if (shown) btn.textContent = "Hide the drawing";
+  btn.textContent = shown ? "Hide the drawing" : ask || "Show the drawing";
   el.append(btn, svg, cap);
   let last = {};
   const redraw = (state = last) => {
     last = state;
-    if (phone() && !el.classList.contains("open")) return;
+    if ((ask || phone()) && !el.classList.contains("open")) return;
     const w = Math.round(el.clientWidth || svg.clientWidth || 0) || 480;
     const { body, h, label, width = w } = draw(w, state);
     svg.setAttribute("viewBox", `0 0 ${width} ${h}`);
@@ -238,7 +239,7 @@ export function drainArt({ at }) {
       body: s, h,
       label: `Diagram of one street drain here, its pipe and its outlet at the river; heights to scale, length not. The street is ${f2(G)} m above sea level and the outlet ${f2(Fo)} m; the pipe runs ${Math.round(run)} m. The river stands at ${f2(R)} m at the outlet, and the water in the drain at ${f2(P)} m${depth > 0.02 ? `, ${f2(depth)} m deep on the street` : ""}. ${counts}`,
     };
-  });
+  }, "How the drains let it in");
   return { el: fig.el, place: "card", update: fig.update };
 }
 
@@ -279,7 +280,7 @@ export function hoursArt({ wet, step, rise, peak, clock, day }) {
       body: s, h,
       label: `Bar chart: buildings newly wet each hour, from ${at(bars[0].t)} to ${at(bars[n - 1].t + 3600)}, around the peak. The fastest hour, from ${at(fast?.t ?? rise)}, added ${fast?.n ?? 0}. Hour by hour: ${bars.map((b, k) => `${k && day(b.t) === day(bars[k - 1].t) ? clock(b.t) : at(b.t)}, ${b.n}`).join("; ")}. Showing ${at(t)}.`,
     };
-  });
+  }, "Every hour of the rise");
   return { el: fig.el, place: "act", update: fig.update };
 }
 

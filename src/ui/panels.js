@@ -1,6 +1,8 @@
 // Model controls and readouts: presets, sliders, playback, tools, probe and sparkline, loading terrain.
 // The map furniture around them (drawer, sheet, zoom, compass, file drop) lives in hud.js.
 // Model edits go through the worker client (sim); drawing goes through the world facade.
+import { FIRST, firstMoment } from "./firstflood.js";
+import { openMoment } from "./storyshots.js";
 import { canvas2d } from "../render/canvas2d.js";
 import { sunPosition } from "../render/solar.js";
 import { S, summary } from "../sim/solver.js";
@@ -60,7 +62,9 @@ export const app = {
 // the nearest moment in daylight, before the peak if there is one (2011 peaked before dawn: the evening before).
 const DAYLIGHT = 20 * Math.PI / 180;
 export function leadIn(r) {
-  if (app.storyFirst) return 0;
+  if (app.storyFirst) return openMoment(r.header);   // the story's first card (storyshots.js)
+  const at = app.lead ? firstMoment(r.header) : null;   // the flood the site opens on (firstflood.js)
+  if (at !== null) return at;
   const want = app.lead ? Math.max(0, r.header.peak - app.lead * r.duration / app.len) : 0;
   const day = t => sunPosition(r.header.clock0 + t * 1000).alt > DAYLIGHT;
   if (day(want)) return want;
@@ -637,7 +641,7 @@ export async function showCbd() {
     if (loading()) stage("Fetching the ground, buildings and drains"); else status("Loading the Brisbane CBD…");
     const first = loading();
     if (first) {
-      const y = sharedLink()?.year || 2022;
+      const y = sharedLink()?.year || FIRST;
       loadingFlood(EVENTS.find(e => e.year === y)?.preset || String(y), y);
       if (sharedLink()?.view) $("still")?.remove();   // the still is of the opening view; a link opens on its own
     }
@@ -646,7 +650,7 @@ export async function showCbd() {
     if (first) {
       // Start the first flood's recording now, so it downloads while the city is being built instead of after
       // (applyRecord picks up the same promise). Not beside the city's files: on a slow line they would only share it.
-      const l = sharedLink(), y = l?.year || 2022;
+      const l = sharedLink(), y = l?.year || FIRST;
       if (l?.whatif) app.whatif = SCENARIOS.find(s => s.key === l.whatif)?.kind || "";
       loadRecording(recKey(y)).catch(() => {});
     }
@@ -657,8 +661,8 @@ export async function showCbd() {
     setPlaces(d.places, d.meta);
     if (loading()) afterFirst = () => loadExtras(d.meta); else loadExtras(d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
-    // the 2022 flood, or the one a shared link names
-    const link = sharedLink(), ev = EVENTS.find(e => e.year === (link?.year || 2022));
+    // the flood the site opens on (firstflood.js), or the one a shared link names
+    const link = sharedLink(), ev = EVENTS.find(e => e.year === (link?.year || FIRST));
     if (link?.whatif) app.whatif = SCENARIOS.find(s => s.key === link.whatif)?.kind || "";
     const k0 = Math.max(0, CBD_PRESETS.findIndex(p => p.n === ev.preset));
     app.preset = k0;

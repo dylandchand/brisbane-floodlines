@@ -98,7 +98,7 @@ export function startLoading() {
   document.body.classList.add("loading");   // the panel waits under the stage until there is something to show
   for (const s of STEPS) parts.set(s.id, 0);
   parts.set("engine", 0);
-  if (!facts.length) facts = FACTS[2022];
+  if (!facts.length) facts = FACTS[2011];
   drawSteps();
   $("ldPause").addEventListener("click", togglePause);
   requestAnimationFrame(draw);

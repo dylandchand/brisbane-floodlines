@@ -1,0 +1,19 @@
+/* The flood story's directed shots (camera/direct.js, ui/tour.js). In a street shot the page is walking, so what walking
+   hides or shows is put back as the story has it. */
+body.story.directed.walking .tour{display:grid}
+body.story.directed #walkUi,body.story.directed .bubble{display:none!important}
+/* phones: the map credit above the card, as on the aerial stops (walking puts it above its time bar) */
+@media (max-width:720px){body.story.directed.walking .attrib{bottom:calc(var(--tour-h,0px) + 4px)}}
+.shot-veil{position:absolute;inset:0;background:#0b1518;opacity:0;pointer-events:none;z-index:1}
+
+/* One label on the picture: the stop's own. Place names stay on the wide views; the walls' height tags and the
+   building labels wait for exploring. */
+body.story:not(.wide) .labels,body.story .fl-labels{display:none}
+body.story .scene-note small{display:none}
+
+/* The card says less: how far the recording has to go only while it plays. */
+body.story .tour:not(.playing) .tour-run{display:none}
+
+/* A drawing that waits to be asked for, on every window (storyart.js). */
+.tour-art.fold .art-toggle{display:inline}
+.tour-art.fold:not(.open) svg,.tour-art.fold:not(.open) figcaption{display:none}

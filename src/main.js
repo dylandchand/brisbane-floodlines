@@ -161,7 +161,7 @@ function tick(now) {
   updatePrepare();                 // the split opening: how busy the page is (world/prepare.js)
   applyPaint();
   // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
-  const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
+  const speed = sim.recording && document.body.classList.contains("walking") && !walker.directed ? Math.min(app.speed, app.walkSpeed) : app.speed;
   if (app.playing && !app.hold && !sim.dry && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card, while the camera lands and while a normal day shows (ui/dry.js)
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   lap("sim");
