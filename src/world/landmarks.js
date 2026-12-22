@@ -12,6 +12,7 @@
 // city.js skips every index in LANDMARKS (the outlines and their tiers and parts); the flow model never sees any of
 // this (its walls are the outline cells, as before). Each landmark's main roofs are one run of vertices in this mesh,
 // registered with city.js (addRoof), so a landmark with water at the door turns magenta like any other building.
+import { WALLS_AT } from "../render/engine.js";
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
@@ -643,9 +644,7 @@ export function buildLandmarks(scene) {
   if (!mat) useFacade(mesh);
   mesh.name = "landmarks";
   mesh.castShadow = mesh.receiveShadow = true;
-  // Drawn before the rest of the city: one beside the walker then hides the walls behind it before they are shaded
-  // (measured with the main walks' buildings: 0.6 ms a frame less by the old bank at Queen and George streets).
-  mesh.renderOrder = -1;
+  mesh.renderOrder = WALLS_AT;                     // with the city's walls (engine.js)
   scene.add(mesh);
   if (!mat) buildFine(scene, g => { shopAttrs(g, null); const m = new THREE.Mesh(g, facadeMats.map); useFacade(m); return m; });
   releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (render/release.js)

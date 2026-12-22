@@ -12,7 +12,7 @@ import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { cutPassages } from "./passages.js";
 import { hourNow, uNight } from "../render/sky.js";
-import { quality, scene, params } from "../render/engine.js";
+import { quality, scene, params, WALLS_AT } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, steady, nightLightAt } from "./nightlight.js";
 import { powerOff } from "./power.js";
@@ -1994,7 +1994,7 @@ export function buildCity(scene) {
   facadeUsers.clear(); facadeFull = false;   // new shaders: the full one is compiled again before it is drawn
   mesh = new THREE.Mesh(merged, facadeMats.map);
   useFacade(mesh);
-  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.castShadow = mesh.receiveShadow = true; mesh.renderOrder = WALLS_AT;
   scene.add(mesh);
   releaseLater(merged, ["color"]);   // phones: the CPU copy goes once uploaded; colours stay for wet roofs (render/release.js)
   linkParts();

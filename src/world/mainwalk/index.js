@@ -8,7 +8,7 @@
 // has shops at street level (`cut`), city.js still draws its ground storey with their fronts, signs and lit rooms, up
 // to that height, and the module draws everything above it; without `cut` the module draws it all. Outlines drawn as
 // part of it (`also`: its tiers, and awnings mapped as roofs) are left out of the city.
-import { quality, MIRROR_SKIP } from "../../render/engine.js";
+import { quality, MIRROR_SKIP, WALLS_AT } from "../../render/engine.js";
 import { hideBeyond, forgetFar } from "../farview.js";
 import { releaseLater } from "../../render/release.js";
 import { kit, C } from "./kit.js";
@@ -109,7 +109,7 @@ export function buildFine(scene, material) {
   forgetFar(o => o.userData.far === "mainwalk");
   for (const m of meshes) { scene.remove(m); m.geometry.dispose(); }
   meshes = fine.map(({ key, g }) => {
-    const m = material(g); m.name = `mainwalk ${key}`; m.receiveShadow = true; m.userData.far = "mainwalk"; m.layers.set(MIRROR_SKIP); m.renderOrder = -2;   // before the walls they stand in front of (landmarks.js: -1)
+    const m = material(g); m.name = `mainwalk ${key}`; m.receiveShadow = true; m.userData.far = "mainwalk"; m.layers.set(MIRROR_SKIP); m.renderOrder = WALLS_AT;   // with the walls, nearest first
     scene.add(m); hideBeyond(m, quality === "low" ? NEAR.low : NEAR.high); releaseLater(g);
     return m;
   });

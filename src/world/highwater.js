@@ -61,6 +61,7 @@ export const uPreview = uniform(0);
 // height wears a film of silt, darkest in a band along the top, dark and wet at first and paler as it dries (as the ground's,
 // ground.js). uMud 1 while a real flood's recording plays; uMudAge 0 at the gauge's peak … 1 thirty hours on.
 export const uMud = uniform(0), uMudAge = uniform(0);
+const uTop = uniform(1e4);                              // the highest any flood's line lies, m: nothing is painted or muddied over it
 const uPlaySel = uniform(new THREE.Vector3());          // the playing flood's channel, as 1 of 3
 export const mudColour = () => mix(vec3(0.165, 0.118, 0.07), vec3(0.36, 0.275, 0.175), uMudAge);
 const hash = v => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453));
@@ -76,7 +77,7 @@ export function mudAt(p) {
   const tex = hwTexture(), NX = S.NX, NY = S.NY, topC = vec2(NX - 1, NY - 1), px = fwidth(p.y).toVar();
   return Fn(() => {
     const out = float(0).toVar();
-    If(uMud.greaterThan(0.5), () => {
+    If(uMud.greaterThan(0.5).and(p.y.lessThan(uTop.mul(W.vex).add(0.1))), () => {
       const g = clamp(vec2(p.x.div(S.DX).add((NX - 1) / 2), p.z.div(S.DX).add((NY - 1) / 2)), vec2(0), topC), g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), topC);
       // Whether water came here at all, first: a street that stayed dry skips the rest.
       const came = texture(reachTex, g.add(0.5).div(vec2(NX, NY))).level(0).r.toVar();
@@ -184,7 +185,9 @@ export function buildHighwater(peaks) {
       d[c * 4 + k] = s;
     }
   });
-  for (let c = 0; c < n; c++) d[c * 4 + 3] = bits[c] + (S.kind[c] === KIND.BUILDING ? 8 : 0);
+  let top = -100;
+  for (let c = 0; c < n; c++) { d[c * 4 + 3] = bits[c] + (S.kind[c] === KIND.BUILDING ? 8 : 0); for (let k = 0; k < 3; k++) if (bits[c] >> k & 1) top = Math.max(top, surf[c * 3 + k]); }
+  uTop.value = top;
   tex.needsUpdate = true;
   ready = true;
   lastK = -2;
@@ -257,7 +260,8 @@ export function floodLinePaint({ p, n, top, cur, side }) {
     const u = dot(p.xz, vec2(n.z.negate(), n.x)).toVar();              // along the wall (the facade's own u)
     const dux = dFdx(u).toVar(), duy = dFdy(u).toVar(), dyx = dFdx(p.y).toVar(), dyy = dFdy(p.y).toVar(), dPy = fwidth(p.y).toVar();
     const dist = cameraPosition.sub(p).length().toVar();
-    const gate = max(uLines, uMud).mul(side).mul(step(dist, FAR));
+    // (The storeys over the highest line and its lettering skip the lot: most of every wall in the street.)
+    const gate = max(uLines, uMud).mul(side).mul(step(dist, FAR)).mul(step(p.y, uTop.mul(vex).add(TEXT_H + TEXT_GAP + 0.1).add(dPy.mul(4))));
     const out = vec4(0).toVar();
     If(gate.greaterThan(0.5), () => {
       const topC = vec2(NX - 1, NY - 1);

@@ -8,7 +8,7 @@
 import * as THREE from "three/webgpu";
 import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vogelDiskSample, vec2, texture, abs, If } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
-import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER } from "./engine.js";
+import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER, SKY_AT } from "./engine.js";
 import { sunDirection } from "./solar.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
@@ -130,6 +130,7 @@ export function initSky() {
   sky.mieDirectionalG.value = 0.8;
   sky.sunPosition.value.copy(SUN_DIR);
   dress(sky, !params.has("flathaze"));
+  sky.renderOrder = SKY_AT;
   scene.add(sky);
 
   sun = new THREE.DirectionalLight(0xfff1dc, 3.2);
