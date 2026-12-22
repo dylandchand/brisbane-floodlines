@@ -690,11 +690,8 @@ export function buildSouthBank(scene) {
     understorey.length = 0;
     if (!low) buildUnderstorey(shrubs, ferns);
     else if (shrubs.length) {
-      const g = lumpy(1, 1, 311, 0.28); g.translate(0, 0.55, 0);
-      const col = new Float32Array(g.attributes.position.count * 3).fill(1); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      const m = new THREE.InstancedMesh(g, M.leaf, shrubs.length), o = new THREE.Object3D(), c = new THREE.Color();
-      const greens = ["#2f5a28", "#3c6a2e", "#284a23", "#4a7a35"].map(s => new THREE.Color(s));
-      shrubs.forEach(([x, y, z, s, a, t], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s * 1.2, s * (0.9 + t * 0.8), s * 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.copy(greens[(t * 4) | 0])); });
+      const m = new THREE.InstancedMesh(bush(), M.leaf, shrubs.length), o = new THREE.Object3D(), c = new THREE.Color();
+      shrubs.forEach(([x, y, z, s, a, t], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s * 1.2, s * (0.9 + t * 0.8), s * 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.copy(GREENS[(t * 4) | 0]).multiplyScalar(1.5)); });
       m.castShadow = true; m.receiveShadow = true; m.name = "rainforest-shrubs"; group.add(m);
     }
     if (low && ferns.length) {
@@ -819,6 +816,32 @@ function lumpy(r, detail, seed, amt) {
     p.setXYZ(i, x * k, y * k * (y < 0 ? 0.7 : 1), z * k);
   }
   g.computeVertexNormals();
+  return g;
+}
+// A shrub for phones, 1 m in radius, its foot at 0: ten bunches of leaves (icosahedra knocked out of shape) heaped into a dome,
+// each lit as part of the whole, pale on top and dark underneath and where bunches meet. What lies wholly inside another bunch is left
+// out: about 150 triangles (the plain ball had 80).
+function bush() {
+  const r = mulberry(4177), B = [[0, 0.5, 0, 0.66, 0.95]], pos = [], nor = [], col = [], tri = [];
+  for (let i = 0; i < 6; i++) { const a = (i + r() * 0.5) / 6 * 6.283, q = 0.56 + r() * 0.16; B.push([Math.cos(a) * q, 0.3 + r() * 0.16, Math.sin(a) * q, 0.36 + r() * 0.1, 0.8 + r() * 0.3]); }
+  for (let i = 0; i < 3; i++) { const a = (i + 0.3 + r() * 0.5) / 3 * 6.283, q = 0.34 + r() * 0.14; B.push([Math.cos(a) * q, 0.84 + r() * 0.2, Math.sin(a) * q, 0.3 + r() * 0.1, 0.9 + r() * 0.3]); }
+  const V = B.map(([x, y, z, R]) => { const g = mergeVerts(new THREE.IcosahedronGeometry(1, 0)), p = g.attributes.position, t = r() * 6.283, u = r() * 3; return { idx: g.index.array, v: Array.from({ length: p.count }, (_, i) => { const k = R * (0.72 + r() * 0.62), d = new THREE.Vector3().fromBufferAttribute(p, i).applyAxisAngle(new THREE.Vector3(0, 1, 0), t).applyAxisAngle(new THREE.Vector3(1, 0, 0), u); return [x + d.x * k, Math.max(0, y + d.y * k * 0.9), z + d.z * k, d]; }) }; });
+  const deep = (P, me) => { let d = 0; B.forEach(([x, y, z, R], j) => { if (j !== me) d = Math.max(d, 1 - Math.hypot(P[0] - x, P[1] - y, P[2] - z) / R); }); return d; };   // 0 outside every other bunch … 1 at the middle of one
+  V.forEach(({ idx, v }, b) => {
+    const D = v.map(P => deep(P, b)), at = pos.length / 3;
+    v.forEach((P, k) => {
+      const n = new THREE.Vector3(P[0], P[1] - 0.25, P[2]).normalize().multiplyScalar(0.8).add(P[3]).normalize();
+      const c = B[b][4] * Math.min(1.1, 0.5 + 0.5 * P[1]) * (0.82 + 0.18 * P[3].y) * (1 - 0.6 * Math.min(1, D[k] * 2.5));
+      pos.push(P[0], P[1], P[2]); nor.push(n.x, n.y, n.z); col.push(c * (0.94 + 0.12 * P[1]), c, c * 0.88);
+    });
+    for (let i = 0; i < idx.length; i += 3) {
+      const T = [idx[i], idx[i + 1], idx[i + 2]];
+      if (!T.every(k => D[k] > 0.04) && !T.every(k => v[k][1] < 0.15)) tri.push(...T.map(k => at + k));
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  for (const [k, a] of [["position", pos], ["normal", nor], ["color", col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3));
+  g.setIndex(tri);
   return g;
 }
 function mergeVerts(g) {
