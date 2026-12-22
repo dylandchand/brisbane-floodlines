@@ -34,6 +34,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 ## Where things stand
 
 - Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: round 1 of the real-streets plan (the street look on every street, real shops on their own shopfronts, the split opening), and from the fifteen jobs of 22 Dec: the building card, trees, light and weather, shopfronts, Try it yourself (`?tryit`), the flood story's new shots, street water, the smoother first minute, buildings on the main walks, people and cafés, cars and traffic, the ground underfoot, the simpler interface. The loading still and film show the 2022 peak; render them for 2011 before going live, on Dylan's go-ahead.
+- On the `overnight` branch (night of 22 Dec 2026), waiting for Dylan to look and merge: weather that touches the ground, lamps the flood puts out, mud, debris and foam, birds, cloud shade, six more hand-made buildings and the Shrine, and the fixes from a fresh pair of eyes. It adds 0.3 to 0.65 ms a frame on Dylan's PC (limit 0.5): bring that down first. Entries at the end of docs/history.md.
 - The order of work now: the deep review of 22 Dec 2026 and the real-streets plan (both kept outside git in `ideas/`).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
@@ -60,6 +61,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **`mx_noise` is written out in full at every call:** forty calls made the street water take 7 s to compile. Read a noise texture instead (`noise.js`).
 - **Never move a pattern by time × a speed that varies:** it shears, or jumps when the speed changes. Use the flow map's two layers, or a fixed beat.
 - **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
+- **Time the old version again beside the new one, every time:** one night's figure for a commit read 2.58 ms and later 3.25. To find a cost, switch one thing off at a time on one live page.
 - **Timing on a busy PC:** gaps of 0.3 to 1 s with no `longtask` entry in the browser are the machine, not the page. Auto quality judges the page's script in ms a frame, not as a share.
 - **Send only what changed** to the GPU: `sendFirst` / `sendRange` (upload.js), never a bare `needsUpdate` on a big buffer, and no `DynamicDrawUsage`.
 - **Alpha in data images:** browsers premultiply colour by alpha, so keep alpha at 128 or more on pixels that matter; lossy WebP halves R and G detail.
