@@ -16,15 +16,15 @@
 //                half floats keep it to 2 cm and bilinear filtering stays exact), n across it (m), lee (0–1)
 //   B (RGBA8)    speed share (0 … 1.25, ×0.8), wake (0–1), flow direction x and z (×0.5 + 0.5)
 // The water material reads them through `riverAt(p)`; the floating debris (below) reads the same values on the CPU.
-import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { texture, vec2, uniform, normalize, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
-import { W } from "../world/layout.js";
+import { W, rng } from "../world/layout.js";
 import { city } from "../world/city.js";
 import { riverPiers } from "../world/bridges.js";
-import { quality, params, scene } from "../render/engine.js";
+import { quality, params, camera } from "../render/engine.js";
 import { fieldTex } from "./field.js";
+import { KINDS, KIND_OF, NO_DEBRIS, put, readyFlotsam, tintsOf, uAbove } from "./flotsam.js";
 
 export const RES = 2.5;                            // texel, m
 export const NO_RIVER = params.has("noriver");     // ?noriver: the river as before (for comparing costs)
@@ -104,6 +104,7 @@ function edt(f, W_, H_) {
 }
 
 export function buildRiver() {
+  if (!NO_DEBRIS) readyFlotsam();
   texA.dispose(); texB.dispose();
   [texA, texB] = dummies();
   R = null; uRiverOn.value = 0;
@@ -236,55 +237,36 @@ function surface(x, z) {
   return (d[o] * (1 - fu) + d[o + 4] * fu) * (1 - fv) + (d[o2] * (1 - fu) + d[o2 + 4] * fu) * fv;
 }
 
+// The drawn current at world x, z (m/s: [east, south], one array used again).
+const drawnFlow = [0, 0];
+export function riverFlow(x, z) {
+  drawnFlow[0] = drawnFlow[1] = 0;
+  if (!R || speedNow <= 0) return drawnFlow;
+  const dx = at(R.dx, x, z), dz = at(R.dz, x, z), v = speedNow * at(R.k, x, z) / (Math.hypot(dx, dz) || 1);
+  drawnFlow[0] = dx * v; drawnFlow[1] = dz * v;
+  return drawnFlow;
+}
+
 // ---------- floating debris ----------
-// Logs, branches, mats of weed and rubbish, and loose litter, carried down the river at the drawn current, more
-// of them as the river rises (none at a high tide; all of them by about 4.2 m), and above 4.2 m a few loose
-// pontoon sections like those the 2011 flood tore from the riverbank. Instanced, moved on the CPU, in real
-// seconds like the water's ripples. Drawn, not modelled: the model carries nothing.
-const KINDS = [
-  // name, count (desktop, phone), length range (m), width share, colours, float height share
-  { name: "log", n: [80, 28], len: [3, 10], w: [0.07, 0.11], cols: ["#5a4a3a", "#6b5b47", "#8c7d68", "#4a4036"] },
-  { name: "branch", n: [80, 22], len: [3, 8], w: [0.55, 0.8], cols: ["#4f4535", "#5d5a3c", "#6b6048"] },
-  { name: "mat", n: [56, 16], len: [2, 7], w: [0.5, 0.85], cols: ["#3d4526", "#474b2b", "#4a3f2b", "#53503a"] },
-  { name: "litter", n: [110, 24], len: [0.6, 1.6], w: [0.5, 0.9], cols: ["#e6e4dc", "#e6e4dc", "#2d5fa6", "#d9b43a", "#b5392f", "#3d7a46", "#d7d3c4"] },
-  { name: "pontoon", n: [4, 2], len: [7, 12], w: [0.32, 0.4], cols: ["#8d8f8c", "#7d7f7b"] },
+// Logs, branches, mats of leaves and reeds, planks, a cool box or a wheelie bin here and there, carried down the river at the drawn
+// current, more of them as the river rises (none at a high tide; all of them by about 4.2 m), and above 4.2 m a few loose pontoon
+// sections like those the 2011 flood tore from the riverbank. They go round the bridges' piers, rubbing past or hanging a while on
+// the upstream side. Moved on the CPU, in real seconds like the water's ripples; the shapes are flotsam.js's, shared with what
+// drifts in the streets (drift.js). Drawn, not modelled: the model carries nothing.
+const FLOATS = [
+  // kind, count (desktop, phone), size range (1: as flotsam.js builds it)
+  ["log", 64, 22, 0.6, 1.8], ["branch", 64, 18, 1.1, 2.6], ["mat", 60, 16, 0.9, 2.6], ["plank", 40, 8, 0.8, 1.8], ["box", 10, 3, 1, 1.15], ["bin", 4, 1, 1, 1], ["pontoon", 4, 2, 0.8, 1.1],
 ];
-let debris = null, items = [];
+let kinds = null, items = [], rand = null;
 // Each piece's position, heading and time stuck at the bank live in one Float64Array (P[it.o .. it.o + 3]), not on its
 // object: written every frame for a few hundred pieces, object fields took a fresh boxed number per write (garbage).
 let P = new Float64Array(0);
-function geometryFor(name) {
-  if (name === "log") { const g = new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1); g.rotateZ(Math.PI / 2); return g; }
-  if (name === "branch") {
-    // a limb and three side branches, lying flat, scaled by length and spread
-    const parts = [[0, 0, 0, 1, 0.05], [-0.1, 0.25, 0.55, 0.45, 0.03], [0.15, -0.2, -0.6, 0.4, 0.028], [0.3, 0.2, 0.7, 0.3, 0.02]];
-    const gs = parts.map(([x, z, a, l, r]) => { const g = new THREE.CylinderGeometry(r, r * 1.2, l, 5, 1); g.rotateZ(Math.PI / 2); g.rotateY(a); g.translate(x, 0, z); return g.toNonIndexed(); });
-    return mergeFlat(gs);
-  }
-  if (name === "mat") {
-    const sh = new THREE.Shape(), m = 11;
-    for (let i = 0; i <= m; i++) { const a = i / m * Math.PI * 2, r = 0.5 * (0.84 + 0.16 * Math.sin(i * 2.7) * Math.cos(i * 1.3)); i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
-    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.12, bevelEnabled: false }); g.rotateX(-Math.PI / 2); return g;
-  }
-  if (name === "pontoon") return new THREE.BoxGeometry(1, 0.7, 1);
-  return new THREE.BoxGeometry(1, 0.5, 1);
-}
-function mergeFlat(gs) {
-  let n = 0; for (const g of gs) n += g.getAttribute("position").count;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let o = 0;
-  for (const g of gs) { pos.set(g.getAttribute("position").array, o * 3); nor.set(g.getAttribute("normal").array, o * 3); o += g.getAttribute("position").count; g.dispose(); }
-  const m = new THREE.BufferGeometry(); m.setAttribute("position", new THREE.BufferAttribute(pos, 3)); m.setAttribute("normal", new THREE.BufferAttribute(nor, 3)); return m;
-}
-function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 let spawn = [], inside = [];
-function clearDebris() {
-  if (debris) for (const d of debris) { scene?.remove(d.mesh); d.mesh.geometry.dispose(); d.mesh.material.dispose(); }
-  debris = null; items = [];
-}
+function clearDebris() { kinds = null; items = []; }
 function buildDebris() {
   clearDebris();
-  if (!scene) return;
-  const lo = quality === "low", rand = rng(7311);
+  if (NO_DEBRIS) return;
+  const lo = quality === "low"; rand = rng(8821);
   // where they come onto the tile (the upstream end, away from the banks), and anywhere a jump puts them
   spawn = []; inside = [];
   for (let c = 0; c < R.TW * R.TH; c++) {
@@ -293,52 +275,43 @@ function buildDebris() {
     if (R.s[c] < R.sMin + 25) spawn.push(c);
   }
   if (!spawn.length) spawn = inside;
-  debris = KINDS.map((K, ki) => {
-    const count = K.n[lo ? 1 : 0];
-    const mat = new THREE.MeshStandardNodeMaterial({ roughness: K.name === "pontoon" ? 0.7 : 0.9, metalness: 0 });
-    const mesh = new THREE.InstancedMesh(geometryFor(K.name), mat, count);
-    mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false;
-    const col = new THREE.Color(), list = [];
-    for (let i = 0; i < count; i++) {
-      col.set(K.cols[Math.floor(rand() * K.cols.length)]).multiplyScalar(0.85 + rand() * 0.25);
-      mesh.setColorAt(i, col);
-      const len = K.len[0] + rand() * (K.len[1] - K.len[0]);
-      list.push({ ki, i, rank: (i + rand()) / count, len, wid: len * (K.w[0] + rand() * (K.w[1] - K.w[0])), yaw0: rand() * 6.28,
-        spin: (rand() - 0.5) * 0.08, bias: (rand() - 0.5) * 0.8, ph: rand() * 6.28, wob: 0.5 + rand(), live: false, o: 0 });
-    }
-    mesh.count = 0;
-    scene.add(mesh);
-    return { K, mesh, list };
+  kinds = FLOATS.map(([name, n, few, a, b]) => {
+    const tints = tintsOf(name), list = Array.from({ length: lo ? few : n }, () => {
+      const s = a + (b - a) * rand(), k = 0.8 + rand() * 0.3;
+      return { s, len: KIND_OF[name].len * s, c: tints[Math.floor(rand() * tints.length)].map(v => v * k), yaw0: rand() * 6.28,
+        spin: (rand() - 0.5) * 0.08, bias: (rand() - 0.5) * 0.8, ph: rand() * 6.28, wob: 0.5 + rand(), live: false, o: 0 };
+    });
+    return { name, k: KINDS.indexOf(name), list, out: 0 };
   });
-  items = debris.flatMap(d => d.list);
+  items = kinds.flatMap(d => d.list);
   P = new Float64Array(items.length * 4);
   items.forEach((it, n) => { it.o = n * 4; P[it.o + 2] = it.yaw0; });
   for (const it of items) place(it, true);
-  shown = true;
 }
 function place(it, anywhere) {
-  const pool = anywhere ? inside : spawn, c = pool[Math.floor(Math.random() * pool.length)];
-  P[it.o] = (c % R.TW + Math.random()) * RES - R.ox; P[it.o + 1] = (Math.floor(c / R.TW) + Math.random()) * RES - R.oz;
+  const pool = anywhere ? inside : spawn, c = pool[Math.floor(rand() * pool.length)];
+  P[it.o] = (c % R.TW + rand()) * RES - R.ox; P[it.o + 1] = (Math.floor(c / R.TW) + rand()) * RES - R.oz;
   P[it.o + 3] = 0;
 }
 
-let speedNow = -1, shown = true, share = 0, clock = 0, lastStage = NaN;
-export function showDebris(on) { shown = on; if (debris) for (const d of debris) d.mesh.visible = on; }
-const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e3 = new THREE.Euler(0, 0, 0, "YXZ"), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
-// Once a frame: the current from the river's stage (eased), and the debris moved along it (dt: real seconds).
+let speedNow = -1, share = 0, clock = 0, lastStage = NaN;
+// Once a frame, between flotsam's begin and end: the current from the river's stage (eased), and the debris moved along it (dt: real seconds).
 export function updateRiver(dt) {
   if (!R) return;
   const target = riverSpeed(S.stage ?? 0);
   speedNow = speedNow < 0 ? target : speedNow + (target - speedNow) * (1 - Math.exp(-dt * 1.5));
   uRiverV.value = speedNow;
-  if (!debris || !shown) return;
+  if (!kinds) return;
   clock += dt;
   share = Math.min(1, Math.max(0, ((S.stage ?? 0) - 1.6) / 2.6)) ** 1.1;
   const big = (S.stage ?? 0) > 4.2, jump = !(Math.abs((S.stage ?? 0) - lastStage) < 0.3);   // a scrub or a new flood: anywhere
   lastStage = S.stage ?? 0;
-  for (const d of debris) {
-    const live = d.K.name === "pontoon" ? (big ? d.list.length : 0) : Math.round(d.list.length * share);
-    let drawn = 0;
+  // From the map a log of its true size is a hair on the water: seen from higher up they are drawn larger, paler and a little proud.
+  const up = uAbove.value = Math.min(1, Math.max(0, (camera.position.y - 40) / 160));
+  for (const d of kinds) {
+    const grow = d.name === "pontoon" ? 1 : 1 + up * 0.9;
+    const live = d.name === "pontoon" ? (big ? d.list.length : 0) : Math.round(d.list.length * share);
+    d.out = live;
     for (let j = 0; j < d.list.length; j++) {
       const it = d.list[j];
       if (j >= live) { it.live = false; continue; }
@@ -355,29 +328,26 @@ export function updateRiver(dt) {
         nx = x + gx / gl * 0.6 * dt; nz = z + gz / gl * 0.6 * dt;
         P[o + 3] += dt;
       } else P[o + 3] = Math.max(0, P[o + 3] - dt);
+      // a pier in the way: held off its face, slowed while it rubs along it, and swung round by it
+      if (at(R.wake, x, z) > 0.4) for (const [px, pz, r] of R.piers) {
+        const ex = nx - px, ez = nz - pz, room = r + it.len * 0.22 + 0.2; if (ex > room || ex < -room || ez > room || ez < -room) continue;
+        const D = Math.hypot(ex, ez) || 0.01; if (D >= room) continue;
+        nx = px + ex / D * room; nz = pz + ez / D * room; nx += (x - nx) * 0.35; nz += (z - nz) * 0.35;
+        P[o + 2] += (ex * uz - ez * ux > 0 ? 0.25 : -0.25) * dt * Math.min(1, v);
+      }
       x = nx; z = nz; P[o] = x; P[o + 1] = z;
       const sx = at(R.s, x, z);
       if (P[o + 3] > 90 || Math.abs(x) > R.ox - 2 || Math.abs(z) > R.oz - 2 || sx > R.sMax - 4 || k <= 0) { place(it, false); x = P[o]; z = P[o + 1]; }
       // turn toward the flow, with a little drift of its own
       const want = Math.atan2(-uz, ux) + it.bias, diff = Math.atan2(Math.sin(want - P[o + 2]), Math.cos(want - P[o + 2]));
       P[o + 2] += diff * Math.min(1, dt * 0.12) + it.spin * dt * (0.3 + v * 0.3);
-      const bob = Math.sin(clock * 1.1 * it.wob + it.ph);
-      const K = d.K.name, y = surface(x, z) * W.vex;
-      const lift = K === "log" ? it.wid * 0.15 : K === "branch" ? 0.04 : K === "mat" ? -0.05 : K === "pontoon" ? 0.1 : 0.05;
-      e3.set(bob * 0.03 * Math.min(1, v), P[o + 2], Math.sin(clock * 0.9 * it.wob + it.ph * 2) * 0.04 * Math.min(1, v));
-      q4.setFromEuler(e3);
-      if (K === "log") s3.set(it.len, it.wid, it.wid);
-      else if (K === "branch") s3.set(it.len, it.len * 0.6, it.wid * it.len);
-      else if (K === "mat") s3.set(it.len, 1, it.wid * it.len);
-      else s3.set(it.len, K === "pontoon" ? 1 : it.len * 0.6, it.wid * it.len);
-      v3.set(x, y + lift + bob * 0.04, z);
-      d.mesh.setMatrixAt(drawn++, m4.compose(v3, q4, s3));
+      const bob = Math.sin(clock * 1.1 * it.wob + it.ph), lively = Math.min(1, v);
+      put(d.k, x, surface(x, z) * W.vex + bob * 0.03 + up * 0.3, z, P[o + 2], bob * 0.03 * lively, Math.sin(clock * 0.9 * it.wob + it.ph * 2) * 0.04 * lively, it.s * grow, it.c);
     }
-    d.mesh.count = drawn;
-    sendFirst(d.mesh.instanceMatrix, drawn);
   }
 }
 // For console checks: what floats now.
 export function riverState() {
-  return { speed: +uRiverV.value.toFixed(2), share: +share.toFixed(2), piers: R?.piers.length ?? 0, items: debris?.map(d => [d.K.name, d.mesh.count]) ?? [] };
+  return { speed: +uRiverV.value.toFixed(2), share: +share.toFixed(2), piers: R?.piers.length ?? 0, items: kinds?.map(d => [d.name, d.out]) ?? [],
+    inPiers: items.filter(it => it.live && R.piers.some(([x, z, r]) => Math.hypot(P[it.o] - x, P[it.o + 1] - z) < r)).length, atPiers: items.filter(it => it.live && R.piers.some(([x, z, r]) => Math.hypot(P[it.o] - x, P[it.o + 1] - z) < r + it.len * 0.22 + 0.4)).length };
 }

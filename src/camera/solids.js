@@ -209,3 +209,20 @@ export function solidsNear(x, z, d = 3) {
   for (let q = 0; q < discs.length; q += 3) if (Math.hypot(discs[q] - x, discs[q + 1] - z) < d) out.push(["disc", discs[q], discs[q + 1], discs[q + 2]]);
   return out;
 }
+// Everything standing in a box of world metres, in the lists' own form: discs [x, z, r …], segments [x, z, x, z, half thickness …]
+// and polygons. Not cars (water/nearmap.js).
+export function solidsWithin(x0, z0, x1, z1) {
+  build();
+  const seen = [new Set(), new Set(), new Set()], out = { discs: [], segs: [], polys: [] };
+  for (let i = Math.floor(x0 / B); i <= Math.floor(x1 / B); i++) for (let j = Math.floor(z0 / B); j <= Math.floor(z1 / B); j++) {
+    const b = grid.get(key(i, j)); if (!b) continue;
+    for (let q = 0; q < b.length; q += 2) {
+      const n = b[q + 1]; if (seen[b[q]].has(n)) continue;
+      seen[b[q]].add(n);
+      if (b[q] === 0) out.discs.push(discs[3 * n], discs[3 * n + 1], discs[3 * n + 2]);
+      else if (b[q] === 1) out.segs.push(segs[5 * n], segs[5 * n + 1], segs[5 * n + 2], segs[5 * n + 3], segs[5 * n + 4]);
+      else out.polys.push(polys[n]);
+    }
+  }
+  return out;
+}

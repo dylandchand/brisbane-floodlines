@@ -50,7 +50,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Lessons that cost time
 
-- **Shaders (TSL, three r187):** `If` only inside a `Fn`; take derivatives (`fwidth`, `dFdx`) before a branch; `smoothstep(lo, hi, x)` needs lo < hi (use `.oneMinus()` for falling edges); `a.mix(b, t)` means `mix(b, t, a)`, so write `mix(a, b, t)`; negate with `.negate()`, not JS `-`; no expression made only of literals (`mix(1.0, 0.2, 0.0)` fails in Firefox: use `float(0).toVar()`); a big colour graph used in two outputs is emitted twice unless `.toVar()`; a material with a `normalNode` changes `normalWorld` (use `normalWorldGeometry` for patterns); `positionLocal` comes after instancing (use `positionGeometry`).
+- **Shaders (TSL, three r187):** `If` only inside a `Fn`; a `Fn` with `.setLayout()` can't read uniforms, `time` among them: pass them in; a function used but not imported builds without a word and draws black; take derivatives (`fwidth`, `dFdx`) before a branch; `smoothstep(lo, hi, x)` needs lo < hi (use `.oneMinus()` for falling edges); `a.mix(b, t)` means `mix(b, t, a)`, so write `mix(a, b, t)`; negate with `.negate()`, not JS `-`; no expression made only of literals (`mix(1.0, 0.2, 0.0)` fails in Firefox: use `float(0).toVar()`); a big colour graph used in two outputs is emitted twice unless `.toVar()`; a material with a `normalNode` changes `normalWorld` (use `normalWorldGeometry` for patterns); `positionLocal` comes after instancing (use `positionGeometry`).
 - **Hard limits:** 16 sampled textures in a fragment shader (the ground is at 16) and 8 vertex buffers a pipeline (the city mesh is at 8). Past either, the object silently isn't drawn. Count with `renderer.debug.getShaderAsync(scene, camera, mesh)`.
 - **A roof cap's angle** (`facade3.y` with x = −2) must not be 0: the facade shader divides by it and the roof is black.
 - **The slope of an 8-bit field is mostly noise:** `fwidth` of the deepest-water byte drew the tide line as a comb. Take the slope from the ground, or over several texels.
@@ -153,9 +153,12 @@ What each module is for. Its own header says more.
 | `src/water/field.js` | Per-cell float texture (surface height, depth, velocity); dry cells beside water borrow the highest wet neighbour so the surface meets the bank; `depthAt(xz)`: the signed depth, for lifting water beside kerbs and laying paint under it |
 | `src/water/surface.js` | Water grid at 2× resolution lifted on the GPU from the field; three materials: realistic (blue floodwater, silty brown with `?silt`; flow-map ripples, scum lines, floating specks, foam…) |
 | `src/water/noise.js` | The water's ripples and noise read from one small texture (`waves`, `noise2`, `noise1`) |
-| `src/water/obstacles.js` | How a current pushes round trunks, posts, bins, piers and stopped cars near the walker (`pushNode`, `updateObstacles`) |
+| `src/water/obstacles.js` | What a current does near the walker: wakes round posts, trunks, piers, stopped cars and people wading, foam along walls and shallow kerbs (`pushNode`, `updateObstacles`) |
+| `src/water/flotsam.js` | The floating pieces' shapes, one mesh a kind and one material for all (`KINDS`, `begin`, `put`, `end`; `?nodebris`) |
+| `src/water/drift.js` | Debris in flooded streets round the walker: carried by the model's current, kept off walls, things and cars, left where the water goes (`updateDrift`, `driftState`) |
+| `src/water/nearmap.js` | How far the nearest wall, fence, post or pier is, round the walker, as a 50 cm grid (`updateNearmap`, `nearest`) |
 | `src/water/wake.js` | Rings, churn and spray round a wading walker (`wakeNode` for the walk material, `updateWake` each frame) |
-| `src/water/river.js` | The river's drawn current: channel coordinates, speed share and pier wakes as textures (`buildRiver`, `riverAt(p)` in TSL), the speed from stage and slope (`riverSpeed`) |
+| `src/water/river.js` | The river's drawn current: channel coordinates, speed share and pier wakes as textures (`buildRiver`, `riverAt(p)` in TSL), the speed from stage and slope (`riverSpeed`), its debris going round the piers (`riverFlow(x, z)`) |
 | `src/water/rain.js` | GPU rain streaks in a camera-following box, leaning with the wind, stopped by cover; sets `uRain` for the water's rings and `uMist` for the haze |
 | `src/water/splash.js` | Where rain lands near the walker: droplets on the ground and drips off awnings (`updateSplash`) |
 | `src/world/cover.js` | What keeps rain off: awnings and bridge decks as a window round the walker (`setAwnings`, `coverWindow`), carried in the signals' light texture (`shelterAt` in nightlight.js) |
