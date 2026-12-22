@@ -240,7 +240,7 @@ export function buildProps(scene, density = 1) {
     // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
     const Rd = drawnRadius(form, H, R), minBase = form === "palm" ? 0 : Math.max(crownClear(cx, cz, Rd, H), off > 0.05 ? crownClear(mx, mz, Rd, H) : 0);
     trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark: F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08), form, minBase });
-    obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H]);
+    obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H, form === "fig" ? 2.4 * Math.min(1.2, 0.2 + H * 0.028) : 0]);   // the fourth: how far a fig's roots reach (trees.js)
     forms[form] = (forms[form] || 0) + 1;
   }
   group.add(...trees.meshes(instanced, std));

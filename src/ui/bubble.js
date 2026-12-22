@@ -45,7 +45,7 @@ export function updateBubble() {
     else el.innerHTML = ICONS[speech.icon] || "";
   }
   // Over the head: lower when sitting; children are shorter.
-  v.set(p.x, (p.y || 0) + (HEAD - 0.5 * (p.sitAmt || 0)) * (p.look?.[3] || 1) + LIFT, p.z);
+  v.set(p.x, (p.y || 0) + (HEAD - 0.5 * (p.sitAmt || 0)) * (p.look?.s || 1) + LIFT, p.z);
   w.copy(v).applyMatrix4(camera.matrixWorldInverse);           // camera space: x right, z behind
   v.project(camera);
   const off = w.z > 0 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1;
