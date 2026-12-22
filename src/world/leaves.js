@@ -150,6 +150,15 @@ export function leafAtlas() {
 // The texture's smaller copies: colour averaged over the covered part only, and covered shares scaled so that as much
 // of each copy passes the cut as does at full size; then each copy's clear texels take the colour of the copy below.
 const CUT = 0.45;
+// The k-th smallest of a list of numbers (which it shuffles): what sorting it all would put there, for a tenth of the work.
+function nth(a, k) {
+  for (let lo = 0, hi = a.length - 1; lo < hi;) {
+    const v = a[(lo + hi) >> 1]; let i = lo, j = hi;
+    while (i <= j) { while (a[i] < v) i++; while (a[j] > v) j--; if (i <= j) { const t = a[i]; a[i++] = a[j]; a[j--] = t; } }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else break;
+  }
+  return a[k];
+}
 function coverMips(px, W, H) {
   const levels = [{ data: new Uint8Array(px.buffer.slice(0)), width: W, height: H }];
   let a = new Float32Array(W * H * 4), n = W, h = H, hit = 0;
@@ -162,7 +171,7 @@ function coverMips(px, W, H) {
       for (let c = 0; c < 4; c++) b[o + c] = (a[p + c] + a[p + dx + c] + a[q + c] + a[q + dx + c]) / 4;
       al[y * m + x] = b[o + 3];
     }
-    const cut = al.slice().sort()[Math.max(0, Math.min(m * mh - 1, Math.floor((1 - share) * m * mh)))], k = Math.min(3, CUT / Math.max(0.02, cut)), d = new Uint8Array(m * mh * 4);
+    const cut = nth(al, Math.max(0, Math.min(m * mh - 1, Math.floor((1 - share) * m * mh)))), k = Math.min(3, CUT / Math.max(0.02, cut)), d = new Uint8Array(m * mh * 4);
     for (let i = 0; i < m * mh; i++) { const w = b[i * 4 + 3]; if (w > 0) for (let c = 0; c < 3; c++) d[i * 4 + c] = Math.round(b[i * 4 + c] / w); d[i * 4 + 3] = Math.min(255, Math.round(w * k * 255)); }
     levels.push({ data: d, width: m, height: mh });
     a = b; n = m; h = mh;

@@ -18,12 +18,14 @@ import { quality, uploadEarly, renderer } from "../render/engine.js";
 import { signalState, walkState, deadSignals } from "./streetlife.js";
 import { uNight } from "../render/sky.js";
 import { coverWindow } from "./cover.js";
+import { loading } from "../ui/loader.js";
+import { nightSum, MAX, LAMP_REACH, sstep, pool, poolR, deckPool, deckR, firePool } from "./nightsum.js";
+export { hash11, litBay, awningLit } from "./nightsum.js";
 
 // One texture for every tile, sized for the CBD (2,000 × 2,100 m); smaller tiles use its top-left corner.
 const SPAN_X = 2000, SPAN_Z = 2100;
 let tex = null, res = 1, NX = 0, NZ = 0, data = null;
 const uMap = uniform(new THREE.Vector4(-1000, -1050, 1 / SPAN_X, 1 / SPAN_Z));   // world x0, z0, then 1 / span
-const MAX = 2.5;                                       // the brightest a texel stores (bytes are 0 … MAX)
 
 function ensure() {
   if (tex) return;
@@ -33,7 +35,6 @@ function ensure() {
   tex = new THREE.DataTexture(data, NX, NZ, THREE.RGBAFormat, THREE.UnsignedByteType);
   tex.magFilter = tex.minFilter = THREE.LinearFilter;
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
 }
 // The light at a world point (xz node): vec3, linear, before uNight. Warm interior white for R, the lamps' warmer
 // sodium-ish white for G.
@@ -47,105 +48,39 @@ export function nightLightAt(xz) {
 // map (dimLamp) the head is dark too, with nothing more to send.
 export const lampOn = p => smoothstep(0.12, 0.35, nightLightAt(p.xz).lamp);
 
-// The facade shader's hash (city.js), in single precision so the same bays come out lit.
-const f = Math.fround, fract = x => f(x - Math.floor(x));
-export function hash11(x) { const q = fract(f(f(x) * f(0.1031))); const r = f(q * f(q + f(33.33))); return fract(f(r * f(r + r))); }
+const f = Math.fround;
 // Is a ground-storey window lit? id = its column × 11 (row 0; a lobby's is 0 throughout, lit as one); bid from the building's street level and roof.
 export function bidOf(base, top) { return f(f(Math.floor(f(f(steady(base)) * 10) + 0.5) * 13) + f(Math.floor(f(f(steady(top)) * 10) + 0.5) * 7)); }
 // The shader rounds those heights to whole decimetres, pixel by pixel: one lying right on the line between two (the Convention
 // Centre's 3.25 m) came out as either from one pixel to the next, and its windows were static. So none lies there: moved up to 8 mm.
 export function steady(y) { const v = y * 10 + 0.5, k = Math.floor(v); return (k + Math.min(0.92, Math.max(0.08, v - k)) - 0.5) / 10; }
-export const litBay = (col, bid) => hash11(f(f(col * 11) + f(bid * f(2.3)))) >= 0.5;
-// Awnings: about three in four have their downlights on (by their index in footpath.json).
-export const awningLit = k => hash11(k * 7.31 + 2.9) < 0.75;
-
-// Add light into a channel: a kernel over texels within radius rad of (x, z) world.
-function splat(ch, x, z, rad, fn) {
-  const i0 = Math.max(0, Math.floor((x - rad - uMap.value.x) / res)), i1 = Math.min(NX - 1, Math.ceil((x + rad - uMap.value.x) / res));
-  const j0 = Math.max(0, Math.floor((z - rad - uMap.value.y) / res)), j1 = Math.min(NZ - 1, Math.ceil((z + rad - uMap.value.y) / res));
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-    const px = uMap.value.x + (i + 0.5) * res, pz = uMap.value.y + (j + 0.5) * res, v = fn(px, pz);
-    if (v > 0) acc[ch][j * NX + i] += v;
-  }
-}
-let acc = null;
-const sat = v => Math.min(1, Math.max(0, v)), sstep = (a, b, x) => { const t = sat((x - a) / (b - a)); return t * t * (3 - 2 * t); };
-
-// Street lamps: illuminance from a point at height H falls as (1 + (r/H)²)^−1.5 for a bare source; a street
-// lantern's optics throw it down and along, so a steeper fall (power 2.5) and a cut-off by about 1.9 H read as
-// the pool under each lamp. 1.1 under a street lamp; less under the lanterns of the malls and squares (footpath.js
-// plazaLamps), which stand among the street lamps there.
-const poolR = l => 1.9 * Math.max(3, l[1] - l[3]);
-function pool(l, px, pz) {
-  const H = Math.max(3, l[1] - l[3]), R = 1.9 * H, r2 = ((px - l[0]) ** 2 + (pz - l[2]) ** 2) / (H * H);
-  return Math.pow(1 + r2, -2.5) * (1 - sstep(0.6 * R, R, Math.sqrt(r2) * H)) * 1.1 * (l[4] ?? 1);
-}
-// Fittings under bridge decks (bridges.js deckLights): broad LED floods throwing a wide, even pool under the deck
-// and out past its edges, gone by about 1.7 clearances out. Into the lamps' channel.
-const deckR = l => 1.7 * Math.max(2.4, l[1] - l[3]) + 3;
-function deckPool(l, px, pz) {
-  const H = Math.max(2.4, l[1] - l[3]), R = 1.7 * H + 3, r2 = ((px - l[0]) ** 2 + (pz - l[2]) ** 2) / (H * H);
-  return Math.pow(1 + r2, -1.6) * (1 - sstep(0.55 * R, R, Math.sqrt(r2) * H)) * 0.85;
-}
-// An open flame [x, y, z, the floor under it, its reach] (the Shrine's, mainwalk/anzac.js): a small source a couple of metres up, gone by its
-// reach. Into the lamps' channel too, but it is no lamp: the flood doesn't put it out and wet paving has no streak of it.
-function firePool(l, px, pz) {
-  const H = l[1] - l[3], r = Math.hypot(px - l[0], pz - l[2]);
-  return 2.6 * Math.pow(1 + (r / H) ** 2, -1.1) * (1 - sstep(0.55 * l[4], l[4], r));
-}
 let LAMPS = [], DECKS = [], FIRES = [], level = new Float32Array(0);
 
 // Rebuild the map from the world just built: lamps [[x, headY, z, groundY, strength?]] (strength 1 when left out),
 // frontage (city.js: lit-able ground storeys' walls) and the CBD's awnings.
+// The sums are done on a thread of their own (night-worker.js): the map is dark until they land, well before the loading card lifts, and
+// a map built again keeps the last one's light until then.
+let job = null, landed = false;
 export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null, deckLights = [], fires = [] } = {}) {
   ensure();
-  const w = S.NX * S.DX, h = S.NY * S.DX;
-  uMap.value.set(-w / 2, -h / 2, 1 / SPAN_X, 1 / SPAN_Z);
-  acc = [new Float32Array(NX * NZ), new Float32Array(NX * NZ)];
+  const x0 = -S.NX * S.DX / 2, z0 = -S.NY * S.DX / 2;
   buildSignalHeads(signals, origin);
-  LAMPS = lamps; DECKS = deckLights; FIRES = fires; level = new Float32Array(lamps.length).fill(1); patches.clear();
-  for (const l of lamps) splat(1, l[0], l[2], poolR(l), (px, pz) => pool(l, px, pz));
-  for (const l of deckLights) splat(1, l[0], l[2], deckR(l), (px, pz) => deckPool(l, px, pz));
-  for (const l of fires) splat(1, l[0], l[2], l[4], (px, pz) => firePool(l, px, pz));
-  // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
-  // sideways as it goes. Shops 1, lobbies 0.6.
-  for (const { ax, az, bx, bz, nx, nz, cellW, bid, power, whole } of frontage) {
-    const uOf = (x, z) => -nz * x + nx * z, ua = uOf(ax, az), ub = uOf(bx, bz), lo = Math.min(ua, ub), hi = Math.max(ua, ub);
-    const L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, dir = Math.sign(ub - ua) || 1;
-    for (let c = Math.floor(lo / cellW); c * cellW < hi; c++) {
-      if (!litBay(whole ? 0 : c, bid)) continue;
-      const u0 = Math.max(lo, c * cellW), u1 = Math.min(hi, (c + 1) * cellW);
-      if (u1 - u0 < 0.3) continue;
-      // The cell's middle on the wall, and a kernel in wall coordinates (d out, s along).
-      const um = (u0 + u1) / 2, sm = (um - ua) * dir, mx = ax + tx * sm, mz = az + tz * sm;
-      splat(0, mx + nx * 2.5, mz + nz * 2.5, (u1 - u0) / 2 + 5, (px, pz) => {
-        const d = (px - ax) * nx + (pz - az) * nz;
-        if (d < -0.3) return 0;
-        const s = uOf(px, pz), sw = 0.5 + 0.7 * Math.max(0, d);
-        const lat = sat((s - u0 + sw / 2) / sw) * sat((u1 - s + sw / 2) / sw);
-        return power * lat / (1 + (Math.max(0, d) / 1.3) ** 2) * (1 - sstep(3, 5.5, d));
-      });
-    }
-  }
-  // Awning downlights: every 2.4 m, over the middle of the awning, at its height.
-  if (awnings) awnings.forEach(([hh, x0, y0, x1, y1, nx, ny, depth], k) => {
-    if (!awningLit(k)) return;
-    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 2.4)), H = Math.max(2.5, hh);
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t + nx * depth * 0.5 - origin[0], z = y0 + (y1 - y0) * t + ny * depth * 0.5 - origin[1];
-      splat(0, x, z, 2.2 * H, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -1.5) * (1 - sstep(1.6 * H, 2.2 * H, Math.sqrt(r2) * H)) * 0.55; });
-    }
-  });
-  for (let k = 0; k < NX * NZ; k++) {
-    data[k * 4] = Math.min(255, Math.round(acc[0][k] / MAX * 255));
-    data[k * 4 + 1] = Math.min(255, Math.round(acc[1][k] / MAX * 255));
-    data[k * 4 + 2] = data[k * 4 + 3] = 0;
-  }
-  acc = null;
-  lampMap(lamps);
-  tex.needsUpdate = true;
-  uploadEarly(tex);                            // 17 MB: up to the GPU before the first frame (render/engine.js)
+  LAMPS = lamps; DECKS = deckLights; FIRES = fires; level = new Float32Array(lamps.length).fill(1); patches.clear(); landed = false;
   stats = { lamps: lamps.length, frontage: frontage.length, awnings: awnings?.length || 0, deckLights: deckLights.length };
+  const input = { res, NX, NZ, x0, z0, lamps, deckLights, fires, origin, awnings, frontage: frontage.map(({ ax, az, bx, bz, nx, nz, cellW, bid, power, whole }) => ({ ax, az, bx, bz, nx, nz, cellW, bid, power, whole })) };
+  job?.terminate();
+  const land = d => {
+    job?.terminate(); job = null; landed = true;
+    uMap.value.set(x0, z0, 1 / SPAN_X, 1 / SPAN_Z);
+    data = tex.image.data = d; tex.needsUpdate = true;
+    if (loading()) uploadEarly(tex);           // 17 MB: up to the GPU before the first frame (render/engine.js)
+  };
+  try {
+    job = new Worker(new URL("./night-worker.js", import.meta.url), { type: "module" });
+    job.onmessage = e => land(e.data);
+    job.onerror = e => { console.warn("night light on the main thread:", e.message || "worker"); land(nightSum(input)); };
+    job.postMessage(input);
+  } catch (e) { console.warn("night light on the main thread:", e.message); land(nightSum(input)); }
 }
 let stats = null;
 // For console checks: what went in, and the stored light at a world point.
@@ -167,45 +102,30 @@ export const nightLightInfo = (x, z) => ({ ...stats, at: x == null ? null : (k =
 // running toward the eye. Lit shops are read from the spill (R) where r reaches 1.8 m, only where it is strong (within
 // a metre or so of lit glass): a smear of light at the shop's foot; read everywhere, the spill across a mall of lit
 // shops mirrored as a pale haze over the whole floor. Gone from higher up than 30 m (the map view). Not on phones.
-const LAMP_REACH = 24, LAMP_H = 7.5, LAMP_I = 260, LAMP_CAP = 0.45, REFL_R = [22, 28], REFL_W = [0.9, 0.62];   // reach of a glint (m, at r's landing) along and across the view, smooth … rough
+const LAMP_H = 7.5, LAMP_I = 260, LAMP_CAP = 0.45, REFL_R = [22, 28], REFL_W = [0.9, 0.62];   // reach of a glint (m, at r's landing) along and across the view, smooth … rough
 const FAR = [10, 45, 0.6, 0.15, 0.6];   // glints of lamps FAR[0] to FAR[1] m from the eye shrink to FAR[2] along the view and FAR[4] across it, and dim to FAR[3]
-// Offsets stored 1 … 255 (128 = none away); 0 in B means no lamp within reach.
-function lampMap(lamps) {
-  const best = new Float32Array(NX * NZ).fill(Infinity), x0 = uMap.value.x, z0 = uMap.value.y;
-  for (const [x, , z] of lamps) {
-    const i0 = Math.max(0, Math.floor((x - LAMP_REACH - x0) / res)), i1 = Math.min(NX - 1, Math.floor((x + LAMP_REACH - x0) / res));
-    const j0 = Math.max(0, Math.floor((z - LAMP_REACH - z0) / res)), j1 = Math.min(NZ - 1, Math.floor((z + LAMP_REACH - z0) / res));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const dx = x - (x0 + (i + 0.5) * res), dz = z - (z0 + (j + 0.5) * res), r2 = dx * dx + dz * dz, k = j * NX + i;
-      if (r2 > LAMP_REACH * LAMP_REACH || r2 >= best[k]) continue;
-      best[k] = r2;
-      data[k * 4 + 2] = Math.round(dx / LAMP_REACH * 127) + 128;
-      data[k * 4 + 3] = Math.round(dz / LAMP_REACH * 127) + 128;
-    }
-  }
-}
-
 // ---- one lamp at a time (world/lampfail.js) ----
 // Lamp k (its place in buildNightLight's list) at a share v of its light: the square of the map it can reach is worked out again and that square
-// alone sent to the GPU, a few a frame, not the map's 17 MB.
+// alone sent to the GPU, not the map's 17 MB: at least one a frame, and as many as fit in `ms` (1 to 2 ms each where lamps stand close).
 const patches = new Set();
 let patch = null, patchN = 0;
 export function dimLamp(k, v) { if (LAMPS[k] && level[k] !== v) { level[k] = v; patches.add(k); } }
 export const lampLevel = k => level[k];
-export function sendLamps(most = 8) {
-  if (!patches.size || !renderer) return;
+export function sendLamps(ms = 2) {
+  if (!landed || !patches.size || !renderer) return;
   if (!patch) {
     patchN = Math.ceil(2 * LAMP_REACH / res) + 2;
     patch = new THREE.DataTexture(new Uint8Array(patchN * patchN * 4), patchN, patchN, THREE.RGBAFormat, THREE.UnsignedByteType);
     patch.name = "lamp patch";
   }
   const x0 = uMap.value.x, z0 = uMap.value.y, near2 = (2 * LAMP_REACH + 2) ** 2, at = new THREE.Vector2(), D = patch.image.data;
+  const t0 = performance.now(), by = [];
   for (const k of patches) {
-    if (most-- <= 0) break;
     patches.delete(k);
     const [lx, , lz] = LAMPS[k];
     const i0 = Math.min(NX - patchN, Math.max(0, Math.floor((lx - LAMP_REACH - x0) / res))), j0 = Math.min(NZ - patchN, Math.max(0, Math.floor((lz - LAMP_REACH - z0) / res)));
-    const by = LAMPS.map((l, i) => i).filter(i => level[i] > 0 && (LAMPS[i][0] - lx) ** 2 + (LAMPS[i][2] - lz) ** 2 < near2), decks = DECKS.filter(l => (l[0] - lx) ** 2 + (l[2] - lz) ** 2 < near2);
+    by.length = 0; for (let i = 0; i < LAMPS.length; i++) if (level[i] > 0 && (LAMPS[i][0] - lx) ** 2 + (LAMPS[i][2] - lz) ** 2 < near2) by.push(i);
+    const decks = DECKS.filter(l => (l[0] - lx) ** 2 + (l[2] - lz) ** 2 < near2);
     for (let j = 0; j < patchN; j++) for (let i = 0; i < patchN; i++) {
       const px = x0 + (i0 + i + 0.5) * res, pz = z0 + (j0 + j + 0.5) * res, q = ((j0 + j) * NX + i0 + i) * 4;
       let g = 0, best = LAMP_REACH * LAMP_REACH, bx = -128, bz = -128;
@@ -222,6 +142,7 @@ export function sendLamps(most = 8) {
     }
     patch.needsUpdate = true;
     renderer.copyTextureToTexture(patch, tex, null, at.set(i0, j0));
+    if (performance.now() - t0 > ms) break;
   }
 }
 

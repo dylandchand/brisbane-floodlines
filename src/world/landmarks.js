@@ -502,7 +502,9 @@ const BUILD = {
     // It stops at the Residences' wall: for each radius, the angle (coming round from the Star Grand) at which
     // that circle meets the tower's outline, so the end follows the facade's curve.
     const resK = ks.find(k => bs[k].name === "Queen's Wharf Residences" && bs[k].of == null), resRing = resK != null ? bs[resK].rings[0] : null;
-    const endAt = r => {
+    const ends = new Map();                             // (asked for the same few radii over and over)
+    const endAt = r => { let a = ends.get(r); if (a === undefined) ends.set(r, a = findEnd(r)); return a; };
+    const findEnd = r => {
       if (!resRing) return a0;
       for (let a = aLink; a > a0 - 0.3; a -= 0.002) if (inRing(cx + Math.cos(a) * r, cy + Math.sin(a) * r, resRing)) return a + 0.004;
       return a0;

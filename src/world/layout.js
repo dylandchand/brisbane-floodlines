@@ -35,14 +35,23 @@ export const fixes = [];
 // model's: freely where no recording ever brings water, and along shopfronts where one does. `groundCell` stays the model's: the water's level, the
 // figures and the flood lines read it.
 let even = null;
-const drawnCell = c => groundCell(c) + even[c];
 export async function setEvenGround(buf) {
   even = null; if (!buf) return;
   let u = new Uint8Array(buf); if (u[0] === 0x1f && u[1] === 0x8b) u = new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
   const q = new Int8Array(u.buffer), f = new Float32Array(q.length); for (let c = 0; c < q.length; c++) f[c] = q[c] / 50;
   even = f;
 }
-const ground = (x, z) => sampleCells(x, z, S.scene === "cbd" && even?.length === S.NX * S.NY ? drawnCell : groundCell) * W.vex;
+// sampleCells written out for the evened ground, the same sums in the same order: asked for a few hundred thousand times while the city is
+// built, behind the loading card.
+function ground(x, z) {
+  const NX = S.NX, NY = S.NY, e = even;
+  if (S.scene !== "cbd" || e === null || e.length !== NX * NY) return sampleCells(x, z, groundCell) * W.vex;
+  const gi = x / S.DX + (NX - 1) / 2, gj = z / S.DX + (NY - 1) / 2;
+  const i0 = clampI(Math.floor(gi)), j0 = clampJ(Math.floor(gj)), i1 = clampI(i0 + 1), j1 = clampJ(j0 + 1);
+  const fx = Math.max(0, Math.min(1, gi - i0)), fy = Math.max(0, Math.min(1, gj - j0)), p = j0 * NX + i0, q = j0 * NX + i1, r = j1 * NX + i0, s = j1 * NX + i1;
+  const a = groundCell(p) + e[p], b = groundCell(q) + e[q], c = groundCell(r) + e[r], d = groundCell(s) + e[s];
+  return ((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy) * W.vex;
+}
 // The same per cell, or null: the drawn water's depth is measured from the drawn ground (water/field.js).
 export const evenCells = () => (S.scene === "cbd" && even?.length === S.NX * S.NY ? even : null);
 // How far the drawn ground was moved at a point, m (0 where it is the model's).

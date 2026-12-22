@@ -95,16 +95,16 @@ export function buildStreets(scene) {
   const fwdOf = rd => rd.o ? rd.l : rd.f ?? rd.l / 2;
   const inCut = (rd, s, pad = 0) => { if (rd.j) for (let k = 0; k < rd.j.length; k += 2) if (Math.abs(s - rd.j[k]) < rd.j[k + 1] + pad) return true; return false; };
   // Crossing points, bucketed, so stop lines step back from them and traffic keeps off them.
-  const XB = new Map(), xkey = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
+  const XB = new Map(), NONE = [], xkey = (x, z) => Math.floor(x / 20) * 65536 + Math.floor(z / 20);
   for (const c of F.crossings) if (c.length === 6) { const k = xkey(c[0] - ox, c[1] - oz); if (!XB.has(k)) XB.set(k, []); XB.get(k).push(c); }
   const crossingNear = (x, z, rad) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || [])
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(xkey(x, z) + i * 65536 + j) || NONE)
       if ((c[0] - ox - x) ** 2 + (c[1] - oz - z) ** 2 < rad * rad) return c;
     return null;
   };
   // Whether a point lies on a crossing's band (within 2.6 m of it along the road, inside its kerbs): lane lines stop there.
   const onCrossing = (x, z) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || []) {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(xkey(x, z) + i * 65536 + j) || NONE) {
       const ex = x - (c[0] - ox), ez = z - (c[1] - oz);
       if (Math.abs(ex * c[2] + ez * c[3]) < 2.6 && Math.abs(-ex * c[3] + ez * c[2]) < c[4] / 2) return true;
     }
@@ -243,9 +243,9 @@ export function buildStreets(scene) {
   const CARS = ["#f2f2ee", "#f2f2ee", "#e9e9e4", "#c9ccce", "#a7abae", "#8d9194", "#2b2e31", "#1f2226", "#a32a2a", "#2d4f86", "#3f5f4a", "#e8e2d2"].map(c => new THREE.Color(c));
   const BUSY = { motorway: 0.5, trunk: 0.55, primary: 0.5, secondary: 0.4, tertiary: 0.3, unclassified: 0.2, residential: 0.15, living_street: 0.1, busway: 0.12, service: 0.08 };
   const cars = [];   // [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked, lane: [way, direction, lane, s] if moving]
-  const grid = new Map(), key = (x, z) => `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
+  const grid = new Map(), key = (x, z) => Math.floor(x / 20) * 65536 + Math.floor(z / 20);
   const near = (x, z, rad) => {
-    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [tx, tz, tr] of grid.get(`${Math.floor(x / 20) + i},${Math.floor(z / 20) + j}`) || [])
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [tx, tz, tr] of grid.get((Math.floor(x / 20) + i) * 65536 + Math.floor(z / 20) + j) || NONE)
       if ((tx - x) ** 2 + (tz - z) ** 2 < (tr + rad) ** 2) return true;
     return false;
   };

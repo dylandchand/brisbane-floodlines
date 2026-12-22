@@ -140,8 +140,8 @@ export async function openFirst(progress) {
       for (const f of frames) { draw(f); tell(); await gpuIdle(3000); await breathe(); }
       if (listed !== gen && inflight.size && !slow()) {
         await writeAhead();
-        // The kerbs it laid aren't part of the first view: drawn here, the opening waited 2.5 s for their shader on a return visit.
-        scene.traverse(o => { if (o.name === "kerb skin" && o.visible) { o.visible = false; kerbs.push(o); } });
+        // The kerbs it laid aren't part of the first view: drawn here, the opening waited 2.5 s for their shader on a return visit, and the face alone cost every visit one more round.
+        scene.traverse(o => { if ((o.name === "kerb skin" || o.name === "kerb face") && o.visible) { o.visible = false; kerbs.push(o); } });
       }
       while (inflight.size) { await Promise.race([Promise.race(inflight), breathe()]); tell(); }
     }

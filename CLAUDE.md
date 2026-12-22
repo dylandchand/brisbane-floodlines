@@ -58,7 +58,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **The slope of an 8-bit field is mostly noise:** `fwidth` of the deepest-water byte drew the tide line as a comb. Take the slope from the ground, or over several texels.
 - **A two-sided material casts its shadow from both sides**, so it stripes itself: look its shadow up about 1.6 of the shadow map's squares out (`receivedShadowPositionNode` with `uShadowTexel`, as bridges.js does). A fixed distance fails on phones, whose squares are twice as big.
 - **The bounced light is read 1.4 m out from the side a face is wound to look to** (look/bounce.js, computers with WebGPU), even on a two-sided material: a deck wound face-down took its light from under itself and went brown. Check which way new flat surfaces face.
-- **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`).
+- **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`), but hidden until near; one first shown after the others are in holds the opening back 1 s.
 - **`mx_noise` is written out in full at every call:** forty calls made the street water take 7 s to compile. Read a noise texture instead (`noise.js`).
 - **Never move a pattern by time × a speed that varies:** it shears, or jumps when the speed changes. Use the flow map's two layers, or a fixed beat.
 - **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
@@ -140,7 +140,7 @@ What each module is for. Its own header says more.
 | `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |
 | `src/world/looks.js`, `cafelife.js` | Who people are and what they wear for the hour's weather (`makeLook`, `worn`); which café tables are in use, opening hours, who serves (`tableWant`, `doorOpen`) |
 | `src/world/closures.js` | Road closures drawn at the dry ends of flooded stretches: barriers, a "ROAD CLOSED" board, a flashing lamp (`buildClosures`, `drawClosures`) |
-| `src/world/nightlight.js` | The night light map: lamp pools, spill from lit shopfronts and lobbies, awning downlights, as a texture (`buildNightLight`), read by `nightLightAt(xz)` in the ground |
+| `src/world/nightlight.js`, `nightsum.js` | The night light map: lamp pools, lit shopfronts and lobbies, awning downlights (`buildNightLight`, `nightLightAt(xz)`); its sums, done in `night-worker.js` |
 | `src/world/shopfronts.js`, `shopwalls.js` | Shops on their own shopfronts: walls cut at the shops' edges, names, the sign atlas (`placeShops`, `shopAttrs`, `nameAtlas`, `shopFrontage`, `wallRuns`) |
 | `src/world/twinwalls.js` | Walls two buildings share: one is set back 4 cm, or not drawn where the other covers it (`findTwins`, `setBack`) |
 | `src/world/shopdetail.js` | What stands out from the shopfronts near the viewer: frames, low walls, raised and hung signs, menus, cards, posters; one instanced mesh within 80 m (`buildShopDetail`), laid out by shopfronts.js's `doorSpan` and `signSpan` |

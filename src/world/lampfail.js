@@ -12,6 +12,7 @@ import { uNight } from "../render/sky.js";
 import { walker } from "../camera/walk.js";
 import { dimLamp, sendLamps } from "./nightlight.js";
 import { deadSignals } from "./streetlife.js";
+import { loading } from "../ui/loader.js";
 
 const DEEP = 0.5, NEAR = 140;
 const DIE = [[0, 0.25], [0.09, 1], [0.5, 0.1], [0.58, 0.85], [0.7, 0], [1.05, 0.7], [1.12, 0.15], [1.2, 0.9], [1.75, 0], [2.3, 0.35], [2.36, 0]];   // s, share of its light
@@ -57,6 +58,6 @@ const where = i => { const c = feet[i]; return [((c % S.NX) + 0.5 - S.NX / 2) * 
 export function tickLamps(dt) {
   for (const d of dying) { d.t += dt; while (d.k < DIE.length && DIE[d.k][0] <= d.t) dimLamp(d.i, DIE[d.k++][1]); }
   if (dying.length) dying = dying.filter(d => d.k < DIE.length);
-  sendLamps();
+  if (uNight.value > 0 || !loading()) sendLamps();      // (by day it can wait until the map is open)
 }
 export const lampState = () => ({ lamps: feet.filter(c => c >= 0).length, out: out.reduce((a, b) => a + b, 0), junctions: posts.size, dark: deadSignals.size });   // console checks

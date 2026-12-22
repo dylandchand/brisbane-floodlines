@@ -7,9 +7,9 @@
 //   files  nothing private in what git holds, the model's files untouched, new packages pinned, CLAUDE.md's size
 //   tests  names, build (and how much heavier the site got), solver, replay, Try it yourself
 //   site   every story stop, the twelve views, a phone and WebGL 2 on foot: page errors
-//   time   (--time) ms a frame at four places and seconds to open, the base and the change in turn, alone on the card
+//   time   (--time) ms a frame at four places, and seconds to open both as built, the base and the change in turn, alone on the card
 // --quick leaves out the solver's tests and the twelve views. The last result is kept in data-raw/gate/last.json.
-import { spawn, execFileSync } from "node:child_process"; import path from "node:path"; import fs from "node:fs"; import { createServer } from "vite";
+import { spawn, execFileSync } from "node:child_process"; import path from "node:path"; import fs from "node:fs"; import { createServer, preview } from "vite";
 import { open, sleep } from "../views/browser.mjs";
 
 const args = process.argv.slice(2), opt = n => { const i = args.indexOf("--" + n); return i < 0 ? null : args[i + 1]; }, has = n => args.includes("--" + n);
@@ -94,8 +94,8 @@ async function site(url) {
   ]);
 }
 
-// ms a frame on the card at two places a visit, and when the map and the street were ready. Base and change in turn, twice;
-// the lower of each pair counts, since a busy card only ever adds.
+// ms a frame on the card at two places a visit. Base and change in turn, twice; the lower of each pair counts, since a busy card
+// only ever adds.
 const SPOTS = [["2011-01-12T14:30", [["Edward Street, day", 167, -345, 0.75], ["Queen Street Mall, day", -70, -280, 0.9]]], ["2022-02-28T02:00", [["river bank, night rain", -395, 640, 0.6], ["Edward Street, night rain", 167, -345, 0.75]]]];
 async function timing(A, B) {
   const got = { [base]: {}, [id]: {} }, keep = (c, k, v) => { if (v > 0) got[c][k] = Math.min(got[c][k] ?? Infinity, v); };
@@ -103,16 +103,28 @@ async function timing(A, B) {
     const p = await open({ url: `${url}/?novideo&quality=high&gputime#flood=${at.slice(0, 4)}&at=${at}&council=0`, quiet: true, limit: 120 });
     try {
       if (!await p.ready(60)) throw new Error("never got ready"); await p.ev(`window.__flood.setQuality("high"),1`); await street(p);
-      const s = JSON.parse(await p.ev("JSON.stringify(window.__boot.steps.map(s=>[s[0],s[1]]))")), when = q => s.find(x => q.test(x[0]))?.[1] / 1000;
-      if (r) { keep(c, "map ready", when(/^ready$/)); keep(c, "street ready", when(/street ready/)); }      // (the first round fills the servers' caches)
       for (const [n, x, z, y] of L) { await p.ev(stand(x, z, y, -0.2)); await sleep(3500);
         keep(c, n, +await p.ev(`(async()=>{const R=window.__flood.renderer,t=[];for(let i=0;i<48;i++){await new Promise(r=>requestAnimationFrame(r));const v=await R.resolveTimestampsAsync("render");if(v>0&&i>5)t.push(v)}t.sort((a,b)=>a-b);return t[t.length>>1]??0})()`)); }
     } catch (e) { say(`timing ${c} ${at}`, "failed", "", false, e.message); } finally { await p.close(); }
   }
-  for (const k of [...SPOTS.flatMap(s => s[1].map(l => l[0])), "map ready", "street ready"]) {
-    const a = got[base][k], b = got[id][k], lim = k === "map ready" ? LIM.openS : k === "street ready" ? LIM.streetS : LIM.frameMs, u = lim === LIM.frameMs && !/ready/.test(k) ? "ms" : "s";
-    if (!a || !b) say(k, "no figure", "", false); else say(`${k}, added ${u}`, (b - a).toFixed(2), lim, b - a <= lim, `${a.toFixed(2)} on ${base}, ${b.toFixed(2)} on ${id}`);
+  for (const k of SPOTS.flatMap(s => s[1].map(l => l[0]))) added(k, "ms", got[base][k], got[id][k], LIM.frameMs);
+}
+const added = (k, u, a, b, lim) => { if (!a || !b) say(k, "no figure", "", false); else say(`${k}, added ${u}`, (b - a).toFixed(2), lim, b - a <= lim, `${a.toFixed(2)} on ${base}, ${b.toFixed(2)} on ${id}`); };
+
+// When the map and the street were ready on a first visit (a fresh browser each time) to the site as built: the dev server hands
+// over every file by itself, which says little about a visitor's wait. A round to warm up, then the middle of five, in turn: a single visit
+// varies by up to a second with whatever else the computer is doing.
+async function opening(H, G) {
+  await Promise.all([H, G].map(d => new Promise((done, no) => spawn("npx vite build", { shell: true, cwd: d, stdio: "ignore" }).on("close", c => c ? no(new Error("no build in " + d)) : done()))));
+  const S = await Promise.all([H, G].map((root, k) => preview({ root, configFile: false, logLevel: "error", build: { outDir: "dist" }, preview: { port: 5392 + k, strictPort: true } }))), got = { [base]: [], [id]: [] }, turn = [[base, 5392], [id, 5393]];
+  for (let r = 0; r < 6; r++) for (const [c, port] of r % 2 ? turn : [...turn].reverse()) {
+    const p = await open({ url: `http://localhost:${port}/?novideo&quality=high#flood=2011&at=2011-01-12T14:30&council=0`, quiet: true, limit: 100 });
+    try { if (!await p.ready(60)) throw new Error("never got ready"); await street(p); const s = JSON.parse(await p.ev("JSON.stringify(window.__boot.steps)")), when = q => s.find(x => q.test(x[0]))?.[1] / 1000; if (r) got[c].push([when(/^ready$/), when(/street ready/)]); }
+    catch (e) { say(`opening ${c}`, "failed", "", false, e.message); } finally { await p.close(); }
   }
+  const mid = (c, i) => got[c].map(v => v[i]).sort((a, b) => a - b)[got[c].length >> 1];
+  added("map ready", "s", mid(base, 0), mid(id, 0), LIM.openS); added("street ready", "s", mid(base, 1), mid(id, 1), LIM.streetS);
+  await Promise.all(S.map(s => s.close()));
 }
 
 console.log(`The gate: ${id} (${git("log", "-1", "--format=%s", id)}) against ${base}\n`);
@@ -120,7 +132,7 @@ if (part("files")) files();
 const needs = part("tests") || part("site") || part("time"), G = needs && copy("gate", id);
 const S = part("site") || part("time") ? await serve(G, 5390) : null;
 await Promise.all([part("tests") && tests(G), part("site") && site("http://localhost:5390")]);
-if (part("time")) { const H = copy("gate-base", base), T = await serve(H, 5391); await timing("http://localhost:5391", "http://localhost:5390"); await T.close(); }
+if (part("time")) { const H = copy("gate-base", base), T = await serve(H, 5391); await timing("http://localhost:5391", "http://localhost:5390"); await T.close(); await opening(H, G); }
 await S?.close();
 const bad = results.filter(r => !r.ok).length;
 fs.writeFileSync(`${OUT}/last.json`, JSON.stringify({ commit: id, base, when: new Date().toISOString(), seconds: Math.round((Date.now() - t0) / 1000), passed: !bad, results }, null, 1));

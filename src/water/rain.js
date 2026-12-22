@@ -37,10 +37,10 @@ export function buildRain(scene) {
   for (let k = 0; k < max0; k++) {
     const a = rnd(), b = rnd(), c = rnd();
     for (let v = 0; v < 4; v++) {
-      seed.set([a, b, c], (k * 4 + v) * 3);
-      corner.set([v & 1 ? 1 : -1, v >> 1], (k * 4 + v) * 2);
+      const o = (k * 4 + v) * 3, u = (k * 4 + v) * 2;
+      seed[o] = a; seed[o + 1] = b; seed[o + 2] = c; corner[u] = v & 1 ? 1 : -1; corner[u + 1] = v >> 1;
     }
-    idx.set([k * 4, k * 4 + 2, k * 4 + 1, k * 4 + 1, k * 4 + 2, k * 4 + 3], k * 6);
+    const i = k * 6, q = k * 4; idx[i] = q; idx[i + 1] = q + 2; idx[i + 2] = q + 1; idx[i + 3] = q + 1; idx[i + 4] = q + 2; idx[i + 5] = q + 3;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(max0 * 4 * 3), 3));

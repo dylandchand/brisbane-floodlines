@@ -77,18 +77,19 @@ function inMaterial(material) {
 export function keepNear(scene) {
   kept.length = 0;
   if (!nearOn()) return;
-  const shared = new Map(), found = [];
+  const shared = new Map(), found = [], reads = new Map();
   scene.traverse(o => { if (o.isInstancedMesh) { shared.set(o.geometry, (shared.get(o.geometry) || 0) + 1); if (still(o)) found.push(o); } });
   for (const m of found) {
     const own = Object.values(m.geometry.attributes).filter(a => a.isInstancedBufferAttribute);
     if (own.length && shared.get(m.geometry) > 1) continue;
-    const read = inMaterial(m.material);
-    if (read.some(a => a.count !== m.count) || (read.length && found.some(o => o !== m && o.material === m.material))) continue;   // shared between meshes: leave it whole
-    own.push(...read);
     if (!m.boundingBox) m.computeBoundingBox();
-    if (!m.boundingSphere) m.computeBoundingSphere();                       // culled by all of them, whichever are drawn
     const s = m.boundingBox.getSize(new THREE.Vector3());
     if (Math.max(s.x, s.z) < 500) continue;
+    if (!reads.has(m.material)) reads.set(m.material, inMaterial(m.material));   // (after the size: walking a material's nodes takes up to 20 ms)
+    const read = reads.get(m.material);
+    if (read.some(a => a.count !== m.count) || (read.length && found.some(o => o !== m && o.material === m.material))) continue;   // shared between meshes: leave it whole
+    own.push(...read);
+    if (!m.boundingSphere) m.computeBoundingSphere();                       // culled by all of them, whichever are drawn
     const parts = [m.instanceMatrix, m.instanceColor, ...own].filter(Boolean).map(a => ({ a, w: a.itemSize, all: a.array.slice() }));
     kept.push({ m, n: m.count, parts, at: null, r: 0 });
   }

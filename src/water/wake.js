@@ -65,7 +65,7 @@ function buildSpray(scene) {
   mesh.layers.set(MIRROR_SKIP);   // the reflection pass renders without the AO targets
   mesh.frustumCulled = false;
   mesh.castShadow = false;
-  mesh.count = 0;
+  mesh.count = 0; mesh.visible = false; mesh.name = "wading spray";   // (none yet: with street level's shaders, not the map's, which it came in after)
   mesh.renderOrder = 3;
   scene.add(mesh);
   spray = { mesh, p: Array.from({ length: n }, () => ({ live: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 0, floor: 0 })), next: 0 };
@@ -97,7 +97,7 @@ function moveSpray(dt) {
     M.compose(V.set(s.x, s.y, s.z), Q, SC.set(s.s, s.s * (1 + Math.min(2, sp * 0.5)), s.s));
     spray.mesh.setMatrixAt(n++, M);
   }
-  spray.mesh.count = n;
+  spray.mesh.count = n; spray.mesh.visible = n > 0;
   sendFirst(spray.mesh.instanceMatrix, n);
 }
 
@@ -108,7 +108,7 @@ export function updateWake(dt, w, on, scene) {
   if (!spray) buildSpray(scene);
   updateObstacles(on ? w : null, dt);
   if (!on || dt <= 0) {
-    if (lastX !== null) { for (const r of rings) { r.age = LIFE; r.u.value.w = 0; } uLeg.value.z = 0; spray.mesh.count = 0; for (const s of spray.p) s.live = false; }
+    if (lastX !== null) { for (const r of rings) { r.age = LIFE; r.u.value.w = 0; } uLeg.value.z = 0; spray.mesh.count = 0; spray.mesh.visible = false; for (const s of spray.p) s.live = false; }
     lastX = null;
     return;
   }
