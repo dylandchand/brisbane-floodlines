@@ -7,7 +7,7 @@
 // 2 both), w how high the water has stood on it (world y): below that line the paint is dulled by silt. The silt is drawn for
 // the look; the height is the model's own water.
 import * as THREE from "three/webgpu";
-import { attribute, vec2, vec3, vec4, float, mix, step, abs, max, smoothstep, positionWorld, positionGeometry, positionViewDirection, normalView, frontFacing, uv, select, specularColor, specularColorBlended, specularF90, diffuseColor, metalness, mrt } from "three/tsl";
+import { attribute, vec2, vec3, vec4, float, mix, step, abs, max, smoothstep, positionWorld, positionGeometry, positionViewDirection, normalView, normalWorldGeometry, frontFacing, uv, select, specularColor, specularColorBlended, specularF90, diffuseColor, metalness, roughness, mrt } from "three/tsl";
 import { quality, renderer } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { reflectGlass } from "../render/probe.js";
@@ -36,6 +36,26 @@ function silt(state) {
 // plain material here has.
 function mirrorsBy(m, f0) {
   m.setupSpecular = () => { specularColor.assign(vec3(0.04)); specularColorBlended.assign(mix(vec3(f0), diffuseColor.rgb, metalness)); specularF90.assign(1); };
+}
+// The glint of the sun, or after dark of the one light that stands in for the moon. On smooth glass its highlight is a point thousands
+// of times brighter than white, and the frame's bloom (render/sky.js: from 0.5 up at night) made a white star of it on every car facing
+// that way. So it levels off (`GLINT`: by day, at night), and after dark it is spread a little first: a soft, dim gleam. Only this
+// light's highlight: what the glass mirrors of the street and its lamps is untouched.
+const GLINT = [3, 0.13], SPREAD = 0.11;
+function softGlint(m) {
+  const make = m.setupLightingModel;
+  m.setupLightingModel = builder => {
+    const model = make.call(m, builder), direct = model.direct;
+    model.direct = (light, b) => {
+      const out = light.reflectedLight.directSpecular, was = vec3(out).toVar(), smooth = float(roughness).toVar();
+      roughness.assign(max(smooth, uNight.mul(SPREAD)));
+      direct.call(model, light, b);
+      roughness.assign(smooth);
+      const glint = out.sub(was).toVar(), most = mix(float(GLINT[0]), float(GLINT[1]), uNight);
+      out.assign(was.add(glint.mul(most).div(glint.add(most))));
+    };
+    return model;
+  };
 }
 // The lamps' own light. `on` parts as coded, for the opaque lamps and (fainter) their lenses.
 function lampLight(is, state, tint) {
@@ -71,11 +91,14 @@ export function bodyMaterial() {
     col = mix(vec3(0.022, 0.023, 0.025), col, front); rough = mix(float(0.85), rough, front); metal = metal.mul(front);
   }
   m.colorNode = col; m.roughnessNode = rough.clamp(0.04, 1); m.metalnessNode = metal;
+  // Its own shadow on it, looked up 7 cm out from the surface: the shadow map's 8 cm squares drew faint wavy bands over smooth panels.
+  m.receivedShadowPositionNode = positionWorld.add(normalWorldGeometry.mul(0.07));
   m.emissiveNode = lampLight(is, state, tint).mul(mud.mul(0.7).oneMinus());
   // Ambient occlusion (render/engine.js) is a rough thing over a smooth panel, where it shows as a weave of dots: mostly left off the bodies,
   // whose own shapes and the shade under them (underMaterial) do its work. Only where the target has such a mask (as in leaves.js).
   if (!low) { const ao = mrt({ aoMask: vec4(0.3, 0, 0, 1) }); Object.defineProperty(m, "mrtNode", { get: () => (renderer.getRenderTarget()?.textures?.some(t => t.name === "aoMask") ? ao : null), set() {}, configurable: true, enumerable: true }); }
   mirrorsBy(m, mix(float(0.04), float(0.1), max(is(CODE.glass), tint.w.mul(is(CODE.none))).mul(mud.oneMinus())));
+  softGlint(m);
   // Paint and glass mirror the street round the walker (render/probe.js), not only the sky.
   return reflectGlass(m, max(is(CODE.glass), tint.w.mul(is(CODE.none)).mul(0.9)).mul(mud.oneMinus()));
 }
@@ -96,7 +119,7 @@ export function glassMaterial() {
   // Lit lamps show in their lenses.
   const red = is(CODE.redLens), clearLens = is(CODE.lens), brake = max(state.y, 0);
   m.emissiveNode = vec3(1, 0.04, 0.025).mul(red.mul(state.x.mul(uNight).mul(0.1).add(brake.mul(0.35)))).add(vec3(1, 0.95, 0.86).mul(clearLens.mul(state.x).mul(uNight).mul(0.12)));
-  mirrorsBy(m, float(0.09).mul(mud.oneMinus()));
+  mirrorsBy(m, float(0.09).mul(mud.oneMinus())); softGlint(m);
   return reflectGlass(m, mud.oneMinus());
 }
 
