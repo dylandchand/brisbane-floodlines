@@ -14,7 +14,7 @@ const CHANGES = [
     "The stone on steep banks and cuttings looks like laid stone up close: rounded blocks in their own greys, with grit, lichen and weeds in the gaps.",
     "Six more buildings in the city look like themselves: the General Post Office, the Wintergarden's metal front on Queen Street Mall, the old Bank of New South Wales, Naldham House with its green dome, the Port Office Hotel and Smellie's warehouse.",
     "Shop shelves seen from across the street look like shelves, bus shelters stand clear of the trees, and the brown walls at the ends of streets on the map's edge are gone.",
-    "On phones the streets have their shopfronts, with the same names as on a computer, and trees nearby look like trees.",
+    "On phones the streets have their shopfronts, with the same names as on a computer, and trees nearby have leafy outlines instead of looking like green balloons.",
     "On a wet night the street lamps shine back from the paving in long broken streaks.",
     "Lawns and the ground under trees stay green in the rain and beside the water, instead of turning to grey mirrors.",
     "As the water drops it leaves its mud behind: on walls, posts, tree trunks and benches, up to the height it reached.",

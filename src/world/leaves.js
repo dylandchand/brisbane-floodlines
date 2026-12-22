@@ -224,15 +224,33 @@ export function coreGeometry(seed, detail, dome = false) {
   return g;
 }
 
-// A phone's crown close to: seven lumps in one shape, so it isn't a ball; no see-through leaves, which cost phones most (560 triangles).
-export function lumpGeometry(seed) {
-  const parts = [], q = k => { const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); }, c = new THREE.Vector3();
+// A phone's crown close to: seven lumps in one shape, so it isn't a ball, with solid sprigs standing out of them so its outline is
+// leafy; no see-through leaves, which cost phones most (560 triangles, and about 850 for the sprigs, both sides).
+export function lumpGeometry(seed, sprigs = 520) {
+  const parts = [], balls = [], q = k => { const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); }, c = new THREE.Vector3();
   for (let k = 0; k < 7; k++) {
     const g = coreGeometry(seed + k, 1), p = g.attributes.position, a = k * 2.4 + q(k) * 0.9, r = k ? 0.42 + q(k + 9) * 0.12 : 0.7;
     c.set(k ? Math.cos(a) * 0.56 : 0, k ? (q(k + 20) - 0.42) * 0.85 : 0.1, k ? Math.sin(a) * 0.56 : 0);
     for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * r + c.x, p.getY(i) * r * 1.1 + c.y, p.getZ(i) * r + c.z);
-    parts.push(g);
+    parts.push(g); balls.push([c.x, c.y, c.z, r]);
   }
+  // A sprig: one long triangle from just under a lump's surface, out and to a side, seen from both sides and lit as the surface is
+  // (its normal leaned at random, so each catches the light its own way). None inside another lump.
+  const P = [], Nn = [], n = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3(), at = new THREE.Vector3(), lit = new THREE.Vector3();
+  for (let k = 0; k < sprigs; k++) {
+    const [x, y, z, r] = balls[k % 7], h = 1 - 2 * q(k + 100), a = q(k + 900) * Math.PI * 2, w = Math.sqrt(1 - h * h);
+    n.set(Math.cos(a) * w, h, Math.sin(a) * w); at.set(x + n.x * r * 0.93, y + n.y * r * 1.02, z + n.z * r * 0.93);
+    if (balls.some((o, i) => i !== k % 7 && (at.x - o[0]) ** 2 + ((at.y - o[1]) / 1.1) ** 2 + (at.z - o[2]) ** 2 < (o[3] * 0.9) ** 2)) continue;
+    const turn = q(k + 1700) * Math.PI * 2; t.set(-n.z, 0, n.x); if (t.lengthSq() < 0.01) t.set(1, 0, 0); t.normalize(); b.crossVectors(n, t);
+    lit.copy(t).multiplyScalar(Math.cos(turn)).addScaledVector(b, Math.sin(turn)); b.crossVectors(n, lit); t.copy(lit);
+    const L = 0.075 + 0.085 * q(k + 2500), wd = L * (0.36 + 0.18 * q(k + 3300)), up = 0.35 + 0.5 * q(k + 4100);
+    const A = [at.x - b.x * wd - t.x * L * 0.3, at.y - b.y * wd - t.y * L * 0.3, at.z - b.z * wd - t.z * L * 0.3], B = [at.x + b.x * wd - t.x * L * 0.3, at.y + b.y * wd - t.y * L * 0.3, at.z + b.z * wd - t.z * L * 0.3];
+    const T = [at.x + t.x * L + n.x * L * up, at.y + t.y * L + n.y * L * up - L * 0.12, at.z + t.z * L + n.z * L * up];
+    P.push(...A, ...B, ...T, ...B, ...A, ...T);
+    lit.copy(n).addScaledVector(t, 0.9 * (q(k + 5000) - 0.5)).addScaledVector(b, 0.9 * (q(k + 5800) - 0.5)); lit.y += 0.15; lit.normalize();
+    for (let i = 0; i < 6; i++) Nn.push(lit.x, lit.y, lit.z);
+  }
+  const extra = new THREE.BufferGeometry(); extra.setAttribute("position", new THREE.BufferAttribute(new Float32Array(P), 3)); extra.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(Nn), 3)); parts.push(extra);
   const g = new THREE.InstancedBufferGeometry();
   for (const n of ["position", "normal"]) { const A = new Float32Array(parts.reduce((s, t) => s + t.attributes[n].array.length, 0)); let o = 0; for (const t of parts) { A.set(t.attributes[n].array, o); o += t.attributes[n].array.length; } g.setAttribute(n, new THREE.BufferAttribute(A, 3)); }
   parts.forEach(t => t.dispose());
@@ -337,11 +355,11 @@ export function coreMaterial(std, sway, lumps, fixed = 0) {
   const cr = crownAt(rest), pos = varying(rest), nW = varying(normalize(cr.out.mul(0.6).add(turn(normalize(normalGeometry.div(size)), yaw))));
   const { bend, tone } = lumps(pos, distance(cameraPosition, pos));
   // Leaves over it, from the atlas's masses laid on from the side it faces (mirrored at each edge, so there is no seam),
-  // 4.5 m a repeat (9 m on the far blobs, whose bunches are whole boughs; 4 m on phones, where blobs are all there is), shifted about by the lumps, averaged out before a repeat is a few pixels across. The gaps are dark
+  // 4.5 m a repeat (9 m on the far blobs, whose bunches are whole boughs; 2.4 m on phones, where blobs are all there is: at 4 m the masses read as camouflage paint), shifted about by the lumps, averaged out before a repeat is a few pixels across. The gaps are dark
   // and, on computers, open, so a core's outline is as ragged as the leaves round it.
-  const phone = quality === "low", tile = phone ? 4 : fixed ? 9 : 4.5, on0 = positionGeometry.mul(size).add(at.zxy.mul(0.37)), on = varying(phone ? on0.add(sin(on0.yzx.mul(1.3)).mul(0.6)) : on0), flat = normalGeometry.abs(), uvA = select(flat.y.greaterThan(max(flat.x, flat.z)), on.xz, select(flat.x.greaterThan(flat.z), on.zy, on.xy)).div(tile).add(bend.xy.mul(0.35));
+  const phone = quality === "low", tile = phone ? 2.4 : fixed ? 9 : 4.5, on0 = positionGeometry.mul(size).add(at.zxy.mul(0.37)), on = varying(phone ? on0.add(sin(on0.yzx.mul(1.3)).mul(0.6)) : on0), flat = normalGeometry.abs(), uvA = select(flat.y.greaterThan(max(flat.x, flat.z)), on.xz, select(flat.x.greaterThan(flat.z), on.zy, on.xy)).div(tile).add(bend.xy.mul(0.35));
   const tc = texture(leafAtlas(), vec2(varying(kind), 1).add(uvA.fract().sub(0.5).abs().mul(0.96).add(0.26)).mul(vec2(0.25, 0.5)));
-  const far = smoothstep(tile * 0.04, tile * 0.12, distance(cameraPosition, pos).mul(uPix)), leafy = mix(mix(float(phone ? 0.6 : 0.42), tc.r.mul(1.5).add(0.22), smoothstep(0.15, 0.7, tc.a)), float(0.9), far), tilt = vec3(tc.g.sub(0.5), tc.g.add(tc.b).sub(1).mul(0.5), tc.b.sub(0.5));
+  const far = smoothstep(tile * 0.04, tile * 0.12, distance(cameraPosition, pos).mul(uPix)), leafy = mix(mix(float(phone ? 0.68 : 0.42), phone ? tc.r.mul(1.1).add(0.42) : tc.r.mul(1.5).add(0.22), smoothstep(0.15, 0.7, tc.a)), float(0.9), far), tilt = vec3(tc.g.sub(0.5), tc.g.add(tc.b).sub(1).mul(0.5), tc.b.sub(0.5));
   m.normalNode = transformNormalToView(normalize(nW.add(bend).add(tilt.mul(far.oneMinus())).add(uSun.mul(0.25))));
   if (!phone) cover(m, max(tc.a.sub(CUT).div(max(fwidth(tc.a), 0.02)).add(0.5).clamp(0, 1), far), positionWorld.y.greaterThan(-1e4));   // its shadow stays whole
   m.colorNode = vec3(varying(col.mul(cr.shade).mul(fixed ? float(1) : mix(float(0.55), float(1), smoothstep(40, 200, d)))).mul(tone).mul(leafy));
