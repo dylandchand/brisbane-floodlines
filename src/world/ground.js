@@ -284,7 +284,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // Detail by surface within about 35 m of the camera (not over the photo, whose own grain is the detail).
   const wk = photo ? uPhoto.oneMinus() : float(1);
   col = col.mul(groundDetail({
-    p, d: kerbD, ang, calm, noise: { n9, n3, n1, n04, n01, n17 }, fw: fwM, low: LOW, lawn: lawnD, fp: footD,
+    p, up: cover ? normalWorldGeometry : null, d: kerbD, ang, calm, noise: { n9, n3, n1, n04, n01, n17 }, fw: fwM, low: LOW, lawn: lawnD, fp: footD,
     // The places' paving (malls, squares, parks) from the land cover map's G off the lawn: no new texture.
     place: cover ? { tex: coverT, span: [S.NX * S.DX, S.NY * S.DX], size: [cover.image?.width || S.NX * S.DX, cover.image?.height || S.NY * S.DX] } : null,
     w: { grass: wGrass.mul(wk), pave: (slabK ? wPave.mul(slabK) : wPave).mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, mud: cover ? wMud.mul(wk) : null },

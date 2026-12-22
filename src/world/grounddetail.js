@@ -92,7 +92,8 @@ function uhashN(c, k) {
 // lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud.
 // place: { tex (a texture node), span: [x m, z m], size: [w, h] texels } the land cover map, for the places' paving (or null);
 // fp: distance to the footpath's edge (streets.webp G, negative inside: a mall's or square's edge), or null.
-export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, fw, low = false, lawn = null, place = null, fp = null }) {
+// up: the ground's own normal (world), for laying stones on a steep face, or null.
+export function groundDetail({ p, w, up = null, d = null, ang = null, calm = null, noise, fw, low = false, lawn = null, place = null, fp = null }) {
   return Fn(() => {
     // (Copied here so they are the shader's own before any branch reads them.)
     const [n9, n3, n1, n04, n01, n17] = ["n9", "n3", "n1", "n04", "n01", "n17"].map(k => noise[k].toVar());
@@ -322,9 +323,12 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, f
       // (Each only where its weight is, so ordinary streets don't pay for them.)
       if (w.rock) If(w.rock.greaterThan(0.002), () => {
         let rk = vec3(1);
+        // On a face steeper than about 45° the stones are laid along and up it: laid by plan position, they were drawn out down it.
+        // (Along x or along z, whichever the face runs nearer to, so its own direction needn't be measured.)
+        const rz = up ? select(up.y.lessThan(0.72), select(up.x.abs().greaterThan(up.z.abs()), vec2(p.z, p.y.negate()), vec2(p.x, p.y.negate())), xz).toVar() : xz, rip = (size, seed) => h12(floor(rz.div(size)).add(seed));
         if (!low) {
           // (The grid is bent by noise a hand's breadth, so the stones' sides aren't straight and no two are of a size.)
-          const rc = xz.div(0.46).add(n1.mul(0.22)).add(n01.mul(0.05)), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar(), own = vec2(0).toVar();
+          const rc = rz.div(0.46).add(n1.mul(0.22)).add(n01.mul(0.05)), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar(), own = vec2(0).toVar();
           for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
             const c = cb.add(vec2(a, b)), q = c.add(h22(c.add(61)).mul(0.86).add(0.07)), v = rc.sub(q).toVar(), dd = length(v);
             If(dd.lessThan(f1), () => { f2.assign(f1); f1.assign(dd); id.assign(c); own.assign(v); }).ElseIf(dd.lessThan(f2), () => { f2.assign(dd); });
@@ -338,8 +342,8 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, f
           rk = mix(vec3(0.94), mix(weed, stone, gap), far);
           // Pale lichen in blotches, and a grain at two sizes.
           rk = rk.mul(smoothstep(0.35, 0.7, n01.y.add(n04.x.mul(0.6))).mul(0.16).add(n01.x.mul(0.1)).add(1))
-            .mul(stip(0.014, 71).sub(0.5).mul(0.2).mul(show(0.014, 1.5)).add(stip(0.006, 79).sub(0.5).mul(0.22).mul(show(0.006, 1.5))).add(1));
-        } else rk = rk.mul(stip(0.04, 71).sub(0.5).mul(0.16).mul(show(0.04, 2)).add(1));
+            .mul(rip(0.014, 71).sub(0.5).mul(0.2).mul(show(0.014, 1.5)).add(rip(0.006, 79).sub(0.5).mul(0.22).mul(show(0.006, 1.5))).add(1));
+        } else rk = rk.mul(rip(0.04, 71).sub(0.5).mul(0.16).mul(show(0.04, 2)).add(1));
         fv.assign(mix(fv, rk, w.rock));
       });
       // ---- mud: fine grit and shell, and the pencil roots of grey mangroves (5–8 mm, about 8 cm apart in patches) ----
