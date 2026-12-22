@@ -2,7 +2,8 @@
 // is shown: the building card (inspect.js), the walk's depth card (walkhud.js), the hover tag (explain.js), the
 // marker's note (note.js), the simple view's key (mode.js) and the flood story (story.js).
 //
-// The words are for a standing adult. The meaning follows the Australian Rainfall and Runoff flood hazard classes
+// The words are for a standing adult 1.7 m tall, the one drawn on the building card (depthfig.js), so the words and the
+// drawing agree: water is over their head from 1.7 m. The meaning follows the Australian Rainfall and Runoff flood hazard classes
 // (Smith et al. 2014, ARR 2019 Book 6 ch. 7): from depth D (m), velocity V (m/s) and D×V, H1 to H6. Shallower
 // than ARR's car limit, the line uses the RACV's figure that a small car can float in about 15 cm of moving water,
 // and about 30 cm floats most cars.
@@ -10,7 +11,7 @@
 import { flow } from "../sim/client.js";
 
 // [upper limit, words]
-const WORDS = [[0.02, "dry"], [0.15, "ankle deep"], [0.35, "shin deep"], [0.5, "knee deep"], [0.8, "thigh deep"], [1.1, "waist deep"], [1.5, "chest deep"], [Infinity, "over an adult's head"]];
+const WORDS = [[0.02, "dry"], [0.15, "ankle deep"], [0.35, "shin deep"], [0.5, "knee deep"], [0.8, "thigh deep"], [1.1, "waist deep"], [1.4, "chest deep"], [1.5, "neck deep"], [1.7, "head deep"], [Infinity, "over an adult's head"]];
 export const depthWords = d => WORDS.find(([lim]) => d < lim)[1];
 export const cap = s => s[0].toUpperCase() + s.slice(1);
 
