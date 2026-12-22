@@ -26,7 +26,7 @@ import { extentOverlay } from "./extent.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
-import { nightLightAt, nightReflect, signalGlowAt } from "./nightlight.js";
+import { nightLightAt, nightReflect, signalGlowAt, shelterAt } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
@@ -315,7 +315,8 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // the street (the reflection probe, below), most where you look along it, with lamps and lit windows in it after dark.
   // Puddles stand where the ground dips (the model's own ground, kindData), in the tyre tracks and along the channel, near
   // mirrors, more of them the wetter it is. Grass takes less of it. Not under the aerial photo.
-  const wa = wetAt(p, vec2(fine, fine.mul(-0.7)).mul(0.9)), noPhoto = photo ? uPhoto.oneMinus() : float(1);
+  // (Not the rain's under an awning or a bridge: dry paving, with a ragged edge where the drips and the wind reach.)
+  const wa = wetAt(p, vec2(fine, fine.mul(-0.7)).mul(0.9), shelterAt(p.xz, fine).oneMinus()), noPhoto = photo ? uPhoto.oneMinus() : float(1);
   const hard = float(1).sub(wGrass).mul(noPhoto).toVar();   // paving, asphalt, soil: what turns glossy
   const left = smoothstep(0.0, 0.15, over);                 // under the water itself it doesn't matter
   const wetK = wa.wet.mul(left).toVar();

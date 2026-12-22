@@ -25,7 +25,7 @@ import { noise1, noise2, waves } from "./noise.js";
 import { streetPart } from "../world/prepare.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
-import { nightLightAt, signalGlowAt } from "../world/nightlight.js";
+import { nightLightAt, signalGlowAt, shelterAt } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver, showDebris } from "./river.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "../world/gridlod.js";
 import { reflectLite } from "../world/city.js";
@@ -214,14 +214,15 @@ function flowMap(p, vel) {
   return { cyc, ph0, ph1, w0, q0, q1, even, two: fn => mix(fn(q1, n1), fn(q0, n0), w0) };
 }
 // Rain: a ring expanding in some 1.6 m cells each cycle; more cells light up as rain gets heavier.
-function rainRings(p) {
-  const q = p.div(1.6), id = floor(q), fq = fract(q);
+// size: the cells (m); beat: rings a second; most: the share of cells lit in the heaviest rain.
+function rainRings(p, size = 1.6, beat = 0.9, most = 0.55, amp = 0.18) {
+  const q = p.div(size), id = floor(q), fq = fract(q);
   const r1 = hash(id.x.mul(127.1).add(id.y.mul(311.7))), r2 = hash(id.x.mul(269.5).add(id.y.mul(183.3)));
-  const cycR = time.mul(0.9).add(r1), ph = fract(cycR);
-  const on = step(hash(id.x.mul(17.3).add(id.y.mul(31.9)).add(floor(cycR).mul(7.7))), uRain.mul(0.55));
+  const cycR = time.mul(beat).add(r1), ph = fract(cycR);
+  const on = step(hash(id.x.mul(17.3).add(id.y.mul(31.9)).add(floor(cycR).mul(7.7))), uRain.mul(most));
   const dv = fq.sub(vec2(r1, r2).mul(0.5).add(0.25)), dist = length(dv);
   const ring = smoothstep(0, 0.07, abs(dist.sub(ph.mul(0.45)))).oneMinus().mul(ph.oneMinus()).mul(on);
-  return dv.div(max(dist, 0.001)).mul(ring).mul(0.18);
+  return dv.div(max(dist, 0.001)).mul(ring).mul(amp);
 }
 
 // ---------- the map's water (and any view that isn't on foot) ----------
@@ -337,7 +338,11 @@ function walkWater(tex, refl = null, plain = false) {
     pert = pert.add(chop.mul(uFull));
   }
   const wk = wakeNode(p);
-  pert = pert.add(rainRings(p)).add(wk.pert).add(rv.pert);
+  // Rain on it: the wide rings of the big drops, and on computers, near you, the small quick ones that roughen the whole surface in a
+  // downpour (two layers at a slant to each other, or their squares show). None under a bridge or an awning.
+  const open = shelterAt(p).oneMinus().toVar(), wetNear = smoothstep(9, 24, camDist).oneMinus();
+  const drops = lite ? vec2(0) : rainRings(p, 0.42, 1.7, 1.5, 0.16).add(rainRings(vec2(p.x.mul(0.8).sub(p.y.mul(0.6)), p.x.mul(0.6).add(p.y.mul(0.8))), 0.61, 1.4, 1.3, 0.15)).mul(wetNear);
+  pert = pert.add(rainRings(p).add(drops).mul(open)).add(wk.pert).add(rv.pert);
   // Where a current meets a post, a trunk or a pier (obstacles.js).
   let push = vec4(0);
   if (!lite) {

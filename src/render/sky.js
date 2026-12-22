@@ -78,6 +78,7 @@ function cloudDeck(base, d) {
 // lifted the shaded sides of the city to a milky grey from 3.5 km), so the far side of the tile reads farther off.
 const uHaze = uniform(new THREE.Color(0.79, 0.86, 0.9)), uHazeLow = uniform(new THREE.Color(0.6, 0.7, 0.8)), uHazeSun = uniform(new THREE.Color(0, 0, 0));
 export const uSun = uniform(new THREE.Vector3().copy(SUN_DIR));
+export const uMist = uniform(0);                   // the rain's own haze on foot (rain.js): the most it takes, 0 … about 0.5
 const uFogNear = uniform(1500), uFogFar = uniform(6000), uAir = uniform(0), uAirLen = uniform(2500);
 function hazeColour(d) {
   const sunGlow = max(dot(d, uSun), 0).pow(6).mul(smoothstep(-0.25, 0.1, d.y));
@@ -96,7 +97,9 @@ function hazeFog() {
   const v = positionWorld.sub(cameraPosition), dist = positionView.z.negate();
   const range = smoothstep(uFogNear, uFogFar, dist);
   const air = dist.div(uAirLen).negate().exp().oneMinus().mul(uAir);
-  return fog(hazeColour(v.normalize()), max(range, air));
+  // Rain in the street hangs between you and what you look at, thicker near the ground.
+  const wet = dist.div(170).negate().exp().oneMinus().mul(uMist).mul(positionWorld.y.sub(cameraPosition.y).div(70).max(0).negate().exp().mul(0.6).add(0.4));
+  return fog(hazeColour(v.normalize()), max(range, air.oneMinus().mul(wet.oneMinus()).oneMinus()));
 }
 // Dress a physical sky with the deck (the visible sky, and the one baked into the environment light). The visible
 // sky also fades into the haze over its lowest quarter, where the land's haze meets it (not the baked one: the

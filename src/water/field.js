@@ -85,10 +85,10 @@ function wetTexture() {
   return wetTex;
 }
 // TSL: { wet, silt, age, peak } at world position p (wet, silt and age 0 … 1; peak the signed deepest water in metres,
-// ±0.4); wet includes the rain's. Read as a cubic B-spline over the cells (four bilinear reads of the one texture, so no
+// ±0.4); wet includes the rain's, where the ground is open to it (open: 0 under an awning or a deck … 1). Read as a cubic B-spline over the cells (four bilinear reads of the one texture, so no
 // texture is added): read bilinearly, the edge of ground the flood had wet (and the puddles and gloss on it) followed
 // the 5 m cells in steps. warp (metres, optional) moves the read point, to rag the edge.
-export function wetAt(p, warp = null) {
+export function wetAt(p, warp = null, open = float(1)) {
   const tex = wetTexture(), N = vec2(S.NX, S.NY), q = warp ? p.xz.add(warp) : p.xz;
   const c = vec2(q.x.div(S.DX).add((S.NX - 1) / 2), q.y.div(S.DX).add((S.NY - 1) / 2)), i = floor(c), f = c.sub(i);
   const f2 = f.mul(f), f3 = f2.mul(f), g = f.oneMinus(), w0 = g.mul(g).mul(g).div(6), w3 = f3.div(6);
@@ -97,7 +97,7 @@ export function wetAt(p, warp = null) {
   const o0 = i.sub(0.5).add(w1.div(s0)).div(N), o1 = i.add(1.5).add(w3.div(s1)).div(N);
   const T = (x, y) => texture(tex, vec2(x, y));
   const t = T(o0.x, o0.y).mul(s0.x).add(T(o1.x, o0.y).mul(s1.x)).mul(s0.y).add(T(o0.x, o1.y).mul(s0.x).add(T(o1.x, o1.y).mul(s1.x)).mul(s1.y));
-  return { wet: t.r.max(uRainWet), silt: t.g, age: t.b, peak: t.a.mul(255).sub(128).div(127).mul(PEAK) };
+  return { wet: t.r.max(uRainWet.mul(open)), silt: t.g, age: t.b, peak: t.a.mul(255).sub(128).div(127).mul(PEAK) };
 }
 // After a jump, when the river beside each cell last stood above its ground (s, recording time) or null: from the
 // recording's gauge levels and the river's slope (as solver.js riverLevel), by cells grouped in quarter kilometres
@@ -154,18 +154,27 @@ let marks = new Int32Array(0), stamp = new Int32Array(0), stampN = 0;
 // A normal day (sim.dry, "See it dry"): ground dry, no mud, no tide line, no rain on it. The wet ground's own state
 // (when each cell was last wet, the deepest water) is left as it was, so the next update after letting go writes
 // the texture the flood had; the rain's wetness is kept aside and put back.
-let rainKept = null;
 function dryWet() {
   const d = wetTexture().image.data;
   for (let o = 0; o < d.length; o += 4) { d[o] = d[o + 1] = d[o + 2] = 0; d[o + 3] = 1; }   // A 1: 0.4 m under the edge of any water
-  if (rainKept === null) rainKept = uRainWet.value;
-  uRainWet.value = 0;
   pkUsed.fill(-1);                                  // the tide line's channel is written whole again after
   wetTex.needsUpdate = true;
 }
+// The rain's wetness, every frame (rain.js), dt the frame's seconds: wet through over ten simulated minutes of 10 mm/h or more, dry
+// over two hours once it stops; after a jump in time, and when the weather switch turns on or off, from the record's last hours. On
+// its own, not with the water: the record is only known once the loading stage has gone, and a page opened paused in the middle of
+// a downpour never drew another frame of water, so its streets stayed dry.
+let rainT = NaN, soaked = 0;
+export function updateRainWet(dt) {
+  const t = S.time, jump = !(t > rainT - 1 && t - rainT < JUMP), rain = Math.min(1, drawnRain() / 10);
+  if (jump || drawn.on !== wxOn) soaked = rainWetAt(t) ?? (rain > 0 ? 1 : 0);
+  else if (!sim.dry) soaked = Math.min(1, Math.max(0, rain > 0 ? soaked + (t - rainT) / 600 * rain : soaked - (t - rainT) / 7200));
+  rainT = t; wxOn = drawn.on;
+  const to = sim.dry ? 0 : soaked;
+  uRainWet.value = Math.abs(to - uRainWet.value) < 0.004 ? to : uRainWet.value + (to - uRainWet.value) * (1 - Math.exp(-dt / 0.4));
+}
 function updateWet() {
   if (sim.dry) { dryWet(); return; }
-  if (rainKept !== null) { uRainWet.value = rainKept; rainKept = null; }
   const { NX, NY, h } = S, n = NX * NY, t = S.time, d = wetTexture().image.data;
   if (lastWet.length !== n) {
     lastWet = new Float32Array(n).fill(-1e9); deepest = new Float32Array(n); pkUsed = new Float32Array(n).fill(-1);
@@ -175,12 +184,6 @@ function updateWet() {
   if (back) { lastWet.fill(-1e9); deepest.fill(0); }
   const rp = sim.recording ? sim.recordedPeak() : null;
   if (rp && rp.length === n) deepest.set(rp);
-  // Rain: wet through over ten simulated minutes of 10 mm/h or more; dry over two hours once it stops.
-  const dt = wetT === wetT && !jump ? t - wetT : 0, rain = Math.min(1, drawnRain() / 10);
-  uRainWet.value = Math.min(1, Math.max(0, rain > 0 ? uRainWet.value + dt / 600 * rain : uRainWet.value - dt / 7200));
-  // the record's last hours, while one shows; also when the weather switch turns on or off
-  if (jump || drawn.on !== wxOn) uRainWet.value = rainWetAt(t) ?? (rain > 0 ? 1 : 0);
-  wxOn = drawn.on;
   const guess = jump ? dryGuess(t) : null;
   let nm = 0;
   for (let c = 0; c < n; c++) {

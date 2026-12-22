@@ -125,7 +125,8 @@ export function glassMaterial() {
 
 // On the road: `mode` 0, the shade under a vehicle; 1, its headlights' pool. The low beams are two lobes from the lamps (0.6 m either
 // side of the middle), each spreading at about 16° and falling off with distance (an inverse square softened over the first
-// metres): strongest 4–8 m ahead, one pool farther on, gone by about 24 m. Added to the scene, after dark only.
+// metres): strongest 4–8 m ahead, one pool farther on, gone by about 24 m. Added to the scene, after dark only. Kept low, and lower still in the
+// wet, when a road throws the light on ahead instead of back: two and a half times as strong, one car at the lights washed the whole junction pale.
 export const BEAM_W = 9, BEAM_L = 24;
 export function underMaterial() {
   const m = new THREE.MeshBasicNodeMaterial({ name: "vehicle shade", transparent: true, depthWrite: false, fog: false });
@@ -135,7 +136,7 @@ export function underMaterial() {
   const w = s.mul(0.28).add(0.35);
   const lobe = off => { const q = a.sub(off).div(w); return q.mul(q).oneMinus().max(0).pow(1.5); };
   const fall = float(1).div(s.div(9).pow(2).add(1)).mul(smoothstep(0.3, 4, s)).mul(smoothstep(BEAM_L * 0.7, BEAM_L, s).oneMinus());
-  m.colorNode = vec3(1, 0.93, 0.8).mul(lobe(-0.6).add(lobe(0.6)).mul(fall)).mul(uNight).mul(on).mul(mode).mul(0.2);
+  m.colorNode = vec3(1, 0.93, 0.8).mul(lobe(-0.6).add(lobe(0.6)).mul(fall)).mul(uNight).mul(on).mul(mode).mul(uRainWet.mul(-0.45).add(1)).mul(0.08);
   const q = abs(uv().sub(0.5)).mul(2), edge = smoothstep(0.5, 1, q.x).oneMinus().mul(smoothstep(0.78, 1, q.y).oneMinus());
   m.opacityNode = edge.mul(on).mul(mode.oneMinus()).mul(0.78);
   m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;

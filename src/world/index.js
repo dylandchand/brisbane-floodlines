@@ -47,6 +47,8 @@ import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
 import { buildRiver } from "../water/river.js";
 import { buildRain, updateRain } from "../water/rain.js";
+import { drawnRain } from "./weather.js";
+import { uRainWet } from "../water/field.js";
 import { buildPipes, updatePipes, setPipesMode, setPipesShown, spillingCount } from "./pipes.js";
 import { buildStand, showStand, updateStand } from "./stand.js";
 
@@ -284,7 +286,8 @@ export function updateKerbView(walking, sync = filmSync) {
   lap("lawn edges");
   updateStreetLife(camera, controls.target, walking);
   lap("street life");
-  if (walking) updateSignalGlow(camera.position.x, camera.position.z);   // signals' coloured light round the viewer
+  // The signals' coloured light round the viewer, and on foot what the rain doesn't reach.
+  if (walking) updateSignalGlow(camera.position.x, camera.position.z, drawnRain() > 0.05 || uRainWet.value > 0.02);
   else if (near) updateSignalGlow(controls.target.x, controls.target.z); else updateSignalGlow(null);
   lap("signal glow");
   setTrafficView(walking || camera.position.distanceTo(controls.target) < 700);

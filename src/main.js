@@ -226,7 +226,7 @@ function tick(now) {
   }
   updateTour(fdt);
   updateSettings(fdt);
-  if (!world.building) { world.updateRain(); world.updatePipes(); }
+  if (!world.building) { world.updateRain(fdt); world.updatePipes(); }
   lap("tour, rain, pipes");
   const tr = performance.now();
   render(fdt);

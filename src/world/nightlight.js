@@ -17,6 +17,7 @@ import { S } from "../sim/solver.js";
 import { quality, uploadEarly } from "../render/engine.js";
 import { signalState, walkState } from "./streetlife.js";
 import { uNight } from "../render/sky.js";
+import { coverWindow } from "./cover.js";
 
 // One texture for every tile, sized for the CBD (2,000 × 2,100 m); smaller tiles use its top-left corner.
 const SPAN_X = 2000, SPAN_Z = 2100;
@@ -249,15 +250,22 @@ function buildSignalHeads(signals, origin) {
   }
 }
 
+// What is under cover from the rain (cover.js) rides in the left half's fourth channel: wanted by day too, but only while
+// the ground is wet or it rains (rain).
+const uCover = uniform(0);
+let cover = null;
 // Each frame (world/index.js) with the point to centre on (null: off). Splats again a few times a second, or when
-// the focus has moved a sixth of the window. Nothing by day.
-export function updateSignalGlow(fx, fz) {
-  if (!sigHeads.length || fx == null || uNight.value < 0.02) { uSig.value.w = 0; sigAt = null; return; }
+// the focus has moved a sixth of the window. Nothing by day, but for the shelter in the rain, drawn again only as you move.
+export function updateSignalGlow(fx, fz, rain = false) {
+  const lit = sigHeads.length > 0 && uNight.value >= 0.02;
+  if (fx == null || !(lit || rain)) { uSig.value.w = 0; uCover.value = 0; sigAt = null; cover = null; return; }
   const t = performance.now() / 1000;
-  const moved = !sigAt || Math.abs(fx - sigAt[0]) > SIG_SPAN / 6 || Math.abs(fz - sigAt[1]) > SIG_SPAN / 6;
-  if (!moved && t - sigT < 0.25) return;
+  const moved = !sigAt || Math.abs(fx - sigAt[0]) > SIG_SPAN / 6 || Math.abs(fz - sigAt[1]) > SIG_SPAN / 6, shelter = moved || rain !== !!cover;
+  if (!shelter && (!lit || t - sigT < 0.25) && (lit || !uSig.value.w)) return;
   sigT = t;
   if (moved) sigAt = [fx, fz];
+  if (shelter) cover = rain ? coverWindow(sigAt[0] - SIG_SPAN / 2, sigAt[1] - SIG_SPAN / 2, SIG_N, SIG_RES) : null;
+  uCover.value = cover ? 1 : 0;
   const x0 = sigAt[0] - SIG_SPAN / 2, z0 = sigAt[1] - SIG_SPAN / 2, W2 = 2 * SIG_N;
   const acc = new Float32Array(SIG_N * SIG_N * 3), best = new Float32Array(SIG_N * SIG_N).fill(Infinity);
   sigData.fill(0);
@@ -272,7 +280,7 @@ export function updateSignalGlow(fx, fz) {
       acc[q] += col[0] * v; acc[q + 1] += col[1] * v; acc[q + 2] += col[2] * v;
     }
   };
-  for (const h of sigHeads) {
+  for (const h of lit ? sigHeads : []) {
     if (h.x < x0 - SN_REACH || h.x > x0 + SIG_SPAN + SN_REACH || h.z < z0 - SN_REACH || h.z > z0 + SIG_SPAN + SN_REACH) continue;
     if (h.ped) {
       const w = walkState(h.g, h.ph, t), col = w === 0 ? PED_COL[0] : w === 2 || blink ? PED_COL[1] : null;
@@ -302,8 +310,9 @@ export function updateSignalGlow(fx, fz) {
   for (let j = 0; j < SIG_N; j++) for (let i = 0; i < SIG_N; i++) {
     const q = (j * SIG_N + i) * 3, o = (j * W2 + i) * 4;
     for (let c = 0; c < 3; c++) sigData[o + c] = Math.min(255, Math.round(acc[q + c] / SIG_MAX * 255));
+    if (cover) sigData[o + 3] = cover[j * SIG_N + i];
   }
-  uSig.value.set(x0, z0, 1 / SIG_SPAN, 1);
+  uSig.value.set(x0, z0, 1 / SIG_SPAN, lit ? 1 : 0);
   sigTex.needsUpdate = true;
 }
 
@@ -311,6 +320,17 @@ const sigUv = xz => xz.sub(uSig.xy).mul(uSig.z);
 const inSig = uv => uv.x.greaterThan(0).and(uv.x.lessThan(1)).and(uv.y.greaterThan(0)).and(uv.y.lessThan(1)).select(uSig.w, float(0));
 // The signals' coloured light at a world point (xz node): linear, before uNight. Clamped short of the seam.
 export function signalGlowAt(xz) { const u = sigUv(xz); return texture(sigTex, vec2(u.x.clamp(0, 0.998).mul(0.5), u.y)).rgb.mul(SIG_MAX).mul(inSig(u)); }
+// Under cover from the rain at a world point: 0 open … 1 sheltered, the edge ragged by `rag` (−0.5 … 0.5). Fades out at the window's edge.
+export function shelterAt(xz, rag = float(0)) {
+  const u = sigUv(xz), m = max(u.sub(0.5).abs().x, u.sub(0.5).abs().y);
+  return smoothstep(0.22, 0.4, texture(sigTex, vec2(u.x.clamp(0, 0.998).mul(0.5), u.y.clamp(0, 1))).a.add(rag.mul(0.16))).mul(smoothstep(0.46, 0.5, m).oneMinus()).mul(uCover);
+}
+// The cover's height over the ground there (m), or 0: read at the texel, for falling rain (vertex stage).
+export function clearanceNode(xz) {
+  const u = sigUv(xz), m = max(u.sub(0.5).abs().x, u.sub(0.5).abs().y), c = floor(u.clamp(0, 0.999).mul(SIG_N)).add(0.5);
+  const a = texture(sigTex, vec2(c.x.div(2 * SIG_N), c.y.div(SIG_N)), 0).a.mul(255);
+  return a.sub(128).max(0).div(5).mul(m.lessThan(0.5).select(uCover, float(0)));
+}
 // Their highlights in wet paving: the nearest lit lantern to where a 4 m one would be mirrored here, as the lamps.
 function signalReflect(p, n, v, r, d, a) {
   const t = along(p, r, 4), u = sigUv(t);

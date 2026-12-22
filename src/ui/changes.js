@@ -5,6 +5,9 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "Rain feels like rain on foot: you can see it fall and lean with the wind, it splashes on the road, rings spread on puddles and floodwater, and a downpour hides the far end of the street in haze. Under an awning or a bridge the ground stays dry, and water drips off the edge.",
+    "Fixed: opening the page in the middle of a downpour no longer shows dry streets.",
+    "Fixed: at night a car's headlights no longer turn the whole road in front of it pale.",
     "On the Neville Bonner Bridge you can walk out onto the viewing platform beside the mast, up to its rail.",
     "Fixed: roads, paths and boardwalks on the bridges no longer look too brown up close.",
     "Fixed: the roads and paths on the bridges no longer show fine dark stripes when you walk over them.",

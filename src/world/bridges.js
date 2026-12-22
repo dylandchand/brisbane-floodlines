@@ -64,6 +64,12 @@ export function deckOver(x, z) {
     if (y < lo && (px - x) ** 2 + (pz - z) ** 2 < r * r) lo = y;
   return lo;
 }
+// Those discs [x, z, radius, underside y] whose middles lie in a box, for the shelter from rain (cover.js).
+export function deckDiscs(x0, z0, x1, z1) {
+  const out = [];
+  for (let j = Math.floor(z0 / 10) - 1; j <= Math.floor(z1 / 10) + 1; j++) for (let i = Math.floor(x0 / 10) - 1; i <= Math.floor(x1 / 10) + 1; i++) { const b = over.get(`${i},${j}`); if (b) out.push(...b); }
+  return out;
+}
 // Per structure over the river: its names, whether it crosses, and the lowest underside over water (m AHD).
 export const bridgeAudit = [];
 // Each structure drawn, for console checks: names, kind, merged (drawn as another deck's footpath, or a street in a
