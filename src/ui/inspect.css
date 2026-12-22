@@ -44,11 +44,12 @@ body.walking .inspect,body.touring:not(.story) .inspect{display:none}
 .ic-q[aria-expanded] svg{transition:transform .2s}
 .ic-q[aria-expanded=true] svg{transform:rotate(180deg)}
 .inspect :focus-visible{outline-color:var(--hot)}
+.ic-more:focus-visible{outline-offset:-2px}
 .ic-note{font-size:var(--fs-xs);color:var(--mute);border-top:1px solid var(--line);padding-top:9px}
 
 /* the details scroll on their own, so the answer and the note stay in view */
 .inspect.open{overflow:hidden}
-.inspect .ic-more{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;gap:12px;border-top:1px solid var(--line);padding:12px 10px 2px 0;margin-right:-10px;scrollbar-width:thin}
+.inspect .ic-more{flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;gap:12px;border-top:1px solid var(--line);padding:12px 10px 2px 8px;margin:0 -10px 0 -8px;scrollbar-width:thin}
 .ic-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:0}
 .ic-rows dt{color:var(--mute)}
 .ic-rows dd{margin:0;font-variant-numeric:tabular-nums}
@@ -101,6 +102,11 @@ body.walking .inspect,body.touring:not(.story) .inspect{display:none}
 @media (max-width:720px){
   .inspect{left:var(--gap);right:var(--gap);top:calc(var(--gap) + 56px);width:auto;transform:none!important;padding:12px 14px 10px;gap:10px}
   body.simple .inspect{top:var(--gap)}
-  .ic-ans{grid-template-columns:minmax(0,1fr) 178px;gap:10px}
-  .ic-fig{width:178px;height:142px}
+  .ic-ans{grid-template-columns:minmax(0,1fr) 172px;gap:10px}
+  .ic-fig{width:172px;height:142px}
+  /* the story holds the bottom half: the way in moves to the small row, so the note still shows */
+  body.touring .inspect{padding:8px 14px 6px;gap:6px}
+  body.touring .ic-hd p{display:none}
+  body.touring .inspect.open{overflow:auto}
+  body.touring .inspect .ic-more{flex:none;overflow:visible;margin:0;padding-inline:0}
 }

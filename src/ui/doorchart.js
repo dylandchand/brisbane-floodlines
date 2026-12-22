@@ -104,6 +104,12 @@ function plot(W, H, cells, door) {
     let pk = 0, pf = 0; for (let f = 0; f < v.length; f++) if (v[f] > pk) { pk = v[f]; pf = f; }
     if (pk >= WET && hr(r, pf) >= x0 && hr(r, pf) <= x1) labels.push({ x: X(hr(r, pf)), y: Y(pk), text: `${what ? `${k.slice(0, 4)}+sea` : k} ${f2(pk)} m`, on });
   }
+  // The moment showing (under the labels, so its line doesn't cross them out).
+  if (pr && ser.has(play)) {
+    const t = sim.playTime, x = X((t - pr.header.peak) / 3600), v = ser.get(play), k = Math.max(0, Math.min(v.length - 1, t / pr.header.step));
+    const d = v[Math.floor(k)] + (v[Math.min(v.length - 1, Math.floor(k) + 1)] - v[Math.floor(k)]) * (k - Math.floor(k));
+    s += `<line class="c-now" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${T}" y2="${T + ph}"/><circle class="c-dot-now" cx="${x.toFixed(1)}" cy="${Y(d).toFixed(1)}" r="3.5"/>`;
+  }
   // Peak labels: above each peak, nudged apart.
   labels.sort((a, b) => a.y - b.y);
   const placed = [];
@@ -114,12 +120,6 @@ function plot(W, H, cells, door) {
     placed.push({ x: l.x, y });
     const anchor = l.x > L + pw - 40 ? "end" : l.x < L + 40 ? "start" : "middle";
     s += `<circle class="${l.on ? "c-dot-on" : "c-dot"}" cx="${l.x.toFixed(1)}" cy="${l.y.toFixed(1)}" r="2.5"/><text class="${l.on ? "c-lab-on" : "c-lab"}" x="${l.x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}">${l.text}</text>`;
-  }
-  // The moment showing.
-  if (pr && ser.has(play)) {
-    const t = sim.playTime, x = X((t - pr.header.peak) / 3600), v = ser.get(play), k = Math.max(0, Math.min(v.length - 1, t / pr.header.step));
-    const d = v[Math.floor(k)] + (v[Math.min(v.length - 1, Math.floor(k) + 1)] - v[Math.floor(k)]) * (k - Math.floor(k));
-    s += `<line class="c-now" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${T}" y2="${T + ph}"/><circle class="c-dot-now" cx="${x.toFixed(1)}" cy="${Y(d).toFixed(1)}" r="3.5"/>`;
   }
   const words = order.map(k => { const v = ser.get(k); let pk = 0; for (const d of v) pk = Math.max(pk, d); return `${k}: ${pk >= WET ? `${f2(pk)} m at its deepest` : "dry"}`; });
   const label = `Chart of the water ${door ? "at the door" : "here"} over each flood, hours from the river's peak. ${words.join("; ")}.${pr ? ` Now: ${when(pr.header.clock0 + sim.playTime * 1000)}.` : ""}`;

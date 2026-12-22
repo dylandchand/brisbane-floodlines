@@ -186,8 +186,8 @@ function draw() {
   card.classList.toggle("river", river); card.classList.toggle("dry", !!a && a.depth < WET);
   $("inFig").toggleAttribute("hidden", river);
   if (a) {
-    const W = 186, H = 148, wet = r => r.d >= WET ? m2(r.d) : "dry";
-    $("inFig").setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const [W, H] = phone.matches ? [172, 142] : [186, 148], wet = r => r.d >= WET ? m2(r.d) : "dry";
+    $("inFig").setAttribute("viewBox", `0 0 ${W} ${H}`);   // inspect.css draws it at this size, so its lettering stays 12 px
     html("inFig", svg(figure({ W, H, rows: a.rows, depth: a.depth, now: waterNow(cells).now })));
     $("inFig").setAttribute("aria-label", `Drawn to one scale: an adult ${ADULT} m tall${a.depth >= WET ? ` in ${m2(a.depth)} of water` : ", dry"}${a.rows.length ? `, beside the deepest water ${hs ? "at the door" : "here"} in three floods: ${a.rows.map(r => `${r.label}, ${r.d == null ? "not known" : wet(r)}`).join("; ")}` : ""}.`);
   }
@@ -210,8 +210,9 @@ function draw() {
   // The buttons: one of them the main one.
   const watch = !!(cbd && canWatch(hs));
   $("inWatch").hidden = !watch;
-  $("inWalk").hidden = river || watch;
-  $("inWalk2").hidden = river || !watch;
+  const tight = phone.matches && document.body.classList.contains("touring");   // the story's own card holds half a phone
+  $("inWalk").hidden = river || watch || tight;
+  $("inWalk2").hidden = river || !(watch || tight);
   $("inShare").hidden = !(cbd && hs && hasSpots());
   $("inRow").hidden = river;
   $("inNote").hidden = !cbd;
@@ -267,16 +268,16 @@ function drawDetails(cells, hs, c, cbd, bits, a) {
 // ---------- where the card stands ----------
 // Beside the pin where nothing else is: the places round the pin and beside each other card are tried in turn, and the
 // one that covers least and moves least wins. The one it holds has an edge, so it doesn't hop about as you orbit.
-const OTHERS = ["deskTop", "legend", "tour", "panel", "moreCard", "settings", "places", "navHelp"];
+const OTHERS = ["deskTop", "legend", "tour", "panel", "moreCard", "settings", "places", "navHelp", "tools"];
 let others = [], floor = 0, spotAt = -1;
 function look() {                                    // where the other cards are, a few times a second
   others = OTHERS.map(id => $(id)?.getBoundingClientRect()).filter(r => r?.width && r.height);
   const bar = $("deskBar").getBoundingClientRect(), H = card.parentElement.clientHeight;
-  floor = bar.height ? bar.top : H;
+  floor = Math.min(bar.height ? bar.top : H, document.querySelector(".attrib")?.getBoundingClientRect().top || H);   // above the time bar and the map's credit
   if (!phone.matches) { card.style.maxHeight = `${Math.round(floor - 24)}px`; return; }
   // a phone: at the top of the map, down to whatever stands at the bottom (the time bar, the panel's sheet, the story)
   for (const r of others) if (r.top > H * 0.3) floor = Math.min(floor, r.top);
-  card.style.maxHeight = `${Math.max(200, Math.round(floor - card.offsetTop - 8))}px`;
+  card.style.maxHeight = `${Math.max(200, Math.round(floor - card.offsetTop - 6))}px`;
 }
 function place() {
   if (phone.matches) { card.style.transform = ""; return; }
