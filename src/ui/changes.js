@@ -5,6 +5,9 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "Puddles mirror the buildings round them by day, where they had looked like frost on the paving.",
+    "Muddy floodwater hides the road and its painted lines within a few centimetres, and after dark it is dark water with the street lamps drawn out across it, not a brown glow.",
+    "Street lamps light the lines painted on the road, which had turned black at night, and mud dulls them as it does the road.",
     "More cars, utes and buses drive round the city, by day and at night, where the streets looked deserted once the river was up.",
     "City Hall's clock and the General Post Office's tell the time of the flood you are watching.",
     "Water and glass get their reflections sooner after the page opens.",
