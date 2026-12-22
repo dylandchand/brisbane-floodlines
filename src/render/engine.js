@@ -16,12 +16,16 @@ export const NOWARM = params.has("nowarm");
 // ?opening=old: the opening as it was on 22 Dec 2026 (everything prepared under the loading stage, each shader compiled on
 // its own), to compare with the new one: fewer shaders (render/shaders.js), compiled side by side, and street level
 // prepared after the map opens (world/warmup.js).
-export const OLD_OPENING = params.get("opening") === "old";
+// ?opening=new asks for it in a browser that doesn't get it by itself, ?opening=share for the fewer shaders alone.
+const OPENING = params.get("opening");
+export const OLD_OPENING = OPENING === "old";
 // The split opening (world/prepare.js): the map first, street level while it is in use. Chrome and its relatives on WebGPU:
-// they compile shaders off the page's back. Firefox compiles on the thread that draws and Safari is untried, so there, as
+// they compile shaders off the page's back. Firefox stops drawing while it compiles one (with ?opening=new the map came after
+// 30 s instead of 47, then froze for up to 5 s at a time) and Safari is untried, so there, as
 // on WebGL 2 and phones, the opening goes as before. splitWanted is the same answer before the engine has started.
 const CHROMIUM = navigator.userAgentData?.brands?.some(b => b.brand === "Chromium") ?? /Chrome\//.test(navigator.userAgent);
-export const splitWanted = () => CHROMIUM && "gpu" in navigator && !OLD_OPENING && !NOWARM && !FORCE_WEBGL && pickQuality() !== "low";
+const FIREFOX = /Firefox\//.test(navigator.userAgent);
+export const splitWanted = () => (CHROMIUM || OPENING === "new") && OPENING !== "share" && "gpu" in navigator && !OLD_OPENING && !NOWARM && !FORCE_WEBGL && pickQuality() !== "low";
 export const splitOpening = () => splitWanted() && renderer?.backend.isWebGPUBackend === true;
 const BOOT_INFO = params.has("boot") && !params.has("prof");   // ?prof keeps renderer.info itself
 // After iOS took the graphics away once (WebGPU device lost: an iPhone ran out of GPU time or memory), this tab
@@ -107,8 +111,8 @@ export async function initEngine(container) {
   controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
 
   // Not on phones: they have no mirror or probe to share with, and opened a second or two later with it (three pairs of runs).
-  // Chrome's family only: Firefox and Safari compile shaders their own way and weren't tried with it.
-  const share = !OLD_OPENING && CHROMIUM && renderer.backend.isWebGPUBackend && quality !== "low";
+  // Chrome's family and Firefox (47 and 50 s to open against 61 and 75, 22 Dec 2026); Safari hasn't been tried with it.
+  const share = !OLD_OPENING && (CHROMIUM || FIREFOX || OPENING === "new" || OPENING === "share") && renderer.backend.isWebGPUBackend && quality !== "low";
   if (share) shareShaders(renderer);
   buildPipeline();
   if (share) reflMRT = shareReflections(renderer, scene, scenePass);
