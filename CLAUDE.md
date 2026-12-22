@@ -21,7 +21,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `npm run dev` (5173), `npm run build` (to `dist/`), `npm run preview` (4173). Dropped into a worktree, give the dev server its own port.
 - `npm test` (solver, a few minutes), `npm run test:replay` (40 s). Longer, only when the model changes: `test:drains`, `test:cbd`, `test:record`. `tests/gpu/` runs the GPU solver in a browser.
 - **The view check:** `npm run views` takes the same twelve views (map and street, day and night, wet and dry, desktop and phone) and sets them beside the last accepted set. Run it before a merge. See `tools/views/`.
-- **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which waits its turn. Use `quiet: true` for timings: it waits until no other test browser is open.
+- **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which queues first come, first served (two at a time, a third when the card has room). Ask for several views in one run. Use `quiet: true` for timings only: it waits its turn, then runs alone.
 - Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?prof` (`__prof.report()`, `__prof.passes(6)`), `?bench&drive`, `?gputime`, `?boot`.
 - A shared link opens any moment and view: `#flood=2022&at=2022-02-28T09:20&view=x,z,distance,elevation,azimuth&council=0`.
 - A hidden Browser pane throttles the page: don't judge speed or motion there. Close or blank `?prof` tabs when done.
