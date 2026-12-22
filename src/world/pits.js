@@ -12,9 +12,12 @@ import { standAt, KERB } from "./kerb.js";
 import { groundAt } from "./layout.js";
 import { city } from "./city.js";
 import { quality } from "../render/engine.js";
+import { uRainWet } from "../water/field.js";
+import { shelterAt, nightLightAt } from "./nightlight.js";
+import { uNight } from "../render/sky.js";
 import { hideBeyond, forgetFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
-import { vec3, float, uv, attribute, fract, abs, max, min, smoothstep, mix, fwidth, length, atan, select, Fn, vec2, floor } from "three/tsl";
+import { vec3, float, uv, attribute, fract, abs, max, min, smoothstep, mix, fwidth, length, atan, select, Fn, vec2, floor, positionWorld } from "three/tsl";
 
 let group = null;
 const NEAR = 110, NEAR_LOW = 55;
@@ -91,9 +94,10 @@ function pitMaterial() {
   const q = uv().sub(0.5).mul(vec2(L, A)), ax = abs(q.x), ay = abs(q.y);
   const fw = max(fwidth(q.x), fwidth(q.y)).max(1e-4);
   const sharp = smoothstep(0.012, 0.03, fw).oneMinus();            // detail fades to its average from afar
+  const wet = uRainWet.mul(quality === "low" ? float(1) : shelterAt(positionWorld.xz).oneMinus()).toVar();
   const iron = vec3(0.12, 0.115, 0.105), gap = vec3(0.025, 0.022, 0.02), concrete = vec3(0.47, 0.455, 0.43);
   const lip = (a, b, d) => smoothstep(d - 0.012, d, max(a, b));       // the frame band inside the edge
-  m.colorNode = Fn(() => {
+  const tone = Fn(() => {
     // Grates: an iron frame 4 cm wide, transverse bars 2.6 cm wide every 7.5 cm (Council's "transverse bars"),
     // a dark pit under them.
     const inner = smoothstep(0.035, 0.045, min(L.mul(0.5).sub(ax), A.mul(0.5).sub(ay)));
@@ -107,26 +111,32 @@ function pitMaterial() {
     const r = length(q), th = atan(q.y, q.x);
     const rim = smoothstep(0.27, 0.285, r);
     const dia = abs(fract(q.x.add(q.y).div(0.05)).sub(0.5)).min(abs(fract(q.x.sub(q.y).div(0.05)).sub(0.5)));
-    const band = smoothstep(0.012, 0.004, abs(r.sub(0.17)));
-    const studs = smoothstep(0.012, 0.006, length(vec2(r.sub(0.23), fract(th.div(Math.PI * 2).mul(16)).sub(0.5).mul(r.mul(Math.PI * 2 / 16)))));
+    const band = smoothstep(0.004, 0.012, abs(r.sub(0.17))).oneMinus();
+    const studs = smoothstep(0.006, 0.012, length(vec2(r.sub(0.23), fract(th.div(Math.PI * 2).mul(16)).sub(0.5).mul(r.mul(Math.PI * 2 / 16))))).oneMinus();
     const lidI = mix(mix(iron.mul(0.85), iron.mul(1.25), smoothstep(0.08, 0.16, dia)), iron.mul(0.6), max(band, studs).max(rim.mul(0.6)));
     // A square concrete lid in a steel frame, a seam down the middle and two keyholes.
     const frame = lip(ax, ay, 0.43);
-    const seam = smoothstep(0.006, 0.002, ax);
-    const key = smoothstep(0.022, 0.014, length(vec2(ax.sub(0.2), q.y)));
+    const seam = smoothstep(0.002, 0.006, ax).oneMinus();
+    const key = smoothstep(0.014, 0.022, length(vec2(ax.sub(0.2), q.y))).oneMinus();
     const lidC = mix(mix(concrete, concrete.mul(0.55), max(seam, key)), iron.mul(1.6), frame);
     // The lintel: a precast slab, a joint each 1.2 m, a darker edge along the kerb.
-    const joint = smoothstep(0.008, 0.003, abs(fract(q.x.div(1.2)).sub(0.5)).sub(0.5).abs());
+    const joint = smoothstep(0.003, 0.008, abs(fract(q.x.div(1.2)).sub(0.5)).sub(0.5).abs()).oneMinus();
     const slab = mix(concrete.mul(0.86), concrete.mul(0.62), max(joint, smoothstep(0.3, 0.34, q.y)));
     const c = kind.lessThan(1.5).select(grate, kind.lessThan(2.5).select(trench, kind.lessThan(3.5).select(lidI, kind.lessThan(4.5).select(lidC, kind.lessThan(5.5).select(slab, gap)))));
     // From afar the average of each.
     const avg = kind.lessThan(2.5).select(mix(gap, iron, 0.45), kind.lessThan(3.5).select(iron, kind.lessThan(4.5).select(concrete.mul(0.9), kind.lessThan(5.5).select(concrete.mul(0.84), gap))));
-    return mix(avg, c, sharp);
-  })();
-  m.roughnessNode = kind.lessThan(3.5).select(float(0.6), float(0.85));
+    // In the rain they go as dark as the paving round them (dry concrete lids stood out white on a black street).
+    const t = mix(avg, c, sharp).mul(wet.mul(0.45).oneMinus()).toVar(), l = t.dot(vec3(0.2126, 0.7152, 0.0722));
+    return mix(t, t.div(l.sub(0.08).max(0).mul(4).add(1)), uNight);      // (pale things toned down after dark, as the ground's paving)
+  })().toVar();
+  // Lamps and lit shops fall on them as on the ground (ground.js), or they lie there cold blue in a warm pool.
+  const nl = nightLightAt(positionWorld.xz), soft = x => x.div(x.mul(0.7).add(1));
+  m.emissiveNode = max(tone, vec3(0.06)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop)).add(vec3(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(0.5).mul(uNight);
+  m.colorNode = tone;
+  m.roughnessNode = mix(kind.lessThan(3.5).select(float(0.6), float(0.85)), float(0.3), wet);
   m.metalnessNode = kind.lessThan(3.5).select(float(0.25), float(0));
   // Round lids are cut from their square.
-  m.opacityNode = kind.greaterThan(2.5).and(kind.lessThan(3.5)).select(smoothstep(0.31, 0.305, length(q)), float(1));
+  m.opacityNode = kind.greaterThan(2.5).and(kind.lessThan(3.5)).select(smoothstep(0.305, 0.31, length(q)).oneMinus(), float(1));
   return m;
 }
 

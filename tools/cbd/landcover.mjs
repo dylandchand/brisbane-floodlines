@@ -37,6 +37,7 @@
 //     where the land above is grass.
 // Sources: OpenStreetMap (ODbL); Queensland Digital Orthophoto, Brisbane CBD 2022 (via data-raw/cbd/surface.webp, CC BY-NC 4.0);
 // the State's Brisbane 2019 LiDAR DEM. Run after cbd:build, cbd:survey and cbd:streets.
+import { cleanPlaces } from "./placeclean.mjs";
 import fs from "fs";
 import sharp from "sharp";
 import { AREA, toLocal } from "./area.mjs";
@@ -468,6 +469,7 @@ for (let j = 0; j < H1; j++) for (let i = 0; i < W1; i++) {
   out[o + 2] = Math.max(0, Math.min(255, Math.round(128 + 127 * r - 128 * u * (1 - r))));
   if (r > 0.5 && !water1[q]) nRock++; if (u > 0.5 && !water1[q]) nMud++;
 }
+cleanPlaces(out, W1, H1);
 await sharp(out, { raw: { width: W1, height: H1, channels: 3 } }).webp({ lossless: true, effort: 6, exact: true }).toFile(fileURL("landcover.webp"));
 
 // Preview: lawn green (soil browner), paving pale, rock grey, mud dark brown, river blue, buildings dark.

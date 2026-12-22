@@ -4,6 +4,7 @@
 // lit windows and power cuts come with it, and no shader is added.
 //
 // World metres (x east, z south from the tile's middle); heights in metres above the building's ground.
+import { steady } from "../nightlight.js";
 import * as THREE from "three/webgpu";
 
 const STYLE = { plain: -1, glass: 0, punched: 1, brick: 2, heritage: 3, flats: 4 };
@@ -17,7 +18,7 @@ class Run {
   get count() { return this.pos.length / 3; }
   v(p, n, q) {
     this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.col.push(q.col.r, q.col.g, q.col.b);
-    this.fa.push(q.f[0], q.f[1], q.f[2]); this.fb.push(q.f2[0], 0, 0, q.f2[1]); this.fc.push(...q.f3); this.st.push(q.street);
+    this.fa.push(steady(q.f[0]), steady(q.f[1]), q.f[2]); this.fb.push(q.f2[0], 0, 0, q.f2[1]); this.fc.push(...q.f3); this.st.push(q.street);
   }
   // ring: the building's outline [[x, z], …]. Its triangles then go outermost first, so that from the street what stands
   // in front hides what is behind it before that is shaded, the same picture for less work: awnings and their undersides,

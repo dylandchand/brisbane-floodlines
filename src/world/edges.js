@@ -393,7 +393,7 @@ function fenceMaterials() {
       // Boards 0.1 m wide with dark gaps, along the panel by its length.
       m.colorNode = Fn(() => {
         const u = uv().x.mul(attribute("len", "float")), f = abs(fract(u.div(0.1)).sub(0.5)), fw = fwidth(u).max(1e-4).mul(10);
-        const gap = smoothstep(0.47, 0.49, f).mul(smoothstep(0.5, 0.25, fw));
+        const gap = smoothstep(0.47, 0.49, f).mul(smoothstep(0.25, 0.5, fw).oneMinus());
         const tone = float(0.88).add(fract(sin(floor(u.div(0.1)).mul(91.7)).mul(4375.5)).mul(0.22));
         return vec3(0.49, 0.42, 0.33).mul(tone).mul(gap.mul(0.55).oneMinus());
       })();

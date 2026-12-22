@@ -165,7 +165,7 @@ function houseMaterial() {
   // Towers: storeys 3.3 m, glass between spandrels, averaged to one tone once a storey is under a couple of pixels.
   const wy = varying(y), along = varying(u.add(w));
   const tower = step(5.5, kind.x);
-  const band = smoothstep(0.18, 0.24, fract(wy.div(3.3))).mul(smoothstep(0.9, 0.84, fract(wy.div(3.3))));
+  const band = smoothstep(0.18, 0.24, fract(wy.div(3.3))).mul(smoothstep(0.84, 0.9, fract(wy.div(3.3))).oneMinus());
   const fade = smoothstep(0.35, 0.9, fwidth(wy).div(3.3));
   const glass = mix(band, float(0.6), fade).mul(tower);
   const wallC = mix(wall, vec3(0.3, 0.37, 0.43), glass.mul(0.7));
@@ -174,8 +174,8 @@ function houseMaterial() {
   // After dark: lit floors on towers (about one in five), a lit window on a third of the houses; to an even glow from afar.
   const hash = n => fract(sin(n.mul(12.9898)).mul(43758.5453));
   const floorLit = step(0.8, hash(floor(wy.div(3.3)).add(kind.y.mul(97))));
-  const winTower = smoothstep(0.1, 0.2, fract(along.div(1.6))).mul(smoothstep(0.85, 0.75, fract(along.div(1.6)))).mul(band);
-  const winHouse = step(kind.y, 0.33).mul(smoothstep(0.8, 1.0, wy)).mul(smoothstep(2.3, 2.1, wy)).mul(smoothstep(0.3, 0.4, fract(along.div(3.4)))).mul(smoothstep(0.75, 0.65, fract(along.div(3.4))));
+  const winTower = smoothstep(0.1, 0.2, fract(along.div(1.6))).mul(smoothstep(0.75, 0.85, fract(along.div(1.6))).oneMinus()).mul(band);
+  const winHouse = step(kind.y, 0.33).mul(smoothstep(0.8, 1.0, wy)).mul(smoothstep(2.1, 2.3, wy).oneMinus()).mul(smoothstep(0.3, 0.4, fract(along.div(3.4)))).mul(smoothstep(0.65, 0.75, fract(along.div(3.4))).oneMinus());
   const fadeW = smoothstep(0.3, 1.0, fwidth(along).div(1.6));
   const lit = mix(mix(winHouse, step(kind.y, 0.33).mul(0.12), fadeW), mix(floorLit.mul(winTower), float(0.1), fadeW), tower).mul(roof.oneMinus());
   m.emissiveNode = h.emissive.add(vec3(1.0, 0.78, 0.5).mul(lit).mul(uNight).mul(0.4));

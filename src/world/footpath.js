@@ -505,7 +505,7 @@ function grateMaterial(std, round) {
     const ringBar = smoothstep(0.02, 0.035, abs(rr.sub(0.62))).oneMinus();
     const inField = smoothstep(0.36, 0.38, rr).mul(smoothstep(0.86, 0.88, r).oneMinus());
     let c = mix(iron, gap, slot.mul(inField).mul(ringBar.oneMinus()));
-    c = mix(c, soil, smoothstep(0.36, 0.33, rr));
+    c = mix(c, soil, smoothstep(0.33, 0.36, rr).oneMinus());
     c = mix(mix(iron, soil, 0.35), c, fine);
     return abs(normalLocal.y).greaterThan(0.5).select(c, iron);
   })();

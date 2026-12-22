@@ -13,7 +13,7 @@ import { standAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
 import { quality, scene, params } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
-import { bidOf, nightLightAt } from "./nightlight.js";
+import { bidOf, steady, nightLightAt } from "./nightlight.js";
 import { powerOff } from "./power.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
@@ -2132,6 +2132,7 @@ function facade3Attr(n, st) {
   return new THREE.BufferAttribute(a, 4);
 }
 function facadeAttr(n, ground, top, style) {
+  ground = steady(ground); top = steady(top);
   const a = new Float32Array(n * 3);
   for (let v = 0; v < n; v++) { a[v * 3] = ground; a[v * 3 + 1] = top; a[v * 3 + 2] = style; }
   return new THREE.BufferAttribute(a, 3);

@@ -51,7 +51,10 @@ export const lampOn = p => smoothstep(0.12, 0.35, nightLightAt(p.xz).lamp);
 const f = Math.fround, fract = x => f(x - Math.floor(x));
 export function hash11(x) { const q = fract(f(f(x) * f(0.1031))); const r = f(q * f(q + f(33.33))); return fract(f(r * f(r + r))); }
 // Is a ground-storey window lit? id = its column × 11 (row 0; a lobby's is 0 throughout, lit as one); bid from the building's street level and roof.
-export function bidOf(base, top) { return f(f(Math.floor(f(f(base) * 10) + 0.5) * 13) + f(Math.floor(f(f(top) * 10) + 0.5) * 7)); }
+export function bidOf(base, top) { return f(f(Math.floor(f(f(steady(base)) * 10) + 0.5) * 13) + f(Math.floor(f(f(steady(top)) * 10) + 0.5) * 7)); }
+// The shader rounds those heights to whole decimetres, pixel by pixel: one lying right on the line between two (the Convention
+// Centre's 3.25 m) came out as either from one pixel to the next, and its windows were static. So none lies there: moved up to 8 mm.
+export function steady(y) { const v = y * 10 + 0.5, k = Math.floor(v); return (k + Math.min(0.92, Math.max(0.08, v - k)) - 0.5) / 10; }
 export const litBay = (col, bid) => hash11(f(f(col * 11) + f(bid * f(2.3)))) >= 0.5;
 // Awnings: about three in four have their downlights on (by their index in footpath.json).
 export const awningLit = k => hash11(k * 7.31 + 2.9) < 0.75;

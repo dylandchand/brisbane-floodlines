@@ -153,7 +153,9 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, f
       const other = max(max(notPath(taps[0]), max(notPath(taps[1]), notPath(taps[2]))), max(notPath(taps[3]), notPath(taps[4])));
       const c = select(other.greaterThanEqual(64), other, all).toVar();
       const here = tex.sample(xz.div(vec2(span[0], span[1])).add(0.5)).level(0);
-      const nearLawn = here.r.lessThan(229.75 / 255);
+      // (Near: as far out as the filtered G still takes in a lawn texel's soil, 2 m. At 1.6 m, where the codes begin, that soil pulled
+      // it under half the code, and slivers of the street's own pavers showed through along every lawn.)
+      const nearLawn = here.r.lessThan(254.5 / 255);
       const inside = c.greaterThanEqual(64).and(nearLawn.or(here.g.mul(255).greaterThanEqual(c.mul(0.5))));
       If(inside, () => {
         const style = floor(c.div(64)), ai = c.sub(style.mul(64)), a = ai.mul(Math.PI / 60);
