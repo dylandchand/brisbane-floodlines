@@ -312,6 +312,7 @@ let settle = 0, settleFor = 4, winT = 0, winN = 0, winStall = false, winBusy = 0
 // level being prepared, can slow it for a moment on a fast machine, so 8 good seconds with script to spare take it straight back to
 // the best level, once: a fast PC that had one bad second then drew lite at 95 fps for over a minute.
 let hasty = false, returned = false;
+export const streetWork = { on: false };           // world/prepare.js: street level is being prepared
 export const startedForScript = () => { hasty = true; };
 let upAt = -1e9, upTo = null, shownAt = 0, trial = null, scriptBound = false;
 const upNeed = {};                                 // seconds of headroom needed to step up to a level
@@ -335,7 +336,7 @@ function judgeFrame(now) {
   if (real > 0.25) winStall = true;
   winT += real; winN++;
   if (winT < (firstMinute() ? 1 : 2)) return;
-  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000, busy = winBusy / 1000 / winT, bound = busy > BUSY;
+  const fpsW = winN / winT, stalled = winStall, span = winT, t = now / 1000, busy = winBusy / 1000 / winT, bound = busy > BUSY, own = winBusy / winN;
   winT = winN = 0; winStall = false; winBusy = 0;
   if (stalled) { if (++stalls < 3) return; } else stalls = 0;
   if (trial) {                                       // lite, tried for a page held up by its script: keep it or go back
@@ -347,6 +348,7 @@ function judgeFrame(now) {
     return;
   }
   const r = rank(level), last = LEVELS.length - 1;
+  if (bound && streetWork.on) return;                // the script is street level being prepared: over in seconds
   if (bound && fpsW < UP_FPS && (scriptBound || fpsW >= BUSY_FPS || r === last)) return;
   slowest = slow ? Math.max(slowest, fpsW) : fpsW;   // the better of the two windows decides how far
   slow = fpsW < DOWN_FPS ? slow + 1 : 0;
@@ -360,7 +362,7 @@ function judgeFrame(now) {
     return;
   }
   good = fpsW >= UP_FPS ? good + span : 0;
-  if (hasty && good >= 8 && busy < 0.4) {            // it was a busy moment
+  if (hasty && good >= 8 && own < 10) {              // it was a busy moment (ms a frame: at 190 fps, 5 ms is all the time there is)
     hasty = false; returned = true;
     if (r > rank(best())) { logLevel(t, best(), fpsW, busy); applyLevel(best()); return; }
   }

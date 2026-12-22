@@ -16,7 +16,7 @@
 // Walking in never waits either (ui/walkhud.js): the street shows at once with what is ready (the ground, the map's facades and
 // water), and the kerbs, people, leaves, the walk water, its mirror and the full facades join as they come in.
 import * as THREE from "three/webgpu";
-import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, drawPace, reflectionOutputs, splitOpening, isLite } from "../render/engine.js";
+import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, drawPace, reflectionOutputs, splitOpening, isLite, streetWork } from "../render/engine.js";
 import { probeParts } from "../render/probe.js";
 import { waterParts } from "../water/surface.js";
 import { S } from "../sim/solver.js";
@@ -25,6 +25,7 @@ import * as world from "./index.js";
 import { bootStep, boot } from "../render/boot.js";
 import { breathe, drawable, leaves, exposeAll, compileOne, outputFrames, markStreet } from "./warmup.js";
 import { walker } from "../camera/walk.js";
+import { loadBark } from "./bark.js";
 import { app } from "../ui/panels.js";
 import { loading } from "../ui/loader.js";
 
@@ -150,7 +151,7 @@ const parked = q => (q.part === "mirror" || q.part === "probe") && isLite();
 export const preparing = () => phase === "street";
 export const prepShare = () => (total ? 1 - queue.length / total : 0);
 let total = 0;
-world.rebuilds.addEventListener("before", () => { gen++; queue = []; for (const k in marks) marks[k] = false; settledIn = false; });
+world.rebuilds.addEventListener("before", () => { gen++; queue = []; streetWork.on = false; for (const k in marks) marks[k] = false; settledIn = false; });
 world.rebuilds.addEventListener("after", () => { if (phase && S.scene === "cbd") prepareStreet(); });
 // Walking in: what the street needs first, without waiting for quiet moments.
 export function wantStreet() { hurry = true; }
@@ -271,16 +272,17 @@ export async function prepareStreet() {
   const g = gen;
   try {
     await planStreet();
-    phase = "street";
+    phase = "street"; streetWork.on = true;
     most = Math.max(2, Math.min(6, Math.floor(cores / 2)));   // leave the page and the flood model their cores
     const t0 = performance.now(), waits = [];
     let turn = Promise.resolve(), markedRest = false;
     const finish = part => waits.push(Promise.all(pend[part]).then(() => (turn = turn.then(() => takeTurn(part, g)))));
     for (const part in pend) if (!queue.some(q => q.part === part)) finish(part);
     bootStep("street level: in the background");
+    loadBark();                                // the trees' bark photograph, which otherwise comes in after the walker does
     while (queue.length && g === gen) {
       if (queue.every(parked)) {                 // only what the lite level leaves out: street level is ready as it is drawn there
-        if (!markedRest) { markedRest = true; hurry = false; world.setPrepareAt(null); markStreet("rest"); bootStep("street ready"); }
+        if (!markedRest) { markedRest = true; hurry = streetWork.on = false; world.setPrepareAt(null); markStreet("rest"); bootStep("street ready"); }
         await new Promise(r => setTimeout(r, 500));
         continue;
       }
@@ -306,7 +308,7 @@ export async function prepareStreet() {
     if (g !== gen) return;
     for (const k in marks) partIn(k, g);
     markStreet("rest"); phase = "ready";
-  }
+  } finally { if (g === gen) streetWork.on = false; }
 }
 // Each part is switched on by itself, with the graphics card caught up and half a second between: the mirror, the walk water, the
 // glass's reflections and the full facades coming on together held up one frame for a third of a second.
