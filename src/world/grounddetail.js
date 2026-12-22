@@ -198,10 +198,10 @@ export function groundDetail({ p, w, up = null, d = null, ang = null, calm = nul
           const field = float(1).add(tone(sc, 0.06, 23, 0.9)).add(tone(floor(sc.div(4)), 0.05, 27, 3.6))
             .mul(jointF(edge(su, 0.9), 0.003, 0.3, 0.9, 6, fu)).mul(jointF(edge(sv, 0.9), 0.003, 0.3, 0.9, 6, fv));
           const um = fract(u.div(6.3)).mul(6.3), bandK = smoothstep(0.0, fu.mul(1.2), um).mul(smoothstep(0.9, float(0.9).add(fu.mul(1.2)), um).oneMinus());
-          let g = mix(field, field.mul(0.74), bandK.mul(showF(0.9, 1.5, fu).mul(0.8).add(0.2)).mul(courses));
+          let g = mix(field, field.mul(0.88), bandK.mul(showF(0.9, 1.5, fu).mul(0.8).add(0.2)).mul(courses));
           g = mix(g, float(1), bend);
           const bord = smoothstep(-0.63, -0.57, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus()).mul(courses);
-          g = mix(g, float(0.66).add(tone(vec2(floor(u.div(0.6)), 1), 0.06, 29, 0.6)).mul(jointF(edge(u.div(0.6), 0.6), 0.002, 0.4, 0.6, 5, fu)), bord);
+          g = mix(g, float(0.93).add(tone(vec2(floor(u.div(0.6)), 1), 0.06, 29, 0.6)).mul(jointF(edge(u.div(0.6), 0.6), 0.002, 0.4, 0.6, 5, fu)), bord);
           const spk = h12(floor(xz.div(0.015)).add(37)).sub(0.5).mul(0.1).mul(show(0.015, 1.5)).add(1);
           res.assign(vec3(g.mul(spk).mul(stained)).mul(vec3(1.05, 1.04, 1.02)));
         }).ElseIf(ai.greaterThanEqual(60), () => {

@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "The paving in Queen's Gardens and other squares no longer has near-black bands across it.",
     "The mud a flood leaves covers drain lids and grates too, where they lay clean and pale in it.",
     "Footpaths run level with their kerbs along shopfronts, where they used to rise and dip like waves: on Eagle Street, Roma Street, beside Anzac Square and on many more. Some that flood stay bumpy, so the water's edge stays close to where the model puts it.",
     "The soft shade round posts and people's feet is smooth, where it was a patch of dots.",
