@@ -1,5 +1,6 @@
 // Past flood lines (world/highwater.js) on the page: the "Past flood lines" switch (in More, and in Display settings
-// for the full view; on by default, remembered), the playing flood handed to the shader each frame, and one label per
+// for the full view; off in the simple view and on in the full one until chosen, then remembered; a visit to a wall's
+// lines from the building card shows them whatever the switch says), the playing flood handed to the shader each frame, and one label per
 // flood on the nearest wall in view that carries its line ("1974: 2.38 m above the ground here", from the model's ground
 // in front of the wall, as the building card measures water at a door), placed as the map
 // labels are (ui/labels.js): an HTML tag projected each frame onto a point in the scene.
@@ -15,26 +16,29 @@ import { walker } from "../camera/walk.js";
 import * as HW from "../world/highwater.js";
 import { FLOODS, wallLine, OUT, highwater, uLines, playHighwater, reachedAt } from "../world/highwater.js";
 import { app } from "./panels.js";
+import { underCard } from "./clear.js";
 
 const KEY = "flood-a-street:floodLines";          // the project's old prefix, as the other saved choices
 const $ = id => document.getElementById(id);
 const STEP = 2, BUCKET = 20;                      // m between wall points; grid for finding them
 const RANGE_WALK = 70, RANGE_MAP = 250;           // labels only for walls this close to the camera
-let cards = [], on = true, layer = null, tags = [], pts = null, grid = null, roofY = null, builtFor = null, clock = 0;
+let on = true, visit = false, layer = null, tags = [], pts = null, grid = null, roofY = null, builtFor = null, clock = 0;
 const v = new THREE.Vector3();
 
 function setOn(x, keep = true) {
-  on = x; uLines.value = x ? 1 : 0;
+  on = x; uLines.value = on || visit ? 1 : 0;
   for (const id of ["sLines", "linesChk"]) { const el = $(id); if (el) el.checked = x; }
   if (keep) try { localStorage.setItem(KEY, x ? "1" : "0"); } catch { /* private mode */ }
 }
+
+export function visitLines(x) { visit = x; uLines.value = on || visit ? 1 : 0; }
 
 export function initFloodLines() {
   if (import.meta.env.DEV) window.__lines = HW;   // console checks
   if (import.meta.env.DEV) window.__lineWalls = () => { if (builtFor !== city.data) build(); return pts; };
   let saved = null;
   try { saved = localStorage.getItem(KEY); } catch { /* private mode */ }
-  setOn(saved !== "0", false);
+  setOn(saved ? saved === "1" : !document.body.classList.contains("simple"), false);
   for (const id of ["sLines", "linesChk"]) $(id)?.addEventListener("change", e => setOn(e.target.checked));
   layer = document.createElement("div");
   layer.className = "fl-labels"; layer.setAttribute("aria-hidden", "true");
@@ -42,7 +46,7 @@ export function initFloodLines() {
   tags = FLOODS.map(f => {
     const el = document.createElement("span");
     el.className = "fl-lbl";
-    el.innerHTML = `<b>${f.year}:</b> <span></span> above the ground here<small>the model's highest water, not a surveyed mark</small>`;
+    el.innerHTML = `<b>${f.year}:</b> <span></span> above the ground<small>the model's highest water here</small>`;
     el.hidden = true;
     layer.append(el);
     return { el, txt: el.querySelector("span"), at: null, w: 0, h: 0 };
@@ -117,7 +121,7 @@ export function updateFloodLines(dt) {
   const pl = playing();
   playHighwater(pl.play, pl.run, pl.frame, pl.pastPeak, pl.live);
   const walking = document.body.classList.contains("walking");
-  const show = on && S.scene === "cbd" && highwater.ready && !document.body.classList.contains("loading") && (walking || !document.body.classList.contains("story"));
+  const show = (on || visit) && S.scene === "cbd" && highwater.ready && !document.body.classList.contains("loading") && (walking || !document.body.classList.contains("story"));
   layer.hidden = !show;
   if (!show) return;
   if (builtFor !== city.data) build();
@@ -130,8 +134,6 @@ export function updateFloodLines(dt) {
 // Each flood's label on the nearest wall point in view, facing the camera and not behind a building, whose line shows.
 function choose(walking, pl) {
   const cam = camera.position, R = walking ? RANGE_WALK : RANGE_MAP, near = [], lim = walking ? { x: 0.8, y: 0.5 } : { x: 0.55, y: 0.4 };
-  // the cards on screen now (panel, time bar, map buttons, walk cards): a label under one is left out
-  cards = [...document.querySelectorAll(".card, .walkcard, #walkTime")].filter(e => e.offsetParent && !e.closest(".fl-labels")).map(e => e.getBoundingClientRect());
   const bi0 = Math.floor((cam.x - R) / BUCKET), bi1 = Math.floor((cam.x + R) / BUCKET), bj0 = Math.floor((cam.z - R) / BUCKET), bj1 = Math.floor((cam.z + R) / BUCKET);
   for (let bi = bi0; bi <= bi1; bi++) for (let bj = bj0; bj <= bj1; bj++) {
     const a = grid.get(bi + "," + bj); if (!a) continue;
@@ -188,7 +190,7 @@ function place() {
     let y = (1 - v.y) / 2 * H2 - t.h - 4;
     for (const b of boxes) if (x < b[2] && x + t.w > b[0] && y < b[3] && y + t.h > b[1]) y = b[3] + 2;
     const r = layer.getBoundingClientRect(), X = x + r.left, Y = y + r.top;
-    if (cards.some(c => X < c.right && X + t.w > c.left && Y < c.bottom && Y + t.h > c.top)) { t.el.hidden = true; continue; }
+    if (underCard(X, Y, X + t.w, Y + t.h, 0)) { t.el.hidden = true; continue; }
     boxes.push([x, y, x + t.w, y + t.h]);
     t.el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     t.el.style.setProperty("--tick", `${Math.round(Math.max(3, Math.min(t.w - 4, ax - x)))}px`);

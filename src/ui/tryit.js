@@ -328,7 +328,7 @@ export function initTryIt() {
   $("deskTop").after(card);
   // The way back in once closed: beside the story, under the year buttons.
   const b = document.createElement("button");
-  b.className = "btn s-story try-open"; b.innerHTML = `${svg(ICON.wall)}<span><b>Try it yourself</b><small>Change one thing and run this flood again</small></span>`;
+  b.className = "btn way try-open"; b.innerHTML = `${svg(ICON.wall)}<span><b>Try it yourself</b><small>Change one thing and run this flood again</small></span>`;
   b.addEventListener("click", () => { const y = app.replayYear; if (y) st.year = y; open(true); });
   $("sStory").after(b);
 

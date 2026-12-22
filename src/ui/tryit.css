@@ -39,8 +39,7 @@
 body.trying .desk-top,body.trying .dock,body.trying #sceneNote,body.trying #wiCmp,body.trying .tools,body.trying .fl-labels{display:none!important}
 body.trypen .map canvas{cursor:crosshair}
 body.trypen .maptip,body.trypen .roofnote{display:none!important}
-.dt-pick .try-open{margin:0}
-.dt-pick .try-open svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px;margin:0 -2px}
+.ways .try-open svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px;margin:0 -2px}
 body.walking .trycard,body.touring .trycard,body.loading .trycard{display:none}
 @media (max-width:1100px) and (min-width:721px){.trycard{width:340px}}
 @media (max-width:720px){
@@ -51,5 +50,4 @@ body.walking .trycard,body.touring .trycard,body.loading .trycard{display:none}
   .try-kinds{grid-template-columns:repeat(3,minmax(0,1fr))}
   .try-kinds button{grid-template-columns:1fr;justify-items:center;text-align:center;gap:4px;padding:8px 4px}
   .try-kinds small{display:none}
-  .dt-pick .try-open{grid-column:1/-1}
 }

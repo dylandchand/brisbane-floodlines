@@ -28,6 +28,7 @@ import { DEPTH } from "../sim/replay.js";
 import { openMoment, shotFor } from "./storyshots.js";
 import { openPlaces } from "./places.js";
 import { riverArt, drainArt, hoursArt, gaugeArt } from "./storyart.js";
+import { clock12 } from "./when.js";
 
 const SEP = "|";
 const touch = matchMedia("(pointer: coarse)").matches;
@@ -43,7 +44,7 @@ const onSeg = (el, fn) => el.querySelector(".seg").addEventListener("click", e =
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const local = ms => new Date(ms + 10 * 3600e3);   // Brisbane, UTC+10
-const hhmm = d => `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+const hhmm = clock12;   // one clock for the whole page (ui/when.js)
 
 // A spot in local metres (milestones.json) as a world point on the ground.
 const spot = ([x, y]) => {

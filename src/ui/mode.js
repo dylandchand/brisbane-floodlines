@@ -1,9 +1,11 @@
-// Who is looking. The simple view is for visitors who came to see where Brisbane floods, laid out like a
-// newspaper's flood graphic: one sentence about the moment on screen with the three flood years, the story and a
-// key, top left; Play, the clock and the timeline along the bottom with Walk the streets; and everything else
-// (Council's outline, depth colours, the what-if, another flood beside it, help) one level down under More. The full view is the whole model panel. A first visit asks which; the answer is
-// remembered, and Settings switches between them at any time. Switching only toggles body.simple (styles.css
-// hides what each view leaves out) and, entering the simple view, puts the page in a state it can show.
+// Who is looking. The simple view is for visitors who came to see where Brisbane floods, and shows only what the
+// moment needs: one sentence about what is happening with the three floods and two ways in (the story, a walk),
+// top left, and time along the bottom. Everything else (compare floods, depth as colours, flood lines, a normal day,
+// a warmer sea, help, sound, settings, the full view) waits under one button, More to see, on the map and on
+// foot. The full view is the whole model panel; its way back is by its title. A first visit asks where to start and
+// the answer is remembered. Switching only toggles body.simple (styles.css and desk.css hide what each view leaves
+// out) and, entering the simple view, puts the page in a state it can show.
+import "./desk.css";
 import { S, summary } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { CBD_PRESETS } from "../sim/terrain.js";
@@ -14,33 +16,39 @@ import { arriving } from "./arrival.js";
 import { compareWith, comparingYear } from "./scorecard.js";
 import { sharedLink } from "./share.js";
 import { FIRST } from "./firstflood.js";
-import { depthWords, meaning, speedAt } from "./depth.js";
+import { spillingCount } from "../world/pipes.js";
+import { hidePin } from "../world/index.js";
+import { camera, controls } from "../render/engine.js";
+import { AT_PEAK, clock12, dayLong, local, toPeak } from "./when.js";
 
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id), body = document.body.classList;
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
 const phone = matchMedia("(max-width: 720px)");
 const stored = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 
-let simple = true, council = true, ready = false, chosen = null;
+// council: whether Council's outline follows the flood picked. The simple view opens without it (More turns it on),
+// unless a shared link asks for it or the visitor comes over from the full view with it showing.
+let simple = true, council = false, fresh = true, ready = false, chosen = null;
 // The simple view opens a recording this many seconds of playback before its peak: about 4.7 hours of the 2022
 // flood at the usual 3 minutes, with 14 ha already wet and most of the rise (20 to 74 buildings) still to come.
 const LEAD = 20;
-let helpLater = false;   // show the getting-around card once the camera has landed
 let storyLater = false;  // start the flood story once the city is ready and the camera has landed
 export const isSimple = () => simple;
 
-// The clock, timeline and round Play belong to the panel; the simple view borrows them for its time bar. Each
-// goes back where it came from (lent in order, returned in reverse, so a neighbour that was lent too is home).
-const LENT = [["sPlay", "dbPlay"], ["clock", "dbClock"], ["timeline", "dbLine"], ["tlNext", "dbLine"], ["wiCmp", "deskTop", "sHead"]];
+// ---------- one set of controls, wherever they are needed ----------
+// The timeline, the next moment's line, the round Play and the what-if's line belong to the panel. The simple view
+// borrows them for its cards, and a walk (in either view) borrows the timeline for its own bar. Each goes back where
+// it came from. On a phone the two ways in stand in the bottom card's row, under the thumb.
+const LENT = [["sPlay", "dbPlay"], ["timeline", "dbLine"], ["tlNext", "dbLine"], ["wiCmp", "deskTop", "sHead"]];
 const homes = new Map();
-function placeShared() {
-  for (const [id, slot, after] of simple ? LENT : []) {
-    const el = $(id);
-    if (!homes.has(el)) homes.set(el, [el.parentNode, el.nextSibling]);
-    if (after) $(after).after(el); else $(slot).append(el);
-  }
-  if (!simple) for (const [id] of [...LENT].reverse()) { const el = $(id), h = homes.get(el); if (h && el.parentNode !== h[0]) h[0].insertBefore(el, h[1]); }
+export function placeShared() {
+  const lend = simple ? LENT : [], walking = body.contains("walking");
+  for (const [id] of LENT) { const el = $(id); if (!homes.has(el)) homes.set(el, [el.parentNode, el.nextSibling]); }
+  for (const [id, slot, after] of lend) { const el = $(id); if (after) $(after).after(el); else $(slot).append(el); }
+  if (!simple) for (const [id] of LENT) { const el = $(id), h = homes.get(el); if (el.parentNode !== h[0]) h[0].insertBefore(el, h[1]); }
+  if (walking) $("wLine").append($("timeline"));
 }
+function placeWays() { const w = $("sWays"); if (phone.matches) $("dbTabs").prepend(w); else $("sLimits").before(w); }
 
 // Before the panel loads, so it never shows the other view first. A first visit asks straight away, while the
 // city loads behind the question, and holds the clock until the visitor has chosen, so the flood starts when
@@ -50,7 +58,9 @@ export function applyStoredMode() {
   simple = m !== "full";
   app.lead = simple ? LEAD : 0;
   document.body.classList.toggle("simple", simple);
-  placeShared();
+  if (/[?&]layout=bar\b/.test(location.search)) body.add("lay-bar");   // the other first view, to compare (desk.css)
+  placeShared(); placeWays();
+  phone.addEventListener("change", placeWays);
   if (sharedLink()) council = sharedLink().council;
   if (m) return;
   if (sharedLink()) return;   // someone sent a link to a moment: show it in the simple view, without asking first
@@ -72,9 +82,8 @@ export async function setMode(m) {
   try { localStorage.setItem(KEY, simple ? "simple" : "full"); } catch { /* private mode */ }
   document.body.classList.toggle("simple", simple);
   placeShared();
-  if (!simple) more(false);
-  for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === (simple ? "simple" : "full")));
-  if (simple) await simpleState(); else showNavHelp(false);
+  more(false); showNavHelp(false);
+  if (simple) await simpleState(); else { fresh = false; hidePin(false); }
   drawSimple(); readouts();
 }
 
@@ -83,6 +92,8 @@ export async function setMode(m) {
 async function simpleState() {
   document.querySelector('#tools [data-t="look"]').click();
   const year = currentYear();
+  if (fresh && !sharedLink()) compareWith(0);        // the flood opened with Council's outline on, as the full view has it
+  fresh = false;
   if (year && sim.recording && !app.handoff) council = comparingYear() !== 0;
   else await pick(year || FIRST);
   $("sCouncil").checked = council;
@@ -97,10 +108,11 @@ async function pick(year) {
 // ---------- the first-visit choice ----------
 // The card picked lifts and the rest fade for a quarter of a second (transform and opacity, which keep playing while
 // the page is busy), then the question goes.
-let picking = false;
+let picking = false, byKey = false;
 function pickChoice(b) {
   if (picking) return;
   picking = true;
+  byKey = b.matches(":focus-visible");
   const w = $("welcome");
   b.classList.add("chosen"); w.classList.add("picked");
   const go = () => { picking = false; b.classList.remove("chosen"); w.classList.remove("picked"); choose(b.dataset.view); };
@@ -118,129 +130,159 @@ async function choose(m) {
   app.hold = false;
   await setMode(m);
   if (storyLater) return;                        // the story picks its own moments
-  if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(false); document.body.classList.add("cue"); }   // paused at the opening moment: they press Play
-  if (simple && !phone.matches) helpLater = true;   // on a phone, drag and pinch need no card; it's in the sheet
+  if (sim.recording) { await sim.seek(leadIn(sim.recording)); setPlaying(false); body.add("cue"); }   // paused at the opening moment: they press Play
+  if (byKey) $(simple ? "sPlay" : "play").focus({ preventScroll: true });   // whoever chose with the keyboard is put on the next thing to press
 }
 
-// ---------- getting around ----------
+// ---------- help ----------
+// Only when asked for: what to press and what the colours mean, on the map or on foot.
+let helpFrom = null;
 function showNavHelp(on) {
+  if ($("navHelp").hidden === !on) return;
   $("navHelp").hidden = !on;
-  $("hint").hidden = on;                         // the same spot on the map, and the same advice
-  if (on) $("navOk").focus({ preventScroll: true });
+  if (on) { helpFrom = opener(); $("navHelpT").focus({ preventScroll: true }); $("navHelp").scrollTop = 0; }
+  else if ($("navHelp").contains(document.activeElement) || document.activeElement === document.body) helpFrom?.focus({ preventScroll: true });
 }
 
-// ---------- plain-language readout ----------
-// One sentence that rewrites itself as the flood plays, then a key: one line per colour on the map, each led by
-// that colour, with Council's hatching and another flood's line added while they show.
+// ---------- the sentence ----------
+// One sentence that rewrites itself as the flood plays, with the key to the pink roofs in it; the clock is in the bar.
 let lastPlay = "", frames = 0;
 const n = v => v.toLocaleString("en-AU");
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-function moment() {
-  const rp = app.replay;
-  if (!rp) return "";
-  const d = new Date(rp.clock0 + S.time * 1000 + 10 * 3600e3), h = d.getUTCHours(), m = d.getUTCMinutes();
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}, ${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}. `;
+const put = (id, html) => { const el = $(id); if (el.dataset.was !== html) { el.dataset.was = html; el.innerHTML = html; } };   // touch the page only when the words change
+
+// Which way the river is going at the City gauge now: from the hour round this moment, so a tide that falls back on the
+// way to the peak isn't called rising. "top" as long as the clock says "the river's peak".
+const TURN = 1800, LEVEL = 0.04;
+function trend() {
+  const r = sim.recording, rp = app.replay;
+  if (!r || !rp) return "";
+  const t = sim.playTime, st = r.header.stage, step = r.header.step, at = s => st[Math.max(0, Math.min(st.length - 1, Math.round(s / step)))];
+  if (Math.abs(t - r.header.peak) < AT_PEAK) return "top";
+  const b = Math.min(r.duration, t + TURN), a = Math.max(0, b - TURN * 2), d = at(a + TURN * 2) - at(a);   // a whole hour, at the ends too
+  return d > LEVEL ? "up" : d < -LEVEL ? "down" : "level";
+}
+const GOING = { up: "The river is rising", down: "The river is falling", level: "The river is steady", top: "The river is at its highest" };
+const going = () => GOING[trend()] || `The river is ${S.stage.toFixed(1)} m above sea level`;
+function sentence() {
+  if (sim.dry) return "This is a normal day: the river at an ordinary high tide, and every street dry.";
+  const wet = summary().housesWet, r = sim.recording;
+  if (wet) return `${going()}, and <b class="wet">${n(wet)} ${wet === 1 ? "building has" : "buildings have"}</b> water at the door: <span class="nb">the <span class="sw roof" aria-hidden="true"></span> pink ${wet === 1 ? "roof" : "roofs"}</span>.`;
+  return `${going()}. No building has water at the door ${r && sim.playTime > r.header.peak ? "now" : "yet"}.`;
+}
+// Then a line for each other colour, once it is on the map: the ones chosen under More, and the drains' rings once the
+// flood has been set going and the view is close enough to see them.
+const RINGS = 1400;
+function keyLines() {
+  const line = (sw, words) => `<p><span class="sw ${sw}" aria-hidden="true"></span><span>${words}</span></p>`, out = [];
+  if ($("legend").dataset.mode === "depth") out.push(line("ramp", "Depth on land: pale is shallow, dark is deep"));
+  if (comparingYear()) out.push(line("hatch", `Where Council mapped the ${comparingYear()} flood`));
+  if (!$("keyBeside").hidden) out.push(line("bside", $("keyBesideT").textContent));
+  if (!sim.dry && !body.contains("cue") && spillingCount() && camera.position.distanceTo(controls.target) < RINGS) out.push(line("drain", "Rings: the river coming up street drains"));
+  return out.join("");
 }
 function drawSimple() {
   if (!simple) return;
   const year = currentYear();
   for (const b of $("sYears").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.y === year));
-  $("sCouncilT").textContent = `Hatching shows where Brisbane City Council mapped the ${year || "real"} flood, to set beside the model's water.`;
-  $("sPeak").disabled = !sim.recording;
-  $("sDepth").checked = $("legend").dataset.mode === "depth";
-  const walk = $("walkBtn").getAttribute("aria-pressed") === "true";
-  $("sWalk").setAttribute("aria-pressed", String(walk));
-  $("sWalk").lastElementChild.textContent = walk ? "Pick a spot to stand" : "Walk the streets";
-  if (S.scene !== "cbd") { $("sHead").textContent = ""; $("sKey").textContent = ""; return; }
-  const r = summary(), rp = app.replay;
-  if (sim.dry) { $("sHead").innerHTML = `${moment()}On a normal day the river stands about <b>1.0 m</b> above sea level at high tide, and these streets are dry.`; }
-  else {
-  let trend = "";
-  if (rp) { const to = rp.peak - S.time; trend = Math.abs(to) < 1800 ? " and at its peak" : to > 0 ? " and rising" : " and falling"; }
-  const wet = r.housesWet;
-  $("sHead").innerHTML = `${moment()}The river is <b>${S.stage.toFixed(2)} m</b> above sea level${trend}. ` +
-    (wet ? `<b class="wet">${n(wet)} ${wet === 1 ? "building has" : "buildings have"}</b> water at the door.` : "No building has water at the door yet.");
-  }
-  const c = app.probe.j * S.NX + app.probe.i, d = S.h[c];
-  const line = (sw, html, cls = "") => `<p${cls && ` class="${cls}"`}><span class="sw ${sw}"></span><span>${html}</span></p>`;
-  const depth = $("legend").dataset.mode === "depth";
-  $("sKey").innerHTML =
-    line("river", "The river") +
-    line("roof", "Pink roof: water at the door", "k-roof") +
-    line(depth ? "ramp" : "water", depth ? `Depth on land: pale shallow, dark deep (${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha)` : `Water on streets and parks: <b>${r.wetHa.toFixed(r.wetHa < 10 ? 1 : 0)} ha</b>`) +
-    line("pin", S.kind[c] === 1 ? "Marker: on the river. Tap anywhere to move it." : d < 0.02 ? "Marker: dry here. Tap anywhere to move it." : `Marker: <b>${d.toFixed(2)} m</b> of water, ${depthWords(d)}. ${meaning(d, speedAt(c))}`, "k-pin");
+  const placing = body.contains("placing");
+  $("sWalk").setAttribute("aria-pressed", String(placing));
+  const cbd = S.scene === "cbd", rp = app.replay;
+  put("sHead", cbd ? sentence() : "");
+  put("sKey", cbd ? keyLines() : "");
+  if (rp) {
+    const d = local(rp.clock0 + S.time * 1000);
+    put("sClk", clock12(d)); put("sDay", `${dayLong(d)}, <span class="nb">${toPeak(rp.peak - S.time)}</span>`);
+  } else { put("sClk", ""); put("sDay", ""); }
 }
 
-// ---------- More: everything one level down ----------
+// ---------- More to see: everything one level down ----------
+const openers = ["sMore", "wMore"];
+const opener = () => openers.map($).find(b => b?.offsetParent) || $("sPlay");
 export function more(open) {
-  const card = $("moreCard");
+  const card = $("moreCard"), was = !card.hidden;
   if (open === undefined) open = card.hidden;
+  if (open === was) return;
+  if (open) { showNavHelp(false); for (const id of ["settings", "places"]) $(id).hidden = true; drawMore(); }
   card.hidden = !open;
-  $("moreBtn").setAttribute("aria-expanded", String(open));
-  if (open) {
-    const on = $("soundBtn").getAttribute("aria-pressed") === "true";
-    $("mcSound").setAttribute("aria-pressed", String(on));
-    $("mcSoundT").textContent = on ? "Sound: on" : "Sound: off";
-    drawSimple();
-  }
+  if (open) { card.scrollTop = 0; $("moreT").focus({ preventScroll: true }); }
+  else if (card.contains(document.activeElement) || document.activeElement === document.body) opener().focus({ preventScroll: true });
+}
+function drawMore() {
+  const on = $("soundBtn").getAttribute("aria-pressed") === "true";
+  $("mcSound").setAttribute("aria-pressed", String(on));
+  $("mcSoundT").textContent = on ? "Sound: on" : "Sound: off";
+  $("sPeak").disabled = !sim.recording;
+  $("sDepth").checked = $("legend").dataset.mode === "depth";
+  const dry = body.contains("stays");
+  $("mcDry").querySelector("b").textContent = dry ? "Back to the flood" : "See it dry";
+  $("mcDry").querySelector("small").textContent = dry ? "The water as it was" : "This view on a normal day";
 }
 
 export function initMode() {
-  for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.view === (simple ? "simple" : "full")));
-  $("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setMode(b.dataset.view); });
+  $("toSimple").addEventListener("click", async () => { await setMode("simple"); $("sMore").focus({ preventScroll: true }); });
+  // Before the drawer's and the walk's own Escape: one press closes one thing, the topmost.
   addEventListener("keydown", e => {
-    if (e.key !== "Escape") return;
-    if (!$("welcome").hidden) choose("simple");
-    else if (!$("moreCard").hidden) { more(false); $("moreBtn").focus(); }
-    else if (!$("navHelp").hidden) showNavHelp(false);
-  });
+    if (e.key !== "Escape" || !$("drawer").hidden) return;
+    const open = ["moreCard", "navHelp"].find(id => !$(id).hidden);
+    if ($("welcome")?.hidden === false) choose("simple");   // the loading card takes it away once done
+    else if (open) { if (open === "moreCard") more(false); else showNavHelp(false); e.stopImmediatePropagation(); }
+  }, true);
 
   $("sYears").addEventListener("click", e => { const b = e.target.closest("button"); if (b) pick(+b.dataset.y); });
   $("sPlay").addEventListener("click", () => { togglePlay(); drawPlay(); });
   $("sPeak").addEventListener("click", async () => {
     const r = sim.recording; if (!r) return;
+    if (sim.dry) $("sDry").click();
+    if (phone.matches) more(false);                    // on a phone the card covers half the map: let it be seen
     await sim.seek(r.header.peak); setPlaying(false); readouts(); drawSimple();
   });
+  $("mcDry").addEventListener("click", () => { $("sDry").click(); if (phone.matches) more(false); else setTimeout(drawMore, 60); });
   $("sCouncil").addEventListener("change", e => { council = e.target.checked; compareWith(council ? currentYear() : 0); });
   $("sWalk").addEventListener("click", () => { showNavHelp(false); more(false); $("walkBtn").click(); drawSimple(); });
-  $("sHelp").addEventListener("click", () => { more(false); showNavHelp(true); });
   $("sDepth").addEventListener("change", e => { document.querySelector(`#waterMode [data-m="${e.target.checked ? "depth" : "real"}"]`).click(); drawSimple(); });
-  $("moreClose").addEventListener("click", () => { more(false); $("moreBtn").focus(); });
+  for (const id of openers) $(id).addEventListener("click", () => more());
+  $("moreClose").addEventListener("click", () => more(false));
   // The map buttons these stand for stay hidden in the simple view; More presses them.
   const via = (id, real) => $(id).addEventListener("click", () => { more(false); $(real).click(); });
-  via("mcShare", "shareBtn"); via("mcSet", "setBtn"); via("mcAbout", "menuBtn");
+  via("mcShare", "shareBtn"); via("mcSet", "setBtn"); via("mcAbout", "aboutLink");
   $("sPlaces").addEventListener("click", () => more(false));   // places.js opens the list
-  $("mcSound").addEventListener("click", () => { $("soundBtn").click(); more(true); });
-  $("navOk").addEventListener("click", () => showNavHelp(false));
+  $("sHelp").addEventListener("click", () => { more(false); showNavHelp(true); });
+  $("mcSound").addEventListener("click", () => { $("soundBtn").click(); drawMore(); });
   $("navClose").addEventListener("click", () => showNavHelp(false));
-  $("sFull").addEventListener("click", () => { more(false); setMode("full"); });
+  $("sFull").addEventListener("click", async () => { more(false); await setMode("full"); $("toSimple").focus({ preventScroll: true }); });
+  // Whoever hides the card (Try it yourself does), its buttons say so.
+  new MutationObserver(() => { const on = !$("moreCard").hidden; for (const id of openers) $(id).setAttribute("aria-expanded", String(on)); })
+    .observe($("moreCard"), { attributes: true, attributeFilter: ["hidden"] });
   // "Limits" under the headline and on the story's first and last cards: the drawer's section on what the model isn't.
   document.addEventListener("click", e => { if (e.target.closest("[data-lim]")) $("aboutLink").click(); });
 
   ready = true;
   if (chosen) choose(chosen);
-  else if (!$("welcome").hidden) $("welcome").querySelector(".choice.main").focus();
+  else if ($("welcome")?.hidden === false) $("welcome").querySelector(".choice.main").focus();
   else if (simple) simpleState().then(drawSimple);
+  else fresh = false;
 }
 
-// The Play button's label, as it changes (the end of a recording, the timeline); every frame, cheaply.
+// The Play button's label, as it changes (the end of a recording, the timeline); every frame, cheaply. Until the
+// first press, and at the end, the label shows beside the arrow: the next thing to press.
 function drawPlay() {
-  const on = app.playing && !document.body.classList.contains("loading");   // the first view opens paused
-  const key = `${on}|${sim.atEnd}`;
+  const on = app.playing && !body.contains("loading"), cue = body.contains("cue");   // the first view opens paused
+  const key = `${on}|${sim.atEnd}|${cue}`;
   if (key === lastPlay) return;
   lastPlay = key;
-  $("sPlayT").textContent = on ? "Pause" : sim.atEnd ? "Play again" : "Play";
+  $("sPlayT").textContent = on ? "Pause" : sim.atEnd ? "Play again" : cue ? "Play the flood" : "Play";
   $("sPlay").classList.toggle("paused", !on);
+  $("sPlay").classList.toggle("says", !on && (cue || !!sim.atEnd));
 }
 
 // Once a frame.
 export function updateMode() {
-  if (storyLater && ready && sim.recording && !arriving() && !document.body.classList.contains("loading") && $("welcome").hidden) {
+  if (storyLater && ready && sim.recording && !arriving() && !body.contains("loading") && $("welcome")?.hidden !== false) {
     storyLater = false; app.storyFirst = false;
     $("sStory").click();
   }
-  if (helpLater && !arriving()) { helpLater = false; if (simple) showNavHelp(true); }
   drawPlay();   // the full view's phone sheet shows the round Play too (styles.css)
   if (!simple) return;
+  if (!body.contains("touring") && !body.contains("walking")) hidePin(!body.contains("inspecting"));   // the map's marker belongs to an open building card
   if (++frames % 10 === 0) drawSimple();
 }

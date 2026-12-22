@@ -16,6 +16,7 @@ import { streetNear } from "./places.js";
 import { unsureAt } from "../world/doubt.js";
 import { inReach, reachKey } from "../world/reach.js";
 import { esc } from "./esc.js";
+import { underCard } from "./clear.js";
 
 const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
 const v = new THREE.Vector3();
@@ -82,7 +83,7 @@ function drawTip() {
   if (!ev || b.contains("walking") || b.contains("placing") || app.tool === "levee") { tip.hidden = true; return; }
   const hit = world.aimAt(ev), t = hit && describe(hit);
   if (!t) { tip.hidden = true; return; }
-  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.mean ? `<span class="mean">${t.mean}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}<small>Click for more</small>`;
+  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.mean ? `<span class="mean">${t.mean}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}<small>Click to see more</small>`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let x = ev.clientX + 16, y = ev.clientY + 18;
@@ -115,8 +116,9 @@ function pickRoof() {
 function endNote() { if (noteFor) markSeen(); noteFor = null; note.hidden = true; }
 function drawNote(dt) {
   const b = document.body.classList;
-  const quiet = S.scene === "cbd" && !b.contains("walking") && !b.contains("placing") && !b.contains("touring") && !b.contains("loading") && !b.contains("arriving") && document.getElementById("welcome")?.hidden !== false
-    && document.getElementById("navHelp")?.hidden !== false;   // the getting-around card sits over the middle of the map
+  // One thing at a time: not before the flood has first been played, nor while any card is open.
+  const quiet = S.scene === "cbd" && !["walking", "placing", "touring", "loading", "arriving", "cue", "inspecting", "trying", "dry"].some(k => b.contains(k))
+    && ["welcome", "navHelp", "moreCard", "settings", "places"].every(id => document.getElementById(id)?.hidden !== false);
   if (!noteFor) {
     if (!quiet || phone.matches || seen() || (noteCheck += dt) < 0.5) return;
     noteCheck = 0;
@@ -130,8 +132,9 @@ function drawNote(dt) {
   roofAnchor(noteFor).project(camera);
   if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) { note.hidden = true; return; }
   note.hidden = false;
-  const x = (v.x + 1) / 2 * innerWidth, y = (1 - v.y) / 2 * innerHeight;
-  note.style.transform = `translate(${Math.round(x - note.offsetWidth / 2)}px,${Math.round(y - note.offsetHeight - 22)}px)`;
+  const w = note.offsetWidth, x = Math.round((v.x + 1) / 2 * innerWidth - w / 2), y = Math.round((1 - v.y) / 2 * innerHeight - note.offsetHeight - 22);
+  if (x < 8 || x + w > innerWidth - 8 || y < 8 || underCard(x, y, x + w, y + note.offsetHeight + 22)) { note.hidden = true; return; }
+  note.style.transform = `translate(${x}px,${y}px)`;
   note.classList.toggle("fading", noteLeft < 1);
 }
 

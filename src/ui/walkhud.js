@@ -1,6 +1,7 @@
 // Walk-mode furniture: the Walk button (pick a spot on the map to stand, with a figure showing where you'll
-// land), drag-to-look, the depth gauge with the flood hazard class at your feet, a north-up mini-map you can
-// click to jump, a touch stick, and a time bar (play, the clock, jump to the peak, speed, sound).
+// land, a line saying what to do and a way out), drag-to-look, the card saying how deep the water is at your feet and
+// what that means, a north-up mini-map you can click to jump, a touch stick, and the time bar (play, the clock, the
+// timeline, back to the map, and More to see for the rest: mode.js).
 import { shopSigns } from "../world/city.js";
 import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
@@ -12,49 +13,59 @@ import * as world from "../world/index.js";
 import { walker, stick, enterWalk, exitWalk, teleport, look, updateWalk, updateSwoop } from "../camera/walk.js";
 import { uWalk, setWaterWalk } from "../water/surface.js";
 import { uMarks } from "../world/extent.js";
-import { app, togglePlay, setPlaying, readouts, setHint, mapHint } from "./panels.js";
+import { app, togglePlay } from "./panels.js";
 import { stopFlights } from "./arrival.js";
 import { warmStreet, streetReady } from "../world/warmup.js";
 import { wantStreet, streetPart, prepShare } from "../world/prepare.js";
 import { showDetail } from "./loader.js";
 import { rampCells } from "../world/bridges.js";
-import { toggleSound } from "./settings.js";
-import { soundOn } from "../audio/sound.js";
 import { esc } from "./esc.js";
 import { streetNear } from "./places.js";
-import { milestonesFor } from "./timeline.js";
-import { depthWords, hazard } from "./depth.js";
+import { depthWords, hazard, cap } from "./depth.js";
+import { placeShared } from "./mode.js";
+import { clock12, dayLong, local, toPeak } from "./when.js";
 
 const $ = id => document.getElementById(id);
 const coarse = matchMedia("(pointer: coarse)");
 let placing = false, wasVex = 1, unlocked = -Infinity;
 
-// The keys line while walking; with the mouse looking (pointer lock), how to let it go.
-const SEP = '<span class="sep" aria-hidden="true">·</span>';
+// How to walk, in one short line, until you have (help under More has every key). With the mouse looking (pointer lock)
+// it says how to let the mouse go, for as long as that lasts.
+const HOW = 4, PUSHED = 2000;                      // m walked, or ms of pushing the stick (into a wall, say), before the line goes
+let how = null;                                    // where you stood when it came up, how far you have gone since, and how long you have pushed
 function walkHint() {
-  const el = $("walkHint"); if (!el) return;
-  el.innerHTML = document.body.classList.contains("mouselook")
-    ? `Move the mouse to look${SEP}WASD to walk${SEP}Esc to let go of the mouse`
-    : `W S to walk, A D to step aside${SEP}← → or Q E to turn${SEP}Shift to run${SEP}drag or click to look${SEP}Esc to leave`;
+  const el = $("walkHint"), lock = document.body.classList.contains("mouselook");
+  el.textContent = lock ? "Move the mouse to look around. Press Esc to let go of the mouse."
+    : coarse.matches ? "Push the circle to walk. Drag to look around." : "Arrow keys to walk and turn. Drag to look around.";
+  el.classList.toggle("done", !lock && !how);
+}
+function walkedOn() {
+  if (!how) return;
+  const now = performance.now();
+  how.gone += Math.min(1, Math.hypot(walker.x - how.x, walker.z - how.z)); how.x = walker.x; how.z = walker.z;
+  if (Math.hypot(stick.x, stick.y) > 0.3) how.pushed += Math.min(100, now - how.at);
+  how.at = now;
+  if (how.gone > HOW || how.pushed > PUSHED) { how = null; walkHint(); }
 }
 
 // ---------- how deep, how dangerous ----------
 // The depth words and the hazard class with its line come from depth.js, as on the building card and the story.
-const DOT = '<span class="sep">·</span>';   // a bare middle dot sits tight against the next word
 let lastText = "";
+const water = (d, v) => v < 0.05 ? `${d.toFixed(2)} m of still water` : `${d.toFixed(2)} m of water, ${v < 0.3 ? "drifting" : v < 1 ? "flowing" : "flowing fast"} at ${v.toFixed(1)} m a second`;
 function updateGauge() {
   const d = walker.depth, v = Math.hypot(walker.u, walker.v), hz = hazard(d, v);
   const y = 100 - Math.min(2, d) * 50;              // the figure is drawn at 50 units a metre, feet at 100
-  const text = `${d.toFixed(2)}|${v.toFixed(1)}|${walker.swimming}`;
+  const text = `${d.toFixed(2)}|${v.toFixed(1)}|${walker.swimming}|${sim.dry}`;
   if (text === lastText) return;
   lastText = text;
   $("gWater").setAttribute("y", y); $("gWater").setAttribute("height", 100 - y);
   $("gLine").setAttribute("y1", y); $("gLine").setAttribute("y2", y);
-  $("gDepth").innerHTML = d < 0.02 ? "Dry" : `${d.toFixed(2)} m${DOT}${depthWords(d)}`;
-  $("gFlow").textContent = d < 0.02 ? "No water here" : walker.swimming ? (v < 0.05 ? "Swimming in still water" : `Swimming: the current carries you at ${v.toFixed(1)} m/s`) : v < 0.05 ? "Still water" : `Flowing at ${v.toFixed(1)} m/s`;
+  $("gWhere").textContent = walker.swimming ? "Out of your depth" : "At your feet";
+  $("gDepth").textContent = d < 0.02 ? "Dry ground" : walker.swimming ? "Swimming" : cap(depthWords(d));
+  $("gFlow").textContent = sim.dry ? "A normal day, before any flood" : d < 0.02 ? "No water here at this moment" : water(d, v);
   const h = $("gHaz");
   h.hidden = !hz;
-  if (hz) { h.innerHTML = `${hz.cls}${DOT}${hz.line}`; h.style.setProperty("--hz", hz.colour); }
+  if (hz) { h.innerHTML = `<span><span class="full-only">${hz.cls}: </span>${hz.line}</span>`; h.style.setProperty("--hz", hz.colour); }   // the class only for who reads the full model
 }
 
 // ---------- mini-map ----------
@@ -209,7 +220,7 @@ function setPlacing(on) {
   placing = on;
   document.body.classList.toggle("placing", on);
   $("walkBtn").setAttribute("aria-pressed", String(on));
-  setHint(on ? (coarse.matches ? "Tap where you want to stand" : "Point to where you want to stand, then click") : mapHint());
+  $("placeBar").hidden = !on;
   if (!walker.active) view.tilt = !on;               // the miniature blur would smear the figure at the screen's edges
   if (!on) { aimEv = touchHit = null; showSpot(null); }
 }
@@ -239,31 +250,16 @@ function openYaw(x, z, raised = false) {
 }
 
 // ---------- the time bar ----------
-let timeClock = 0, marksFor = "";
+// The timeline itself is the page's one (ui/timeline.js), lent to this bar while you walk (mode.js placeShared).
+let timeClock = 0;
 function drawTime() {
-  const r = sim.recording;
-  $("wClk").textContent = $("clk").textContent;
-  $("wClkL").textContent = $("clkL").textContent;
-  const play = $("wPlay");
+  const r = sim.recording, rp = app.replay, play = $("wPlay"), words = app.playing ? "Pause" : sim.atEnd ? "Play again" : "Play";
+  if (rp) { const d = local(rp.clock0 + S.time * 1000); $("wClk").textContent = clock12(d); $("wClkL").innerHTML = `${dayLong(d)}, <span class="nb">${toPeak(rp.peak - S.time)}</span>`; }
+  else { $("wClk").textContent = $("clk").textContent; $("wClkL").textContent = $("clkL").textContent; }
   play.classList.toggle("paused", !app.playing);
-  play.setAttribute("aria-label", app.playing ? "Pause" : sim.atEnd ? "Play again" : "Play");
-  $("wPeak").hidden = $("wSpeed").hidden = $("wBar").hidden = !r;
+  if (play.getAttribute("aria-label") !== words) play.setAttribute("aria-label", words);
+  $("wSpeed").parentElement.hidden = !r;
   for (const b of $("wSpeed").querySelectorAll("button")) b.setAttribute("aria-pressed", String(+b.dataset.w === app.walkSpeed));
-  $("wSound").setAttribute("aria-pressed", String(soundOn()));
-  if (!r) return;
-  const ms = milestonesFor(r), key = ms ? `${r.header.key || r.header.event}|${ms.marks.length}` : "";
-  if (key !== marksFor) {                            // a tick for each milestone, titled with what happens
-    marksFor = key;
-    $("wBar").querySelectorAll(".wmark").forEach(e => e.remove());
-    for (const m of ms?.marks || []) {
-      const e = document.createElement("u");
-      e.className = "wmark"; e.style.left = `${(100 * m.t / r.duration).toFixed(2)}%`;
-      e.title = `${m.label}${m.detail ? `: ${m.detail}` : ""}`;
-      $("wBar").append(e);
-    }
-  }
-  $("wFill").style.width = `${(100 * sim.playTime / r.duration).toFixed(2)}%`;
-  $("wPk").style.left = `${(100 * r.header.peak / r.duration).toFixed(2)}%`;
 }
 
 // ---------- entering and leaving ----------
@@ -293,10 +289,10 @@ function start(x, z, yaw, fly = true, level = null) {
   setVexSlider(1);                                   // walk at true scale
   document.querySelector('#tools [data-t="look"]').click();
   document.body.classList.add("walking");
-  $("walkUi").hidden = false;
+  $("walkUi").hidden = false; placeShared();
   enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
   uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater || "lite"); world.setRoofFlags(false); world.pinWalking(true);
-  paintMini(); lastText = ""; drawTime();
+  paintMini(); lastText = ""; drawTime(); how = { x, z, gone: 0, pushed: 0, at: performance.now() }; walkHint();
   shopNote(quality !== "low" && shopSigns.at.some(s => Math.hypot(s[0] - x, s[1] - z) < 60));
 }
 
@@ -313,13 +309,19 @@ function stop(restoreVex = true) {
   exitWalk(restoreVex);                              // a rebuild cuts straight out
   uWalk.value = 0; uMarks.value = 1; setWaterWalk(false); world.setRoofFlags(true); world.pinWalking(false);
   document.body.classList.remove("walking");
-  $("walkUi").hidden = true;
+  $("walkUi").hidden = true; placeShared();
   if (restoreVex) setVexSlider(wasVex);
 }
 
 export function initWalkHud() {
   $("walkBtn").addEventListener("click", () => setPlacing(!placing));
   $("walkExit").addEventListener("click", () => stop());
+  // What to do while picking a spot, and the way out of it, where the map's hint sits.
+  const bar = document.createElement("div");
+  bar.className = "card placebar"; bar.id = "placeBar"; bar.hidden = true; bar.setAttribute("role", "status");
+  bar.innerHTML = `<span>${coarse.matches ? "Tap" : "Click"} the spot where you want to stand</span><button class="btn">Cancel</button>`;
+  bar.querySelector("button").addEventListener("click", () => setPlacing(false));
+  $("standTip").before(bar);
   walkHint();
   world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
@@ -372,18 +374,7 @@ export function initWalkHud() {
 
   // The time bar.
   $("wPlay").addEventListener("click", () => { togglePlay(); drawTime(); });
-  $("wPeak").addEventListener("click", async () => {
-    const r = sim.recording; if (!r) return;
-    await sim.seek(r.header.peak); setPlaying(false); readouts(); drawTime();
-  });
   $("wSpeed").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { app.walkSpeed = +b.dataset.w; drawTime(); } });
-  $("wSound").addEventListener("click", () => { toggleSound(); drawTime(); });
-  $("wBar").addEventListener("click", async e => {
-    const r = sim.recording; if (!r) return;
-    const b = e.currentTarget.getBoundingClientRect();
-    await sim.seek(Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * r.duration);
-    readouts(); drawTime();
-  });
   new ResizeObserver(() => document.documentElement.style.setProperty("--wt-h", $("walkTime").offsetHeight + "px")).observe($("walkTime"));
 
   $("mini").addEventListener("click", e => {
@@ -425,6 +416,7 @@ export function updateWalkHud(dt) {
   detailOn = adding;
   if (!walker.active) return;
   updateWalk(dt);
+  if (!walker.flying) walkedOn();
   if ((timeClock += dt) > 0.2) { timeClock = 0; drawTime(); }
   updateGauge();
   miniClock += dt;

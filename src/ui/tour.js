@@ -398,7 +398,7 @@ function end(resume = true) {
   else setSpeed(saved.speed);
   setWaterMode(saved.mode);
   setPlaying(resume);
-  $("tourBtn").focus({ preventScroll: true });
+  ($("tourBtn").offsetParent ? $("tourBtn") : $("sStory")).focus({ preventScroll: true });
 }
 
 // The story's last stop: step into the street where the flood rose fastest.

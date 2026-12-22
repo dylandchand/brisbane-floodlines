@@ -187,6 +187,45 @@ function wetPink(c, on) {
 }
 export const plainRoof = w => { const d = wetDecode(w); return wetPink(d.wall, d.on); };
 
+// With the pink roof goes a pink edge (Dylan's choice, 22 Dec 2026; ?pinkedge=0 leaves it out): a band round the same
+// building's walls, sitting on the water where it stands against them and on the building's ground where it doesn't.
+// paintCity marks the walls as it marks the roofs, less 4 so the roofs' mark (less 2) stays its own. The band's foot is
+// the water level; its height says nothing: 0.9 m, or about four pixels from farther off, so it can be seen, but at most
+// a third of the wall over the water, or a low building seen from afar would look under water to its roof.
+const EDGE = params.get("pinkedge") !== "0", EDGE_SHIFT = 4;
+const edgeWalls = new Map();                     // building → its run of vertices in the city mesh, roof included
+const edgeOn = w => step(w.r, -2.2), edgeWall = w => EDGE ? w.add(edgeOn(w).mul(EDGE_SHIFT)) : w;   // the mark on a wall; its colour without it
+function pinkEdge(m, { w, p, side, cur, base, top }) {
+  const level = max(cur.mul(W.vex), base), tall = max(min(cameraPosition.distance(p).mul(0.004), top.sub(level).div(3)), 0.9);
+  const band = edgeOn(w).mul(side).mul(step(p.y, level.add(tall))).mul(step(level.sub(0.6), p.y)).toVar(), pink = vec3(WET.r, WET.g, WET.b);
+  m.colorNode = mix(m.colorNode, pink, band);
+  m.emissiveNode = mix(m.emissiveNode, pink.mul(0.22), band);
+}
+// The walls that go with roof run r of building k. The landmarks are one mesh of their own that wears the city's
+// material, each one's walls standing between its roofs' run and the next one's; South Bank's buildings (southbank.js)
+// have materials without the band, so they keep the pink roof alone.
+const landmarkEnds = new WeakMap();
+function wallsOf(k, r) {
+  if (!EDGE) return null;
+  if (!r.attr) return edgeWalls.get(k);
+  if (scene.getObjectByName("landmarks")?.geometry.attributes.color !== r.attr) return null;
+  let ends = landmarkEnds.get(r.attr);
+  if (!ends) {
+    const starts = [...new Set([...roofs.values()].filter(o => o.attr === r.attr).map(o => o.start))].sort((a, b) => a - b);
+    landmarkEnds.set(r.attr, ends = new Map(starts.map((s, i) => [s, starts[i + 1] ?? r.attr.count])));
+  }
+  return { start: r.start, count: ends.get(r.start) - r.start };
+}
+// Mark or clear the walls (not the roof's own run). Safe to repeat: several outlines can share one landmark.
+function markWalls(a, w, r, wet) {
+  for (let v = w.start; v < w.start + w.count; v++) {
+    if ((v >= r.start && v < r.start + r.count) || (a[v * 3] < -2.2) === wet) continue;
+    for (let c = 0; c < 3; c++) a[v * 3 + c] += wet ? -EDGE_SHIFT : EDGE_SHIFT;
+  }
+}
+// Console check: buildings painted wet now, and how many of them have an edge.
+export const edgeState = () => { const on = [...shown].filter(e => e[1]).map(e => e[0]); return { wet: on.length, none: on.filter(b => !(drawnFor.get(b) || []).some(d => wallsOf(d, roofs.get(d))?.count)) }; };
+
 // Facades are painted in the shader, so windows, doors and trim cost no geometry. Each vertex carries `facade` =
 // (ground height, roof height, style) and `facade2` = (storey height, door position along the wall, door width,
 // flags). Rows follow the storeys from the ground, the ground storey taller (groundStorey); a parapet stays solid.
@@ -214,7 +253,7 @@ function phoneFacade({ names = null } = {}) {
   const gs = fc.x, bayW = fc.y, winW = clamp(fc.z, 0.1, 0.96), winH = clamp(fc.w, 0.12, 0.84);
   const p = positionWorld, n = normalWorld;
   const rv = names ? reliefVars() : null;
-  const wall = (names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style, rv }) : plainRoof(wallA)).toVar();
+  const wall = (names ? roofLook({ p, n, wall: edgeWall(wallA), fa, fb, fc, style, rv }) : plainRoof(edgeWall(wallA))).toVar();
   if (rv) useRelief(m, rv);
   const hash = x => { const q = fract(x.mul(0.1031)); const r = q.mul(q.add(33.33)); return fract(r.mul(r.add(r))); };
   const band = (lo, hi, x, dX) => { const w = max(dX, 0.03); return smoothstep(lo.sub(w), lo, x).mul(smoothstep(hi, hi.add(w), x).oneMinus()); };
@@ -246,6 +285,7 @@ function phoneFacade({ names = null } = {}) {
   m.roughnessNode = mix(mix(float(0.82), float(0.2), win), float(0.75), paint);
   m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win).mul(paint.oneMinus());
   m.userData.glassShare = win.mul(0.5).mul(paint.oneMinus());
+  if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
   return m;
 }
 
@@ -271,7 +311,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // The city's roofs (roofLook): the aerial photo where it shows the roof, else a roof's own texture by rule; louvres
   // on plant, fans on cooling towers. Landmarks keep their colours.
   const rv = names ? reliefVars() : null;
-  let wall = names ? roofLook({ p, n, wall: wallA, fa, fb, fc, style, rv, near: !plain }) : plainRoof(wallA);
+  let wall = names ? roofLook({ p, n, wall: edgeWall(wallA), fa, fb, fc, style, rv, near: !plain }) : plainRoof(edgeWall(wallA));
   // (The street look: glass towers' blue cladding nearer grey, as their panes are below; warm walls keep their colour.)
   if (LOOK) wall = mix(wall, vec3(0.97, 1, 1.02).mul(wall.dot(vec3(0.2126, 0.7152, 0.0722))), step(abs(style), 0.5).mul(step(abs(n.y), 0.3)).mul(smoothstep(0.0, 0.04, wall.b.sub(wall.r))).mul(uLook).mul(0.6));
   wall = wall.toVar();
@@ -692,6 +732,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const ta = hp3.sub(0.5).mul(0.014).add(wx.sub(0.5).mul(0.03).mul(isGlass)), tb = hash(pid.mul(6.7).add(9.1)).sub(0.5).mul(0.01).add(wy.sub(0.5).mul(0.02).mul(isGlass));
   const bend = vec3(n.z.negate().mul(ta), tb, n.x.mul(ta)).mul(tiltOK).toVar();
   const cityW = winR.mul(seeIn.oneMinus()).mul(opened.oneMinus()).mul(smoothstep(900, 1800, dist).oneMinus()).toVar();
+  if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
   return reflectGlass(m, glassShare, { bend, city: cityW, seed: bid, ground: base });
 }
 
@@ -1828,6 +1869,7 @@ export function buildCity(scene) {
     if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz, shops.runs.get(k));
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap && !shape) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
+    if (EDGE) edgeWalls.set(k, { start: offset, count: g.attributes.position.count });
     offset += g.attributes.position.count;               // shopAttrs may have cut the walls (caps come first and keep their places)
     g.clearGroups();
     delete g.attributes.uv;
@@ -2271,6 +2313,8 @@ export function paintCity(on) {
       const r = roofs.get(d), c = r.col, o = wet ? WET_SHIFT : 0, ra = r.attr ? r.attr.array : a;   // wet: the roof's colour less 2 (wetDecode)
       for (let v = r.start; v < r.start + r.count; v++) { ra[v * 3] = c.r - o; ra[v * 3 + 1] = c.g - o; ra[v * 3 + 2] = c.b - o; }
       if (r.attr) r.attr.needsUpdate = true;
+      const walls = wallsOf(d, r);
+      if (walls) markWalls(ra, walls, r, wet);
     }
     changed = true;
   }

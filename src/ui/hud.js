@@ -113,13 +113,18 @@ export function initHud() {
   $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));
   $("compass").addEventListener("click", flyHome);
   // Phones keep only walking and the compass on the map; the rest of the column opens from "more".
-  // The simple view's "More" opens its own card instead (mode.js).
   const more = open => { $("moreBtn").setAttribute("aria-expanded", String(open)); document.querySelector(".mapctl").classList.toggle("open", open); };
-  $("moreBtn").addEventListener("click", () => {
-    if (simpleView()) moreCard();
-    else more($("moreBtn").getAttribute("aria-expanded") !== "true");
-  });
-  $("view").addEventListener("pointerdown", () => { if (simpleView()) moreCard(false); else more(false); });
+  $("moreBtn").addEventListener("click", () => more($("moreBtn").getAttribute("aria-expanded") !== "true"));
+  $("view").addEventListener("pointerdown", () => { moreCard(false); more(false); });
+
+  // The simple view's compass and zoom wait until the map has first been moved: before that there is nothing to put
+  // back (desk.css; the keyboard reaches them all along). A click on a building doesn't count, nor a drag on foot.
+  const moved = () => document.body.classList.add("moved"), cv = $("view");
+  let from = null;
+  cv.addEventListener("pointerdown", e => { from = document.body.classList.contains("walking") ? null : [e.clientX, e.clientY]; });
+  cv.addEventListener("pointermove", e => { if (from && Math.hypot(e.clientX - from[0], e.clientY - from[1]) > 8) { from = null; moved(); } });
+  for (const k of ["pointerup", "pointercancel"]) addEventListener(k, () => { from = null; });
+  cv.addEventListener("wheel", () => { if (!document.body.classList.contains("walking")) moved(); }, { passive: true });
 
   wireDrop();
 }
