@@ -5,6 +5,17 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "The first view shows less at once: one sentence that says what the river is doing, the three floods, Play, the story and a walk. Everything else is one press away under More to see. Council's map, the other floods' outlines and the past flood lines stay off until you ask for them.",
+    "A flooded building now has a pink edge as well as a pink roof: a band round its walls, sitting on the water, so you can see where the water has reached.",
+    "On foot, a plain card says how deep the water at your feet is, and the time bar is the same one as on the map. Times read like 2:30 pm everywhere, and the time bar marks the river's height now and at its peak.",
+    "Easier to use on a phone: fewer text sizes, nothing cut off or covering anything else, and bigger buttons within reach of a thumb.",
+    "Eight buildings on the main walks now look like themselves: MacArthur Chambers, Tattersall's Club, the Regent Building and Brisbane Arcade in the city, and South Brisbane Station, the Convention Centre, the Terminus hotel and the brick offices on Fish Lane across the river.",
+    "People on the street hold up when you stand next to them: faces, hands, hair and shoes, different ages, heights and builds, and clothes for the day, with hats and sunglasses in the sun and umbrellas and rain jackets in the rain.",
+    "Cafés have life: people eat, drink and talk at the outdoor tables, and somebody comes out with a tray now and then. Tables empty when a place shuts, loses its power or the water comes near.",
+    "Cars, utes, vans and buses look like the real thing up close, with seats behind the windows, working brake lights and indicators, and people aboard the buses. Drivers ease to a stop, and brake for people crossing and for you.",
+    "In a flood, parked cars float at the depths real cars floated at in a UNSW tank test: about 60 cm for a small car and more for a large one, tail first. When the water drops they are left out of place, with mud up to the line it reached.",
+    "On a computer, roads look driven on, with wheel tracks, joints, patches and worn paint. Wet streets shine and hold puddles where they dip, and once a flood has gone a pale film of dried mud stays behind, ending at a line of leaves and twigs.",
+    "Fixed: you can no longer walk through the piers of the big bridges, people go in and out by each shop's own door, puddles beside a kerb no longer have straight, jagged edges, and lane lines no longer show through shallow floodwater.",
     "The flood story has new pictures at every stop: you stand at a street drain and watch the river come up through it, see Grey Street under the deepest water, and see each flood's first and last view from over South Bank. The cards are shorter, and each picture has one label.",
     "The site now opens on the January 2011 flood, the bigger of the two recent ones, on the sunny afternoon before its peak. 2022 and 1974 are one press away.",
     "Floodwater in the streets reflects buildings and lamps properly, goes dark at night, and ripples and froths where a current meets a tree or a post.",

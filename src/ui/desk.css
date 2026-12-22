@@ -130,8 +130,8 @@ body.simple .dock{left:var(--gap);right:var(--gap);bottom:calc(var(--foot) + var
 body.simple .mapctl{bottom:calc(var(--foot) + var(--gap) + 34px);transition:opacity .3s}
 body.simple:not(.moved) .mapctl:not(:focus-within){opacity:0}
 body.simple:not(.moved) .mapctl:not(:focus-within)>*{pointer-events:none}
-body.simple .detail{left:50%;bottom:calc(var(--foot) + var(--gap) + 34px)}
-body.walking .detail{left:50%;bottom:calc(var(--foot) + var(--gap) + 34px)}
+body.simple .detail{left:50%;bottom:calc(var(--foot) + var(--gap) + 78px)}   /* above the hint */
+body.walking .detail{left:50%;bottom:calc(var(--foot) + var(--gap) + 78px)}
 body.simple .status{left:calc(400px + var(--gap) * 2 + (100vw - 400px - var(--gap) * 3) / 2);max-width:min(560px,calc(100vw - 460px))}
 body.loading .desk-top,body.loading .desk-bar{opacity:.45;pointer-events:none}
 /* one thing at a time: a card opened from More has the map's right side and the foot of it to itself */

@@ -187,7 +187,7 @@ function wetPink(c, on) {
 }
 export const plainRoof = w => { const d = wetDecode(w); return wetPink(d.wall, d.on); };
 
-// With the pink roof goes a pink edge (Dylan's choice, 22 Dec 2026; ?pinkedge=0 leaves it out): a band round the same
+// With the pink roof goes a pink edge (chosen 22 Dec 2026; ?pinkedge=0 leaves it out): a band round the same
 // building's walls, sitting on the water where it stands against them and on the building's ground where it doesn't.
 // paintCity marks the walls as it marks the roofs, less 4 so the roofs' mark (less 2) stays its own. The band's foot is
 // the water level; its height says nothing: 0.9 m, or about four pixels from farther off, so it can be seen, but at most
@@ -216,6 +216,7 @@ function wallsOf(k, r) {
   }
   return { start: r.start, count: ends.get(r.start) - r.start };
 }
+const NO_ROOF = { start: 0, count: 0 };
 // Mark or clear the walls (not the roof's own run). Safe to repeat: several outlines can share one landmark.
 function markWalls(a, w, r, wet) {
   for (let v = w.start; v < w.start + w.count; v++) {
@@ -2315,6 +2316,7 @@ export function paintCity(on) {
       if (r.attr) r.attr.needsUpdate = true;
       const walls = wallsOf(d, r);
       if (walls) markWalls(ra, walls, r, wet);
+      if (EDGE && r.attr && edgeWalls.has(d)) markWalls(a, edgeWalls.get(d), NO_ROOF, wet);   // a hand-made building's ground storey is still in this mesh (mainwalk/index.js)
     }
     changed = true;
   }

@@ -68,6 +68,7 @@ import { drawnRain, drawn as weather } from "./weather.js";
 import { obstacles as propObstacles } from "./props.js";
 import { edgeSolids } from "./edges.js";
 import { kitSolids } from "./kit.js";
+import { handPosts } from "./mainwalk/index.js";
 import { cellX, cellZ, gridI, gridJ, inTile } from "./layout.js";
 import { fieldTex } from "../water/field.js";
 
@@ -156,7 +157,7 @@ export function buildPeople(scene) {
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
   // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds), and
   // round the trunks, posts, bins, benches and bus shelters on the footpaths.
-  const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}`;
+  const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}:${handPosts.length}`;
   if (clFor !== d.buildings || CL?.key !== key) {
     CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids(), ...edgeSolids(), ...kitSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
     CL.key = key; clFor = d.buildings; lowDecks = new Map();
@@ -354,12 +355,13 @@ export function buildPeople(scene) {
   plainLooks(low);
   LV = low ? [make(0, MAXW + 400, "people")] : [make(3, CLOSE_CAP, "people-close"), make(2, FINE_CAP, "people-near"), make(1, MAXW + 400, "people")];
 }
-// Small things on the footpaths as discs [x, y, radius] in local metres: trunks, figs' roots and lamp poles (props.js), signal,
+// Small things on the footpaths as discs [x, y, radius] in local metres: the main walks' awning posts, trunks, figs' roots and lamp poles (props.js), signal,
 // parking-sign and road-sign posts, bollards, bins, benches (along the seat) and bus shelters (their glass back and
 // end, or the stop's pole).
 function footDots(F) {
   const out = [];
   for (const [x, z, r, roots] of propObstacles) out.push([x + Wd / 2, z + Hd / 2, Math.max(r, roots || 0)]);   // (a fig's roots reach well past its trunk)
+  for (const [x, z, r] of handPosts) out.push([x + Wd / 2, z + Hd / 2, r]);   // awning posts and columns of the hand-made buildings
   if (!F) return out;
   for (const sg of F.signals || []) out.push([sg[0], sg[1], 0.12]);
   for (const ps of F.psigns || []) out.push([ps[0], ps[1], 0.05]);

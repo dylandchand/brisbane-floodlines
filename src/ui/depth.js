@@ -6,7 +6,7 @@
 // drawing agree: water is over their head from 1.7 m. The meaning follows the Australian Rainfall and Runoff flood hazard classes
 // (Smith et al. 2014, ARR 2019 Book 6 ch. 7): from depth D (m), velocity V (m/s) and D×V, H1 to H6. Shallower
 // than ARR's car limit, the line uses the RACV's figure that a small car can float in about 15 cm of moving water,
-// and about 30 cm floats most cars.
+// and about 30 cm most cars. The street's parked cars float deeper (0.6 m and up, vehicles.js): that is still water.
 
 import { flow } from "../sim/client.js";
 
@@ -26,7 +26,7 @@ const HAZARD = [
 ];
 const LINE = {
   H1: "Never drive into it: moving water this deep can float a small car.",
-  H2: "Unsafe for small vehicles: about 30 cm floats most cars.",
+  H2: "Unsafe for small vehicles: about 30 cm of moving water can carry most cars away.",
   H3: "Unsafe for children, older people and any vehicle.",
   H4: "Unsafe for anyone on foot and for any vehicle.",
   H5: "Unsafe for everyone; buildings need special design to stand in it.",

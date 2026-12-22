@@ -84,6 +84,7 @@ export default defineConfig(({ mode, command }) => ({
   define: { __BUILD__: JSON.stringify(buildStamp(command === "serve")) },
   build: { target: "esnext", chunkSizeWarningLimit: 2000 },
   worker: { format: "es" },
-  server: { port: 5173, strictPort: true },
+  // Not watched for changes: data and other checkouts. Worktrees link back to data-raw, so watching it kept a server busy for good.
+  server: { port: 5173, strictPort: true, watch: { ignored: p => /^(data-raw|ideas|film|dist|\.claude|\.wrangler)([\\/]|$)/.test(path.relative(process.cwd(), p)) } },
   plugins: [sitePreview(loadEnv(mode, process.cwd(), "").SITE_URL), gzipData(), filmSave()],
 }));
