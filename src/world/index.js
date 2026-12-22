@@ -28,6 +28,7 @@ import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
 import { buildStreetLife, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
+import { buildBirds, updateBirds } from "./birds.js";
 import { buildEdges } from "./edges.js";
 import { buildPits } from "./pits.js";
 import { buildKit } from "./kit.js";
@@ -162,7 +163,7 @@ function* worldSteps(probe) {
   yield "streets";
   step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildEdges(scene); buildPits(scene); buildKit(scene); buildDoors(scene); buildCycle(scene); setPhoto(settings.photo); });
   yield "street life";
-  step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildWharf(scene); buildPeople(scene); });   // people after the trees: they walk round the trunks
+  step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildWharf(scene); buildPeople(scene); buildBirds(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
   step("night light", () => nightLight());
   yield "night light";
@@ -235,6 +236,7 @@ export function setVex(v, probe) {
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWharf(scene);
   buildPeople(scene);
+  buildBirds(scene);
   keepNear(scene);
   releasePaint();
   nightLight();
@@ -254,7 +256,7 @@ export function setRoofFlags(on) { roofFlags = on; paintRoofs(on); paintCity(on)
 export function setWaterMode(m) { waterMode(m); setPipesMode(m); }
 export { updateRain, updatePipes, spillingCount, showStand, updateStand };
 export function setCityData(d) { setCity(d); setLandmarkData(d); setSouthBankData(d); setKerbData(d?.kerb, d?.footpath, d?.features, d?.meta, d?.kerbside); }
-export { updateVehicles, updatePeople, updateOwnShadow };
+export { updateVehicles, updatePeople, updateOwnShadow, updateBirds };
 // The kerb step round the walker, or round the map's target when the camera is within 400 m of it; the trees'
 // leaf clumps round the camera; and the traffic signals' lights.
 

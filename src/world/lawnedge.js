@@ -140,6 +140,15 @@ function meshHeight(x, z, cache) {
 }
 
 // A job that fills `out` (16 floats a tuft, matrices) round (fx, fz), yielding when over budget.
+// For things that stand on a lawn (birds.js): how far inside it a point is (m, negative on the grass; null where unknown), and
+// the ground's height there as drawn.
+export function lawnAt(x, z) {
+  if (!field) return null;
+  const i = Math.floor(x + field.w / 2), j = Math.floor(z + field.h / 2);
+  return i < 0 || j < 0 || i >= field.w || j >= field.h ? null : field.r[j * field.w + i] / 255 * 4 - 2;
+}
+const heights = new Map();
+export function lawnHeight(x, z) { if (heights.size > 6000) heights.clear(); return meshHeight(x, z, heights); }
 function* build(fx, fz, out) {
   const F = field, ox = F.w / 2, oz = F.h / 2, cache = new Map();
   // The lawn's edge distance (m, negative on the lawn) and soil share, bilinear between texel centres.

@@ -395,6 +395,7 @@ export function setClock(ms) {
 }
 // The light now: its direction, the sun's or moon's and the sky's light (linear colour × intensity).
 export const sunNow = () => ({ dir: lightDir, sun: sun.color.toArray().map(v => v * sun.intensity), sky: hemi.color.toArray().map(v => v * hemi.intensity) });
+export const sunHeight = () => sunDir.y;                  // the sine of the sun's height: 0 on the horizon
 export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after civil twilight
 
 // Tuned by eye on the map and in the street. Under a full deck: how much all the lights are raised (open), the share of the sun
@@ -410,7 +411,7 @@ function applyLight() {
   // How overcast: nothing under about 3 oktas (the physical sky's own scattered cumulus), the deck closing from
   // broken cloud to a full grey lid at 8.
   const t = ss(0.35, 1, cloud);
-  uShade.value = !maps || params.has("noshade") ? 0 : SHADE * ss(0.06, 0.3, cloud) * (1 - ss(0.78, 0.97, cloud)) * up;
+  uShade.value = !maps || params.has("noshade") ? 0 : SHADE * ss(0.06, 0.3, cloud) * (1 - ss(0.55, 0.76, cloud)) * up;   // (past 6 oktas the sun is weak already: more shade was only gloom)
   uShadeCut.value = 0.66 - 0.17 * cloud;
   uShadeSlant.value.set(lightDir.x, lightDir.z).multiplyScalar(1 / Math.max(0.25, lightDir.y));
   sky.sunPosition.value.copy(sunDir);

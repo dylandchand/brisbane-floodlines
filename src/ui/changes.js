@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "Birds: ibis feed on the lawns and round the bins and take off if you walk at them, gulls circle over the river, and flying foxes cross the sky at dusk.",
     "On partly cloudy days, patches of cloud shade drift over the city and the streets with that hour's wind.",
     "Fixed: the light on a street no longer jumps a moment after you press Play; it follows the sun and the clouds in small steps.",
     "On the river bridges some people stop at the rail and look at the flood, a hand on it, pointing or taking a picture, then walk on.",

@@ -216,6 +216,7 @@ function tick(now) {
     lap("traffic");
     world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths
     world.updateOwnShadow(fdt);
+    world.updateBirds(fdt, walker.active && !walker.flying);
     lap("people");
     // Near the ground the full facade (rooms behind the glass, window reveals, wall grain), once its shader has been
     // compiled after the first view (world/warmup.js); from the map the lite one (world/city.js). Coming near before

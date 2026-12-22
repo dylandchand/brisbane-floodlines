@@ -127,6 +127,7 @@ What each module is for. Its own header says more.
 | `src/world/traffic.js` | Moving lane traffic on the CBD: a driver's gap, stopping at red and for people, brake lights and indicators, buses at mapped stops, turning back at flooded stretches; `carNear` |
 | `src/world/people.js` | Where the people on the CBD footpaths near the viewer go and what they do: following the kerb, crossing at mapped crossings (waiting for the green man), sitting, queueing, watching the flood (`peopleList`) |
 | `src/world/figure.js` | The people's figure, sculpted in code: one mesh a level holding every garment and prop, shown by two bit masks (bit 23 of the first must stay unused), one material, joints worked out on the CPU (`figure`, `pose`) |
+| `src/world/birds.js` | Ibis on lawns and by bins, gulls over the river, flying foxes at dusk: three shapes, one material, records worked out on the CPU (`buildBirds`, `updateBirds`, `birdState`; `?nobirds`); computers only |
 | `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |
 | `src/world/looks.js`, `cafelife.js` | Who people are and what they wear for the hour's weather (`makeLook`, `worn`); which café tables are in use, opening hours, who serves (`tableWant`, `doorOpen`) |
 | `src/world/closures.js` | Road closures drawn at the dry ends of flooded stretches: barriers, a "ROAD CLOSED" board, a flashing lamp (`buildClosures`, `drawClosures`) |
