@@ -1,9 +1,10 @@
-// What keeps the rain off: the street awnings and the bridge decks over the ground, round the viewer. One picture of
+// What keeps the rain off: the street awnings, the bridge decks over the ground and buildings over a street, round the viewer. One picture of
 // it (coverWindow) rides in the fourth channel of the small light texture that follows the viewer (nightlight.js): the
 // ground under cover stays dry, falling rain stops at the awning. The same cells answer for the splashes and drips
 // (splash.js). Trees, umbrellas and bus shelters aren't in it. Drawn for the look; the model's own rain knows nothing of it.
 import { groundAt } from "./layout.js";
 import { deckDiscs, canopyDiscs } from "./bridges.js";
+import { overhead, inRing } from "./passages.js";
 
 // The awnings as built (footpath.js), a piece every 10 m or so, world metres: { x, z the middle of the wall line, ux, uz along
 // it, nx, nz out over the footpath, len, depth, y the soffit, edge the bottom of the outer edge, hand (drawn with its building) }.
@@ -38,6 +39,8 @@ export function coverWindow(x0, z0, n, res) {
     const v = code(c);
     cells(cx, cz, r, (k, x, z) => { if ((x - cx) ** 2 + (z - cz) ** 2 < r * r && (!win[k] || v < win[k])) win[k] = v; });
   }
+  // A building over the street.
+  for (const o of overhead) cells(o.x, o.z, o.r, (k, x, z) => { if (inRing(o.ring, x, z)) win[k] = code(o.y - base(x, z)); });
   // A footbridge's own canopy, over its deck: the rain stops up there, for the deck and for what is under it.
   for (const [cx, cz, r, y] of canopyDiscs(x0, z0, x0 + n * res, z0 + n * res))
     cells(cx, cz, r, (k, x, z) => { if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) win[k] = code(y - base(x, z)); });

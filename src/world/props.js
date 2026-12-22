@@ -13,6 +13,7 @@ import { city } from "./city.js";
 import { southbankKeepsTree } from "./southbank.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { deckOver } from "./bridges.js";
+import { underPassage } from "./passages.js";
 import { treeMaker, drawnRadius } from "./trees.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { vec3, positionWorld } from "three/tsl";
@@ -251,6 +252,22 @@ export function buildProps(scene, density = 1) {
 
   // ---------- street lights: on footpaths, every seventh road-edge cell ----------
   const poles = [], arms = [], heads = [];
+  // In the city a street lamp stands 0.9 m behind the kerb with its arm square out over the road. The rules that place them know only
+  // 5 m cells and footway lines a metre or two out, so a post could stand in the road or well back, its arm along the grid. The kerb
+  // field leads it there: it holds the distance to the kerb. Left where it is with no kerb within 6 m behind it (a park); left out if it
+  // would stand in the road, on a building or within 7 m of another.
+  const put = [], toKerb = (x, z, di, dj) => {
+    const k0 = kerbAt(x, z);
+    if (k0 == null) return [x, z, di, dj];
+    const slope = () => { const gx = kerbAt(x + 1, z) - kerbAt(x - 1, z), gz = kerbAt(x, z + 1) - kerbAt(x, z - 1), L = Math.hypot(gx, gz); return L > 0.5 ? [gx / L, gz / L] : null; };   // away from the road
+    const from = [x, z]; let g = null;
+    if (k0 < 6) for (let i = 0, k = k0; i < 4; i++) { const n = slope(); if (!n) break; g = n; if (Math.abs(k - 0.9) < 0.25) break; x += g[0] * (0.9 - k); z += g[1] * (0.9 - k); k = kerbAt(x, z); }
+    const ok = () => { const k = kerbAt(x, z); return k != null && k >= 0.5 && inTile(x, z, 2) && kindAt(x, z, KIND.BUILDING) < 0.05; };
+    if (!ok()) { [x, z] = from; g = null; if (!ok()) return null; }
+    if (put.some(([u, w]) => (u - x) ** 2 + (w - z) ** 2 < 49)) return null;
+    put.push([x, z]);
+    return g ? [x, z, -g[0], -g[1]] : [x, z, di, dj];
+  };
   if (S.houses.length) {
     for (let j = 1; j < S.NY - 1; j++) for (let i = 1; i < S.NX - 1; i++) {
       const c = j * S.NX + i;
@@ -258,18 +275,23 @@ export function buildProps(scene, density = 1) {
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const n = (j + dj) * S.NX + i + di;
         if (S.kind[n] === KIND.ROAD || S.kind[n] === KIND.CHANNEL) continue;
-        const x = cellX(i) + di * S.DX * 0.52, z = cellZ(j) + dj * S.DX * 0.52, y = standAt(x, z), rot = Math.atan2(-di, -dj);
-        if (Math.min(deckOver(x, z), deckOver(x - di * 1.6, z - dj * 1.6)) < y + 9) break;   // a deck overhead
-        poles.push([v(x, y, z), 0, v(0.16, 7.5, 0.16)]);
-        arms.push([v(x - di * 0.8, y + 7.4, z - dj * 0.8), rot, v(0.1, 0.1, 1.7)]);
-        heads.push([v(x - di * 1.6, y + 7.25, z - dj * 1.6), rot, v(0.35, 0.16, 0.6)]);
+        const at = toKerb(cellX(i) + di * S.DX * 0.52, cellZ(j) + dj * S.DX * 0.52, -di, -dj);
+        if (!at) break;
+        const [x, z, ax, az] = at, y = standAt(x, z), rot = Math.atan2(ax, az);
+        if (Math.min(deckOver(x, z), deckOver(x + ax * 1.6, z + az * 1.6)) < y + 9 || underPassage(x, z) || underPassage(x + ax * 1.6, z + az * 1.6)) break;   // a deck or a building overhead
+        poles.push([v(x, y, z), Math.atan2(-ax, -az), v(0.16, 7.5, 0.16)]);
+        arms.push([v(x + ax * 0.8, y + 7.4, z + az * 0.8), rot, v(0.1, 0.1, 1.7)]);
+        heads.push([v(x + ax * 1.6, y + 7.25, z + az * 1.6), rot, v(0.35, 0.16, 0.6)]);
         break;
       }
     }
   }
-  for (const [x, z, di, dj] of cbdLights) {
+  for (const l of cbdLights) {
+    const at = toKerb(...l);
+    if (!at) continue;
+    const [x, z, di, dj] = at;
     const y = standAt(x, z), rot = Math.atan2(-di, -dj);
-    if (Math.min(deckOver(x, z), deckOver(x + di * 1.8, z + dj * 1.8)) < y + 9) continue;   // a deck overhead: no lamp through it
+    if (Math.min(deckOver(x, z), deckOver(x + di * 1.8, z + dj * 1.8)) < y + 9 || underPassage(x, z) || underPassage(x + di * 1.8, z + dj * 1.8)) continue;   // a deck or a building overhead: no lamp through it
     poles.push([v(x, y, z), 0, v(0.16, 8.5, 0.16)]);
     arms.push([v(x + di * 0.9, y + 8.4, z + dj * 0.9), rot, v(0.1, 0.1, 1.9)]);
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);

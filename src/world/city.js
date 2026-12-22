@@ -10,6 +10,7 @@ import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, n
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
+import { cutPassages } from "./passages.js";
 import { hourNow, uNight } from "../render/sky.js";
 import { quality, scene, params } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
@@ -52,7 +53,7 @@ const WET = C("#d6127e");
 let mesh = null, data = null, roofs = new Map(), shown = new Map();   // building index → roof vertex ranges; wet state shown
 let frontage = [];                               // ground storeys' walls whose windows light up (nightlight.js)
 export const city = { get data() { return data; }, get mesh() { return mesh; }, get frontage() { return frontage; } };
-export function setCityData(d) { data = d; tiersOf = null; }
+export function setCityData(d) { data = d?.buildings ? { ...d, buildings: cutPassages(d.buildings, d.meta.width / 2, d.meta.height / 2) } : d; tiersOf = null; }
 
 // Split a building's rings into shapes: outer rings, each with the holes that fall inside it.
 function shapesOf(b, ox, oz) {
@@ -1922,7 +1923,7 @@ export function buildCity(scene) {
     g.setAttribute("facade2", facade2Attr(g, st, grounded ? doors : null));
     g.setAttribute("facade3", facade3Attr(n, st));
     for (const grp of g.groups) if (grp.materialIndex === 0) roofMark(g, grp.start, grp.count, ROOF_CAP, ang);
-    g.setAttribute("street", beside ? beside.attr : flatAttr(n, ref));
+    g.setAttribute("street", beside ? beside.attr : flatAttr(n, b.over ? ref - 12 : ref));   // (over a street: no lobby or shopfront on its lowest floor)
     const above = slabs.length;
     if ((st.style === FACADE.flats && st.bal !== 0) || st.bal > 0) balconies(b, k, st, ref, top, r, feet, slabs);
     if (grounded) underSlabs(shops.runs.get(k), slabs, above);
