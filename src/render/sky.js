@@ -18,7 +18,7 @@ let sky, sun, hemi, pmrem, envRT, span = 960, envLevel = 0.3, centre = new THREE
 const uSkyTop = uniform(1), uDark = uniform(0);   // the brightest the visible sky is drawn; how far it has turned into the night's
 const wx = { rain: 0, cloud: 0, haze: 0 };                            // rain 0–1 (60 mm/h), cloud 0–1 of the sky, haze 0–1
 const sunDir = SUN_DIR.clone(), lightDir = SUN_DIR.clone();
-let clockMs = null, baked = "";
+let clockMs = null, baked = null, bakedMs = 0;
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const C = h => new THREE.Color(h), lumOf = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 // Night is drawn as a readable dusk: light blue moonlight strong enough that streets, water and the magenta
@@ -57,10 +57,10 @@ export const nightBackground = () => ({ color: NIGHT_BG, node: (nightBg ||= nigh
 // faded over all of them it was one flat grey.
 const uDeck = uniform(0), uDeckLit = uniform(new THREE.Color(0.5, 0.52, 0.55)), uDeckDark = uniform(new THREE.Color(0.25, 0.27, 0.3)), uDeckHaze = uniform(new THREE.Color(0.6, 0.62, 0.65));
 const uDeckSun = uniform(0), uDeckLow = uniform(0.12);
-function cloudDeck(base, d) {
+function cloudDeck(base, d, at = time) {
   const up = max(d.y, 0), plane = d.xz.div(up.add(0.1)).toVar(), cov = uDeck;
-  const broad = mx_noise_float(vec3(plane.mul(0.3).add(time.mul(0.004)), time.mul(0.0015))).toVar();              // about −0.7 … 0.7
-  const n = mx_fractal_noise_float(vec3(plane.mul(0.7).add(broad.mul(0.55)).add(time.mul(0.007)), time.mul(0.002)), 4, 2.15, 0.52).mul(0.5).add(0.5).toVar();   // about 0 … 1
+  const broad = mx_noise_float(vec3(plane.mul(0.3).add(at.mul(0.004)), at.mul(0.0015))).toVar();              // about −0.7 … 0.7
+  const n = mx_fractal_noise_float(vec3(plane.mul(0.7).add(broad.mul(0.55)).add(at.mul(0.007)), at.mul(0.002)), 4, 2.15, 0.52).mul(0.5).add(0.5).toVar();   // about 0 … 1
   const body = n.add(broad.mul(0.22)).toVar();
   const a = smoothstep(cov.mul(-0.95).add(0.66), cov.mul(-0.95).add(0.88), body).mul(smoothstep(0, 0.12, cov));
   const thick = smoothstep(0.26, 0.8, body).mul(mix(float(0.75), float(1), cov));
@@ -108,7 +108,7 @@ function dress(s, horizon = false) {
   const base = s.material.colorNode;
   s.material.colorNode = Fn(() => {
     const d = positionWorldDirection;
-    if (!horizon) return vec4(cloudDeck(base.xyz, d), 1);
+    if (!horizon) return vec4(cloudDeck(base.xyz, d, uStill).add(uSunSpot.mul(max(dot(d, uSun), 0).pow(SPOT))), 1);   // (sunSpot, below)
     // The visible one also turns into the night sky as the light goes (uDark), so the hand-over to the night's own
     // background (applyLight) can't be seen; under a deck the haze takes less of it, or the clouds never reached the rooftops.
     const c = cloudDeck(mix(base.xyz, nightBase(d), uDark), d).toVar();
@@ -319,6 +319,17 @@ function twoMaps() {
 // rebuilt every material's shader in that frame (about 280 ms; nine times in one stop of the flood story as the
 // sun moved). Baked into the same target, the materials keep their shaders and see the new light.
 let envScene = null, envSky = null;
+// The sun's disc is left out of the baked sky, and its light put back as a glow about 3° wide. The disc is 3 pixels across there
+// and up to 60,000 times as bright as white: which pixels it fell on changed from one bake to the next, and the whole scene's fill light with it, by
+// 3 to 5 levels of 255 in one frame. Its light, from SkyMesh: min(E × what gets through the air, 80) × 760 over 2.1e-4 steradians.
+// Dimmed by how much cloud there is, to about what got through on average, not by the one cloud in front of it.
+// The baked clouds stand still, too (uStill): drifting by the wall clock, they had moved on by the next bake, however long that was.
+const SPOT = 2000, uSunSpot = uniform(new THREE.Vector3()), uStill = uniform(0);
+function sunSpot(y) {
+  const through = (1 - ss(0, 0.6, uDeck.value)) * 760 * 2.09e-4 * (SPOT + 1) / (2 * Math.PI);
+  const z = Math.acos(Math.min(1, Math.max(-1, y))), E = 1000 * Math.max(0, 1 - Math.exp((z - 1.61107) / 1.5)), air = 8400 * sky.rayleigh.value / (Math.max(0, y) + 0.15 * Math.max(0.5, 93.885 - z * 180 / Math.PI) ** -1.253);
+  uSunSpot.value.fromArray([5.8045e-6, 1.35629e-5, 3.02659e-5].map(b => Math.min(80, E * Math.exp(-b * air)) * through));
+}
 function bakeEnvironment() {
   if (!envScene) {
     envScene = new THREE.Scene();
@@ -328,7 +339,7 @@ function bakeEnvironment() {
     envScene.add(envSky);
   }
   for (const k of ["turbidity", "rayleigh", "mieCoefficient", "mieDirectionalG", "cloudCoverage", "cloudDensity"]) envSky[k].value = sky[k].value;
-  envSky.sunPosition.value.copy(sunDir);
+  envSky.sunPosition.value.copy(sunDir); envSky.showSunDisc.value = envSky.cloudSpeed.value = 0; sunSpot(sunDir.y);
   // From a clean state, as engine.js's render() draws: the shader warm-up (world/warmup.js) leaves the target and MRT
   // it compiles for set on the renderer while it waits, and a bake in that window built the sky's shader against the
   // scene pass's MRT, whose outputs the bake's target doesn't have: a fragment shader with no outputs, an invalid
@@ -463,9 +474,10 @@ function applyLight() {
   look.hold.value = M.hold * day * (1 + 0.6 * t);   // (more under cloud, where the lights are raised: pale roofs burnt out)
   look.warm.value = M.warm * dull * (1 - 0.7 * rain) - 0.01 * golden;
   look.vignette.value = 0.16 + 0.04 * dull + N.vig * night;
-  // Re-bake the environment only on coarse steps of weather and sun; finer ones round sunset and sunrise, when its light
-  // changes fastest (at 6° a step it fell away in jumps, plain to see under cloud).
-  const alt = Math.asin(Math.min(1, Math.max(-1, y))), fine = alt > -0.13 && alt < 0.2 ? (quality === "low" ? 0.05 : 0.025) : 0.1;
-  const key = `${Math.round(t * 4)}|${Math.round(rain * 2)}|${fine}|${Math.round(alt / fine)}|${Math.round(Math.atan2(sunDir.x, sunDir.z) / 0.5)}`;
-  if (key !== baked) { baked = key; bakeEnvironment(); }
+  // Re-bake the environment as the sun and the weather move, a little at a time: at 0.7° of sun, a hundredth of the cloud cover (the
+  // small clouds of a fine day count too), a twentieth of the rain or haze, a few times a second at most, and at once after a
+  // jump. By coarse steps (every 29° round the compass) the whole scene's fill light turned warmer or cooler in one frame.
+  const at = [sunDir.x / 0.012, sunDir.y / 0.012, sunDir.z / 0.012, cloud / 0.01, rain / 0.05, haze / 0.05], now = performance.now();
+  const off = baked && at.map((v, i) => Math.abs(v - baked[i])), moved = off ? Math.max(Math.hypot(off[0], off[1], off[2]), off[3], off[4], off[5]) : Infinity;
+  if (moved > 4 || (moved >= 1 && now - bakedMs > (quality === "low" ? 1000 : 250))) { baked = at; bakedMs = now; bakeEnvironment(); }
 }
