@@ -7,7 +7,7 @@
 //   lawns      (to 140 m, not on phones) mowing stripes, hollows, dry patches, a paler glancing view, the longer
 //              grass along the edge, the turf's lip, and planted beds along some edges (with lawnedge.js);
 //   and within about 35 m of the camera:
-//   asphalt    aggregate chips, a mottle of wear, sealed seams round the resurfaced patches;
+//   asphalt    aggregate chips and a mottle of wear (its tracks, seams and patches are in ground.js);
 //   grass      colour drifting over a metre or so, clumps, tufts and blade-scale stipple;
 //   under trees  soil and leaf litter;
 //   lawn edges a thin line of soil where the grass meets a path or bed (with the land cover map's edge);
@@ -18,8 +18,8 @@
 // of the world position, or, for joints and stripes, with the pixel's footprint across those lines (so lines that
 // run toward the eye outlast those across the view), so nothing shimmers at middle distance; derivatives and
 // texture reads stay outside the branches that skip the work far from the camera (WGSL allows derivatives only in
-// uniform control flow).
-import { Fn, If, vec2, vec3, float, uint, floor, fract, abs, min, max, dot, length, smoothstep, mix, cos, sin, atan, round, select, cameraPosition, mx_noise_float, texture, dFdx, dFdy } from "three/tsl";
+// uniform control flow). The noise is read once, in ground.js, and shared (`noise`).
+import { Fn, If, vec2, vec3, float, uint, floor, fract, abs, min, max, dot, length, smoothstep, mix, cos, sin, atan, round, select, cameraPosition, dFdx, dFdy } from "three/tsl";
 import { BED, HK, bedAt } from "./beds.js";
 export { BED, bedAt };
 
@@ -34,6 +34,11 @@ function h12(q) {
   let p3 = fract(vec3(q.x, q.y, q.x).mul(0.1031));
   p3 = p3.add(dot(p3, p3.yzx.add(33.33)));
   return fract(p3.x.add(p3.y).mul(p3.z));
+}
+export function h3(q) {
+  let p3 = fract(vec3(q.x, q.y, q.x).mul(vec3(0.1031, 0.103, 0.0973)));
+  p3 = p3.add(dot(p3, p3.yxz.add(33.33)));
+  return fract(p3.xxy.add(p3.yzz).mul(p3.zyx));
 }
 function h22(q) {
   let p3 = fract(vec3(q.x, q.y, q.x).mul(vec3(0.1031, 0.103, 0.0973)));
@@ -62,7 +67,7 @@ const MID = 110;
 function placeTexel(tex, xz, span, tw, th) {
   const uv = xz.div(vec2(span[0], span[1])).add(0.5);
   const q = floor(uv.mul(vec2(tw, th))).add(0.5).div(vec2(tw, th));
-  const t = texture(tex, q).level(0), g = t.g.mul(255).round();
+  const t = tex.sample(q).level(0), g = t.g.mul(255).round();
   // Park paving near a lawn (a path between lawns) carries 8 where the soil would be: read as a path (254).
   return t.r.greaterThan(229.75 / 255).select(g, g.equal(8).select(254, 0));
 }
@@ -82,17 +87,19 @@ function uhashN(c, k) {
 }
 
 // p: world position; w: { pave, tar, grass, under } weights (0–1); d: kerb distance in m (or null); ang: kerbAngle
-// (or null); calm: 1 where the kerb runs straight, 0 round a bend, where no joints are drawn (or null); patch: { n, fw } the asphalt patch field and its fwidth (or null); fw: metres per pixel; low: phones;
+// (or null); calm: 1 where the kerb runs straight, 0 round a bend, where no joints are drawn (or null); noise: ground.js's, two
+// a read, each named for the size of its lumps (n9 about 9 m, n17 1.7 m, n04 0.4 m, n01 14 cm); fw: metres per pixel; low: phones;
 // lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud.
-// place: { tex, span: [x m, z m], size: [w, h] texels } the land cover map, for the places' paving (or null);
+// place: { tex (a texture node), span: [x m, z m], size: [w, h] texels } the land cover map, for the places' paving (or null);
 // fp: distance to the footpath's edge (streets.webp G, negative inside: a mall's or square's edge), or null.
-export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = null, fw, low = false, lawn = null, place = null, fp = null }) {
+export function groundDetail({ p, w, d = null, ang = null, calm = null, noise, fw, low = false, lawn = null, place = null, fp = null }) {
   return Fn(() => {
+    // (Copied here so they are the shader's own before any branch reads them.)
+    const [n9, n3, n1, n04, n01, n17] = ["n9", "n3", "n1", "n04", "n01", "n17"].map(k => noise[k].toVar());
     const dist = p.sub(cameraPosition).length().toVar();
     // Derivative-based values are taken here, before the branches.
     const fwv = max(fw, 1e-5).toVar();
     const angV = (ang ?? float(GRID)).toVar();
-    const pn = patch ? patch.n.toVar() : null, pfw = patch ? max(patch.fw, 1e-6).toVar() : null;
     const ln = lawn ? lawn.toVar() : null;
     const fpv = fp ? fp.toVar() : null;
     // The ground's position on screen, per pixel each way: how many metres a pixel spans along any direction on the
@@ -122,8 +129,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
     const bond = (eHead, eBoth, hw, k, size, px, f, rowRes) => mix(jointF(eBoth, hw, k * 0.5, size / 2, px, f), jointF(eHead, hw, k, size, px, f), rowRes);
     // Weathering of any paving: broad stains a few metres across and a finer mottle, which outlast the joints and
     // the slabs' own shades (the multiplier is near 1 on average, so the map view doesn't change).
-    const stains = (xz, fi) => low ? float(1)
-      : float(1).add(mx_noise_float(xz.mul(0.21)).mul(0.07).mul(showF(5, 2, fi))).add(mx_noise_float(xz.mul(0.9).add(31)).mul(0.035).mul(showF(1.2, 2, fi)));
+    const stained = low ? float(1) : float(1).add(n9.y.mul(0.6).add(n3.y).mul(0.085)).add(n1.y.mul(0.05)).sub(smoothstep(0.3, 0.6, n1.x.add(n3.x.mul(0.5))).mul(0.07)).toVar();
 
     // The planted bed here (its width, 0 for none): outside the branches, as the lawn's edge moves with it.
     const bedW = (ln && !low) ? select(uhashN(floor(p.xz.div(BED.cell)).add(BED.off), 0).lessThan(BED.share), uhashN(floor(p.xz.div(BED.cell)).add(BED.off), 1).mul(0.6).add(0.8), float(0)).toVar() : float(0);
@@ -146,7 +152,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
       const all = max(max(taps[0], max(taps[1], taps[2])), max(taps[3], taps[4]));
       const other = max(max(notPath(taps[0]), max(notPath(taps[1]), notPath(taps[2]))), max(notPath(taps[3]), notPath(taps[4])));
       const c = select(other.greaterThanEqual(64), other, all).toVar();
-      const here = texture(tex, xz.div(vec2(span[0], span[1])).add(0.5)).level(0);
+      const here = tex.sample(xz.div(vec2(span[0], span[1])).add(0.5)).level(0);
       const nearLawn = here.r.lessThan(229.75 / 255);
       const inside = c.greaterThanEqual(64).and(nearLawn.or(here.g.mul(255).greaterThanEqual(c.mul(0.5))));
       If(inside, () => {
@@ -160,7 +166,8 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
         // bend the map turns its paving a few degrees at a time: each piece's darker course fell somewhere else, single
         // dark slabs at odd angles. The street look leaves out those courses and borders near a kerb, and the joints round the bend.
         const street = calm ? smoothstep(9, 11.5, d).oneMinus().toVar() : float(0), courses = street.oneMinus(), bend = calm ? street.mul(calm.oneMinus()).toVar() : float(0);
-        const fade = smoothstep(MID - 30, MID, dist).oneMinus();
+        // (A park path's code also falls on single metres of a street's footpath beside a lawn, tan slabs among the grey: not there.)
+        const fade = smoothstep(MID - 30, MID, dist).oneMinus().mul(d ? ai.greaterThanEqual(60).select(smoothstep(4.4, 5, d), float(1)) : float(1));
         const res = vec3(1).toVar();
         If(style.equal(1), () => {
           // A mall: granite setts 0.6 m across the mall by 0.3 m along it in running courses, pale grey with
@@ -193,14 +200,14 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
           const bord = smoothstep(-0.63, -0.57, toEdge).mul(smoothstep(0.15, 0.3, toEdge).oneMinus()).mul(courses);
           g = mix(g, float(0.66).add(tone(vec2(floor(u.div(0.6)), 1), 0.06, 29, 0.6)).mul(jointF(edge(u.div(0.6), 0.6), 0.002, 0.4, 0.6, 5, fu)), bord);
           const spk = h12(floor(xz.div(0.015)).add(37)).sub(0.5).mul(0.1).mul(show(0.015, 1.5)).add(1);
-          res.assign(vec3(g.mul(spk).mul(stains(xz, fi))).mul(vec3(1.05, 1.04, 1.02)));
+          res.assign(vec3(g.mul(spk).mul(stained)).mul(vec3(1.05, 1.04, 1.02)));
         }).ElseIf(ai.greaterThanEqual(60), () => {
           // A path through a park (under 6 m wide, no one direction): concrete with exposed aggregate, warm grey,
           // pebbles at two sizes and a soft mottle, stained.
           const agg = h12(floor(xz.div(0.022)).add(47)).sub(0.5).mul(0.22).mul(show(0.022, 1.5))
             .add(h12(floor(xz.div(0.009)).add(53)).sub(0.5).mul(0.16).mul(show(0.009, 1.5))).add(1);
-          const mot = low ? float(1) : mx_noise_float(xz.mul(0.7)).mul(0.05).mul(show(0.7, 3)).add(1);
-          res.assign(vec3(agg.mul(mot).mul(stains(xz, fi))).mul(vec3(1.03, 1.0, 0.93)));
+          const mot = low ? float(1) : n17.y.mul(0.05).add(1);
+          res.assign(vec3(agg.mul(mot).mul(stained)).mul(vec3(1.03, 1.0, 0.93)));
         }).Else(() => {
           // Park paving: warm sandstone-toned slabs 1.2 × 0.6 m in running bond along the way, and a strip of
           // exposed aggregate 0.45 m wide across it every 9.6 m; slabs a shade apart in patches.
@@ -210,7 +217,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
             .mul(bond(edge(pu, 1.2), edge(u.div(0.6), 0.6), 0.003, 0.32, 1.2, 6, fu, showF(0.6, 3, fv)));
           const um = fract(u.div(9.6)).mul(9.6), stripK = smoothstep(0.0, fu.mul(1.2), um).mul(smoothstep(0.45, float(0.45).add(fu.mul(1.2)), um).oneMinus());
           const agg = float(0.8).mul(h12(floor(xz.div(0.018)).add(43)).sub(0.5).mul(0.45).mul(show(0.018, 1.5)).add(1));
-          res.assign(vec3(mix(field, agg, stripK.mul(showF(0.45, 1.5, fu).mul(0.8).add(0.2))).mul(stains(xz, fi))).mul(vec3(1.07, 1.0, 0.88)));
+          res.assign(vec3(mix(field, agg, stripK.mul(showF(0.45, 1.5, fu).mul(0.8).add(0.2))).mul(stained)).mul(vec3(1.07, 1.0, 0.88)));
         });
         pm.assign(mix(vec3(1), res, fade));
         pw.assign(fade);
@@ -247,7 +254,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
       const gc = floor(xz.div(0.35)), gp = gc.add(h22(gc).mul(0.6).add(0.2)).mul(0.35);
       const gum = smoothstep(h12(gc.add(5)).mul(0.012).add(0.01).sub(fwv.mul(0.6)), h12(gc.add(5)).mul(0.012).add(0.01).add(fwv.mul(0.6)), length(xz.sub(gp))).oneMinus()
         .mul(h12(gc.add(9)).lessThan(0.06).select(1, 0));
-      pv = pv.mul(float(1).sub(gum.mul(0.35).mul(show(0.03, 3)))).mul(stains(xz, fi));
+      pv = pv.mul(float(1).sub(gum.mul(0.35).mul(show(0.03, 3)))).mul(stained);
       // (A place's own paving, above, replaces these.)
       pave.assign(mix(vec3(1), vec3(mix(pv, float(1), pw)), smoothstep(PV - 15, PV, dist).oneMinus()));
     });
@@ -264,21 +271,15 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
       const ac = floor(xz.div(0.03)), ah = h22(ac);
       const chip = disc(xz.sub(ac.add(ah.mul(0.5).add(0.25)).mul(0.03)), ah.x.mul(0.004).add(0.006));
       let tar = float(1).add(chip.mul(h12(ac.add(3)).lessThan(0.5).select(0.32, -0.14)).mul(show(0.02, 2)));
-      if (!low) tar = tar.mul(mx_noise_float(xz.mul(6)).mul(0.07).mul(show(0.16, 4)).add(1));
-      if (pn) {
-        // Sealed seams where the resurfaced patches (ground.js) meet the old surface: 6 cm of dark, glossy bitumen.
-        const metres = abs(pn.sub(0.32)).div(pfw).mul(fwv);
-        tar = tar.mul(float(1).sub(line(metres, 0.03).mul(0.38).mul(show(0.06, 2))));
-      }
+      if (!low) tar = tar.mul(n01.x.mul(0.08).add(1));
       f = mix(f, vec3(tar), w.tar);
 
       // ---- grass, and soil and litter under trees ----
       let g = vec3(1);
       if (!low) {
-        const n1 = mx_noise_float(xz.mul(0.9)), n2 = mx_noise_float(xz.mul(4.5).add(17));
         // Drift between a yellower and a bluer green over a metre or so, then lighter and darker clumps.
-        g = mix(vec3(1), mix(vec3(0.86, 0.97, 0.92), vec3(1.12, 1.06, 0.82), n1.mul(0.5).add(0.5)), show(1, 4));
-        g = g.mul(n2.mul(0.18).mul(show(0.25, 4)).add(1));
+        g = mix(vec3(1), mix(vec3(0.86, 0.97, 0.92), vec3(1.12, 1.06, 0.82), n1.x.mul(0.5).add(0.5)), show(1, 4));
+        g = g.mul(n04.y.mul(0.12).add(n01.y.mul(0.14)).add(1));
       }
       g = g.mul(stip(0.06, 31).sub(0.5).mul(0.2).mul(show(0.06, 3)).add(1));             // tufts
       g = g.mul(stip(0.025, 39).sub(0.5).mul(0.24).mul(show(0.025, 2)).add(1));          // blades
@@ -326,7 +327,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
         let md = vec3(1).mul(stip(0.02, 83).sub(0.5).mul(0.14).mul(show(0.02, 2)).add(1));
         const pc = floor(xz.div(0.08)), pp = pc.add(h22(pc.add(89)).mul(0.6).add(0.2)).mul(0.08);
         const peg = disc(xz.sub(pp), h12(pc.add(97)).mul(0.002).add(0.003))
-          .mul(h12(pc.add(101)).lessThan(mx_noise_float(xz.mul(0.25)).mul(0.5).add(0.3)).select(1, 0));
+          .mul(h12(pc.add(101)).lessThan(n3.x.mul(0.5).add(0.3)).select(1, 0));
         md = md.mul(float(1).sub(peg.mul(0.55).mul(show(0.012, 2))));
         fv.assign(mix(fv, md, w.mud));
       });
@@ -351,7 +352,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
       const along = V.x.mul(-msn).add(V.z.mul(mc));     // the view along the stripes (0 from straight above)
       const stripe = float(1).add(sq.mul(along.mul(0.16).add(0.04)));
       // Hollows and dry patches.
-      const hn = mx_noise_float(xz.mul(0.11)).mul(0.65).add(mx_noise_float(xz.mul(0.37).add(5)).mul(0.35)).toVar();
+      const hn = n9.x.mul(0.65).add(n3.x.mul(0.35)).toVar();
       const hol = mix(vec3(1), vec3(0.84, 0.9, 0.83), smoothstep(0.05, 0.55, hn).mul(showF(6, 2, fi)));
       const dry = mix(vec3(1), vec3(1.08, 1.05, 0.9), smoothstep(-0.3, -0.65, hn).mul(showF(6, 2, fi)));
       const sheen = mix(vec3(1), vec3(1.12, 1.1, 0.97), graz.mul(graz).mul(graz));
@@ -364,7 +365,7 @@ export function groundDetail({ p, w, d = null, ang = null, calm = null, patch = 
       const inBed = smoothstep(bedW.negate().sub(aa), bedW.negate().add(aa), ln).mul(bedW.greaterThan(0).select(1, 0))
         .mul(smoothstep(BED.near, BED.far, dist).oneMinus()).mul(w.grass.add(w.under).clamp(0, 1));
       const chip = h12(floor(xz.div(0.035)).add(131)).sub(0.5).mul(0.5).mul(showF(0.035, 2, fi)).add(1)
-        .mul(mx_noise_float(xz.mul(1.3).add(9)).mul(0.12).add(1));
+        .mul(n1.y.mul(0.12).add(1));
       const mulch = vec3(0.74, 0.4, 0.55).mul(chip).mul(float(1).sub(line(ln.add(bedW).abs(), 0.006).mul(0.55).mul(show(0.05, 2))));
       lm.assign(mix(lm, mulch, inBed));
       // The turf's (or bed's) lip: its shadow on the paving beside it, 3 cm, a faint line far off.
