@@ -12,6 +12,9 @@
   --card:color-mix(in srgb,var(--bg) 93%,transparent);--shadow:0 1px 2px rgb(0 0 0/.16),0 4px 16px rgb(0 0 0/.12);
   --gap:12px;--side:368px;--sheet-h:0px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* light-dark() needs Safari 17.5, Chrome 123 or Firefox 120. Without it every colour above is empty and the cards have no background
+   (iPhones that stop at iOS 16), so there the page is dark throughout, as its cards are. */
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#0d1c24;--ink:#e6f0f3;--mute:#9fb4bd;--line:#22404c;--panel:#12262f;--sky:#0f222b}:root,:root[data-theme]{color-scheme:dark}.lbl.park{color:#a9d08e}.lbl.bridge{color:#f0b48a}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
@@ -473,9 +476,11 @@ body.loading .dock{visibility:hidden}
 @keyframes slide{from{transform:translateX(-24px);opacity:0}}
 .drawer-hd{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .drawer-hd h2{font-size:28px}
+/* Limits opens partway down the drawer, which fills a phone's screen: the close button stays in its corner (left of a scroll bar). */
+#drawerClose{position:fixed;top:8px;left:calc(min(620px,100vw) - 62px);z-index:2;background:var(--bg)}
 .lede{color:var(--mute);margin:10px 0 14px;max-width:56ch}
-.drawer-nav{display:flex;gap:8px;flex-wrap:wrap;position:sticky;top:-18px;background:var(--bg);padding:10px 0;margin-bottom:6px;border-bottom:1px solid var(--line);z-index:1}
-.drawer-nav a{text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+.drawer-nav{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:-18px;background:var(--bg);padding:10px 20px 10px 0;margin-bottom:6px;border-bottom:1px solid var(--line);z-index:1}
+.drawer-nav a{text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:999px;padding:5px 9px}
 .drawer-nav a:hover{border-color:var(--ink)}
 .sec{padding:22px 0;scroll-margin-top:50px}
 .sec+.sec{border-top:1px solid var(--line)}
@@ -561,11 +566,8 @@ body.loading .dock{visibility:hidden}
   .attrib>:not(.credit-short){display:none}
   .attrib .credit-short{display:inline;color:var(--mute);text-decoration:none}
   .layers li,.credits li,.changes-list>li{grid-template-columns:minmax(0,1fr);gap:2px}
-  /* The drawer fills a phone's screen and Limits opens partway down it, so its close button stays on the screen. The section
-     links wrap to two rows here: a heading jumped to stops below both. */
-  #drawerClose{position:fixed;top:8px;left:calc(min(620px,100vw) - 54px);z-index:2;background:var(--bg)}
   .drawer-nav{padding-right:42px}
-  .sec{scroll-margin-top:80px}
+  .sec{scroll-margin-top:80px}   /* the drawer's links wrap to two rows here: a heading jumped to stops below both */
   .standtip{max-width:min(260px,calc(100vw - 16px))}
   .tourbtn{min-height:34px;padding:4px 10px 4px 8px}
   .settings{right:var(--gap);left:var(--gap);width:auto;bottom:calc(var(--sheet-h) + var(--gap))}
