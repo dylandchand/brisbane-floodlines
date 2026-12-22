@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "Feathery trees such as jacarandas keep whole, leafy crowns against a bright sky, where they broke into dots.",
     "Shop signs sit over their own windows and doors along bent walls, where some had slipped metres to the side, and walls shared by two buildings no longer show through each other.",
     "People close their umbrellas under awnings and covered bridges, and open them again as they step back into the rain.",
     "At night, on a computer, the flame at the Shrine of Remembrance lights the columns and floor round it.",
