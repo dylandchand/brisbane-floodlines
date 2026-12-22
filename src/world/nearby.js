@@ -66,6 +66,14 @@ const still = o => o.isInstancedMesh && o.count === o.instanceMatrix.count && o.
   // awnings and lamp heads, which show or glow from much farther, stay.
   && ["streets", "street life", "trees"].includes(owns(o)) && (o.userData.far || owns(o) === "street life");
 
+// Per-instance data a material reads by itself (instancedBufferAttribute: a sign's place in the lettering atlas) isn't on the
+// geometry, so look for it in the material's nodes. Left out, every sign near the camera carried another sign's words.
+function inMaterial(material) {
+  const found = new Set();
+  for (const k in material) if (/Node$/.test(k) && material[k]?.isNode) material[k].traverse(n => { if (n.value?.isInstancedBufferAttribute) found.add(n.value); });
+  return [...found];
+}
+
 export function keepNear(scene) {
   kept.length = 0;
   if (!nearOn()) return;
@@ -74,6 +82,9 @@ export function keepNear(scene) {
   for (const m of found) {
     const own = Object.values(m.geometry.attributes).filter(a => a.isInstancedBufferAttribute);
     if (own.length && shared.get(m.geometry) > 1) continue;
+    const read = inMaterial(m.material);
+    if (read.some(a => a.count !== m.count) || (read.length && found.some(o => o !== m && o.material === m.material))) continue;   // shared between meshes: leave it whole
+    own.push(...read);
     if (!m.boundingBox) m.computeBoundingBox();
     if (!m.boundingSphere) m.computeBoundingSphere();                       // culled by all of them, whichever are drawn
     const s = m.boundingBox.getSize(new THREE.Vector3());

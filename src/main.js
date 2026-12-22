@@ -105,7 +105,8 @@ if (import.meta.env.DEV) {
   const engine = await import("./render/engine.js");
   const field = await import("./water/field.js"), { flow } = await import("./sim/client.js");
   const { city } = await import("./world/city.js");
-  window.__flood = { ...engine, S, app, world, field, flow, city, river: await import("./water/river.js") };
+  window.__flood = { ...engine, S, app, world, field, flow, city, river: await import("./water/river.js"),
+    sim, walk: await import("./camera/walk.js"), hud: await import("./ui/walkhud.js"), tour: await import("./camera/tour.js") };   // also what tools/views/run.mjs drives
 }
 
 
