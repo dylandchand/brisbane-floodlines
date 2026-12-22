@@ -22,7 +22,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `npm test` (solver, a few minutes), `npm run test:replay` (40 s), `node tests/tryit-test.mjs` (25 s). Longer, only when the model changes: `test:drains`, `test:cbd`, `test:record`. `tests/gpu/` runs the GPU solver in a browser.
 - **The view check:** `npm run views` takes the same twelve views (map and street, day and night, wet and dry, desktop and phone) and sets them beside the last accepted set. Run it before a merge. See `tools/views/`.
 - **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which queues first come, first served (two at a time, a third when the card has room). Ask for several views in one run. Use `quiet: true` for timings only: it waits its turn, then runs alone.
-- Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?tryit` (Try it yourself), `?noshopdetail`, `?prof` (`__prof.report()`, `__prof.passes(6)`), `?bench&drive`, `?gputime`, `?boot`.
+- Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?tryit` (Try it yourself), `?noshopdetail`, `?first=2022` (open on 2022), `?river=natural` (a brown-green river from the map), `?prof` (`__prof.report()`, `__prof.passes(6)`), `?bench&drive`, `?gputime`, `?boot`.
 - A shared link opens any moment and view: `#flood=2022&at=2022-02-28T09:20&view=x,z,distance,elevation,azimuth&council=0`.
 - A hidden Browser pane throttles the page: don't judge speed or motion there. Close or blank `?prof` tabs when done.
 - A second Vite server run from a copy of the repo that shares `node_modules` empties `node_modules/.vite` for everyone: give the copy its own `cacheDir`.
@@ -33,7 +33,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: round 1 of the real-streets plan (the street look on every street, real shops on their own shopfronts, the split opening), and from the fifteen jobs of 22 Dec: the building card, trees, light and weather, shopfronts, Try it yourself (`?tryit`).
+- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: round 1 of the real-streets plan (the street look on every street, real shops on their own shopfronts, the split opening), and from the fifteen jobs of 22 Dec: the building card, trees, light and weather, shopfronts, Try it yourself (`?tryit`), the flood story's new shots, street water, the smoother first minute. The loading still and film show the 2022 peak; render them for 2011 before going live, on Dylan's go-ahead.
 - The order of work now: the deep review of 22 Dec 2026 and the real-streets plan (both kept outside git in `ideas/`).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
@@ -44,7 +44,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - Never cut a step short to land on a frame boundary: it sets off an instability. `advance()` carries the overshoot.
 - **The tile:** EPSG:7856, E 501570–503570, N 6960210–6962310. Local metres are x east, y south from the north-west corner.
 - **Scores** against Council's maps, open land, CSI: 0.79 (2022), 0.85 (2011), 0.73 (1974).
-- **Quality:** the device tier is fixed at load (`quality`: `high` on desktops, `low` on phones), read only after `initEngine` (in a function, never at module load). Within it the level (high, medium, low, lite; `isLite()`) steps up and down by itself.
+- **Quality:** the device tier is fixed at load (`quality`: `high` on desktops, `low` on phones and on computers without WebGPU, where `?quality=high` asks for the full tier), read only after `initEngine` (in a function, never at module load). Within it the level (high, medium, low, lite; `isLite()`) steps up and down by itself.
 - **Phones:** WebGL 2 on iPhones, FXAA not MSAA, one shadow map, a facade shader of their own (`phoneFacade`), no shop signs, no probe or mirror, at most 80 fps, resting when still. The cost there is pixels, and memory: static geometry is freed once uploaded (`release.js`).
 - **Data pipeline** (inputs in `data-raw/`, never committed): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the trees' bark. Each script's header says what it reads and writes.
 
@@ -53,6 +53,10 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Shaders (TSL, three r187):** `If` only inside a `Fn`; take derivatives (`fwidth`, `dFdx`) before a branch; `smoothstep(lo, hi, x)` needs lo < hi (use `.oneMinus()` for falling edges); `a.mix(b, t)` means `mix(b, t, a)`, so write `mix(a, b, t)`; negate with `.negate()`, not JS `-`; no expression made only of literals (`mix(1.0, 0.2, 0.0)` fails in Firefox: use `float(0).toVar()`); a big colour graph used in two outputs is emitted twice unless `.toVar()`; a material with a `normalNode` changes `normalWorld` (use `normalWorldGeometry` for patterns); `positionLocal` comes after instancing (use `positionGeometry`).
 - **Hard limits:** 16 sampled textures in a fragment shader (the ground is at 16) and 8 vertex buffers a pipeline (the city mesh is at 8). Past either, the object silently isn't drawn. Count with `renderer.debug.getShaderAsync(scene, camera, mesh)`.
 - **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`).
+- **`mx_noise` is written out in full at every call:** forty calls made the street water take 7 s to compile. Read a noise texture instead (`noise.js`).
+- **Never move a pattern by time × a speed that varies:** it shears, or jumps when the speed changes. Use the flow map's two layers, or a fixed beat.
+- **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
+- **Timing on a busy PC:** gaps of 0.3 to 1 s with no `longtask` entry in the browser are the machine, not the page. Auto quality judges the page's script in ms a frame, not as a share.
 - **Send only what changed** to the GPU: `sendFirst` / `sendRange` (upload.js), never a bare `needsUpdate` on a big buffer, and no `DynamicDrawUsage`.
 - **Alpha in data images:** browsers premultiply colour by alpha, so keep alpha at 128 or more on pixels that matter; lossy WebP halves R and G detail.
 - **Leaves and other cut-outs:** alpha to coverage leaves the covered share as the picture's alpha, so the page shows through unless the blend adds it back to 1 (`cover` in leaves.js); clear texels need the leaves' colour, not a canvas's black, and mipmaps must keep the covered share; a material's `mrtNode` must be null in passes whose target has no such picture (mirror, probe) or the object vanishes there; leaves use roughness 1, or their rims mirror the sky.
@@ -64,7 +68,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Dylan's settled choices (don't reopen without asking)
 
-Blue water from the map, brown at street level; a readable dusk instead of real night; floodwater's furthest reach (not a growing line) when floods are compared; one outline at a time; sound off until asked for, and quiet; the graphics desk look (dark cards, Inter and Source Serif 4, five text sizes in the simple view); plain words, no jargon; the loading film is only re-rendered on his go-ahead; people's speech bubbles say only what the model knows.
+Blue water from the map (asked again with pictures of a natural river on 22 Dec 2026: blue), brown at street level; the site and the story open on the 2011 flood; a readable dusk instead of real night; floodwater's furthest reach (not a growing line) when floods are compared; one outline at a time; sound off until asked for, and quiet; the graphics desk look (dark cards, Inter and Source Serif 4, five text sizes in the simple view); plain words, no jargon; the loading film is only re-rendered on his go-ahead; people's speech bubbles say only what the model knows.
 
 ## File map
 
@@ -134,6 +138,8 @@ What each module is for. Its own header says more.
 | `src/world/nearby.js` | Drawing what is near: merged meshes in blocks (`inBlocks`), street things near the camera (`keepNear`) |
 | `src/water/field.js` | Per-cell float texture (surface height, depth, velocity); dry cells beside water borrow the highest wet neighbour so the surface meets the bank |
 | `src/water/surface.js` | Water grid at 2× resolution lifted on the GPU from the field; three materials: realistic (blue floodwater, silty brown with `?silt`; flow-map ripples, scum lines, floating specks, foam…) |
+| `src/water/noise.js` | The water's ripples and noise read from one small texture (`waves`, `noise2`, `noise1`) |
+| `src/water/obstacles.js` | How a current pushes round trunks, posts, bins, piers and stopped cars near the walker (`pushNode`, `updateObstacles`) |
 | `src/water/wake.js` | Rings, churn and spray round a wading walker (`wakeNode` for the walk material, `updateWake` each frame) |
 | `src/water/river.js` | The river's drawn current: channel coordinates, speed share and pier wakes as textures (`buildRiver`, `riverAt(p)` in TSL), the speed from stage and slope (`riverSpeed`) |
 | `src/water/rain.js` | GPU rain streaks in a camera-following box; sets `uRain` for the water's rings |
@@ -146,7 +152,10 @@ What each module is for. Its own header says more.
 | `src/camera/tour.js` | Tour camera: `orbitPose`, Catmull-Rom `flyTo` with ease, autoRotate at a stop, `liftView` (view offset + matching fov so the subject clears the card) |
 | `src/ui/tour.js` | Guided tour: on the sample 6 stations (intro, bank, backswamp, creek, one house, peak) and the scripted 2022 replay; on the CBD the flood story's stops over the recording; cards, flights |
 | `src/ui/share.js` | Shared links: `readShare`, `takeSharedTime`, `sharedPose`, and the button that copies a link to this moment and view |
-| `src/ui/story.js` | The CBD flood story: `storyStations()` builds the stops (moment, camera, pin, card) from the recording and milestones.json |
+| `src/ui/story.js` | The CBD flood story: `storyStations()` builds the stops (moment, camera, pin, card) from the recording and milestones.json; `settle()` reads the drain's moment and depths, `roll` plays the water in while the camera moves |
+| `src/ui/storyshots.js` | Where the camera stands at each story stop, per flood, chosen by eye, and the story's opening moment (`shotFor`, `openMoment`) |
+| `src/camera/direct.js` | Directed shots for the story: an aerial that flies in and drifts, or a street shot (walking, camera held); a drag ends the move (`playShot`, `updateShot`, `endShot`, `walker.directed`). Console: `__shot({ eye, look })` tries one |
+| `src/ui/firstflood.js` | Which flood the site opens on: 2011, or 2022 with `?first=2022` (`FIRST`, `firstMoment`) |
 | `src/audio/sound.js` | Procedural Web Audio (off by default, on while walking): rain from `S.rain`, running water from flow near the listener, footsteps and a city hum while walking |
 | `src/world/stand.js` | The figure and rings showing where you'll stand while picking a walk spot |
 | `src/world/plinth.js` | The tile as a model on a plinth: soil sides with water in section, a dark base, a floor that fades into the haze; scenery |

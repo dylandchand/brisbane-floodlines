@@ -19,7 +19,7 @@ export const openMoment = ({ event, clock0 }) => (OPEN[event] ? (Date.parse(OPEN
 const HERO = { at: [-320, 110], az: -19, el: 23, dist: 1140, to: { az: -13, el: 21, dist: 1040 }, secs: 16 };
 const ALL = {
   open: HERO,
-  first: { eye: [109, 622, 1.8], look: [99, 566, 0.9], to: { eye: [106.5, 612, 1.8], look: [99, 564, 0.8] }, secs: 12 },
+  first: { eye: [107.4, 616, 1.8], look: [98.5, 566, 0.9], to: { eye: [105, 606, 1.8], look: [98.5, 564, 0.8] }, secs: 12 },   // past the Captain Cook Bridge's pier at (108, 620)
   drain: { mark: [-882.5, 417.5], eye: [-885, 411, 1.4], look: [-882, 418.5, 0.1], to: { eye: [-886.2, 408, 1.9], look: [-876, 428, 0.3] }, secs: 14 },
   pipes: { at: [-865, 445], az: -120, el: 52, dist: 400 },
   rise: { mark: [-857.5, 437.5], at: [-942, 476], az: 178, el: 43, dist: 340, to: { az: 172, dist: 310 }, secs: 14 },
@@ -40,12 +40,12 @@ const BY = {
   },
   2011: {
     miss: { az: 150 },
-    stand: { mark: [-786, 148], eye: [-766, 184, 1.9], look: [-798, 128, 1.2], to: { eye: [-770, 177, 1.9], look: [-799, 126, 1.3] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
+    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
     dark: { mark: [262.5, 17.5], eye: [287, -18, 2.2], look: [240, 45, 1], to: { eye: [282, -11, 2.2], look: [240, 45, 1.1] }, phone: { at: [262, 17], az: -30, el: 50, dist: 210, to: { az: -24, dist: 195 }, secs: 14 }, secs: 14 },
   },
   1974: {
     miss: { az: 150 },
-    stand: { mark: [-786, 148], eye: [-766, 184, 1.9], look: [-798, 128, 1.2], to: { eye: [-770, 177, 1.9], look: [-799, 126, 1.3] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
+    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
   },
 };
 export const shotFor = (year, key) => (import.meta.env.DEV && window.__shots?.[key]) || BY[year]?.[key] || ALL[key];

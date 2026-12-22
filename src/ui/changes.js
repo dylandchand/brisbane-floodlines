@@ -5,6 +5,12 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "The flood story has new pictures at every stop: you stand at a street drain and watch the river come up through it, see Grey Street under the deepest water, and see each flood's first and last view from over South Bank. The cards are shorter, and each picture has one label.",
+    "The site now opens on the January 2011 flood, the bigger of the two recent ones, on the sunny afternoon before its peak. 2022 and 1974 are one press away.",
+    "Floodwater in the streets reflects buildings and lamps properly, goes dark at night, and ripples and froths where a current meets a tree or a post.",
+    "Walking in soon after the map opens is smoother, with fewer pauses while the streets fill in, and a flooded street shows its water from the first moment.",
+    "On slower computers the picture settles on a suitable quality straight away instead of stepping down over a minute.",
+    "In browsers without WebGPU (the newer way of using the graphics card) the map opens in about 20 seconds instead of a minute, with a simpler picture at street level.",
     "On a computer, shopfronts look like places you could walk into: set-back doors with frames and handles, window frames and low walls that stand out from the wall, raised signs with crisp names, signs hung over the footpath, menus, and window displays to suit each kind of shop.",
     "Tap a building and the answer is one look: how deep the water got, an adult standing in it, and the three floods side by side. Everything else is under Details. The depth is the deepest point along the building's walls, and the card now says so.",
     "Trees and garden beds look like leaves, bark and planting, up close and from the map, instead of smooth green blobs.",

@@ -14,7 +14,7 @@ import { playShot, updateShot, endShot, release, takeCamera, directed, streetSoo
 import { swooping } from "../camera/walk.js";
 import "./storyshots.css";
 import { orbitPose, flyTo, updateFlight, endFlights, liftView, clearLift, cardLift, placeOnScreen, cardBox, poseCamera } from "../camera/tour.js";
-import { view, controls } from "../render/engine.js";
+import { view, controls, scene } from "../render/engine.js";
 import { app, setPreset, setPlaying, setSpeed, setProbe, clearLevees, resetWater, playEvent, readouts, setWhatIf } from "./panels.js";
 import { drawWhatIf } from "./whatif.js";
 import { setFold } from "./hud.js";
@@ -458,7 +458,8 @@ export function initTour() {
 // all the water over 30 cm. On foot that measure means little (most of the water is behind you), so there, and at the
 // guess, which looks at the river, `seen` counts instead: the share of the free picture that is water, following a line of
 // sight from the camera through each part of it, walls in the way. It passes at 12% with nothing between the camera and
-// the marker. `seen` is given for every stop. Run it at the window size to judge: the card takes more of a small window.
+// the marker, and nothing within 1.5 m of the lens along the move (`room`). `seen` is given for every stop. Run it at the
+// window size to judge: the card takes more of a small window.
 const cellAt = (x, z) => { const i = Math.round((x + S.NX * S.DX / 2) / S.DX - 0.5), j = Math.round((z + S.NY * S.DX / 2) / S.DX - 0.5); return i < 0 || j < 0 || i >= S.NX || j >= S.NY ? -1 : j * S.NX + i; };
 const STOREYS = 9;   // m: a wall's height for these lines of sight (the check has no roofs; from a street any wall is taller than the view)
 function inSight({ pos }, x, z) {
@@ -487,6 +488,21 @@ function waterSeen(pose, deep) {
   }
   return all ? wet / all : 0;
 }
+// The nearest thing in front of the lens along a street shot's move, m (anything drawn, by casting rays: a pier, say, which the
+// walls above don't know about). Under 1.5 m it fills the picture. A thin post can slip between the rays: look at the pictures too.
+function lensRoom(pose) {
+  const ray = new THREE.Raycaster(), hits = [], P = new THREE.Vector3(), Q = new THREE.Vector3(), end = pose.to || pose;
+  ray.far = 6;
+  for (const u of [0, 0.5, 1]) {
+    const { cam } = poseCamera({ ...pose, pos: P.lerpVectors(pose.pos, end.pos, u), target: Q.lerpVectors(pose.target, end.target, u) });
+    ray.camera = cam; cam.updateMatrixWorld();
+    for (const x of [-0.6, -0.3, 0, 0.3, 0.6]) {
+      ray.setFromCamera({ x, y: 0.2 }, cam);
+      scene.traverseVisible(o => { if (o.isMesh && !o.isSkyMesh && o.geometry?.attributes.position?.array) o.raycast(ray, hits); });
+    }
+  }
+  return hits.reduce((m, h) => Math.min(m, h.distance), 6);
+}
 async function storyCheck(years = [2022, 2011, 1974]) {
   const rows = [], pc = v => (v == null ? "–" : `${Math.round(v * 100)}%`);
   for (const y of years) {
@@ -513,8 +529,9 @@ async function storyCheck(years = [2022, 2011, 1974]) {
         const close = (await wetPoints(sim.recording, target(st), 0.05)).filter(p => Math.hypot(p[0] - x, p[2] - z) < 150);
         near = close.length ? placeOnScreen(close, pose).free : null;
       }
-      const pass = pose.street || (st.gate && !st.open) ? seen >= 0.12 && (!st.pin || marker === "free") : st.pin ? marker === "free" && (near === null || near >= 0.4) : !pts.length || all.free >= 0.4;
-      rows.push({ flood: y, stop: st.isSide ? `${k + 1}+` : k + 1, title: st.title, words: st.body().split(/\s+/).length, wetCells: pts.length, onScreen: pc(all.on), underCard: pc(all.under), free: pc(all.free), nearMarker: pc(near), seen: pc(seen), marker, pass });
+      const room = pose.street ? lensRoom(pose) : null;
+      const pass = pose.street || (st.gate && !st.open) ? seen >= 0.12 && (!st.pin || marker === "free") && (room === null || room >= 1.5) : st.pin ? marker === "free" && (near === null || near >= 0.4) : !pts.length || all.free >= 0.4;
+      rows.push({ flood: y, stop: st.isSide ? `${k + 1}+` : k + 1, title: st.title, words: st.body().split(/\s+/).length, wetCells: pts.length, onScreen: pc(all.on), underCard: pc(all.under), free: pc(all.free), nearMarker: pc(near), seen: pc(seen), room: room === null ? "–" : +room.toFixed(1), marker, pass });
     }
     end(false);
   }
