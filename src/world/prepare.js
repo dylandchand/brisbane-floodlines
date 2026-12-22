@@ -52,7 +52,9 @@ function hook() {
     // The sky's bake and the probe's blur (scenes of their own) are drawn once and kept, so they are drawn complete.
     if (ro.scene !== scene && !ro.object?.isQuadMesh) { P.getForRender(ro); return; }
     if (settledIn && big(ro)) { P.getForRender(ro); return; }
-    if (inflight.size >= most && !known(ro)) return;           // next frame
+    // Next frame, unless it is the water: walking in changes its material, whose pipeline is ready (streetPart), and a flooded street
+    // must not show dry while the queue is full.
+    if (inflight.size >= most && !known(ro) && (ro.object?.name || ro.object?.parent?.name) !== "water") return;
     P.getForRender(ro, []);
   };
   // Shader texts written during a frame: BUILD ms' worth, the rest next frame (their objects are left out meanwhile).
