@@ -37,6 +37,7 @@ const known = ro => renderer._pipelines.get(ro).pipeline !== undefined;
 // Once street level is in, the few large surfaces go back to being drawn only complete (a pause, as before, when the
 // aerial photo is switched on, rather than a city without its ground for the seconds that takes).
 const big = ro => ro.material === facadeMats.map || ro.material === facadeMats.full || ["ground", "water"].includes(ro.object?.name || ro.object?.parent?.name);
+const isWater = o => (o?.name || o?.parent?.name) === "water";
 function hook() {
   if (hooked) return;
   hooked = true;
@@ -54,7 +55,9 @@ function hook() {
     // The sky's bake and the probe's blur (scenes of their own) are drawn once and kept, so they are drawn complete.
     if (ro.scene !== scene && !ro.object?.isQuadMesh) { P.getForRender(ro); return; }
     if (settledIn && big(ro)) { P.getForRender(ro); return; }
-    if (inflight.size >= most && !known(ro)) return;           // next frame
+    // Next frame, unless it is the water: walking in changes its material, whose pipeline is ready (streetPart), and a flooded street
+    // must not show dry while the queue is full.
+    if (inflight.size >= most && !known(ro) && !isWater(ro.object)) return;
     P.getForRender(ro, []);
   };
   // What a frame may spend on things it meets for the first time: BUILD ms' worth, the rest next frame (they are left out meanwhile).
@@ -72,10 +75,12 @@ function hook() {
       keys[0] = object; keys[1] = material; keys[2] = this._currentRenderContext; keys[3] = lights; if (src) keys[4] = src;
       const ro = this._objects.getChainMap(passId).get(keys);
       if (ro === undefined || !known(ro) || N.get(ro).nodeBuilderState === undefined) {
-        if (spent > (src ? BUILD / 2 : BUILD) || material === building) { left++; return; }      // (src: a shadow map; the picture itself comes first)
+        // (Not the water, drawn last and so the first to go over: walking in gives it a new material, and the street showed dry.)
+        const wet = !src && isWater(object), text = () => written(N, ro ?? this._objects.get(object, material, sc, cam, lights, this._currentRenderContext, clip, passId));
+        if (wet ? material === building && !text() : spent > (src ? BUILD / 2 : BUILD) || material === building) { left++; return; }      // (src: a shadow map; the picture itself comes first)
         const t0 = performance.now();
         // On the list below and not written yet: left out, and next in line, rather than written in this frame (50 ms for the kerb's).
-        if (!src && queued.has(material) && !written(N, ro ?? this._objects.get(object, material, sc, cam, lights, this._currentRenderContext, clip, passId))) { urgent.add(material); left++; spent += performance.now() - t0; return; }
+        if (!src && queued.has(material) && !text()) { urgent.add(material); left++; spent += performance.now() - t0; return; }
         direct.call(this, object, material, sc, cam, lights, group, clip, passId);
         spent += performance.now() - t0;
         return;
@@ -148,7 +153,7 @@ export async function openFirst(progress) {
 
 // ---------- street level, while the map is in use ----------
 let phase = "", queue = [], hurry = false, gen = 0;
-const marks = { water: false, mirror: false, probe: false, facade: false, near: false };
+const marks = { waterLite: false, water: false, mirror: false, probe: false, facade: false, near: false };
 // (The lite level draws no mirror and no probe: they wait until the level climbs, see parked.)
 export const streetPart = k => !splitOpening() || marks[k] || (k === "mirror" && marks.near && isLite());
 const parked = q => (q.part === "mirror" || q.part === "probe") && isLite();
@@ -210,7 +215,7 @@ async function one(q) {
 // longest to compile, then everything near the ground, then the same for the mirror and the probe, which reuse those
 // shaders and only need their own bookkeeping.
 let planned = -1, listed = -1, textOnly = false;
-const large = q => q.part === "water" || q.part === "facade" || q.o.name === "kerb skin";
+const large = q => ["waterLite", "water", "facade"].includes(q.part) || q.o.name === "kerb skin";
 // While the first view's shaders compile and the page would only wait: the texts of street level's largest shaders, 0.1 s in all.
 // Each took one long piece out of a frame later (0.25 s on a slow processor). Their compiling starts when the map opens. Only while
 // it waits, and not on a slow processor (slow), where the page never only waits: there this and the kerbs laid at once held the
@@ -246,6 +251,7 @@ function listStreet() {
   let list;
   try { list = leaves(false); } finally { restore(); }
   const water = k => stand((chunk ?? mesh).geometry, mats[k], mesh);
+  if (mesh && mats?.walkLite) add("waterLite", [water("walkLite")], main);   // first: an early walk starts on it (water/surface.js)
   if (mesh && mats?.walk) add("water", [water("walk")], main);
   if (facadeMats.full !== facadeMats.map) scene.traverse(o => { if (o.isMesh && !o.userData.block && o.material === facadeMats.map) add("facade", [stand(o.geometry, facadeMats.full, o)], main); });
   add("near", list.filter(o => !seen.has(o) || !shown(o)), main);

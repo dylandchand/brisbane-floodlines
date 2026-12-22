@@ -295,7 +295,7 @@ function start(x, z, yaw, fly = true, level = null) {
   document.body.classList.add("walking");
   $("walkUi").hidden = false;
   enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
-  uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater); world.setRoofFlags(false); world.pinWalking(true);
+  uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater || "lite"); world.setRoofFlags(false); world.pinWalking(true);
   paintMini(); lastText = ""; drawTime();
   shopNote(quality !== "low" && shopSigns.at.some(s => Math.hypot(s[0] - x, s[1] - z) < 60));
 }
