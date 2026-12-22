@@ -51,6 +51,7 @@
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { buildOwnShadow } from "./ownshadow.js";
+import { deckTopsAt, postsNear } from "../camera/decks.js";
 import { figure, figureMaterial, figureBuffer, pose, STRIDE, CYCLE, RUN_CYCLE, G as GEST } from "./figure.js";
 import { makeLook, worn, plainLooks } from "./looks.js";
 import { S, KIND } from "../sim/solver.js";
@@ -83,7 +84,7 @@ const FOOT = 1 / 10;                         // people per m² of footpath at th
 const BK = 25;                               // m: spawn buckets
 const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, SIT = 9, WATCH = 10, ESCAPE = 11, DECK = 12, STAFF = 13, MODES = 14;
 // What the hands do (figure.js poses them), and what is held for it.
-const { WAVE: G_WAVE, EAR: G_EAR, TEXT: G_TEXT, PHOTO: G_PHOTO, POINT: G_POINT, EAT: G_EAT, FOLD: G_FOLD, TALK: G_TALK, SIP: G_SIP, DRINK: G_DRINK, RUN: G_RUN, SERVE: G_SERVE, POCKET: G_POCKET, HIPS: G_HIPS, BEHIND: G_BEHIND } = GEST;
+const { WAVE: G_WAVE, EAR: G_EAR, TEXT: G_TEXT, PHOTO: G_PHOTO, POINT: G_POINT, EAT: G_EAT, FOLD: G_FOLD, TALK: G_TALK, SIP: G_SIP, DRINK: G_DRINK, RUN: G_RUN, SERVE: G_SERVE, POCKET: G_POCKET, HIPS: G_HIPS, BEHIND: G_BEHIND, RAIL: G_RAIL } = GEST;
 const HOLDS = { [G_EAR]: "phone", [G_TEXT]: "phone", [G_PHOTO]: "phone", [G_SIP]: "cup", [G_SERVE]: "tray" };
 const BENCH = 0, SHELTER = 1, STAND = 2, CAFE = 3, WALL = 4, QUEUE = 5, BUBBLER = 6, CHAT = 7, PUB = 8, TAKE = 9;   // kinds of seat (or spot)
 // Share of the day's busiest footfall by hour (Brisbane time): a made-up CBD weekday, busiest at lunch.
@@ -481,7 +482,7 @@ const newPerson = () => ({
   walkG: 0, noticed: false, glance: 0.5, nodT: 0.5, bump: 0.5, lookT: 0.5, lookYaw: 0.5, mate: null, lastSeat: -1, seatCool: 0.5,
   lastVant: -1, watchCool: 0.5, acc: 0.5, near: false, lx: 0.5, lz: 0.5, rank: 0, side: 0.5, tx: 0.5, tz: 0.5, ix: 0.5, iz: 0.5,
   visit: null, round: 1, roundT: 0, heldT: 0, heldX: 0.5, heldZ: 0.5, fx: 0, fz: 0, uid: 0, dir: 0.5, turnT: 0.5, deT: 0.5, gx: null, gz: 0.5, ex: null, ez: 0.5, ox: 0.5, oz: 0.5, escT: 0.5, escHold: 0.5, sawT: 0.5, stuckT: 0.5, wadeT: 0.5, crossT: 0.5, islT: 0.5, stall: 0.5, sx: 0.5, sz: 0.5, faceH: 0.5, cx: null, cs: 0, jit: 0.5, back: 0.5, goT: 0.5, react: 0.5, resumeH: 0.5, nxD: 0.5, nzD: 0.5, tick: 0, push: 0.5, jog: false,
-  dk: -1, ds: 0.5, dl: 0.5, dd: 1,
+  dk: -1, ds: 0.5, dl: 0.5, dd: 1, rl: null, railT: 0.5,
 });
 // A person's own ways: pace, how close to the kerb, how deep they'll wade, what they carry.
 function setUp(p, pram, young = 0, role = null) {
@@ -499,14 +500,14 @@ function setUp(p, pram, young = 0, role = null) {
   const hand = p.look.bag === 1 || p.look.bag === 2;
   p.walkG = !kid && !p.look.pram && Math.random() < 0.12 ? (Math.random() < 0.45 ? G_EAR : G_TEXT) : !hand && !p.look.pram && !kid && Math.random() < 0.07 ? G_POCKET : !kid && !p.look.pram && HR >= 7 && HR < 11 && Math.random() < 0.08 ? G_SIP : 0;
   p.roundT = 0; p.heldT = tNow; p.noticed = false; p.glance = 0; p.nodT = 0; p.bump = 0; p.lookT = 0; p.lookYaw = 0; p.mate = null;
-  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0; p.jog = false; p.dk = -1;
+  p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0; p.jog = false; p.dk = -1; p.rl = null; p.railT = tNow + 2 + Math.random() * 8;
 }
 // Out of a seat or a place at the water, or off a round of the tables.
 function release(p) {
   if (p.visit) { served(p.visit.v); p.visit = null; }
   if (p.seat) { if (p.seat.taken === p) p.seat.taken = null; p.seat = null; }
   if (p.slot) { if (p.slot.taken === p) p.slot.taken = null; p.slot = null; }
-  p.vant = null; p.sitAmt = 0;
+  p.vant = null; p.rl = null; p.sitAmt = 0;
 }
 // Along the kerb, either way.
 function kerbHeading(p) {
@@ -601,6 +602,7 @@ function spawnDeck(p, anywhere) {
     setUp(p, 0.03);
     p.mode = DECK; p.dk = wi; p.ds = s; p.dl = lane; p.dd = dd; p.lim = DRY;
     p.x = q.x; p.z = q.z; p.y = q.y; p.yx = q.x; p.yz = q.z; p.h = dd > 0 ? q.h : q.h + Math.PI;
+    if (Math.random() < 0.34 * curiosity() && toRail(p, w, s, true)) { p.rl.stage = 1; p.dl = p.rl.dl; p.ds = p.rl.s; p.rl.timer *= Math.random(); atDeck(p, w); p.h = p.rl.h; }
     return true;
   }
   return false;
@@ -608,16 +610,59 @@ function spawnDeck(p, anywhere) {
 // Water over a deck's surface there (a boardwalk under the flood).
 // The model's own depth there: over the river the drawn field doesn't carry it.
 const deckWet = (x, y, z) => { const c = cellAt(x, z); return c >= 0 && !!S.h && S.h[c] > 0.01 && groundAt(x, z) + S.h[c] * W.vex > y - 0.05; };
+const atDeck = (p, w) => { const q = deckPoint(w, p.ds, p.dl); p.x = q.x; p.z = q.z; p.y = q.y; p.yx = q.x; p.yz = q.z; return q; };
+// Over the river, now and then someone stops at the rail to look at it. Where they stand: out from the lane's edge at s along the deck to
+// the end of what can be stood on there (the viewing platform reaches well past the lane), less RAIL_OFF; nowhere with a mast or a post in the way, off the river, or
+// where somebody already is.
+const RAIL_OFF = 0.5;
+function toRail(p, w, s, far = false) {
+  if (w.board || p.look.kid || p.look.pram || p.jog || s < 2 || s > w.len - 2) return false;
+  const [lo, hi] = w.lanes.find(([a, b]) => p.dl >= a - 0.01 && p.dl <= b + 0.01) || w.lanes[0];
+  const side = lo > 0 ? 1 : hi < 0 ? -1 : far ? (Math.random() < 0.5 ? 1 : -1) : p.dl > (lo + hi) / 2 ? 1 : -1;
+  const y = deckPoint(w, s, 0).y, on = o => { const q = deckPoint(w, s, o); return deckTopsAt(q.x, q.z).some(d => Math.abs(d.y - y) < 0.3); };
+  let o = side > 0 ? hi : lo; const from = o;
+  for (let k = 0; k < 60 && on(o + side * 0.2); k++) o += side * 0.2;
+  o -= side * RAIL_OFF;
+  for (let k = from; (o - k) * side > 0.3; k += side * 0.3) { const q = deckPoint(w, s, k); if (postsNear(q.x, q.z, 0.3).some(([, , top]) => Math.abs(top - q.y) < 0.6)) return false; }
+  const out = deckPoint(w, s, o + side * 5), c = cellAt(out.x, out.z); if (c < 0 || S.kind[c] !== KIND.CHANNEL) return false;
+  for (const k of [1.2, 2.5, 4, 6]) { const q = deckPoint(w, s, o + side * k); if (deckTopsAt(q.x, q.z).some(d => Math.abs(d.y - y) < 2.5)) return false; }   // another deck, not the river, on that side
+  const at = deckPoint(w, s, o), x = at.x, z = at.z;
+  for (const q of people) if (q !== p && (q.x - x) ** 2 + (q.z - z) ** 2 < 0.7) return false;
+  const view = deckPoint(w, s, o + side * 45);
+  p.rl = { stage: 0, s, dl: o, back: p.dl, timer: 25 + Math.random() * 110, h: Math.atan2(view.x - x, view.z - z), wx: view.x, wz: view.z };
+  p.gT = 0;
+  return true;
+}
+// To the rail, the look, and back to their own line; false while they stand.
+function railWalk(p, w, dt, v) {
+  const r = p.rl;
+  if (r.stage === 1) {
+    atDeck(p, w); turnTo(p, r.h, 2.5, dt);
+    p.tick ^= 1; if (p.tick && deckWet(p.x, p.y, p.z)) p.gone = true;
+    if ((r.timer -= dt) < 0 || p.gone) { r.stage = 2; p.gw = 0; }
+    return false;
+  }
+  // On a slant: along the deck and across it together, slowing in at the rail.
+  const want = r.stage ? r.back : r.dl, x0 = p.x, z0 = p.z, left = want - p.dl, step_ = v * dt;
+  if (Math.abs(left) < 0.04) { p.dl = want; if (r.stage) { p.rl = null; p.railT = tNow + 40 + Math.random() * 60; } else { r.stage = 1; r.s = p.ds; } return true; }
+  const across = Math.min(Math.abs(left), step_ * 0.75);
+  p.dl += Math.sign(left) * across; p.ds = Math.max(0.5, Math.min(w.len - 0.5, p.ds + p.dd * Math.sqrt(Math.max(0, step_ * step_ - across * across)) * (r.stage ? 1 : Math.min(1, Math.abs(left)))));
+  const q = atDeck(p, w); turnTo(p, Math.hypot(q.x - x0, q.z - z0) > 1e-5 ? Math.atan2(q.x - x0, q.z - z0) : p.h, 5, dt);
+  return true;
+}
+// Returns whether they are walking.
 function deckWalk(p, dt, v) {
   const w = deckWalks[p.dk];
-  if (!w) { p.mode = WALK; p.dk = -1; newWay(p); return; }
+  if (!w) { p.mode = WALK; p.dk = -1; p.rl = null; newWay(p); return true; }
+  if (p.rl) return railWalk(p, w, dt, v);
+  if (p.near && !p.gone && tNow > p.railT) { p.railT = tNow + 5 + Math.random() * 7; if (Math.random() < 0.2 * curiosity() && toRail(p, w, p.ds + p.dd * 1.5)) return true; }
   p.ds += p.dd * v * dt;
   if (p.ds < 0 || p.ds > w.len) {
     const e = p.ds < 0 ? 0 : 1; p.ds = e ? w.len : 0;
     const q = deckPoint(w, p.ds, p.dl);
     if (w.down[e] && G(q.x, q.z) > 0 && Math.random() < 0.8) {          // down onto the street, and on along it
       p.mode = WALK; p.dk = -1; p.x = q.x; p.z = q.z; p.y = standAt(q.x, q.z); p.yx = p.x; p.yz = p.z; newWay(p);
-      return;
+      return true;
     }
     p.dd = -p.dd; const [lo, hi] = w.lanes.find(([a, b]) => p.dl >= a - 0.01 && p.dl <= b + 0.01) || w.lanes[0]; p.dl = lo + hi - p.dl;
   }
@@ -632,6 +677,7 @@ function deckWalk(p, dt, v) {
   }
   p.x = q.x; p.z = q.z; p.y = q.y; p.yx = q.x; p.yz = q.z;
   turnTo(p, p.dd > 0 ? q.h : q.h + Math.PI, 5, dt);
+  return true;
 }
 // Near the river, now and then a jogger: in running gear (shorts, short sleeves, nothing carried), 2.6–3.3 m/s,
 // mornings and evenings most; not at night or in more than a drizzle.
@@ -1153,7 +1199,7 @@ function advance(p, dt, t) {
       escape(p, dt, v);
       break;
     case DECK:
-      deckWalk(p, dt, v);
+      moving = deckWalk(p, dt, v);
       break;
     case EXIT:                                                         // out of the door onto the footpath, then along it
       if (stepTo(p, p.tx, p.tz, v * 0.9, dt)) { p.mode = WALK; newWay(p); kerbHeading(p); }
@@ -1232,7 +1278,7 @@ function advance(p, dt, t) {
   }
   if (p.near && moving && p.mode !== SIT && p.mode !== WATCH && p.mode !== DECK) separate(p, p.mode !== WALK && p.mode !== FOLLOW);
   else if (p.near && moving && p.stage === 0) separate(p, true);
-  else if (meOn && !moving && !(p.mode === SIT && p.stage) && !(p.mode === WATCH && p.stage)) {
+  else if (meOn && !moving && p.mode !== DECK && !(p.mode === SIT && p.stage) && !(p.mode === WATCH && p.stage)) {
     // Standing still (at a window, waiting to cross): step aside for the walker set down or standing on them.
     const dx = p.x - me.x, dz = p.z - me.z, d2 = dx * dx + dz * dz;
     if (d2 < 0.49 && d2 > 1e-6) { const f = (0.7 - Math.sqrt(d2)) / Math.sqrt(d2), nx = p.x + dx * f, nz = p.z + dz * f; if (G(nx, nz) > 0) { p.x = nx; p.z = nz; } }
@@ -1404,6 +1450,7 @@ function leaveWatch(p) {
 function watchGesture(p) {
   const r = Math.random();
   p.gw = p.look.kid ? (r < 0.3 ? G_POINT : 0) : r < 0.1 ? G_PHOTO : r < 0.22 ? G_POINT : r < 0.5 ? G_FOLD : r < 0.56 ? G_TEXT : 0;   // phones up: only a few
+  if (p.rl && !p.look.kid && r > 0.22 && r < 0.72) p.gw = umbrellaUp(p) ? 0 : G_RAIL;         // hands on the rail
   p.gT = tNow + (p.gw === G_POINT ? 2.5 + Math.random() * 2 : 6 + Math.random() * 14);
   p.lookT = 0;
 }
@@ -1519,7 +1566,7 @@ function mind(p, dt, close) {
   // The gesture wanted now: walking, the phone some carry (not under an umbrella, which needs the hand); sitting,
   // waiting or watching, what they chose, chosen again now and then; a child's wave over all.
   let gw = p.gw;
-  if (p.mode === SIT ? p.stage === 2 : p.mode === WATCH ? p.stage === 1 : false) { if (t > p.gT) (p.mode === SIT ? seatGesture : watchGesture)(p); gw = p.gw; }
+  if (p.mode === SIT ? p.stage === 2 : p.mode === WATCH ? p.stage === 1 : p.rl?.stage === 1) { if (t > p.gT) (p.mode === SIT ? seatGesture : watchGesture)(p); gw = p.gw; }
   else if (p.mode === WAIT || p.mode === LOOK || p.mode === BROWSE) gw = p.stage || p.mode === LOOK || !p.sp ? (umbrellaUp(p) ? 0 : p.walkG || idle(p)) : p.walkG;
   else if (p.mode === SIT || p.mode === WATCH) gw = 0;
   else if (p.mode === STAFF) gw = p.stage === 2 && p.timer < 2.5 ? G_TALK : p.walkG;
@@ -1536,8 +1583,9 @@ function mind(p, dt, close) {
       ty = wrap(Math.atan2(dx, dz) - p.h);
       tp = Math.max(-0.4, Math.min(0.3, -Math.atan2(camera.position.y - p.y - (p.sitAmt ? 1.2 : 1.6) * p.look.s, Math.hypot(dx, dz))));
       glancing++;
-    } else if (p.mode === WATCH && p.stage === 1 && p.vant) {
-      if (t > p.lookT) { p.lookT = t + 3 + Math.random() * 4; p.lx = p.vant.wx + (Math.random() - 0.5) * 14; p.lz = p.vant.wz + (Math.random() - 0.5) * 14; }
+    } else if ((p.mode === WATCH && p.stage === 1 && p.vant) || p.rl?.stage === 1) {
+      const o = p.rl || p.vant, r = p.rl ? 50 : 14;
+      if (t > p.lookT) { p.lookT = t + 3 + Math.random() * 4; p.lx = o.wx + (Math.random() - 0.5) * r; p.lz = o.wz + (Math.random() - 0.5) * r; }
       ty = wrap(Math.atan2(p.lx - p.x, p.lz - p.z) - p.h); tp = p.g === G_PHOTO ? -0.05 : 0.15;
     } else if (p.mode === SIT && p.stage === 2 && p.mate && p.mate.seat?.tbl === p.seat?.tbl && p.g !== G_TEXT) {
       if (t > p.lookT) { p.lookT = t + 3 + Math.random() * 5; p.lookYaw = Math.random() < 0.6 ? 1 : 0; }
@@ -1608,6 +1656,8 @@ function chooseSpeech() {
       if (r < 0.3 && w) { q = 4; tx = `It's ${w} deep down there`; }
       else if (r < 0.55 && trend) { q = 4; tx = trend > 0 ? "It's still coming up" : "It's going down now"; }
       else { q = 3; ic = p.g === G_PHOTO ? "photo" : "water"; }
+    } else if (p.rl?.stage === 1 && !p.look.kid) {
+      if (trend && Math.random() < 0.3) { q = 4; tx = trend > 0 ? "It's still coming up" : "It's going down now"; } else { q = 3; ic = p.g === G_PHOTO ? "photo" : "water"; }
     } else if (p.waveT > t) { q = 3; ic = "hand"; }
     else if (p.glance > t) {
       if (p.mode === SIT && p.seat?.kind === CAFE) { q = 2; ic = "cup"; }
@@ -1830,7 +1880,7 @@ export const peopleState = () => ({ ...stats, share, crossEnds: xb ? [...xb.valu
   seats: seats.length, tables: new Set(seats.filter(q => q.tbl).map(q => q.tbl)).size, sitting: people.filter(p => p.mode === SIT && p.stage === 2).length,
   spots: seats.reduce((a, q) => (a[q.kind] = (a[q.kind] || 0) + 1, a), {}), using: people.reduce((a, p) => (p.mode === SIT && p.seat && (a[p.seat.kind] = (a[p.seat.kind] || 0) + 1), a), {}),
   joggers: people.filter(p => p.jog).length, cafes: cafeState(),
-  watching: people.filter(p => p.mode === WATCH).length, places: vants.length, gestures: people.reduce((a, p) => (p.g && (a[p.g] = (a[p.g] || 0) + 1), a), {}) });
+  rail: people.filter(p => p.rl?.stage === 1).length, watching: people.filter(p => p.mode === WATCH).length, places: vants.length, gestures: people.reduce((a, p) => (p.g && (a[p.g] = (a[p.g] || 0) + 1), a), {}) });
 export const watchPlaces = () => vants;
 export const peopleList = () => people;
 export const crossingEnds = () => xb;

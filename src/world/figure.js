@@ -475,15 +475,15 @@ function reach(x, y, z, twist) {
   }
   return [best.a, best.e, best.o, best.t];                       // forward, elbow, out, turn
 }
-export const G = { WAVE: 1, EAR: 2, TEXT: 3, PHOTO: 4, POINT: 5, EAT: 6, FOLD: 7, TALK: 8, SIP: 9, DRINK: 10, RUN: 11, SERVE: 12, POCKET: 13, HIPS: 14, BEHIND: 15, READ: 16 };
+export const G = { WAVE: 1, EAR: 2, TEXT: 3, PHOTO: 4, POINT: 5, EAT: 6, FOLD: 7, TALK: 8, SIP: 9, DRINK: 10, RUN: 11, SERVE: 12, POCKET: 13, HIPS: 14, BEHIND: 15, READ: 16, RAIL: 17 };
 const H = {
   wave: reach(0.32, 1.72, 0.16, 0.15), ear: reach(0.085, 1.6, 0.035, 0.35), text: reach(0.05, 1.21, 0.27, 0.75), text2: reach(0.045, 1.14, 0.24, 0.8), photo: reach(0.07, 1.5, 0.37, 0.5), point: reach(0.19, 1.36, 0.6, 0.3),
   table: reach(0.12, 1.17, 0.33, 0.55), mouth: reach(0.02, 1.53, 0.155, 0.45), fold: reach(-0.08, 1.2, 0.205, 1.1), fold2: reach(-0.09, 1.15, 0.185, 1.12), foldW: reach(-0.06, 1.2, 0.285, 1.05), foldW2: reach(-0.07, 1.15, 0.27, 1.05), talk: reach(0.15, 1.17, 0.27, 0.45), hold: reach(0.14, 1.14, 0.26, 0.4),
-  lean: reach(0.14, 0.98, 0.35, 0.2), tray: reach(0.17, 1.125, 0.33, 0.2), pocket: reach(0.195, 0.92, 0.055, 0.7), hips: reach(0.2, 1.03, 0.03, 1.2), behind: reach(0.03, 0.95, -0.15, 0.9), umb: reach(0.164, 1.2, 0.205, 0.4), pram: reach(0.2, 0.99, 0.37, 0.12), lap: reach(0.075, 1.04, 0.25, 0.6), strap: reach(0.03, 1.27, 0.155, 0.9), read: reach(0.09, 1.17, 0.31, 0.65),
+  lean: reach(0.14, 0.98, 0.35, 0.2), rail: reach(0.2, 1.02, 0.36, 0.35), tray: reach(0.17, 1.125, 0.33, 0.2), pocket: reach(0.195, 0.92, 0.055, 0.7), hips: reach(0.2, 1.03, 0.03, 1.2), behind: reach(0.03, 0.95, -0.15, 0.9), umb: reach(0.164, 1.2, 0.205, 0.4), pram: reach(0.2, 0.99, 0.37, 0.12), lap: reach(0.075, 1.04, 0.25, 0.6), strap: reach(0.03, 1.27, 0.155, 0.9), read: reach(0.09, 1.17, 0.31, 0.65),
 };
 // Each gesture's hands: the right one and the left (null: left as it was); a second place for hands that go back and forth.
 const HANDS = { [G.WAVE]: [H.wave, null], [G.EAR]: [H.ear, null], [G.TEXT]: [H.text, H.text2], [G.PHOTO]: [H.photo, H.photo], [G.POINT]: [H.point, null], [G.EAT]: [H.table, H.table, H.mouth], [G.FOLD]: [H.fold, H.fold2], [G.TALK]: [H.talk, H.talk],
-  [G.SIP]: [H.hold, null, H.mouth], [G.DRINK]: [H.lean, null], [G.SERVE]: [null, H.tray], [G.POCKET]: [H.pocket, H.pocket], [G.HIPS]: [H.hips, H.hips], [G.BEHIND]: [H.behind, H.behind], [G.READ]: [H.read, H.read] };
+  [G.SIP]: [H.hold, null, H.mouth], [G.DRINK]: [H.lean, null], [G.SERVE]: [null, H.tray], [G.POCKET]: [H.pocket, H.pocket], [G.HIPS]: [H.hips, H.hips], [G.BEHIND]: [H.behind, H.behind], [G.READ]: [H.read, H.read], [G.RAIL]: [H.rail, H.rail] };
 // The leg whose ankle is dz ahead of the hip and dy below it, the foot at `pitch` (toes down +): into L.
 const L = [0, 0, 0];
 function leg(dz, dy, pitch) {
@@ -550,7 +550,7 @@ export function pose(D, e, q) {
     D[e + 16 + k] = a; D[e + 18 + k] = b; D[e + 20 + k] = (k ? -1 : 1) * (o + breathe); D[e + 22 + k] = (k ? 1 : -1) * tw;
   }
   // The trunk: a lean into the walk (more running, more with age, over a bubbler), turned against the hips, never quite still.
-  const bend = q.g === G.DRINK ? gb * 0.75 : q.g === G.EAT ? gb * (0.1 + 0.08 * up) : 0;
+  const bend = q.g === G.DRINK ? gb * 0.75 : q.g === G.RAIL ? gb * 0.2 : q.g === G.EAT ? gb * (0.1 + 0.08 * up) : 0;
   D[e + 24] = 0.028 * Math.min(1, amp) + 0.13 * run + q.age * 0.2 + bend + (sit ? -0.04 * sit : 0) + 0.008 * Math.sin(idle * 1.4) + (q.pram ? 0.06 : 0);
   D[e + 25] = -Math.sin(c0 * TAU + 1.75) * 0.075 * Math.min(1.2, amp) * (q.pram ? 0.2 : 1) + still * 0.05 * Math.sin(idle * 0.31);
   D[e + 26] = q.hy; D[e + 27] = q.hp - D[e + 24] * 0.6 + 0.02 * Math.min(1, amp) * Math.cos(c0 * 2 * TAU);
