@@ -14,7 +14,8 @@ import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, onFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, Fn } from "three/tsl";
+import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, vec2, Fn } from "three/tsl";
+import { noise2 } from "../water/noise.js";
 
 let group = null;
 const fenceBlocks = [];   // { near, far, box } switched by distance each frame
@@ -24,7 +25,7 @@ const BASE = 0.6;   // the stone base under a stone fence's palisade (style 5)
 
 // Wall colours by material (1 concrete, 2 sandstone, 3 brick) and kind (3 hedge, 4 guard rail, 5 jersey barrier).
 const WALL_COL = { 1: 0x9e9a91, 2: 0xc4b597, 3: 0x8a5040 };
-const KIND_COL = { 3: 0x3e5a2d, 4: 0xa9afb3, 5: 0xb8b3a9 };
+const KIND_COL = { 3: 0x425230, 4: 0xa9afb3, 5: 0xb8b3a9 };
 // What the wall pattern draws (an attribute per vertex): 1 concrete panels, 2 coursed stone, 3 brick, 4 hedge, 5 steel.
 const PATTERN = { 1: 1, 2: 2, 3: 3 };
 
@@ -318,15 +319,16 @@ function wallGeometry(r) {
 // The wall's surface by pattern: concrete panels with joints every 2.4 m, coursed stone, brick, hedge leaves, steel.
 // Each fades to its average before its lines are a pixel or two apart.
 function wallMaterial() {
-  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, metalness: 0 });
+  // (vertexColors off: the colour is read in the node; with it on it was multiplied in twice, and pale concrete drew near black)
+  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.88, metalness: 0 });
   m.colorNode = Fn(() => {
     const base = attribute("color", "vec3"), pat = attribute("pat", "float"), u = uv().x, v = uv().y;
     const fw = max(fwidth(u), fwidth(v)).max(1e-4);
     // A joint: 1 within w of a multiple of the period.
-    const joint = (coord, period, w) => { const d = abs(fract(coord.div(period).add(0.5)).sub(0.5)).mul(period); return smoothstep(w.add(fw), w, d).mul(smoothstep(period * 0.25, period * 0.12, fw)); };
+    const joint = (coord, period, w) => { const d = abs(fract(coord.div(period).add(0.5)).sub(0.5)).mul(period); return smoothstep(w, w.add(fw), d).oneMinus().mul(smoothstep(period * 0.12, period * 0.25, fw).oneMinus()); };
     const hash = (a, b) => fract(sin(a.mul(12.9898).add(b.mul(78.233))).mul(43758.5453));
     // concrete: panel joints and a slight tone per panel
-    const panel = floor(u.div(2.4)), conc = base.mul(float(0.94).add(hash(panel, float(1)).mul(0.1))).mul(joint(u, 2.4, float(0.012)).mul(0.35).oneMinus());
+    const panel = floor(u.div(2.4)), conc = base.mul(float(0.84).add(hash(panel, float(1)).mul(0.1))).mul(smoothstep(0.2, 0.75, v).mul(0.16).add(0.84)).mul(joint(u, 2.4, float(0.012)).mul(0.35).oneMinus());
     // stone: 0.3 m courses, blocks 0.6 m staggered each course
     const course = floor(v.div(0.3)), su = u.add(course.mul(0.3)), stoneTone = float(0.95).add(hash(floor(su.div(0.6)), course).mul(0.1));
     const stone = base.mul(stoneTone).mul(max(joint(v, 0.3, float(0.008)), joint(su, 0.6, float(0.008))).mul(0.22).oneMinus());
@@ -334,7 +336,8 @@ function wallMaterial() {
     const bc = floor(v.div(0.086)), bu = u.add(bc.mul(0.115)), brickTone = float(0.85).add(hash(floor(bu.div(0.23)), bc).mul(0.25));
     const brick = mix(base.mul(brickTone), vec3(0.55, 0.52, 0.47), max(joint(v, 0.086, float(0.005)), joint(bu, 0.23, float(0.005))).mul(0.7));
     // hedge: leafy mottle
-    const leaf = hash(floor(u.div(0.07)), floor(v.div(0.07))), hedge = base.mul(float(0.7).add(leaf.mul(0.5)));
+    // (from the shared noise: squares of 7 cm read as building blocks)
+    const hedge = base.mul(float(0.82).add(noise2(vec2(u.mul(34), v.mul(34).add(u.mul(9)))).x.mul(0.42)).add(noise2(vec2(u.mul(5), v.mul(7))).y.mul(0.2))).mul(smoothstep(0.1, 0.7, v).mul(0.4).add(0.6));
     const steel = base;
     return select(pat.lessThan(1.5), conc, select(pat.lessThan(2.5), stone, select(pat.lessThan(3.5), brick, select(pat.lessThan(4.5), hedge, steel))));
   })();

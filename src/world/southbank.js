@@ -24,20 +24,32 @@
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { lampOn } from "./nightlight.js";
-import { Fn, attribute, varying, distance, positionLocal, vertexColor, positionWorld, normalWorld, vec3, float, sin, cos, normalize, transformNormalToView, mx_noise_float, time, mix, smoothstep, color, texture, uniform } from "three/tsl";
+import { Fn, attribute, varying, distance, positionLocal, vertexColor, positionWorld, normalWorld, vec3, float, sin, cos, normalize, transformNormalToView, mx_noise_float, time, mix, smoothstep, color, texture, uniform, vec2 } from "three/tsl";
 import { S } from "../sim/solver.js";
-import { W, groundAt } from "./layout.js";
+import { W, groundAt, rng } from "./layout.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
 import { beforeRender, quality } from "../render/engine.js";
 import { LANDMARKS } from "./landmarks.js";
 import { addRoof, city, plainRoof } from "./city.js";
-import { hideBeyond, forgetFar, SMALL } from "./farview.js";
+import { hideBeyond, forgetFar, onFar, SMALL } from "./farview.js";
+import { blocks } from "./facadeparts.js";
+import { noise2 } from "../water/noise.js";
 import { buildArbour } from "./arbour.js";
-import { uEye } from "./leaves.js";
+import { uEye, shrubMesh } from "./leaves.js";
 import { releaseLater } from "../render/release.js";
 // Small parts (the columns, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
 const thin = m => { m.userData.far = "southbank"; hideBeyond(m, SMALL); };
+// The rainforest walk's planting close to (computers): blocks of 40 m, each drawn with leaves within LEAFY of its edge and as
+// plain lumps and strips beyond.
+const LEAFY = 75, understorey = [];                       // { near: [meshes], far: [meshes], box: [x0, z0, x1, z1] }
+onFar((p, all) => {
+  for (const b of understorey) {
+    const [x0, z0, x1, z1] = b.box, d = Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1), Math.max(0, p.y - 40));
+    for (const m of b.near) m.visible = all || d < LEAFY;
+    for (const m of b.far) m.visible = all || d >= LEAFY;
+  }
+});
 
 let data = null, meta = null, group = null, spin = null, cabins = null;
 export let southbankLamps = [];                       // [x, headY, z, groundY, strength] for the night light map
@@ -649,7 +661,9 @@ export function buildSouthBank(scene) {
         else shrubs.push([wx(px), gy(px, py), wz(py), 0.55 + R() * 0.8, R() * 6.28, R()]);
       }
     }
-    if (shrubs.length) {
+    understorey.length = 0;
+    if (!low) buildUnderstorey(shrubs, ferns);
+    else if (shrubs.length) {
       const g = lumpy(1, 1, 311, 0.28); g.translate(0, 0.55, 0);
       const col = new Float32Array(g.attributes.position.count * 3).fill(1); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
       const m = new THREE.InstancedMesh(g, M.leaf, shrubs.length), o = new THREE.Object3D(), c = new THREE.Color();
@@ -657,7 +671,7 @@ export function buildSouthBank(scene) {
       shrubs.forEach(([x, y, z, s, a, t], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s * 1.2, s * (0.9 + t * 0.8), s * 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.copy(greens[(t * 4) | 0])); });
       m.castShadow = true; m.receiveShadow = true; m.name = "rainforest-shrubs"; group.add(m);
     }
-    if (ferns.length) {
+    if (low && ferns.length) {
       // a fern's crown: ten fronds, each a bent strip, arching out and down
       const fr = [], NF = 10;
       for (let f = 0; f < NF; f++) {
@@ -800,4 +814,66 @@ function simplify(r, d) {
   for (let i = 2; i < r.length; i += 2) if (Math.hypot(r[i] - out[out.length - 2], r[i + 1] - out[out.length - 1]) >= d) out.push(r[i], r[i + 1]);
   if (out.length > 4 && Math.hypot(out[0] - out[out.length - 2], out[1] - out[out.length - 1]) < d) out.length -= 2;
   return out;
+}
+
+// ---------- the rainforest walk's planting on computers ----------
+const GREENS = ["#3d5430", "#4a6036", "#34492c", "#586d3d"].map(s => new THREE.Color(s));
+
+// A tree fern's or ground fern's crown, 2.2 m to a frond's tip: `count` fronds that rise, arch and droop. detail: every
+// leaflet a sliver either side of the rib (a frond was one flat strip 60 cm wide, and a crown read as a beach umbrella);
+// otherwise two narrow strips a frond, for the distance.
+function fernCrown(count, detail) {
+  const pos = [], col = [], r = rng(907), a = new THREE.Color("#486533"), b = new THREE.Color("#6b8745"), c = new THREE.Color();
+  const tri = (A, B, C, t) => { pos.push(...A, ...B, ...C); c.copy(a).lerp(b, t); for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b); };
+  for (let f = 0; f < count; f++) {
+    const an = (f + r() * 0.6) / count * Math.PI * 2, len = 1.7 + r() * 0.6, up = 0.75 + r() * 0.75, droop = 1.25 + r() * 0.5, tone = r() * 0.6;
+    const cx = Math.cos(an), cz = Math.sin(an), at = t => [cx * len * t * (1 - 0.12 * t), up * t - droop * t * t, cz * len * t * (1 - 0.12 * t)];
+    const wide = t => 0.36 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.1 + 0.9 * t)), 0.7);
+    const off = (P, s, w, along, dy) => [P[0] - cz * s * w + cx * along, P[1] + dy, P[2] + cx * s * w + cz * along];
+    const n = detail ? 17 : 4;
+    for (let k = 0; k < n; k++) {
+      const t0 = 0.1 + 0.9 * k / n, t1 = 0.1 + 0.9 * (k + 1) / n, P0 = at(t0), P1 = at(t1), w = wide((t0 + t1) / 2);
+      if (detail) {
+        const step = len * 0.9 / n;
+        for (const s of [-1, 1]) tri(off(P0, s, 0.008, 0, 0), off(P0, s, 0.008, step * 0.78, 0), off(P0, s, w * (0.86 + r() * 0.2), step * 1.1, -w * (0.28 + r() * 0.16)), tone + r() * 0.4);
+        tri(off(P0, 1, 0.012, 0, 0.004), off(P0, -1, 0.012, 0, 0.004), P1, 0);
+      } else for (const s of [-1, 1]) { const w0 = wide(t0) * 0.62, w1 = wide(t1) * 0.62, A = off(P0, s, w0, 0, -w0 * 0.3), B = off(P1, s, w1, 0, -w1 * 0.3); tri(P0, A, B, tone); tri(P0, B, P1, tone); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals();
+  // Lit from above as a mass: a leaflet's own slope made half of each frond black.
+  const N = g.attributes.normal; for (let i = 0; i < N.count; i++) { const s = N.getY(i) < 0 ? -1 : 1, x = N.getX(i) * s * 0.6, y = N.getY(i) * s + 0.7, z = N.getZ(i) * s * 0.6, l = Math.hypot(x, y, z); N.setXYZ(i, x / l, y / l, z / l); }
+  return g;
+}
+
+function buildUnderstorey(shrubs, ferns) {
+  const o = new THREE.Object3D(), lump = lumpy(1, 1, 311, 0.28); lump.translate(0, 0.55, 0);
+  lump.setAttribute("color", new THREE.BufferAttribute(new Float32Array(lump.attributes.position.count * 3).fill(1), 3));
+  const frond = new THREE.MeshStandardNodeMaterial({ roughness: 0.8, side: THREE.DoubleSide }); frond.colorNode = vertexColor().rgb;
+  const bole = new THREE.MeshStandardNodeMaterial({ roughness: 0.95 }), q = positionWorld;
+  bole.colorNode = color(0x4f4438).mul(noise2(vec2(q.x.add(q.z).mul(14), q.y.mul(26))).x.mul(0.6).add(noise2(vec2(q.x.sub(q.z).mul(4), q.y.mul(3))).y.mul(0.3)).add(0.9));        // the old fronds' stubs, in rings
+  const crowns = [fernCrown(13, true), fernCrown(10, false)], stem = new THREE.CylinderGeometry(0.1, 0.17, 1, 9).translate(0, 0.5, 0);
+  const all = [...shrubs.map(s => ({ s })), ...ferns.map(f => ({ f }))];
+  for (const list of blocks(all, e => { const v = e.s || e.f; return [v[0], v[2]]; }, 40)) {
+    const S_ = list.filter(e => e.s).map(e => e.s), F = list.filter(e => e.f).map(e => e.f), near = [], far = [], box = [1e9, 1e9, -1e9, -1e9];
+    for (const e of list) { const [x, , z] = e.s || e.f; box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], z); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], z); }
+    if (S_.length) {
+      near.push(shrubMesh(S_.map(([x, y, z, s, a, t]) => [new THREE.Vector3(x, y - 0.05, z), a, new THREE.Vector3(s * 1.25, s * (1.35 + t * 0.9), s * 1.25), GREENS[(t * 4) | 0]])));
+      const m = new THREE.InstancedMesh(lump, mats.leaf, S_.length);
+      S_.forEach(([x, y, z, s, a, t], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s * 1.2, s * (0.9 + t * 0.8), s * 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, GREENS[(t * 4) | 0]); });
+      far.push(m);
+    }
+    if (F.length) {
+      for (const [k, to] of [[0, near], [1, far]]) {
+        const m = new THREE.InstancedMesh(crowns[k], frond, F.length);
+        F.forEach(([x, y, z, h, a], i) => { const s = h > 0 ? 1 : 0.55; o.position.set(x, y + (h || 0.04), z); o.rotation.set(0, a, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+        to.push(m);
+      }
+      const T = F.filter(f => f[3] > 0);
+      if (T.length) { const m = new THREE.InstancedMesh(stem, bole, T.length); T.forEach(([x, y, z, h, a], i) => { o.position.set(x, y - 0.1, z); o.rotation.set(0, a, 0); o.scale.set(1, h + 0.12, 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); }); m.castShadow = m.receiveShadow = true; m.name = "rainforest-fern-trunks"; thin(m); group.add(m); }
+    }
+    for (const m of [...near, ...far]) { m.castShadow = m.receiveShadow = true; m.name ||= "rainforest"; group.add(m); }
+    for (const m of near) m.visible = false;
+    understorey.push({ near, far, box });
+  }
 }

@@ -5,6 +5,8 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "Low walls round squares and gardens are pale concrete, stone or brick again: they were drawn almost black.",
+    "South Bank's rainforest walk is planted with leafy shrubs and tree ferns with real fronds, where there were smooth green balls and umbrellas.",
     "Grass under park trees is thin and dull instead of bright lime, which showed most in rain.",
     "Bare walls get their detail: the back of the South Bank Piazza's seating has its frames, ribs, doors and a handrail, and bridge concrete has joints and streaks that darken in the rain.",
     "By the Kurilpa Bridge the road forks as it should: the footpath, garden bed and trees no longer end in a straight cut, and a hole in the ramp is paved.",
