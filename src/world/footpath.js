@@ -15,7 +15,7 @@ import { shrubMesh } from "./leaves.js";
 import { muddy } from "./highwater.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, vertexColor, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
-
+const TONE = attribute("tone", "vec3"), VCOL = vertexColor().rgb;   // one of each: things that share their nodes share a shader (highwater.js muddy)
 let group = null;
 // Light pole heads in the malls and squares, [x, head height, z, ground, strength] like props.js's lamps (strength 0.5), for the night light map.
 export let plazaLamps = [];
@@ -54,7 +54,7 @@ export function buildFootpath(scene) {
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0, ...o });
   // What the flood reaches wears its mud afterwards (highwater.js): plain things, and ones with a colour each (`tone`, set by make).
-  const mud = o => muddy(std(o)), toned = o => { if (quality === "low") return std(o); const m = muddy(std(o), attribute("tone", "vec3")); m.userData.tone = true; return m; };
+  const mud = o => muddy(std(o)), toned = o => { if (quality === "low") return std(o); const m = muddy(std(o), TONE); m.userData.tone = true; return m; };
 
   // ---------- bus stops, benches, bins: instanced boxes ----------
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -177,9 +177,9 @@ export function buildFootpath(scene) {
     group.add(m);
   }
   make(parts.seat, mud({ color: 0x8a6a48, roughness: 0.85 }));
-  make(parts.bench, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }) : muddy(std({ color: 0xffffff, roughness: 0.75 }), vertexColor().rgb), true, benchGeometry());
+  make(parts.bench, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }) : muddy(std({ color: 0xffffff, roughness: 0.75 }), VCOL), true, benchGeometry());
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
-  make(parts.bin, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.6 }) : muddy(std({ color: 0xffffff, roughness: 0.55, metalness: 0.15 }), vertexColor().rgb), true, binGeometry());
+  make(parts.bin, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.6 }) : muddy(std({ color: 0xffffff, roughness: 0.55, metalness: 0.15 }), VCOL), true, binGeometry());
   // Malls and squares (footpath.json plaza and beds).
   const cyl = (n = 12) => new THREE.CylinderGeometry(1, 1, 1, n).translate(0, 0.5, 0);
   const white = toned({ color: 0xffffff });

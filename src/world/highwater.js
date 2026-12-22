@@ -27,7 +27,7 @@
 // playing flood's line is left out.
 import * as THREE from "three/webgpu";
 import { quality } from "../render/engine.js";
-import { Fn, If, materialColor, positionWorld, sin, vec4, textureLoad, texture, ivec2, vec2, vec3, float, floor, fract, mod, min, max, abs, clamp, step, smoothstep, mix, dot, dFdx, dFdy, fwidth, uniform, cameraPosition } from "three/tsl";
+import { Fn, If, materialColor, materialRoughness, materialMetalness, positionWorld, sin, vec4, textureLoad, texture, ivec2, vec2, vec3, float, floor, fract, mod, min, max, abs, clamp, step, smoothstep, mix, dot, dFdx, dFdy, fwidth, uniform, cameraPosition } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { DEPTH } from "../sim/replay.js";
 import { EVENTS, peakSurface } from "../sim/validate.js";
@@ -95,12 +95,22 @@ export function mudAt(p) {
 // Give a standard material the mud: over its colour, dull and rough. Its colour must be whole here (not completed by vertex or
 // instance colours, which are multiplied in after a colorNode): pass those in as `tint`.
 // (Not on phones: each of these is one more shader to build before the map opens, about 0.7 s in all. Walls wear it there.)
+// Plain materials (no colour or roughness worked out of their own) share one set of nodes, which read each material's colour,
+// roughness and metalness as three does: one shader for all of them, as they had without the mud. A set each made 44 more shaders,
+// built one at a time after the map opens. So a tint must be one node kept by its caller, not a new one a call.
+const plain = new Map();
+let plainFor = "", plainTex = null;
 export function muddy(m, tint = null) {
   if (quality === "low") return m;
-  const k = mudAt(positionWorld).toVar(), c = m.colorNode || materialColor;
-  m.colorNode = mix(tint ? vec3(c).mul(tint) : vec3(c), mudColour(), k);
-  m.roughnessNode = mix(m.roughnessNode || float(m.roughness), mix(float(0.5), float(0.95), uMudAge), k);
-  m.metalnessNode = float(m.metalness).mul(k.oneMinus());
+  const own = m.colorNode || m.roughnessNode, now = [S.NX, S.NY, S.DX, W.vex].join(), tex = hwTexture();
+  if (now !== plainFor || tex !== plainTex) { plain.clear(); plainFor = now; plainTex = tex; }   // (mudAt takes these in as numbers)
+  let n = own ? null : plain.get(tint);
+  if (!n) {
+    const k = mudAt(positionWorld).toVar(), c = vec3(m.colorNode || materialColor);
+    n = { color: mix(tint ? c.mul(tint) : c, mudColour(), k), rough: mix(m.roughnessNode || materialRoughness, mix(float(0.5), float(0.95), uMudAge), k), metal: materialMetalness.mul(k.oneMinus()) };
+    if (!own) plain.set(tint, n);
+  }
+  m.colorNode = n.color; m.roughnessNode = n.rough; m.metalnessNode = n.metal;
   return m;
 }
 
