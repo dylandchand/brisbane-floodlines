@@ -5,6 +5,8 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "On phones, an open building card steps aside while you choose where to stand.",
+    "With a phone held sideways, the story card keeps its title, its way out and Next on the screen, the walking circle no longer covers Play, and the first card ends above the time bar.",
     "On older iPhones (iOS 16 to 17.4) the cards have their background and colours; before, they were black words with nothing behind them.",
     "The About and Limits page keeps its close button on the screen wherever you are in it. On phones there had been no way out in sight.",
     "Shop signs sit over their own windows and doors along bent walls, where some had slipped metres to the side, and walls shared by two buildings no longer show through each other.",

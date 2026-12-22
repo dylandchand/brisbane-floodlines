@@ -696,6 +696,16 @@ body.story .tour p.limits{font-size:var(--fs-xs);line-height:1.4}
   .sn-box{padding:5px 9px}
   body.story .dots{order:0;flex:1 1 auto}   /* the step label is hidden here: chapters and the way out share a row */
 }
+/* A phone held sideways: the card is taller than the screen, so its words scroll between the way out and Next. */
+@media (max-height:480px){
+  body.story .tour{max-height:calc(100dvh - var(--gap) * 2 - 22px);overflow:auto;overscroll-behavior:contain;padding-block:0;gap:8px}
+  body.story .tour-hd,body.story .tour-nav{position:sticky;z-index:1;background:var(--bg);margin:0}
+  body.story .tour-hd{top:0;padding:8px 0 4px}
+  body.story .tour-nav{bottom:0;padding:6px 0 calc(10px + env(safe-area-inset-bottom))}
+  body.story .tour-step{display:none}
+  body.story .dots{order:0;flex:1 1 auto}
+  .tour h2{font-size:var(--fs-l)}
+}
 
 /* The story's side trips (story.js `more`, tour.js drawMore): a quiet "More on this: … →" link under a main card's
    text, and the first card's hint on getting around; the ending's row of quiet links under its buttons. */
