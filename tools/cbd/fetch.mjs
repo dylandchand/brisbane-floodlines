@@ -12,6 +12,9 @@
 //   bikeracks Brisbane City Council bicycle racks (Bicycle_Rack_locations), in EPSG:7856; drawn only (kit.mjs)
 //   streetscape Brisbane City Council City Plan 2014 streetscape hierarchy overlay (Streetscape_hierarchy: each
 //            street's class, which sets its footpath treatment), polylines in EPSG:7856; drawn only (landcover.mjs)
+//   shops    what the shop signs come from beside OSM (shops.mjs), into shops/: Brisbane City Council's Food Safety Permits
+//            (food businesses by address; their phone numbers and ratings are left out), and the State's address points
+//            for the box (with 50 m to spare), which place a street address on the ground
 //   heritage Brisbane City Council City Plan heritage and character overlays (State and local heritage places,
 //            commercial character and pre-1911 buildings): lot polygons, for building facades only
 //   wikidata the year each building OSM links to Wikidata was built (inception or opening), for facades only
@@ -44,6 +47,7 @@ async function get(url, file) {
   return buf;
 }
 
+const ADDRESS_FIELDS = "property_name,unit_type,unit_number,unit_suffix,floor_type,floor_number,floor_suffix,street_number,street_name,street_type,street_full,locality,geocode_type,address,address_status,address_pid,lotplan,objectid";
 const want = process.argv.slice(2), part = k => !want.length || want.includes(k);
 
 // Ground: 1 m pixels, so 2000 × 2100; the service allows at most 2048 rows, so two halves (north, south).
@@ -175,6 +179,24 @@ if (part("bikeracks")) {
 
 // Council's streetscape hierarchy (City Plan 2014 overlay): street centrelines with their class (CAT_DESC), for the
 // footpath paving (landcover.mjs).
+if (part("shops")) {
+  fs.mkdirSync(new URL("shops/", OUT), { recursive: true });
+  const save = (file, rows) => { fs.writeFileSync(new URL("shops/" + file, OUT), JSON.stringify(rows)); console.log(`shops/${file}: ${rows.length}`); };
+  const cols = "business_name,business_address,business_address_line_1,business_address_line_2,business_address_suburb,permit_name";
+  const res = await fetch(`https://data.brisbane.qld.gov.au/api/explore/v2.1/catalog/datasets/food-safety-permits/exports/json?select=${cols}`, { headers: HEAD });
+  if (!res.ok) throw new Error(`${res.status} for the food permits`);
+  save("food-permits.json", await res.json());
+  const rows = [], box = [AREA.E0 - 50, AREA.N0 - 50, AREA.E0 + AREA.W + 50, AREA.N0 + AREA.H + 50].join(",");
+  for (let at = 0; ; at = rows.length) {
+    const q = new URLSearchParams({ where: "1=1", geometry: box, geometryType: "esriGeometryEnvelope", inSR: 7856, outSR: 7856, outFields: ADDRESS_FIELDS, orderByFields: "objectid", resultOffset: at, resultRecordCount: 4000, f: "json" });
+    const j = await (await fetch(`https://spatial-gis.information.qld.gov.au/arcgis/rest/services/PlanningCadastre/LandParcelPropertyFramework/MapServer/0/query?${q}`, { headers: HEAD })).json();
+    if (j.error) throw new Error(JSON.stringify(j.error));
+    for (const f of j.features) rows.push({ ...f.attributes, E: f.geometry.x, N: f.geometry.y });
+    if (!j.exceededTransferLimit) break;
+  }
+  save("addresses.json", rows);
+}
+
 if (part("streetscape")) {
   const q = new URLSearchParams({
     geometry: JSON.stringify({ xmin: AREA.E0 - PAD, ymin: AREA.N0 - PAD, xmax: AREA.E0 + AREA.W + PAD, ymax: AREA.N0 + AREA.H + PAD }),

@@ -20,6 +20,7 @@ import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
 import { surfaceAt } from "../water/field.js";
 import { floodLinePaint, paintColour, NIGHT_GLOW } from "./highwater.js";
 import { LANDMARKS } from "./landmarks.js";
+import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inFlat, WORDS, GENERIC_W } from "./shopfronts.js";
 import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
 import { hideBeyond, forgetFar } from "./farview.js";
 import { releaseLater } from "../render/release.js";
@@ -302,12 +303,17 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // storey's floor; sH: its height.
   const g0 = storey.mul(mix(float(1.3), float(1.12), isBrick.add(isHer).add(isFlats)));
   const yb = p.y.sub(base), L = base.add(g0), up1 = step(L, p.y), ys = p.y.sub(street);
-  const h0 = clamp(L.sub(street), 2.4, g0.add(1.2)), groundOK = step(2.4, L.sub(street)), inShop = step(ys, h0).mul(up1.oneMinus());
+  // A planned shopfront (`shopn`, shopfronts.js) always gets a front of its own, at least 3.3 m high whatever the slope, and low
+  // enough under an awning (`street`.w) for its sign to be read from the street.
+  const front = names ? attribute("shopn", "vec4") : vec4(0), planned = step(0.5, front.z.sub(front.y)).toVar();
+  const lidH = names ? streetA.w.sub(street).div(0.95) : float(1e4);
+  const h0 = mix(clamp(L.sub(street), 2.4, g0.add(1.2)), clamp(min(min(max(L.sub(street), 3.3), g0.add(1.2)), min(lidH, top.sub(street).sub(0.4))), 2.6, 12), planned);
+  const groundOK = max(step(2.4, L.sub(street)), planned), inShop = step(ys, h0).mul(mix(up1.oneMinus(), float(1), planned));
   const fU = p.y.sub(L).div(storey).add(1), floorY = L.add(floor(fU).sub(1).mul(storey));
   const f = mix(fU, ys.div(h0), inShop), fy = fract(f), row = floor(f), dF = fwidth(f);
   const sH = mix(storey, h0, inShop), ym = fy.mul(sH), dY = max(dF.mul(sH), 0.02);
   const ground = step(0, ys).mul(inShop).mul(groundOK);
-  const upper = inShop.oneMinus().mul(step(street.sub(0.5), floorY)).mul(max(up1, step(street.add(h0).sub(0.01), floorY)));
+  const upper = inShop.oneMinus().mul(step(street.sub(0.5), floorY)).mul(max(up1.mul(planned.oneMinus()), step(street.add(h0).sub(0.01), floorY)));
   const parapet = mix(float(1.1), float(1.6), isHer), below = step(p.y, top.sub(parapet));
   // The building's seed from its base and roof heights, rounded to whole decimetres so every pixel agrees.
   const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
@@ -379,10 +385,14 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const bricks = smoothstep(0.1, 0.22, fract(bc)).oneMinus().mul(max(coursing, isBrick)).mul(closest).mul(smoothstep(0.15, 0.3, fwidth(bc)).oneMinus());
   // Ground storey: shopfronts in 4 m bays, glass over a low sill with a door in each bay down to the pavement, and
   // over each shop (two bays) a fascia with a line of block lettering that shows close up; lobbies glazed in 2.4 m panels.
-  const sU = u.div(4), su = fract(sU), dS = fwidth(sU), scol = floor(sU);
+  // Fronts: planned ones of their own width (shopfronts.js: `shopn` = packed name, first and last u, id), else a grid of 8 m
+  // ones. A front holds one bay to every 4 m or so, each with a door.
+  const fid = mix(floor(u.div(8)), floor(front.w.add(0.5)), planned).toVar(), fw = mix(float(8), front.z.sub(front.y), planned).toVar(), f0 = mix(fid.mul(8), front.y, planned).toVar();
+  const nBay = max(floor(fw.div(4).add(0.5)), 1), bayS = fw.div(nBay).toVar(), dUs = fwidth(u);
+  const sU = clamp(u.sub(f0).div(bayS), 0, nBay.sub(1e-3)), su = fract(sU), dS = dUs.div(bayS), scol = mix(floor(u.div(4)), fid.mul(2), planned);
   const shopDoor = band(-1, 0.72, fy, dF).mul(band(0.1, 0.32, su, dS));
   const shopWin = max(band(0.07, 0.72, fy, dF).mul(band(0.05, 0.95, su, dS)), shopDoor);
-  const tU = u.div(8), tu = fract(tU), tcol = floor(tU), dT = fwidth(tU);
+  const tu = clamp(u.sub(f0).div(fw), 0, 1), tcol = fid, dT = dUs.div(fw);
   const sign = band(0.78, 0.95, fy, dF).mul(band(0.012, 0.988, tu, dT)).mul(shop).mul(ground);
   const sh = hash(tcol.mul(7.3).add(bid)), sh2 = hash(tcol.mul(3.1).add(bid).add(17.7));
   const pick = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
@@ -401,34 +411,31 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const crisp = band(0.12, 0.86, fract(lU), fwL).mul(step(0.14, hash(lid.add(tcol.mul(5.3))))).mul(glyph);
   const standIn = mix(float(0.4), crisp, smoothstep(0.07, 0.14, fwL).oneMinus())
     .mul(span(half.negate().add(0.5), half.add(0.5), tu, dT)).mul(band(0.825, 0.905, fy, dF)).mul(sign);
-  // A shop's real name where OSM gives one and placeShops could put it on this fascia (`shopw`: the wall's ends
-  // along u and its first sign's column; `shopn`: atlas index + 1 for that column and the next three, 0 for none).
-  // The name is centred on the part of the fascia on this wall and shrunk to fit it, read left to right from the
-  // street (u runs to a viewer's left), from a canvas atlas (nameAtlas) with its own mipmaps, so it settles to an
-  // even tone with distance instead of crawling. Elsewhere the stand-in lettering stays.
-  // Each `shopn` entry packs the shop's kind too (placeShops: index + 1 + 1024 × kind), for the room behind its glass.
+  // A shop's real name where the shop list is sure of it (shopfronts.js), centred on its fascia at the lettering's own width and
+  // shrunk only if that doesn't fit, read left to right from the street (u runs to a viewer's left), from a canvas atlas
+  // (nameAtlas) with its own mipmaps, so it settles to an even tone with distance instead of crawling. `front.x` packs the
+  // name's index + 1, + 1024 × the shop's kind (for the room behind its glass), + 8192 × the lettering's width in 60ths.
   let letters = standIn, kind = float(0);
-  let nm = null;
+  let nm = null, nmW = null;
   if (names) {
-    const sw = streetA.yzw, sn = attribute("shopn", "vec4"), rel = tcol.sub(floor(sw.z.add(0.5)));
-    const at = k => step(abs(rel.sub(k)), 0.5);
-    const packed = floor(sn.x.mul(at(0)).add(sn.y.mul(at(1))).add(sn.z.mul(at(2))).add(sn.w.mul(at(3))).add(0.5));
-    kind = floor(packed.div(1024).add(0.001));
-    nm = packed.sub(kind.mul(1024));
+    const packed = floor(front.x.add(0.5)), rest = mod(packed, 8192);
+    nmW = floor(packed.div(8192).add(1e-4)).div(60);
+    kind = floor(rest.div(1024).add(0.001));
+    nm = rest.sub(kind.mul(1024));
   }
   // The shop's kind for every fascia: as mapped, else by chance, as shopRoom picks it for the room behind (the same
-  // hash of the same room: 8 m shop cells, the ground storey's row), so the word over the door matches what's inside.
+  // hash of the same room: its front's id, the ground storey's row), so the word over the door matches what's inside.
   const hk = hash(tcol.mul(17.3).add(row.mul(31.7)).add(bid).mul(0.731).add(55.1));
   const kindAll = mix(float(1).add(step(0.18, hk)).add(step(0.34, hk)).add(step(0.56, hk)).add(step(0.70, hk)).add(step(0.82, hk)), kind, step(0.5, kind)).toVar();
   if (names?.tex) {
     // A fascia with no mapped name says what the shop is (nameAtlas's GENERIC words, one of five for its kind by a
     // hash of the shop), sized to the word rather than the whole cell; where the part of the fascia on this wall is
     // too narrow for the word at a fair size, a plain fascia with a small logo block. The wall's ends along u come
-    // from shopAttrs (every wall of a building carries them); with none, the whole 8 m cell.
+    // from shopAttrs (every wall of a building carries them); with none, the whole front.
     const sw = streetA.yzw, known = step(0.01, sw.y.sub(sw.x)), named = step(0.5, nm);
-    const c0 = tcol.mul(8).add(0.12), c1 = tcol.mul(8).add(7.88);
+    const c0 = f0.add(0.12), c1 = f0.add(fw).sub(0.12);
     const a = mix(c0, max(c0, sw.x.add(0.25)), known), b = mix(c1, min(c1, sw.y.sub(0.25)), known), wide = b.sub(a);
-    const scH = sH.mul(0.155).div(0.8), scW = wide.div(mix(float(7.8 * GENERIC_W), float(7.8), named));
+    const scH = sH.mul(0.155).div(0.8), scW = wide.div(mix(float(7.8 * GENERIC_W), max(nmW, 0.05).mul(7.8), named));
     const sc = clamp(min(scW, scH), 0.05, 1), mid = a.add(b).mul(0.5);
     const fits = max(named, step(scH.mul(0.6), scW));
     const word = float(names.first).add(clamp(kindAll, 1, 6).sub(1).mul(WORDS)).add(floor(hash(tcol.mul(5.7).add(bid).add(31.3)).mul(WORDS - 0.001)));
@@ -446,11 +453,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // sides and the sun's shadows in it. Faded out by 75 m, where a reveal is a pixel or two across. Not on the low tier.
   const depthOn = smoothstep(30, 75, dist).oneMinus().mul(side).mul(step(-0.5, style));
   const dep = plain ? vec4(1, 1, 1, 0) : windowDepth({ p, n, fy, ym, sH, upper, ground, shop, isGlass, isPunch, isBrick, isHer, isFlats, isPark,
-    gU, dGU: fwidth(gU), bayW, winW, winTop, winH, e, hU, hb, hw, dH, sill, head, dY, sU, dS, bU, dBU: fwidth(bU), dF,
+    gU, dGU: fwidth(gU), bayW, winW, winTop, winH, e, hU, hb, hw, dH, sill, head, dY, sU, dS, bayS, bU, dBU: fwidth(bU), dF,
     doorCol: band(0.1, 0.32, su, dS), band, span, show: depthOn }).toVar();
   // The front door: on the wall facing the street (tools/cbd/build.mjs), 2.7 m high (old buildings 3.3 m), in a frame,
   // with a transom; no window within half a metre of it.
-  const du = abs(u.sub(doorU)), dw = doorW.mul(0.5), dU = max(fwidth(u), 0.02), dh = min(mix(float(2.7), float(3.3), isHer), h0.sub(0.4));
+  const du = abs(u.sub(doorU)), dw = doorW.mul(0.5), dU = max(fwidth(u), 0.02), dh = min(mix(float(2.7), float(3.3), isHer), mix(h0.sub(0.4), h0.mul(0.75), planned));   // under the sign on a shopfront
   const doorAt = g => smoothstep(dw.add(g), dw.add(g).add(dU), du).oneMinus().mul(smoothstep(dh.add(g), dh.add(g).add(dY), ys).oneMinus()).mul(step(0, ys)).mul(step(0.1, doorW)).mul(groundOK);
   const door = doorAt(float(0)), clear = doorAt(float(0.5));
   const doorFrame = max(doorAt(float(0.15)).sub(door), door.mul(span(dh.sub(0.75), dh.sub(0.65), ys, dY)));
@@ -642,7 +649,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const dayUp = upper.mul(max(step(0.3, tenant).mul(blind.oneMinus()).mul(isFlats.oneMinus()).mul(isPark.oneMinus()).mul(louv.oneMinus()), opened))
     .mul(float(1).sub(f2.mul(f2).mul(f1))).mul(uNight.oneMinus()).mul(fade).mul(powered).toVar();
   const room = plain ? vec3(1)
-    : roomsBehind({ p, n, kind: kindAll, depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, max(openDay, dayUp.mul(smoothstep(45, 70, dist).oneMinus()))))).toVar() });
+    : roomsBehind({ p, n, kind: kindAll, fid, f0, fw, depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, max(openDay, dayUp.mul(smoothstep(45, 70, dist).oneMinus()))))).toVar() });
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
   // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
   // instead it widens to at least a pixel and a half far off, dimmed to keep its brightness, so it can't break up.
@@ -881,7 +888,7 @@ function windowDepth(o) {
   return Fn(() => {
     const k = {};
     for (const key of ["fy", "ym", "sH", "upper", "ground", "shop", "isGlass", "isPunch", "isBrick", "isHer", "isFlats", "isPark", "gU", "dGU", "bayW",
-      "winW", "winTop", "winH", "e", "hU", "hb", "hw", "dH", "sill", "head", "dY", "sU", "dS", "bU", "dBU", "dF", "doorCol", "show"]) k[key] = o[key].toVar();
+      "winW", "winTop", "winH", "e", "hU", "hb", "hw", "dH", "sill", "head", "dY", "sU", "dS", "bayS", "bU", "dBU", "dF", "doorCol", "show"]) k[key] = o[key].toVar();
     const V = o.p.sub(cameraPosition).normalize().toVar(), nx = o.n.x.toVar(), nz = o.n.z.toVar();
     const out = vec4(1, 1, 1, 0).toVar();
     If(k.show.greaterThan(0.002), () => {
@@ -890,7 +897,7 @@ function windowDepth(o) {
       const wh = k.isHer.mul(k.upper.add(gr.mul(notShop))), ws = gr.mul(k.shop), wl = gr.mul(notShop).mul(k.isGlass.add(k.isPunch).add(k.isFlats));
       const U = s => band(k.winW.mul(-0.5).add(0.5), k.winW.mul(0.5).add(0.5), fract(k.gU.add(s.div(k.bayW))), k.dGU, k.e).mul(wb)
         .add(smoothstep(k.hw, k.hw.add(k.dH), abs(fract(k.hU.add(s.div(k.hb))).sub(0.5).mul(k.hb))).oneMinus().mul(wh))
-        .add(band(0.05, 0.95, fract(k.sU.add(s.div(4))), k.dS).mul(ws))
+        .add(band(0.05, 0.95, fract(k.sU.add(s.div(k.bayS))), k.dS).mul(ws))
         .add(band(0.03, 0.97, fract(k.bU.add(s.div(2.4))), k.dBU).mul(wl));
       const Y = s => { const f = k.fy.add(s.div(k.sH));
         return band(k.winTop.sub(k.winH), k.winTop, f, k.dF, k.e).mul(wb).add(span(k.sill, k.head, k.ym.add(s), k.dY).mul(wh))
@@ -991,7 +998,7 @@ function signName(o) {
 }
 
 // The room behind a lit window, by interior mapping: no geometry, the view ray is traced through a box behind the
-// glass and the face it meets is shaded. Rooms are cells along the wall (offices 4.8–6.4 m, flats 6 m, a shop 8 m,
+// glass and the face it meets is shaded. Rooms are cells along the wall (offices 4.8–6.4 m, flats 6 m, a shop its front's width,
 // a lobby 9.6 m), a storey high and 5–12 m deep, each its own by a hash: lit ceilings (office panels on a 2.4 m grid,
 // a pendant in homes), paler walls near the ceiling, a darker floor deeper in, and in front of the back wall what
 // stands in a room: desks with a monitor's glow, a sofa back, a lobby's reception desk; now and then a person; blinds
@@ -1009,14 +1016,14 @@ function roomsBehind(o) {
     const V = p.sub(cameraPosition).normalize().toVar(), pix = max(length(fwidth(V)), 1e-4).toVar(), d0 = p.sub(cameraPosition).length().toVar();
     const u = o.u.toVar(), y0in = ym.toVar(), sHv = sH.toVar(), rowV = row.toVar(), bidV = bid.toVar(), gr = ground.toVar(), sp = shop.toVar();
     const her = isHer.toVar(), fl = isFlats.toVar(), gl = isGlass.toVar(), pu = isPunch.toVar(), br = isBrick.toVar(), pk = isPark.toVar(), hbv = hb.toVar();
-    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar(), dB = o.depth.toVar();
+    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar(), dB = o.depth.toVar(), fid = o.fid.toVar(), f0 = o.f0.toVar(), fw = o.fw.toVar();
     const out = vec3(1).toVar(), showV = show.toVar();
     If(showV.greaterThan(0.002), () => {
       const dx = V.x.mul(nz.negate()).add(V.z.mul(nx)).toVar(), dy = V.y.toVar(), dz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.02).toVar();
       const kShop = gr.mul(sp).toVar(), kHome = max(fl, her).mul(gr.oneMinus()).toVar(), kOffice = kHome.oneMinus().toVar(), lobby = gr.mul(sp.oneMinus()).toVar();
       const upW = gl.mul(4.8).add(pu.mul(6.4)).add(br.mul(5.2)).add(her.mul(hbv.mul(2))).add(fl.mul(6)).add(pk.mul(8));
-      const W = max(mix(upW, mix(float(9.6), float(8), sp), gr), 3).toVar();      // plain walls (no style) get 3 m: no NaN
-      const cell = floor(u.div(W)).toVar(), x0 = u.sub(cell.mul(W)).toVar();
+      const W = max(mix(upW, mix(float(9.6), fw, sp), gr), 3).toVar();      // plain walls (no style) get 3 m: no NaN
+      const cell = mix(floor(u.div(W)), fid, kShop).toVar(), x0 = mix(u.sub(cell.mul(W)), u.sub(f0), kShop).toVar();   // a shop's room is its front's width
       const rid = cell.mul(17.3).add(rowV.mul(31.7)).add(bidV).toVar();
       const h1 = hash(rid).toVar(), h2 = hash(rid.add(41.3)).toVar(), h3 = hash(rid.mul(1.37).add(7.9)).toVar(), h4 = hash(rid.mul(2.11).add(3.3)).toVar();
       const H = sHv.mul(0.96).toVar(), y0 = min(y0in, H.sub(0.02)).toVar();
@@ -1676,7 +1683,10 @@ export function buildCity(scene) {
   uRoofTile.value.set(ox, oz, 1 / data.meta.width, 1 / data.meta.height);
   roofs = new Map(); shown = new Map(); frontage = [];
   const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map(), rel = { fins: [], bands: [], screens: [] };
-  const shops = placeShops(ox, oz, feet);
+  // Which buildings have shopfronts of their own (styleFor's rule, drawn again with the same seed), for the plain ones between the named.
+  const shops = placeShops(data.buildings, { ox, oz, skip: k => LANDMARKS.has(k), awnings: data.footpath?.awnings, fronted: k => !!(styleFor(data.buildings[k], rng(7001 + k * 131)).flags & FLAG.shop) });
+  if (atlas) atlas.tex.dispose();
+  atlas = nameAtlas(shops.names, shops.runs, quality === "low" ? 0.5 : 1);
   Object.assign(shopSigns, { placed: shops.placed, dropped: shops.dropped, names: shops.names.length, at: shops.at });
   let offset = 0;
   data.buildings.forEach((b, k) => {
@@ -1729,10 +1739,10 @@ export function buildCity(scene) {
     shopAttrs(g, grounded ? shops.runs.get(k) : null, wallSpans(b, ox, oz));
     if ((st.style === FACADE.flats && st.bal !== 0) || st.bal > 0) balconies(b, k, st, ref, top, r, feet, slabs);
     relief(b, k, st, art, ref, ground, top, !!shape || !!lp, feet, rel, top - pd);
-    if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz);
+    if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz, shops.runs.get(k));
     const cap = g.groups.find(grp => grp.materialIndex === 0);
     if (cap && !shape) roofs.set(k, { start: offset + cap.start, count: cap.count, col: roof });
-    offset += n;
+    offset += g.attributes.position.count;               // shopAttrs may have cut the walls (caps come first and keep their places)
     g.clearGroups();
     delete g.attributes.uv;
     parts.push(g);
@@ -1779,8 +1789,6 @@ export function buildCity(scene) {
   for (const g of parts) if (!g.attributes.shopn) shopAttrs(g, null);   // roofs and plant: no signs (and street as a vec4)
   const merged = mergeGeometries(parts);
   for (const g of parts) g.dispose();
-  if (atlas) atlas.tex.dispose();
-  atlas = nameAtlas(shops.names, quality === "low" ? 0.5 : 1);
   // Two versions of the facade shader, shared by the city and the landmarks: the map view's (lite: nothing that only
   // shows within ~120 m) and the full one, which takes over near the ground once it has been compiled (setFacadeDetail).
   // The full shader is about four times the size and took ~4 s to compile on its own (Chrome, Dec 2026), so the first
@@ -1799,192 +1807,11 @@ export function buildCity(scene) {
   buildFacadeParts(scene, rel);
 }
 
-// ---- Shop names on the fascias ----
-// Each named shop OSM maps inside a building (buildings.json `sn`, tools/cbd/shopnames.mjs) is put on the shopfront
-// nearest it: the building's walls are joined into straight runs, and of those of 3 m or more, mostly clear of
-// neighbours (a point 1.5 m out isn't in another building), within 12 m of the point, the nearest takes it. The
-// facade shader hangs a fascia over every 8 m of shopfront (`tcol`, on a grid along the wall), so the name goes on
-// the fascia over the point, or the nearest free one along the run that lies at least half on it, up to four
-// consecutive fascias a run (`shopn`). → { names: [string], runs: Map(building index → [run]), placed, dropped }
-function placeShops(ox, oz, feet) {
-  const names = [], index = new Map(), runs = new Map(), at = [];
-  let placed = 0, dropped = 0;
-  data.buildings.forEach((b, k) => {
-    if (!b.sn || b.hidden || b.open || (b.mh || 0) > 2 || LANDMARKS.has(k)) return;
-    const list = wallRuns(b), lvl = b.base * W.vex + 1;
-    const walls = [];
-    for (const w of list) {
-      const len = Math.hypot(w.bx - w.ax, w.by - w.ay);
-      if (len < 3) continue;
-      let free = 0, n = Math.max(2, Math.ceil(len / 2));
-      for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; if (feet.topAt(w.ax + (w.bx - w.ax) * t + w.nx * 1.5, w.ay + (w.by - w.ay) * t + w.ny * 1.5, k) < lvl) free++; }
-      if (free < n / 2) continue;
-      // In world metres, along u as the shader measures it (u = −nz·x + nx·z).
-      const X0 = w.ax - ox, Z0 = w.ay - oz, X1 = w.bx - ox, Z1 = w.by - oz, nx = w.nx, nz = w.ny;
-      const ua = -nz * X0 + nx * Z0, ub = -nz * X1 + nx * Z1;
-      walls.push({ ...w, len, nx, nz, c: nx * X0 + nz * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), cells: new Map() });
-    }
-    for (const [x, y, name, kind = 0] of b.sn) {
-      let best = null, bd = 12;
-      for (const w of walls) {
-        const dx = w.bx - w.ax, dy = w.by - w.ay, t = Math.max(0, Math.min(1, ((x - w.ax) * dx + (y - w.ay) * dy) / (dx * dx + dy * dy)));
-        const d = Math.hypot(x - w.ax - dx * t, y - w.ay - dy * t);
-        if (d < bd) { bd = d; best = w; }
-      }
-      if (!best) { dropped++; continue; }
-      const up = -best.nz * (x - ox) + best.nx * (y - oz), t0 = Math.floor(up / 8);
-      const ts = [...best.cells.keys()], lo = Math.min(t0, ...ts), hi = Math.max(t0, ...ts);
-      let t = null;
-      for (const dt of [0, -1, 1, -2, 2, -3, 3]) {
-        const c = t0 + dt, over = Math.min(c * 8 + 8, best.u1 - 0.25) - Math.max(c * 8, best.u0 + 0.25);
-        if (best.cells.has(c) || over < Math.min(4, best.len - 0.5)) continue;
-        if (Math.max(hi, c) - Math.min(lo, c) > 3 && ts.length) continue;
-        t = c; break;
-      }
-      if (t === null) { dropped++; continue; }
-      if (!index.has(name)) { index.set(name, names.length); names.push(name); }
-      best.cells.set(t, index.get(name) + 1 + 1024 * kind); placed++;
-      // Where the sign hangs (world x, z of its middle on the wall, the wall's outward normal), for console checks.
-      const um = Math.max(t * 8, best.u0) / 2 + Math.min(t * 8 + 8, best.u1) / 2;
-      at.push([-best.nz * um + best.nx * best.c, best.nx * um + best.nz * best.c, best.nx, best.nz, name]);
-    }
-    const used = walls.filter(w => w.cells.size);
-    if (used.length) runs.set(k, used);
-  });
-  return { names, runs, placed, dropped, at };
-}
-// A footprint's outer walls joined into straight runs: consecutive edges within 4° and on one line (OSM splits a
-// straight wall at every node), each with its outward normal. In footprint metres (x east, y south).
-function wallRuns(b) {
-  const list = [];
-  for (const ring of b.rings.slice(0, b.n || 1)) {
-    const m = ring.length / 2, edges = [];
-    for (let e = 0; e < m; e++) {
-      const ax = ring[2 * e], ay = ring[2 * e + 1], bx = ring[2 * ((e + 1) % m)], by = ring[2 * ((e + 1) % m) + 1], L = Math.hypot(bx - ax, by - ay);
-      if (L < 0.05) continue;
-      let nx = (by - ay) / L, ny = -(bx - ax) / L;
-      if (inFlat((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
-      edges.push({ ax, ay, bx, by, nx, ny });
-    }
-    for (const e of edges) {
-      const last = list[list.length - 1];
-      if (last && last.ring === ring && last.nx * e.nx + last.ny * e.ny > 0.9976 && Math.abs((e.ax - last.ax) * last.nx + (e.ay - last.ay) * last.ny) < 0.25) {
-        last.bx = e.bx; last.by = e.by;
-      } else list.push({ ...e, ring });
-    }
-  }
-  return list;
-}
-// How deep the building is behind each run of wall: from points along it (every 2 m, 3 to 9 of them), the distance
-// inward to the far side of the footprint (any of its rings, courtyards included), the median of those. A kiosk
-// 4 m across is 4 m deep; a block's street wall, as far as its back wall. 0 where nothing was found. The rooms
-// behind the glass (roomsBehind) are kept inside it. In world metres along u as the shader measures it.
-function wallSpans(b, ox, oz) {
-  const rings = b.rings, out = [];
-  const hit = (px, py, dx, dy) => {
-    let best = Infinity;
-    for (const r of rings) {
-      const m = r.length / 2;
-      for (let e = 0; e < m; e++) {
-        const ax = r[2 * e], ay = r[2 * e + 1], ex = r[2 * ((e + 1) % m)] - ax, ey = r[2 * ((e + 1) % m) + 1] - ay;
-        const den = dx * ey - dy * ex;
-        if (Math.abs(den) < 1e-9) continue;
-        const qx = ax - px, qy = ay - py, t = (qx * ey - qy * ex) / den, s2 = (qx * dy - qy * dx) / den;
-        if (t > 0.05 && s2 >= 0 && s2 <= 1 && t < best) best = t;
-      }
-    }
-    return best;
-  };
-  for (const w of wallRuns(b)) {
-    const len = Math.hypot(w.bx - w.ax, w.by - w.ay);
-    if (len < 0.5) continue;
-    const n = Math.max(3, Math.min(9, Math.ceil(len / 2))), d = [];
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n, x = w.ax + (w.bx - w.ax) * t - w.nx * 0.02, y = w.ay + (w.by - w.ay) * t - w.ny * 0.02;
-      const h = hit(x, y, -w.nx, -w.ny);
-      if (h < 500) d.push(h);
-    }
-    const X0 = w.ax - ox, Z0 = w.ay - oz, X1 = w.bx - ox, Z1 = w.by - oz, ua = -w.ny * X0 + w.nx * Z0, ub = -w.ny * X1 + w.nx * Z1;
-    out.push({ nx: w.nx, nz: w.ny, c: w.nx * X0 + w.ny * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), depth: d.length ? median(d) : 0 });
-  }
-  return out;
-}
-// `street` becomes (street level, wall's first u, last u, first sign column) and `shopn` = names (atlas index + 1)
-// (+ 1024 × the shop's kind, shopnames.mjs KIND) for that column and the next three, on every side triangle of g lying on one of the building's runs (same facing,
-// same plane); zeros elsewhere.
-// Every other side triangle lying on one of the building's walls (`spans`, wallSpans) gets that wall's ends too, so
-// a fascia with no mapped name can centre a word on the part of it this wall carries, and the building's depth
-// behind the wall packed into facade2's flags (+ 32 × depth in half metres; flags themselves stay under 32).
-const run = (list, nx, nz, cx, cz, cu) => list?.find(r => r.nx * nx + r.nz * nz > 0.99 && Math.abs(r.nx * cx + r.nz * cz - r.c) < 0.3 && cu > r.u0 - 0.3 && cu < r.u1 + 0.3);
-function shopAttrs(g, runs, spans = null) {
-  const n = g.attributes.position.count, w = new Float32Array(n * 4), nm = new Float32Array(n * 4), st = g.attributes.street.array;
-  for (let v = 0; v < n; v++) w[v * 4] = st[v];
-  if (runs || spans) {
-    const P = g.attributes.position.array, N = g.attributes.normal.array, F = g.attributes.facade2?.array;
-    for (let v = 0; v + 2 < n; v += 3) {
-      const nx = N[v * 3], nz = N[v * 3 + 2];
-      if (Math.abs(N[v * 3 + 1]) > 0.5) continue;
-      const cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3, cu = -nz * cx + nx * cz;
-      const s2 = run(spans, nx, nz, cx, cz, cu);
-      if (s2) for (let i = v; i < v + 3; i++) {
-        w[i * 4 + 1] = s2.u0; w[i * 4 + 2] = s2.u1;
-        if (F) F[i * 4 + 3] = (F[i * 4 + 3] % 32) + 32 * Math.min(120, Math.round(s2.depth * 2));
-      }
-      const r = run(runs, nx, nz, cx, cz, cu);
-      if (!r) continue;
-      const t0 = Math.min(...r.cells.keys());
-      for (let i = v; i < v + 3; i++) {
-        w[i * 4 + 1] = r.u0; w[i * 4 + 2] = r.u1; w[i * 4 + 3] = t0;
-        for (let j = 0; j < 4; j++) nm[i * 4 + j] = r.cells.get(t0 + j) || 0;
-      }
-    }
-  }
-  g.setAttribute("street", new THREE.BufferAttribute(w, 4));
-  g.setAttribute("shopn", new THREE.BufferAttribute(nm, 4));
-}
-// The names, lettered in a canvas atlas: cells of 512 × 52 px (a fascia's 7.8 × 0.8 m), four across, three names to a
-// cell, one in each colour channel (drawn additively), white on black: coverage, not colour, which the shader inks.
-// Bold condensed sans in mixed case, a few in capitals, squeezed to fit. Half size on the low tier.
-// After the names come the words for fascias with no mapped name (GENERIC, WORDS a kind), drawn no wider than
-// GENERIC_W of a cell so the shader can size them to the fascia without knowing each word's width.
-const SIGN_FONT = '"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
-// By shop kind (tools/cbd/shopnames.mjs KIND): 1 clothes, 2 shelves, 3 café, 4 dining, 5 desks, 6 display.
-const WORDS = 5, GENERIC_W = 0.42;
-const GENERIC = [
-  ["FASHION", "BOUTIQUE", "SHOES", "Denim Co.", "MENSWEAR"],
-  ["PHARMACY", "NEWSAGENT", "CONVENIENCE", "BOOKS", "Chemist"],
-  ["CAFE", "ESPRESSO", "BAKERY", "Espresso Bar", "GELATO"],
-  ["RESTAURANT", "BAR", "SUSHI", "THAI", "Pizzeria"],
-  ["BANK", "TRAVEL", "OPTOMETRIST", "Hair Studio", "REAL ESTATE"],
-  ["GIFTS", "PHONES", "JEWELLERY", "Homewares", "FLOWERS"],
-].flat();
-function nameAtlas(mapped, scale) {
-  const names = mapped.concat(GENERIC), first = mapped.length;
-  const CW = Math.round(512 * scale), CH = Math.round(52 * scale), cols = 4, rows = Math.max(1, Math.ceil(names.length / 3 / cols));
-  const cv = document.createElement("canvas"); cv.width = cols * CW; cv.height = rows * CH;
-  const ctx = cv.getContext("2d");
-  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
-  ctx.globalCompositeOperation = "lighter";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  names.forEach((name, i) => {
-    const cell = Math.floor(i / 3), x = (cell % cols + 0.5) * CW, y = (Math.floor(cell / cols) + 0.54) * CH;
-    const word = i >= first, caps = !word && name.length < 18 && (name.charCodeAt(0) * 7 + name.length) % 3 === 0, text = caps ? name.toUpperCase() : name;
-    const size = Math.round(CH * (caps || (word && name === name.toUpperCase()) ? 0.56 : 0.64));
-    ctx.font = `bold ${size}px ${SIGN_FONT}`;
-    ctx.fillStyle = ["#ff0000", "#00ff00", "#0000ff"][i % 3];
-    const k = Math.min(1, CW * (word ? GENERIC_W : 0.92) / Math.max(1, ctx.measureText(text).width));
-    ctx.save(); ctx.translate(x, y); ctx.scale(k, 1); ctx.fillText(text, 0, 0); ctx.restore();
-  });
-  const tex = new THREE.CanvasTexture(cv);
-  tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 8; tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  return { tex, cols, rows, first };
-}
-
 // The walls of a ground storey whose windows light up at night, for the light they throw on the pavement
 // (nightlight.js): the cell width the facade shader lights them by (shops 4 m bays; otherwise the style's own
 // window columns), how bright (shops 1, lobbies 0.6, small windows 0.35), and the building's seed.
-function addFrontage(b, st, ref, top, ox, oz) {
+function addFrontage(b, st, ref, top, ox, oz, runs = null) {
+  if (runs) frontage.push(...shopFrontage(runs, bidOf(ref, top)));   // named fronts and the plain ones beside them, each lit whole
   const shop = st.flags & FLAG.shop, s = st.style;
   const cellW = shop ? 4 : s === FACADE.glass || s === FACADE.punched || s === FACADE.brick || s === FACADE.flats ? st.bay
     : s === FACADE.heritage ? Math.min(3.6, Math.max(2.6, st.storey * 0.72)) : 0;
@@ -1997,6 +1824,7 @@ function addFrontage(b, st, ref, top, ox, oz) {
       if (L < 1.5) continue;
       let nx = (by - ay) / L, ny = -(bx - ax) / L;
       if (inFlat((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
+      if (runs && onFront(runs, nx, ny, (ax + bx) / 2 - ox, (ay + by) / 2 - oz)) continue;
       frontage.push({ ax: ax - ox, az: ay - oz, bx: bx - ox, bz: by - oz, nx, nz: ny, cellW, bid, power });
     }
   }
@@ -2338,13 +2166,6 @@ export function topAt(k, x, y) {
   }
   return h;
 }
-function inFlat(x, y, r) {
-  let c = false;
-  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2)
-    if ((r[i + 1] > y) !== (r[j + 1] > y) && x < r[i] + (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1])) c = !c;
-  return c;
-}
-
 // Roofs of buildings with water at the door turn pink (a map annotation; walk mode turns it off): marked in the
 // colour attribute (WET_SHIFT), drawn pink over the roof's own look by the shaders (wetPink).
 export function paintCity(on) {
