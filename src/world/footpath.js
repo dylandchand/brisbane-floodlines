@@ -40,7 +40,7 @@ export function buildFootpath(scene) {
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0, ...o });
   // What the flood reaches wears its mud afterwards (highwater.js): plain things, and ones with a colour each (`tone`, set by make).
-  const mud = o => muddy(std(o)), toned = o => { const m = muddy(std(o), attribute("tone", "vec3")); m.userData.tone = true; return m; };
+  const mud = o => muddy(std(o)), toned = o => { if (quality === "low") return std(o); const m = muddy(std(o), attribute("tone", "vec3")); m.userData.tone = true; return m; };
 
   // ---------- bus stops, benches, bins: instanced boxes ----------
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -163,7 +163,7 @@ export function buildFootpath(scene) {
     group.add(m);
   }
   make(parts.seat, mud({ color: 0x8a6a48, roughness: 0.85 }));
-  make(parts.bench, muddy(std({ color: 0xffffff, roughness: 0.75 }), vertexColor().rgb), true, benchGeometry());
+  make(parts.bench, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }) : muddy(std({ color: 0xffffff, roughness: 0.75 }), vertexColor().rgb), true, benchGeometry());
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
   make(parts.bin, mud({ color: 0x2f3437, roughness: 0.7 }));
   // Malls and squares (footpath.json plaza and beds).

@@ -382,9 +382,11 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const glossy = wetK.mul(hard).mul(film.mul(0.75).add(0.15)).add(pud).add(mudWet.mul(turf.mul(-0.45).add(0.6))).min(1);
   // Behind a branch on the night uniform (uniform control flow, so texture sampling is allowed in it): by day the
   // ground skips it, which kept the map view's frame time at its old cost.
+  // The stone's grain breaks a streak up: bright on the wet high spots, gone in the pores. Whole again in a puddle.
+  const grit = LOW ? float(1) : smoothstep(-0.3, 0.42, n01.x.mul(0.75).add(n04.x.mul(0.6)).add(n1.y.mul(0.35))).mul(1.35).add(0.12);
   const refl = quality === "low" ? vec3(0) : Fn(() => {
     const r = vec3(0).toVar();
-    If(uNight.greaterThan(0.01), () => { r.assign(nightReflect(mix(float(0.14), float(0.04), pud)).mul(glossy)); });
+    If(uNight.greaterThan(0.01), () => { r.assign(nightReflect(mix(float(0.14), float(0.04), pud), normalWorld, mix(grit, float(1), pud)).mul(glossy)); });
     return r;
   })();
   // The light is taken by the ground's colour softly compressed (c / (1 + 1.6 c)), with a floor so dark asphalt still

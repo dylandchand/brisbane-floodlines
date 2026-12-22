@@ -26,6 +26,7 @@
 // updated as the recording plays), so it never shows a height the water hasn't reached yet. In the live model the
 // playing flood's line is left out.
 import * as THREE from "three/webgpu";
+import { quality } from "../render/engine.js";
 import { Fn, If, materialColor, positionWorld, sin, vec4, textureLoad, texture, ivec2, vec2, vec3, float, floor, fract, mod, min, max, abs, clamp, step, smoothstep, mix, dot, dFdx, dFdy, fwidth, uniform, cameraPosition } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { DEPTH } from "../sim/replay.js";
@@ -87,7 +88,9 @@ export function mudAt(p) {
 }
 // Give a standard material the mud: over its colour, dull and rough. Its colour must be whole here (not completed by vertex or
 // instance colours, which are multiplied in after a colorNode): pass those in as `tint`.
+// (Not on phones: each of these is one more shader to build before the map opens, about 0.7 s in all. Walls wear it there.)
 export function muddy(m, tint = null) {
+  if (quality === "low") return m;
   const k = mudAt(positionWorld).toVar(), c = m.colorNode || materialColor;
   m.colorNode = mix(tint ? vec3(c).mul(tint) : vec3(c), mudColour(), k);
   m.roughnessNode = mix(m.roughnessNode || float(m.roughness), mix(float(0.5), float(0.95), uMudAge), k);
