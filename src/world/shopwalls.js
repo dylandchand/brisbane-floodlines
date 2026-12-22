@@ -31,3 +31,10 @@ export function wallRuns(b) {
   }
   return list;
 }
+
+// Which way a run faces as a whole: square to the line between its ends. Its own nx, ny are its first edge's, which can be a short one
+// a couple of degrees off, and a metre out at the far end.
+export function facing(w) {
+  const dx = w.bx - w.ax, dy = w.by - w.ay, L = Math.hypot(dx, dy) || 1, s = dy * w.nx - dx * w.ny < 0 ? -1 : 1;
+  return [s * dy / L, -s * dx / L];
+}

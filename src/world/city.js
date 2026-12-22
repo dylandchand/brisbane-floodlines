@@ -23,6 +23,7 @@ import { floodLinePaint, paintColour, mudColour, NIGHT_GLOW } from "./highwater.
 import { LANDMARKS } from "./landmarks.js";
 import { handStyle, handCut } from "./mainwalk/index.js";
 import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inFlat, frontAt, underSlabs, PIER, DOORS, TRANSOM } from "./shopfronts.js";
+import { findTwins, setBack, hiddenTo } from "./twinwalls.js";
 import { buildShopDetail, FRAMES, RISERS, SIGNS } from "./shopdetail.js";
 import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
 import { hideBeyond, forgetFar } from "./farview.js";
@@ -1613,7 +1614,7 @@ function relief(b, k, st, a, ref, ground, top, shaped, feet, out, deck = top) {
       if (inFlat(mx + nx * 0.3, my + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
       let block = -Infinity;
       for (const t of [0.15, 0.5, 0.85]) block = Math.max(block, feet.topAt(ax + (bx - ax) * t + nx * 2, ay + (by - ay) * t + ny * 2, k));
-      const y0 = Math.max(L0, foot, block + 0.3);
+      const y0 = Math.max(L0, foot, block + 0.3, hiddenTo(k, nx, ny, mx - ox, my - oz));   // (above a wall that hides this one too)
       if (y0 > lid - 1) continue;
       const X0 = ax - ox, Z0 = ay - oz, X1 = bx - ox, Z1 = by - oz;
       if (a.band) {
@@ -1867,6 +1868,13 @@ function roofColour(k, b) {
 
 let balconyGroup = null, atlas = null;
 export const shopSigns = { placed: 0, dropped: 0, names: 0, at: [] };   // for console checks
+// How high building k's walls are drawn, and its measured flat roof (roofplant.json) if it has one.
+function wallsTo(k) {
+  const b = data.buildings[k], cut = handCut(k), shape = cut == null && data.roofShapes?.roofs.get(k), lp = cut == null && !shape && data.roofPlant?.[k];
+  let wallTop = shape ? shape.eave : b.h;
+  if (lp && lp[1].length && lp[0] + Math.max(...lp[1].map(x => x[5])) >= b.h - 0.6) wallTop = Math.min(b.h, lp[0] + 0.9);
+  return { lp, wallTop };
+}
 export function buildCity(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (balconyGroup) { scene.remove(balconyGroup); balconyGroup.children.forEach(c => c.geometry.dispose()); balconyGroup = null; }
@@ -1882,6 +1890,7 @@ export function buildCity(scene) {
   if (atlas) atlas.tex.dispose();
   atlas = nameAtlas(shops.names, shops.runs, quality === "low" ? 0.5 : 1);
   Object.assign(shopSigns, { placed: shops.placed, dropped: shops.dropped, names: shops.names.length, at: shops.at });
+  findTwins(data.buildings, shops.runs, { ox, oz, top: k => data.buildings[k].base * W.vex + (LANDMARKS.has(k) ? data.buildings[k].h : handCut(k) ?? wallsTo(k).wallTop), fixed: k => LANDMARKS.has(k) });   // walls lying on another building's
   let offset = 0;
   data.buildings.forEach((b, k) => {
     if (b.hidden || LANDMARKS.has(k)) return;   // landmarks.js draws those by hand
@@ -1893,9 +1902,7 @@ export function buildCity(scene) {
     const bottom = b.open ? Math.max(mh || 0, b.h - 0.6) : mh || 0, grounded = bottom === 0;
     // A flat roof measured from the LiDAR (roofplant.json): what stands on it, and the roof's own level, to which the
     // walls drop when that plant is what lifted the building's height (its 90th percentile) above the roof.
-    const lp = cut == null && !shape && data.roofPlant?.[k];
-    let wallTop = shape ? shape.eave : b.h;
-    if (lp && lp[1].length && lp[0] + Math.max(...lp[1].map(x => x[5])) >= b.h - 0.6) wallTop = Math.min(b.h, lp[0] + 0.9);
+    const { lp, wallTop } = wallsTo(k);
     // A flat roof lies a parapet's height under the walls' top (parapetRing): the roof plant stands on it. A piece
     // standing on another reaches 1.5 m down into it, so no slit shows under it over the lowered roof below.
     const ang = mainAngle(b), par = cut == null && !shape && !b.open && wallTop - bottom >= 3 && parapetRing(b, wallTop >= 15 ? 0.35 : 0.25);
@@ -1935,6 +1942,7 @@ export function buildCity(scene) {
     if ((st.style === FACADE.flats && st.bal !== 0) || st.bal > 0) balconies(b, k, st, ref, top, r, feet, slabs);
     if (grounded) underSlabs(shops.runs.get(k), slabs, above);
     shopAttrs(g, grounded ? shops.runs.get(k) : null, wallSpans(b, ox, oz));
+    setBack(k, g);
     relief(b, k, st, art, ref, ground, top, !!shape || !!lp, feet, rel, top - pd);
     if (grounded && !b.open) addFrontage(b, st, ref, top, ox, oz, shops.runs.get(k));
     const cap = g.groups.find(grp => grp.materialIndex === 0);
@@ -1947,6 +1955,7 @@ export function buildCity(scene) {
     if (par) {
       const pg = parapetGeometry(par, ox, oz, top - pd, top, wall);
       const pn = pg.attributes.position.count;
+      setBack(k, pg);
       pg.setAttribute("facade", facadeAttr(pn, ref, top, st.style));
       pg.setAttribute("facade2", facade2Attr(pg, { storey: st.storey, flags: st.flags & ~FLAG.shop }, null));
       pg.setAttribute("facade3", facade3Attr(pn, st));

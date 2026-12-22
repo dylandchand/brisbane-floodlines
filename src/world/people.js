@@ -304,8 +304,8 @@ export function buildPeople(scene) {
     if (c) {
       if (laid.has(c)) continue;
       laid.add(c);
-      const [a, b] = doorSpan(c.type, c.q, c.c1 - c.c0), u = c.c0 + (a + b) / 2;
-      addDoor(-c.nz * u + c.nx * c.c, c.nx * u + c.nz * c.c, c.nx, c.nz, 1, Math.max(0.3, (b - a) / 2 - 0.15), { lo: c.c0 - u + 0.5, hi: c.c1 - u - 0.5, gap: (b - a) / 2 + 0.4, kind: c.kind, name: c.name || null });
+      const [a, b] = doorSpan(c.type, c.q, c.c1 - c.c0), w = c.face, u = w.c0 + (a + b) / 2;
+      addDoor(-w.nz * u + w.nx * w.c, w.nx * u + w.nz * w.c, w.nx, w.nz, 1, Math.max(0.3, (b - a) / 2 - 0.15), { lo: w.c0 - u + 0.5, hi: w.c1 - u - 0.5, gap: (b - a) / 2 + 0.4, kind: c.kind, name: c.name || null });
       continue;
     }
     const tx = -f.nz, tz = f.nx, ua = f.ax * tx + f.az * tz, ub = f.bx * tx + f.bz * tz, lo = Math.min(ua, ub) + 0.8, hi = Math.max(ua, ub) - 0.8;

@@ -4,7 +4,11 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
-  { date: "2026-12-22", items: [
+  { date: "2026-12-23", items: [
+    "Shop signs sit over their own windows and doors along bent walls, where some had slipped metres to the side, and walls shared by two buildings no longer show through each other.",
+    "People close their umbrellas under awnings and covered bridges, and open them again as they step back into the rain.",
+    "At night, on a computer, the flame at the Shrine of Remembrance lights the columns and floor round it.",
+    "Shrubs on South Bank's rainforest walk no longer grow through its wall, and on phones they look like shrubs, not green balls.",
     "Low walls round squares and gardens are pale concrete, stone or brick again: they were drawn almost black.",
     "South Bank's rainforest walk is planted with leafy shrubs and tree ferns with real fronds, where there were smooth green balls and umbrellas.",
     "Grass under park trees is thin and dull instead of bright lime, which showed most in rain.",
@@ -51,6 +55,8 @@ const CHANGES = [
     "Fixed: roads, paths and boardwalks on the bridges no longer look too brown up close.",
     "Fixed: the roads and paths on the bridges no longer show fine dark stripes when you walk over them.",
     "Fixed: a pale, jagged patch on the Neville Bonner Bridge's walkway, beside its mast.",
+  ] },
+  { date: "2026-12-22", items: [
     "The first view shows less at once: one sentence that says what the river is doing, the three floods, Play, the story and a walk. Everything else is one press away under More to see. Council's map, the other floods' outlines and the past flood lines stay off until you ask for them.",
     "A flooded building now has a pink edge as well as a pink roof: a band round its walls, sitting on the water, so you can see where the water has reached.",
     "On foot, a plain card says how deep the water at your feet is, and the time bar is the same one as on the map. Times read like 2:30 pm everywhere, and the time bar marks the river's height now and at its peak.",

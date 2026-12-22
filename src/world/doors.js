@@ -119,8 +119,8 @@ export function buildDoors(scene) {
       let px = x - (-nz) * 1.7, pz = z - nx * 1.7, py = besideAt(x, z, nx, nz) + 2.3, proud = 0.025;
       const s = low ? null : shopfrontAt(nx, nz, x, z) || shopfrontAt(nx, nz, px, pz);   // (phones draw no shopfronts)
       if (s) {
-        const [d0, d1] = doorSpan(s.type, s.q, s.c1 - s.c0), u = s.c0 + (d0 + d1) / 2;
-        px = -s.nz * u + s.nx * s.c; pz = s.nx * u + s.nz * s.c; py = s.floor + signSpan(s.h0).head - 0.045; proud = 0.104; g.scale(0.62, 0.62, 0.62);
+        const [d0, d1] = doorSpan(s.type, s.q, s.c1 - s.c0), w = s.face, u = w.c0 + (d0 + d1) / 2;
+        px = -w.nz * u + w.nx * w.c; pz = w.nx * u + w.nz * w.c; py = s.floor + signSpan(s.h0).head - 0.045; proud = 0.104; g.scale(0.62, 0.62, 0.62);
       }
       g.applyMatrix4(frame(px, pz, nx, nz, py).multiply(new THREE.Matrix4().makeTranslation(proud, 0, 0)));
       plaques.push({ x, z, g });

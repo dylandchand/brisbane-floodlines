@@ -41,9 +41,9 @@ export function buildShopDetail(scene, runs, atlas) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh = null; }
   fronts = []; last = null;
   if (!runs || quality === "low" || params.has("noshopdetail")) return;
-  for (const list of runs.values()) for (const r of list) for (const c of r.cells) if (c.floor != null) {
-    const u = (c.c0 + c.c1) / 2;
-    fronts.push({ c, x: -c.nz * u + c.nx * c.c, z: c.nx * u + c.nz * c.c, y: c.floor, boxes: null });
+  for (const list of runs.values()) for (const r of list) for (const c of r.cells) if (c.floor != null && !c.behind) {
+    const w = c.face, u = (w.c0 + w.c1) / 2;
+    fronts.push({ c, x: -w.nz * u + w.nx * w.c, z: w.nx * u + w.nz * w.c, y: c.floor, boxes: null });
   }
   if (!fronts.length) return;
   names = atlas;
@@ -66,13 +66,13 @@ export function buildShopDetail(scene, runs, atlas) {
 //            is only there while the shop is open. far: how the box goes with distance: 0 sinks into the wall from TRIM, 1 from
 //            REACH, 2 shrinks away (signs hung out from the wall).
 function furnish({ c }) {
-  const out = [], fw = c.c1 - c.c0, { nx, nz } = c, yaw = Math.atan2(nx, nz), h0 = c.h0, { head, lo, hi } = signSpan(h0);
+  const out = [], fw = c.c1 - c.c0, { nx, nz, c0, c: plane } = c.face, yaw = Math.atan2(nx, nz), h0 = c.h0, { head, lo, hi } = signSpan(h0);
   const [dl, dr] = doorSpan(c.type, c.q, fw), sill = DOORS.sill[c.type], paneW = DOORS.pane[c.type], hasT = head >= TRANSOM + 0.4;
   const h = n => frontHash(c, n, n * 3.7);              // this front's own chances
   const sign = pick(SIGNS, frontHash(c, 7.3)), pale = sign.r * 0.3 + sign.g * 0.59 + sign.b * 0.11 >= 0.4, sh2 = frontHash(c, 3.1, 17.7);
   const ink = sh2 >= 0.72 ? pick(ACCENTS, (sh2 * 7) % 1) : pale ? INK_DARK : INK;
   const frame = pick(FRAMES, frontHash(c, 4.3, 2.9)), riser = pick(RISERS, frontHash(c, 9.7, 5.1)), name = c.value % 1024 - 1, nmW = Math.max(0.05, (c.w || 60) / 60);
-  const at = (u, z) => [-nz * (c.c0 + u) + nx * (c.c + z), nx * (c.c0 + u) + nz * (c.c + z)];
+  const at = (u, z) => [-nz * (c0 + u) + nx * (plane + z), nx * (c0 + u) + nz * (plane + z)];
   // A box from (u0, y0, z0) to (u1, y1, z1).
   const add = (u0, u1, y0, y1, z0, z1, col, o = {}) => {
     if (u1 - u0 < 0.004 || y1 - y0 < 0.004) return;

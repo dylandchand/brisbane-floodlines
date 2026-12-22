@@ -14,7 +14,7 @@
 //
 // The names are plain lettering in a few common faces (which has which is by chance), no logos and no brand's own colours or shapes.
 import * as THREE from "three/webgpu";
-import { wallRuns, inFlat } from "./shopwalls.js";
+import { wallRuns, facing, inFlat } from "./shopwalls.js";
 import { groundAt } from "./layout.js";
 import { hash11, bidOf, litBay } from "./nightlight.js";
 
@@ -73,7 +73,7 @@ export function placeShops(buildings, { ox, oz, skip, fronted, awnings }) {
     }
     const out = [];
     for (const [r, shops] of byRun) {
-      const w = walls[r], len = Math.hypot(w.bx - w.ax, w.by - w.ay), nx = w.nx, nz = w.ny;
+      const w = walls[r], len = Math.hypot(w.bx - w.ax, w.by - w.ay), [nx, nz] = facing(w);
       if (len < LEAST) continue;
       const over = lids(awnings, w, len);
       const X0 = w.ax - ox, Z0 = w.ay - oz, X1 = w.bx - ox, Z1 = w.by - oz, ua = -nz * X0 + nx * Z0, ub = -nz * X1 + nx * Z1, dir = Math.sign(ub - ua) || 1;
@@ -133,9 +133,9 @@ let W2 = [0, 0];
 // the lowest over it, as it does under an awning.
 export function underSlabs(runs, slabs, first) {
   if (runs) for (let i = first; i < slabs.length; i++) {
-    const [x, z, , , nx, nz, len, deep, y] = slabs[i], u = -nz * x + nx * z, c = nx * x + nz * z, lid = y - 0.22 - 0.33;   // its underside, and room for a shadow line
-    for (const r of runs) if (r.nx * nx + r.nz * nz > 0.99 && Math.abs(r.c - c) < 0.4)
-      for (const q of r.cells) if (Math.min(q.c1, u + len / 2) - Math.max(q.c0, u - len / 2) > 0.1 && lid < q.lid) { q.lid = lid; q.deep = deep; }
+    const [x, z, , , nx, nz, len, deep, y] = slabs[i], lid = y - 0.22 - 0.33;   // its underside, and room for a shadow line
+    for (const r of runs) if (r.nx * nx + r.nz * nz > 0.99 && Math.abs(r.nx * x + r.nz * z - r.c) < 0.7)
+      for (const q of r.cells) { const u = -r.nz * x + r.nx * z; if (Math.min(q.c1, u + len / 2) - Math.max(q.c0, u - len / 2) > 0.1 && lid < q.lid) { q.lid = lid; q.deep = deep; } }
   }
 }
 
@@ -168,14 +168,23 @@ export function wallSpans(b, ox, oz) {
       const h = hit(x, y, -w.nx, -w.ny);
       if (h < 500) d.push(h);
     }
-    const X0 = w.ax - ox, Z0 = w.ay - oz, X1 = w.bx - ox, Z1 = w.by - oz, ua = -w.ny * X0 + w.nx * Z0, ub = -w.ny * X1 + w.nx * Z1;
-    out.push({ nx: w.nx, nz: w.ny, c: w.nx * X0 + w.ny * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), depth: d.length ? median(d) : 0 });
+    const [nx, nz] = facing(w), X0 = w.ax - ox, Z0 = w.ay - oz, X1 = w.bx - ox, Z1 = w.by - oz, ua = -nz * X0 + nx * Z0, ub = -nz * X1 + nx * Z1;
+    out.push({ nx, nz, c: nx * X0 + nz * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), depth: d.length ? median(d) : 0 });
   }
   return out;
 }
 
-// The run a point of wall lies on: same facing, same plane, within its ends.
-const run = (list, nx, nz, cx, cz, cu) => list?.find(r => r.nx * nx + r.nz * nz > 0.99 && Math.abs(r.nx * cx + r.nz * cz - r.c) < 0.3 && cu > r.u0 - 0.3 && cu < r.u1 + 0.3);
+// The run a point of wall lies on: same facing, nearest plane, within its ends; and the front on it there. Along the wall is measured
+// by the run's own direction, not the wall's: a run joins edges that turn a little, and 1° is 7 m of it at 400 m from the middle.
+const run = (list, nx, nz, x, z) => {
+  let best = null, near = 0.7;                           // (the most any shop wall bows off its line, Dec 2026: 0.65 m)
+  for (const r of list || []) {
+    const d = Math.abs(r.nx * x + r.nz * z - r.c), u = -r.nz * x + r.nx * z;
+    if (d < near && r.nx * nx + r.nz * nz > 0.99 && u > r.u0 - 0.3 && u < r.u1 + 0.3) { best = r; near = d; }
+  }
+  return best;
+};
+const cellAt = (r, x, z) => { const u = r && -r.nz * x + r.nx * z; return r?.cells.find(c => u >= c.c0 && u <= c.c1); };
 
 // Cut g's side triangles on the runs that carry fronts at the fronts' edges, every attribute interpolated. New triangles go
 // after the old ones' places, so the caps (first in an extrusion) keep theirs. g must not be indexed.
@@ -189,7 +198,7 @@ function cutWalls(g, runs) {
   let cut = false;
   for (let v = 0; v + 2 < n; v += 3) {
     const nx = N[v * 3], nz = N[v * 3 + 2], cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3;
-    const r = Math.abs(N[v * 3 + 1]) > 0.5 ? null : run(runs, nx, nz, cx, cz, -nz * cx + nx * cz);
+    const r = Math.abs(N[v * 3 + 1]) > 0.5 ? null : run(runs, nx, nz, cx, cz);
     const uOf = x => -r.nz * x[ip][0] + r.nx * x[ip][2];
     let pieces = [[vert(v), vert(v + 1), vert(v + 2)]];
     if (r) for (const u of new Set(r.cells.flatMap(c => [c.c0, c.c1]))) {
@@ -226,8 +235,8 @@ export function shopAttrs(g, runs, spans = null) {
     for (let v = 0; v + 2 < n; v += 3) {
       const nx = N[v * 3], nz = N[v * 3 + 2];
       if (Math.abs(N[v * 3 + 1]) > 0.5) continue;
-      const cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3, cu = -nz * cx + nx * cz;
-      const r = run(runs, nx, nz, cx, cz, cu), cell = r?.cells.find(c => cu >= c.c0 && cu <= c.c1), s2 = run(spans, nx, nz, cx, cz, cu);
+      const cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3;
+      const r = run(runs, nx, nz, cx, cz), cell = cellAt(r, cx, cz), s2 = run(spans, nx, nz, cx, cz);
       // A run joins edges that turn by up to 4°, and u is measured along each edge's own direction: the ends as this edge measures them.
       const here = (q, x) => { const X = -q.nz * x + q.nx * q.c, Z = q.nx * x + q.nz * q.c; return -nz * X + nx * Z; };
       for (let i = v; i < v + 3; i++) {
@@ -250,10 +259,16 @@ function levels(g, runs, st) {
   if (!A || !B) return;
   for (let v = 0; v + 2 < n; v += 3) {
     if (Math.abs(N[v * 3 + 1]) > 0.5) continue;
-    const nx = N[v * 3], nz = N[v * 3 + 2], cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3, cu = -nz * cx + nx * cz;
-    const r = run(runs, nx, nz, cx, cz, cu), c = r?.cells.find(q => cu >= q.c0 && cu <= q.c1);
+    const nx = N[v * 3], nz = N[v * 3 + 2], cx = (P[v * 3] + P[v * 3 + 3] + P[v * 3 + 6]) / 3, cz = (P[v * 3 + 2] + P[v * 3 + 5] + P[v * 3 + 8]) / 3;
+    const r = run(runs, nx, nz, cx, cz), c = cellAt(r, cx, cz);
     if (!c) continue;
     c.at ||= [];
+    // The front as it lies on the wall itself, on the edge that carries most of it: what stands out from it goes by this (shopdetail.js, people.js).
+    const A2 = Math.hypot(P[v * 3 + 3] - P[v * 3], P[v * 3 + 4] - P[v * 3 + 1], P[v * 3 + 5] - P[v * 3 + 2]) * Math.hypot(P[v * 3 + 6] - P[v * 3], P[v * 3 + 7] - P[v * 3 + 1], P[v * 3 + 8] - P[v * 3 + 2]);
+    if (!(c.most >= A2)) {
+      const on = u => -nz * (-r.nz * u + r.nx * r.c) + nx * (r.nx * u + r.nz * r.c), l = Math.hypot(nx, nz) || 1;
+      c.most = A2; c.face = { nx: nx / l, nz: nz / l, c: (nx * cx + nz * cz) / l, c0: on(c.c0) / l, c1: on(c.c1) / l };
+    }
     for (let i = v; i < v + 3; i++) c.at.push([-r.nz * P[i * 3] + r.nx * P[i * 3 + 2], st[i]]);
     c.base = A[v * 3]; c.top = A[v * 3 + 1]; c.style = A[v * 3 + 2]; c.storey = B[v * 4]; c.wall = [K[v * 3], K[v * 3 + 1], K[v * 3 + 2]];
   }
@@ -266,8 +281,8 @@ function levels(g, runs, st) {
     // The front's height: city.js `h0`.
     const g0 = c.storey * (c.style >= 2 && c.style <= 4 ? 1.12 : 1.3), L = c.base + g0, cl = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
     c.h0 = cl(Math.min(Math.max(L - c.floor, 3.3), g0 + 1.2, (c.lid - c.floor) / 0.95, c.top - c.floor - 0.4), 2.6, 12);
-    c.bid = bidOf(c.base, c.top); c.lit = litBay(2 * c.id, c.bid); c.nx = r.nx; c.nz = r.nz; c.c = r.c;
-    delete c.at;
+    c.bid = bidOf(c.base, c.top); c.lit = litBay(2 * c.id, c.bid);
+    delete c.at; delete c.most;
   }
 }
 // The shader's per-front draws, repeated here so the parts match the paint (its hash, in single precision).
@@ -276,7 +291,7 @@ export const frontHash = (c, a, b = 0) => hash11(f(f(f(f(c.id) * f(a)) + c.bid) 
 
 // The planned front a point of wall lies on, for what other modules hang there (doors.js's street numbers): from a building's
 // runs, the wall's outward normal and a point (world metres), or null.
-export const frontAt = (runs, nx, nz, x, z) => { const u = -nz * x + nx * z; return run(runs, nx, nz, x, z, u)?.cells.find(c => u >= c.c0 && u <= c.c1 && c.floor != null) || null; };
+export const frontAt = (runs, nx, nz, x, z) => { const c = cellAt(run(runs, nx, nz, x, z), x, z); return c?.floor != null ? c : null; };
 
 // The lit ground-storey windows of planned fronts, for the light they throw on the pavement (nightlight.js litBay): one piece of
 // frontage per front, its seed shifted so the same fronts come out lit there as in the facade shader (which lights a planned
@@ -284,6 +299,7 @@ export const frontAt = (runs, nx, nz, x, z) => { const u = -nz * x + nx * z; ret
 export function shopFrontage(runs, bid) {
   const out = [], W = 1e6;
   for (const r of runs) for (const c of r.cells) {
+    if (c.behind) continue;                              // another building's wall stands before it (twinwalls.js)
     const p = u => ({ x: -r.nz * u + r.nx * r.c, z: r.nx * u + r.nz * r.c });
     for (const [lo, hi, cell] of [[c.c0, Math.min(c.c1, -1e-3), -1], [Math.max(c.c0, 0), c.c1, 0]]) {
       if (hi - lo < 0.3) continue;
@@ -293,7 +309,7 @@ export function shopFrontage(runs, bid) {
   }
   return out;
 }
-export const onFront = (runs, nx, nz, x, z) => !!run(runs, nx, nz, x, z, -nz * x + nx * z);
+export const onFront = (runs, nx, nz, x, z) => !!run(runs, nx, nz, x, z);
 
 // The names, lettered in a canvas atlas: cells of 512 × 52 px (a fascia's 7.8 × 0.8 m), four across, three names to a
 // cell, one in each colour channel (drawn additively), white on black: coverage, not colour, which the shader inks.

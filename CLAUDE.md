@@ -67,6 +67,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Send only what changed** to the GPU: `sendFirst` / `sendRange` (upload.js), never a bare `needsUpdate` on a big buffer, and no `DynamicDrawUsage`.
 - **Alpha in data images:** browsers premultiply colour by alpha, so keep alpha at 128 or more on pixels that matter; lossy WebP halves R and G detail.
 - **Leaves and other cut-outs:** alpha to coverage leaves the covered share as the picture's alpha, so the page shows through unless the blend adds it back to 1 (`cover` in leaves.js); clear texels need the leaves' colour, not a canvas's black, and mipmaps must keep the covered share; a material's `mrtNode` must be null in passes whose target has no such picture (mirror, probe) or the object vanishes there; leaves use roughness 1, or their rims mirror the sky.
+- **A place along a wall is measured by that wall's own direction** (`-nz·x + nx·z`): 1° out is 7 m at 400 m from the middle. A shop run's cells go by the run (`facing`, `cellAt`), what stands on one edge by `c.face`.
 - **Seeded random draws:** props.js, trees.js and city.js place things from fixed seeds, in order. Use a new random stream for anything new, or everything after it moves.
 - Things on the footpath stand on `standAt(x, z)` (ground plus the kerb's rise). Keep posts out from under decks (`deckOver`). What stops the walker is in `solids.js`; what people walk round in people.js's clearance field.
 - Names from OpenStreetMap go through `esc()` before they reach HTML.
@@ -139,6 +140,7 @@ What each module is for. Its own header says more.
 | `src/world/closures.js` | Road closures drawn at the dry ends of flooded stretches: barriers, a "ROAD CLOSED" board, a flashing lamp (`buildClosures`, `drawClosures`) |
 | `src/world/nightlight.js` | The night light map: lamp pools, spill from lit shopfronts and lobbies, awning downlights, as a texture (`buildNightLight`), read by `nightLightAt(xz)` in the ground |
 | `src/world/shopfronts.js`, `shopwalls.js` | Shops on their own shopfronts: walls cut at the shops' edges, names, the sign atlas (`placeShops`, `shopAttrs`, `nameAtlas`, `shopFrontage`, `wallRuns`) |
+| `src/world/twinwalls.js` | Walls two buildings share: one is set back 4 cm, or not drawn where the other covers it (`findTwins`, `setBack`) |
 | `src/world/shopdetail.js` | What stands out from the shopfronts near the viewer: frames, low walls, raised and hung signs, menus, cards, posters; one instanced mesh within 80 m (`buildShopDetail`), laid out by shopfronts.js's `doorSpan` and `signSpan` |
 | `src/world/kerb.js` | The kerb step: a 15 cm raised footpath skin with a kerb face round the viewer, ramps at crossings; `standAt` (ground + rise) for things on the footpath; `kerbAt` (distance behind the kerb) |
 | `src/world/wearmaps.js`, `wear-worker.js` | Which lane a point on the road is in and how far a wall is, worked out in a worker after the map opens, kept in the street map's spare alpha channel (`wantWear`, `wearNodes`); computers only |
