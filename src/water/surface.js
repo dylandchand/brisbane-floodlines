@@ -8,7 +8,7 @@ import * as THREE from "three/webgpu";
 import {
   textureLoad, ivec2, vec2, vec3, float, uniform, positionLocal, positionWorld, varying, transformNormalToView,
   normalize, mix, smoothstep, clamp, floor, fract, min, max, abs, length, time, hash, select, color, step, cameraPosition, dot, pow, reflector, exp, fwidth, sqrt,
-  Fn, vec4, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
+  Fn, If, vec4, viewportDepthTexture, perspectiveDepthToViewZ, cameraNear, cameraFar, positionView, screenUV,
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 // Note: WGSL leaves smoothstep undefined when low >= high, so falling edges are written 1 − smoothstep(lo, hi, x).
@@ -16,8 +16,8 @@ import { W, cellX, cellZ } from "../world/layout.js";
 import { buildField, updateField, fieldTex } from "./field.js";
 import { extentOverlay } from "../world/extent.js";
 import { LOOK, uLook } from "../look/block.js";
-import { uNight, uSun } from "../render/sky.js";
-import { params, quality, camera, MIRROR_SKIP, isLite, renderer, scenePass } from "../render/engine.js";
+import { uNight, uSun, weatherNow } from "../render/sky.js";
+import { params, quality, camera, MIRROR_SKIP, isLite, renderer, scene, scenePass } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
 import { wakeNode } from "./wake.js";
 import { pushNode } from "./obstacles.js";
@@ -25,7 +25,7 @@ import { noise1, noise2, waves } from "./noise.js";
 import { streetPart } from "../world/prepare.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
-import { nightLightAt, signalGlowAt } from "../world/nightlight.js";
+import { nightLightAt, signalGlowAt, lampStreaks } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver, showDebris } from "./river.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "../world/gridlod.js";
 import { reflectLite } from "../world/city.js";
@@ -445,7 +445,7 @@ function walkWater(tex, refl = null, plain = false) {
   const nlw = nightLightAt(p);
   const lampsW = vec3(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus())).add(signalGlowAt(p).mul(1.5));
   const glint = lite ? float(0) : smoothstep(0.05, 0.16, length(pert)).mul(0.035);
-  let glow = surf.mul(0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.2 : 0.15))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
+  let glow = surf.mul(lite ? 0.08 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.2 : 0.15))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
   if (refl) {
     // The mirror, bent by the waves as a level sheet of water bends it. A slope toward or away from you tilts the ray by
     // twice as much, up and down; a slope to the side turns it only by that times the sine of the angle you look at, so
@@ -459,6 +459,18 @@ function walkWater(tex, refl = null, plain = false) {
     // back out, so shallow water at your feet mirrors the sky as strongly as deep water does.
     glow = glow.add(seen.mul(mirrorK).mul(uNight.mul(look ? 0.35 : 0.4).add(look ? 0.8 : 0.55)).mul(fade).div(alpha.max(0.08)));
   }
+  // No mirror here (phones and the lowest level): after dark, and in the shade of a low sun under a clear sky, that left street water a
+  // flat near-black. What a mirror would mostly show is worked out instead: the sky's own colour, paler toward the skyline and
+  // greyed by the silt, a little more of the silt itself, and after dark the street lamps drawn out toward the eye.
+  if (!refl) glow = glow.add(Fn(() => {
+    const seen = vec3(0).toVar();
+    If(uNight.add(uLowSun).greaterThan(0.01), () => {
+      const haze = uniform(scene.fog.color), sky = mix(haze, vec3(1.17, 0.99, 0.78).mul(dot(haze, vec3(0.2126, 0.7152, 0.0722))), 0.8);
+      const lit = sky.mul(mix(float(1), float(0.35), smoothstep(0, 0.5, abs(dot(toEye, nWorld))))).mul(uNight.mul(0.45).add(uLowSun.mul(0.08)));
+      seen.assign(surf.mul(uLowSun).mul(0.45).mul(fade).add(lit.add(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight)).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))));
+    });
+    return seen;
+  })());
   m.emissiveNode = glow;
   if (look && refl) m.userData.blockMirror = true;
   if (look || phone) {
@@ -472,6 +484,9 @@ function walkWater(tex, refl = null, plain = false) {
   if (refl) reflectGlass(m, onPlane.oneMinus());
   return m;
 }
+// 1 while the sun is low (up to about 12°, gone by 27°) in a clear sky, 0 at night, under cloud and through the day.
+const ramp = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const uLowSun = uniform(0).onRenderUpdate(() => (1 - ramp(0.2, 0.45, uSun.value.y)) * (1 - uNight.value) * (1 - ramp(0.35, 1, weatherNow().cloud)));
 const NIGHT_DARK = -0.5, MIRROR_BEND = 0.85;   // how far the silt darkens after dark; screens per radian the mirror moves (half the walk camera's cotangent)
 
 const BANDS = ["#cfeaf3", "#8cc6e3", "#4a97cf", "#2161a8", "#0e3770"].map(c => color(c));
