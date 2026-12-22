@@ -345,11 +345,9 @@ function walkWater(tex, refl = null, plain = false) {
   const drops = lite ? vec2(0) : rainRings(p, 0.42, 1.7, 1.5, 0.16).add(rainRings(vec2(p.x.mul(0.8).sub(p.y.mul(0.6)), p.x.mul(0.6).add(p.y.mul(0.8))), 0.61, 1.4, 1.3, 0.15)).mul(wetNear);
   pert = pert.add(rainRings(p).add(drops).mul(open)).add(wk.pert).add(rv.pert);
   // Where a current meets a post, a trunk or a pier (obstacles.js).
-  let push = vec4(0);
-  if (!lite) {
-    push = pushNode(p, dir).toVar();
-    pert = pert.add(push.xy).add(two((q, n) => noise2(q.mul(4).add(n))).mul(push.w).mul(0.35));
-  }
+  const push = pushNode(p, dir).toVar();
+  pert = pert.add(push.xy.mul(lite ? 0.5 : 1));                     // (without the chop about it, it drew as rings in oil)
+  if (!lite) pert = pert.add(two((q, n) => noise2(q.mul(4).add(n))).mul(push.w).mul(0.35));
   pert = pert.toVar();
   const nWorld = normalize(nBase.add(vec3(pert.x, 0, pert.y))).toVar();
   m.normalNode = transformNormalToView(nWorld);
@@ -382,7 +380,11 @@ function walkWater(tex, refl = null, plain = false) {
   const hE = h.add(edgeN.mul(0.012)), fade = smoothstep(0.002, 0.022, hE).toVar();
   const froth = smoothstep(0.004, 0.014, hE).mul(smoothstep(0.014, 0.04, hE).oneMinus()).mul(smoothstep(0.52, 0.75, foamN)).mul(0.5);
   let foam = max(max(smoothstep(0.9, 2.2, speed).mul(smoothstep(0.35, 0.75, foamN)), froth), max(rv.foam, wk.churn));
-  if (!lite) {
+  if (lite) {
+    // (phones and the lowest level: flecks of two sizes)
+    const v = two((q, n) => vec2(noise1(q.mul(5).add(n)), noise1(q.mul(17).add(n.add(9))))).mul(flow.even).toVar(), T = mix(float(0.95), float(0.2), push.z);
+    foam = max(foam, smoothstep(T, T.add(0.5), v.x.mul(0.8).add(v.y.mul(0.9))).mul(smoothstep(0.02, 0.2, push.z)).mul(0.5));
+  } else {
     // The froth a post sheds: soft patches of bubbles, nearly closed beside the post, that open up and break into flecks as they
     // drift off. (Lines along a noise's zero read as handwriting, an even film as one more pale reflection. Carried in the flow's two
     // layers, like everything else here: moved by speed × time it shears without end.) x: how thick, y: its bubbles.
