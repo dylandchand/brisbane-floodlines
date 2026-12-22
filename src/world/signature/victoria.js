@@ -68,6 +68,7 @@ function sweep(A, q0, q1, step, sec, col, open = false) {
 }
 // A flat band across the deck between two offsets, its surface at y(P) (a top face only).
 function band(A, q0, q1, step, o0, o1, y, col) {
+  if (o1 > o0) [o0, o1] = [o1, o0];                               // so that it faces up, for the light
   const lo = Math.min(q0, q1), hi = Math.max(q0, q1), pos = [];
   let prev = null;
   for (let q = lo; ; q = Math.min(hi, q + step)) {

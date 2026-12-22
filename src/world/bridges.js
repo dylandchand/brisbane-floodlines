@@ -17,7 +17,7 @@ import { densify } from "./deckline.js";
 import { kerbAt } from "./kerb.js";
 import { SIGNATURES } from "./signature/index.js";
 import { JUNCTIONS, streetLevel, levelAt, DROP_ENDS, HAND_STAIRS } from "./junctions.js";
-import { uNight } from "../render/sky.js";
+import { uNight, uShadowTexel } from "../render/sky.js";
 import { nightLightAt } from "./nightlight.js";
 import { releaseLater } from "../render/release.js";
 import { markPosts } from "../camera/decks.js";
@@ -952,6 +952,9 @@ export function buildBridges(scene) {
     try {
       const r = sig.build({ segs: mine, all: drawn, ox, oz, hx, hz, groundY: (x, y) => ground(x, y) * W.vex });
       parts.push(...r.parts); sigParts.push(...r.parts); clear.push(...(r.clear || []));
+      const name = [...mine[0].names].find(n => /bridge/i.test(n)) || "";
+      for (const o of r.floors || []) walkDeck.pieces.push({ q: true, stand: true, name, ...o });
+      for (const o of r.blocks || []) walkDeck.pieces.push({ q: true, stand: false, name, ...o });
     } catch (e) { console.warn("bridge signature failed", e); }
   }
   for (const [si, { chain, xs, ys, s, N, len, Y, merged, out, wall, stair, hw, board }] of segs.entries()) {
@@ -1092,6 +1095,9 @@ export function buildBridges(scene) {
   for (const p of parts) p.dispose();
   mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide }));
   mesh.material.emissiveNode = underLight();
+  // Its shadow is looked up 1.6 of the shadow map's squares out from the surface (12 cm on foot, 25 on phones): both sides of a
+  // deck cast, so within a square and its blur it shaded itself, in fine dark stripes (0.9 still showed them with the sun low).
+  mesh.material.receivedShadowPositionNode = positionWorld.add(normalWorld.mul(uShadowTexel.mul(1.6).min(0.7)));
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
   releaseLater(merged);   // phones: freed once uploaded (render/release.js)
@@ -1370,7 +1376,9 @@ function reverse(p) { const r = []; for (let k = p.length - 2; k >= 0; k -= 2) r
 function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall, hwS) {
   const N = xs.length, KERB = 0.15, PARA = 0.9;
   const pos = [], col = [], top = TOP[kind], path = TOP.foot;
-  const quad = (p0, p1, p2, p3, c) => { pos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b); };
+  // Corners listed so a face looks outward (up, from a deck's top): the bounced light (look/bounce.js) is read 1.4 m out from
+  // the side a face looks to, and wound the other way decks took their light, brown off the river, from underneath.
+  const quad = (p0, p1, p2, p3, c) => { pos.push(...p0, ...p2, ...p1, ...p0, ...p3, ...p2); for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b); };
   const at = (k, d) => {                                       // the point d to the left of the centre at k
     const a = Math.max(0, k - 1), b = Math.min(N - 1, k + 1);
     let dx = xs[b] - xs[a], dy = ys[b] - ys[a]; const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m;
@@ -1391,8 +1399,8 @@ function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall, hwS) {
     }
     const pathL = oL0 > h0 + 0.3 || oL1 > h1 + 0.3, pathR = oR0 > g0 + 0.3 || oR1 > g1 + 0.3;
     const tL0 = y0 + (pathL ? KERB : 0), tL1 = y1 + (pathL ? KERB : 0), tR0 = y0 + (pathR ? KERB : 0), tR1 = y1 + (pathR ? KERB : 0);
-    if (pathL) { quad(P(ol0, tL0), P(rl0, tL0), P(rl1, tL1), P(ol1, tL1), path); quad(P(rl0, y0), P(rl0, tL0), P(rl1, tL1), P(rl1, y1), SIDE); }
-    if (pathR) { quad(P(rr0, tR0), P(or0, tR0), P(or1, tR1), P(rr1, tR1), path); quad(P(rr0, y0), P(rr1, y1), P(rr1, tR1), P(rr0, tR0), SIDE); }
+    if (pathL) { quad(P(ol0, tL0), P(rl0, tL0), P(rl1, tL1), P(ol1, tL1), path); quad(P(rl0, y0), P(rl1, y1), P(rl1, tL1), P(rl0, tL0), SIDE); }
+    if (pathR) { quad(P(rr0, tR0), P(or0, tR0), P(or1, tR1), P(rr1, tR1), path); quad(P(rr0, y0), P(rr0, tR0), P(rr1, tR1), P(rr1, y1), SIDE); }
     quad(P(ol0, u0), P(ol1, u1), P(or1, u1), P(or0, u0), UNDER);
     const wl = wall[0][k] && wall[0][k + 1] ? PARA : 0, wr = wall[1][k] && wall[1][k + 1] ? PARA : 0;
     quad(P(ol0, u0), P(ol0, tL0 + wl), P(ol1, tL1 + wl), P(ol1, u1), SIDE);
@@ -1411,7 +1419,7 @@ function ribbon(xs, ys, Y, hw, kind, ox, oz, out, wall, hwS) {
 // colours are a guess, as for riverwalks of the kind.
 function boardwalk(xs, ys, s, Y, out, wall, ox, oz, groundY) {
   const N = xs.length, D = 0.3, pos = [], col = [], parts = [];
-  const quad = (p0, p1, p2, p3, c) => { pos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b); };
+  const quad = (p0, p1, p2, p3, c) => { pos.push(...p0, ...p2, ...p1, ...p0, ...p3, ...p2); for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b); };   // faces looking out, as ribbon's
   const dir = k => { const a = Math.max(0, k - 1), b = Math.min(N - 1, k + 1), dx = xs[b] - xs[a], dy = ys[b] - ys[a], m = Math.hypot(dx, dy) || 1; return [dx / m, dy / m]; };
   const at = (k, d, y) => { const [dx, dy] = dir(k); return [xs[k] - dy * d - ox, y, ys[k] + dx * d - oz]; };
   for (let k = 0; k < N - 1; k++) {
@@ -1530,7 +1538,7 @@ function deckMarks(xs, ys, s, Y, hws, roads, ox, oz, hx, hz, skip, gore) {
       if (skip(mo, mz)) continue;
       const P = (x, y, dx, dy, d, z) => [x - dy * d - ox, z, y + dx * d - oz];
       const q = [P(x0, y0, dx0, dy0, oA + wid / 2, z0), P(x0, y0, dx0, dy0, oA - wid / 2, z0), P(x1, y1, dx1, dy1, oB - wid / 2, z1), P(x1, y1, dx1, dy1, oB + wid / 2, z1)];
-      pos.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+      pos.push(...q[0], ...q[2], ...q[1], ...q[0], ...q[3], ...q[2]);          // facing up, as the deck under it
       for (let i = 0; i < 6; i++) col.push(c.r, c.g, c.b);
     }
   };

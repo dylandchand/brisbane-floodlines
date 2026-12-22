@@ -214,7 +214,11 @@ function aim(light, shadow, c, half, snap) {
   shadow.updateMatrices(light);
 }
 const _at = new THREE.Vector3();
+// How wide a square of the sharpest map in use is, in metres (computers 0.08 on foot, phones 0.16, the tile's 0.74 or more): for a
+// material that casts from both its sides and so must look its shadow up further out than the maps' own offset (bridges.js).
+export const uShadowTexel = uniform(0.08);
 function placeSun() {
+  uShadowTexel.value = 2 * (focus ? focus.half : span * 0.72) / sun.shadow.mapSize.x;
   if (!TWO()) {
     aim(sun, sun.shadow, focus ? _at.set(focus.x, centre.y, focus.z) : centre, focus ? focus.half : span * 0.72, !!focus);
     one.dirty = true;
