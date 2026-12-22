@@ -4,11 +4,12 @@ import { bootTime } from "../render/boot.js";
 import { lap } from "../render/prof.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
-import { scene, camera, controls, quality, pick, pointerRay, bounds } from "../render/engine.js";
+import { scene, camera, controls, quality, pick, pointerRay, bounds, splitOpening } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
 import { buildGround, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
 import { onFar } from "./farview.js";
+import { inBlocks, keepNear } from "./nearby.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
 import { buildProps, updateTrees, lamps } from "./props.js";
 import { buildNightLight, updateSignalGlow } from "./nightlight.js";
@@ -126,14 +127,19 @@ function* worldSteps(probe) {
     streets: cbd ? import.meta.env.BASE_URL + "data/cbd/streets.webp" : null }));
   yield "ground";
   step("houses", () => buildHouses(scene));
-  step("buildings", () => buildCity(scene));
+  step("buildings", () => { buildCity(scene); inBlocks(scene, city.mesh); });
   yield "buildings";
+  // The split opening (world/prepare.js) compiles each step's shaders while the next are built. The water's take longest, so it
+  // comes as early as it can: after the bridges, whose piers the river's drawn current needs.
+  const waterFirst = splitOpening(), bridges = () => step("bridges", () => buildDecks());
+  const river = () => step("river", () => buildRiver());   // the river's drawn current: its own step, it takes a few hundred ms
+  const water = () => step("water", () => buildWater(scene, true));
+  if (waterFirst) { bridges(); yield "bridges"; river(); yield "river"; water(); yield "water"; }
   step("landmarks", () => buildLandmarks(scene));
   yield "landmarks";
   step("South Bank", () => buildSouthBank(scene));
   yield "South Bank";
-  step("bridges", () => buildBridges(scene));
-  yield "bridges";
+  if (!waterFirst) { bridges(); yield "bridges"; }
   step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
   yield "streets";
   step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildEdges(scene); buildPits(scene); buildKit(scene); buildDoors(scene); buildCycle(scene); setPhoto(settings.photo); });
@@ -142,10 +148,7 @@ function* worldSteps(probe) {
   yield "trees";
   step("night light", () => nightLight());
   yield "night light";
-  step("river", () => buildRiver());       // the river's drawn current: its own step, it takes a few hundred ms
-  yield "river";
-  step("water", () => buildWater(scene, true));
-  yield "water";
+  if (!waterFirst) { river(); yield "river"; water(); yield "water"; }
   step("plinth, backdrop, pipes", () => { buildPlinth(scene); buildBackdrop(scene); buildPipes(scene); });
   // Keep the city in reach: the orbit target stays over the tile (plus a tenth), the camera within 2.6 spans.
   bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
@@ -153,12 +156,21 @@ function* worldSteps(probe) {
   if (!rain) { buildRain(scene); rain = true; }
   if (!pin) { pin = makePin(); scene.add(pin); drawPin(); }
   buildStand(scene);
+  keepNear(scene);                         // small street things: only those near the camera are drawn
   buildBounce();                           // the street look
   tops = null;
   frame();
   placePin(probe);
   paintRoofs(roofFlags);
   rebuilds.dispatchEvent(new Event("after"));
+}
+
+// The bridges' decks come as one mesh, which bridges.js keeps to itself: the biggest it adds.
+function buildDecks() {
+  const had = new Set(scene.children);
+  buildBridges(scene);
+  const big = scene.children.filter(o => o.isMesh && !o.isInstancedMesh && !had.has(o)).sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
+  inBlocks(scene, big);
 }
 
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
@@ -175,10 +187,10 @@ export function setVex(v, probe) {
   resetKerb(scene); resetVehicles();
   refreshGround();
   buildHouses(scene);
-  buildCity(scene);
+  buildCity(scene); inBlocks(scene, city.mesh);
   buildLandmarks(scene);
   buildSouthBank(scene);
-  buildBridges(scene);
+  buildDecks();
   buildStreets(scene);
   buildFootpath(scene);
   buildLawnEdge(scene);
@@ -193,6 +205,7 @@ export function setVex(v, probe) {
   buildProps(scene, quality === "low" ? 0.45 : 1);
   buildWharf(scene);
   buildPeople(scene);
+  keepNear(scene);
   nightLight();
   buildPlinth(scene);
   buildBackdrop(scene);
@@ -223,6 +236,9 @@ let lastCam = null, lastCamT = 0, slowFor = 0;
 // Film mode renders at its own clock, so the camera's speed by the wall clock means nothing: build near things at once.
 let filmSync = false;
 export function setFilmSync(on) { filmSync = on; }
+// While street level is prepared (world/prepare.js) the kerb skin is built round this place even from high up.
+let prepareAt = null;
+export function setPrepareAt(p) { prepareAt = p; }
 export function updateKerbView(walking, sync = filmSync) {
   const now = performance.now(), dt = Math.max(1e-3, (now - lastCamT) / 1000);
   const speed = lastCam ? camera.position.distanceTo(lastCam) / dt : 0;
@@ -230,7 +246,11 @@ export function updateKerbView(walking, sync = filmSync) {
   slowFor = speed < SETTLE ? slowFor + dt : 0;
   const settled = sync || slowFor > 0.25;
   const near = camera.position.distanceTo(controls.target) < 400;
-  updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : null, settled, sync);
+  // The kerb skin draws with a copy of the ground's material, and three copies a material's userData through JSON: the ground
+  // keeps its map textures there, which were written out as images each time (0.24 s in one frame). Only the plain values go.
+  const own = ground?.material.userData;
+  if (own && !own.toJSON) Object.defineProperty(own, "toJSON", { value() { return Object.fromEntries(Object.entries(this).filter(([, v]) => typeof v !== "object")); } });
+  updateKerb(scene, ground, walking ? { x: camera.position.x, z: camera.position.z } : near ? { x: controls.target.x, z: controls.target.z } : prepareAt, settled, sync);
   lap("kerb skin");
   updateTrees(camera.position, settled);
   lap("trees");

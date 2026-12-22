@@ -8,10 +8,25 @@ import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { boot } from "./boot.js";
+import { shareShaders, shareReflections } from "./shaders.js";
 
 export const params = new URLSearchParams(location.search);
 // ?nowarm: no shader warm-up while loading and the old swap of the post output, to compare against (world/warmup.js)
 export const NOWARM = params.has("nowarm");
+// ?opening=old: the opening as it was on 22 Dec 2026 (everything prepared under the loading stage, each shader compiled on
+// its own), to compare with the new one: fewer shaders (render/shaders.js), compiled side by side, and street level
+// prepared after the map opens (world/warmup.js).
+// ?opening=new asks for it in a browser that doesn't get it by itself, ?opening=share for the fewer shaders alone.
+const OPENING = params.get("opening");
+export const OLD_OPENING = OPENING === "old";
+// The split opening (world/prepare.js): the map first, street level while it is in use. Chrome and its relatives on WebGPU:
+// they compile shaders off the page's back. Firefox stops drawing while it compiles one (with ?opening=new the map came after
+// 30 s instead of 47, then froze for up to 5 s at a time) and Safari is untried, so there, as
+// on WebGL 2 and phones, the opening goes as before. splitWanted is the same answer before the engine has started.
+const CHROMIUM = navigator.userAgentData?.brands?.some(b => b.brand === "Chromium") ?? /Chrome\//.test(navigator.userAgent);
+const FIREFOX = /Firefox\//.test(navigator.userAgent);
+export const splitWanted = () => (CHROMIUM || OPENING === "new") && OPENING !== "share" && "gpu" in navigator && !OLD_OPENING && !NOWARM && !FORCE_WEBGL && pickQuality() !== "low";
+export const splitOpening = () => splitWanted() && renderer?.backend.isWebGPUBackend === true;
 const BOOT_INFO = params.has("boot") && !params.has("prof");   // ?prof keeps renderer.info itself
 // After iOS took the graphics away once (WebGPU device lost: an iPhone ran out of GPU time or memory), this tab
 // reloads on WebGL 2 (see graphicsLost below).
@@ -95,7 +110,12 @@ export async function initEngine(container) {
   controls.zoomToCursor = true;          // the wheel zooms toward what the pointer is on, as a web map does
   controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
 
+  // Not on phones: they have no mirror or probe to share with, and opened a second or two later with it (three pairs of runs).
+  // Chrome's family and Firefox (47 and 50 s to open against 61 and 75, 22 Dec 2026); Safari hasn't been tried with it.
+  const share = !OLD_OPENING && (CHROMIUM || FIREFOX || OPENING === "new" || OPENING === "share") && renderer.backend.isWebGPUBackend && quality !== "low";
+  if (share) shareShaders(renderer);
   buildPipeline();
+  if (share) reflMRT = shareReflections(renderer, scene, scenePass);
 
   new ResizeObserver(() => {
     const w = container.clientWidth, h = container.clientHeight;
@@ -123,6 +143,9 @@ const uTilt = uniform(0), uTiltR = uniform(1);
 const outputs = {}, pipes = {};
 let level, outKey = "", scenePassNode = null;
 export const scenePass = () => scenePassNode;
+// The outputs the mirror and the probe are drawn with (render/shaders.js), for the warm-up's compiles; null: plain colour.
+let reflMRT = null;
+export const reflectionOutputs = () => reflMRT?.() ?? null;
 
 // The sharp band is the middle 40% of the frame (it was 24%), the blur rising softly over the rest and reaching
 // about 0.8 of uTilt at the very edges (it was all of it from 4% in); the top, where the skyline and the far bank
@@ -347,9 +370,13 @@ const shift = new THREE.Vector3();
 // While set nothing is drawn (world/warmup.js, before the first view): a first frame of the whole city compiled every
 // shader at once and froze the page for 11–16 s; the warm-up compiles them first, one at a time.
 export const drawHold = { on: false };
+// Under the loading stage nothing shows the canvas, so nothing slows the page to the graphics card's pace: frames were handed
+// over faster than a busy card drew them, up to 8 s of them, and the map opened behind the queue (seen Dec 2026 on a card shared
+// with other programs). While this is on, a frame waits until the last one is done (split opening only: world/prepare.js).
+export const drawPace = { on: false, busy: false };
 export function render(dt) {
   if (!params.has("aoall")) uAoBox.value.set(bounds.hx, bounds.hz);
-  if (drawHold.on) return;
+  if (drawHold.on || (drawPace.on && drawPace.busy)) return;
   if (view.orbit) {
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
     const t = controls.target;
@@ -367,6 +394,7 @@ export function render(dt) {
   if (diag.direct) renderer.render(scene, camera); else pipeline.render();   // ?costs: straight to the screen, no post pass
   for (const f of afterRender) f();
   if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); }
+  if (drawPace.on) { drawPace.busy = true; renderer.backend.device.queue.onSubmittedWorkDone().finally(() => { drawPace.busy = false; }); }
   if (BOOT_INFO) {
     const r = renderer.info.render;
     boot.draws = r.drawCalls; boot.tris = (r.triangles / 1e6).toFixed(2); boot.pr = renderer.getPixelRatio();

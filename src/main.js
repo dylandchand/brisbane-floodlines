@@ -11,7 +11,7 @@ import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/400-italic.css";
 import "@fontsource/source-serif-4/600.css";
 import { bootStep, bootTime, boot } from "./render/boot.js";
-import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork } from "./render/engine.js";
+import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork, splitOpening } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
@@ -48,6 +48,7 @@ import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
 import { startLoading, stage, finishLoading, loading, showDetail, stageShowing } from "./ui/loader.js";
 import { warmStreet, facadeReady, restRunning } from "./world/warmup.js";
+import { updatePrepare, streetPart, wantStreet } from "./world/prepare.js";
 import { setFacadeDetail, facadeDetail } from "./world/city.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
 import { profFrame, lap, profDrawn, profLoop, rafSeen } from "./render/prof.js";
@@ -154,6 +155,7 @@ function tick(now) {
   const fdt = Math.min(resting ? 0.1 : 0.05, Math.max(0, now - last) / 1000);   // resting frames keep things at their pace
   profFrame(now - last);           // ?prof: frame gaps and time per part of the loop (lap), for render/prof.js
   last = now;
+  updatePrepare();                 // the split opening: how busy the page is (world/prepare.js)
   applyPaint();
   // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
   const speed = sim.recording && document.body.classList.contains("walking") ? Math.min(app.speed, app.walkSpeed) : app.speed;
@@ -189,7 +191,7 @@ function tick(now) {
     else if (walker.active && !walker.flying) setShadowFocus(camera.position.x - Math.sin(walker.yaw) * 60, camera.position.z - Math.cos(walker.yaw) * 60);
     else { const half = walker.active ? 0 : mapShadowHalf(camera.position.distanceTo(controls.target)); half ? setShadowFocus(controls.target.x, controls.target.z, half) : setShadowFocus(null); }
     if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
-    updateProbe(walker.active && !walker.flying ? camera.position : null, fdt);
+    updateProbe(walker.active && !walker.flying && streetPart("probe") ? camera.position : null, fdt);
     updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
     lap("shadow, mirror, probe");
     // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
@@ -213,7 +215,8 @@ function tick(now) {
     // that starts it now.
     const near = walker.active || swooping() || camera.position.distanceTo(controls.target) < (facadeDetail() ? 650 : 480);
     // Not on phones: there it waits for walking in (ui/panels.js says why).
-    if (near && quality !== "low" && !facadeReady() && !restRunning() && !loading()) warmStreet(showDetail).then(() => showDetail(1));
+    if (near && splitOpening()) { if (!facadeReady()) wantStreet(); }
+    else if (near && quality !== "low" && !facadeReady() && !restRunning() && !loading()) warmStreet(showDetail).then(() => showDetail(1));
     setFacadeDetail(near && facadeReady());
   }
   updateTour(fdt);
