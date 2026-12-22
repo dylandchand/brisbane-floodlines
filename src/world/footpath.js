@@ -128,7 +128,7 @@ export function buildFootpath(scene) {
   for (const [lx, ly, ux, uy, kind] of F.furniture) {
     const x = lx - ox, z = ly - oz, h = Math.atan2(-uy, ux);    // local x along the kerb, local +z away from the road
     if (kind === 1) at(parts.bench, x, z, h, 0, 0, 0, 1, 1, 1);
-    else at(parts.bin, x, z, h, 0, 0, 0, 0.55, 0.95, 0.55);
+    else at(parts.bin, x, z, h, 0, 0, 0, 1, 1, 1);
   }
   plazaFurniture(F.plaza || [], parts, at, ox, oz);
   treePits(F.grates || [], parts, ox, oz);
@@ -179,7 +179,7 @@ export function buildFootpath(scene) {
   make(parts.seat, mud({ color: 0x8a6a48, roughness: 0.85 }));
   make(parts.bench, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }) : muddy(std({ color: 0xffffff, roughness: 0.75 }), vertexColor().rgb), true, benchGeometry());
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
-  make(parts.bin, mud({ color: 0x2f3437, roughness: 0.7 }));
+  make(parts.bin, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.6 }) : muddy(std({ color: 0xffffff, roughness: 0.55, metalness: 0.15 }), vertexColor().rgb), true, binGeometry());
   // Malls and squares (footpath.json plaza and beds).
   const cyl = (n = 12) => new THREE.CylinderGeometry(1, 1, 1, n).translate(0, 0.5, 0);
   const white = toned({ color: 0xffffff });
@@ -187,7 +187,7 @@ export function buildFootpath(scene) {
   make(parts.kglass, std({ color: 0x27333a, roughness: 0.15, metalness: 0.5 }));
   make(parts.kband, white, false);
   make(parts.kroof, std({ color: 0xe9ebea, roughness: 0.6, metalness: 0.2 }));
-  make(parts.mpole, mud({ color: 0x3b4540, roughness: 0.45, metalness: 0.6 }), true, cyl(10));
+  make(parts.mpole, mud({ color: 0x3b4540, roughness: 0.5, metalness: 0.25 }), true, cyl(10));
   const head = std({ color: 0xf2efe6, roughness: 0.3 });
   head.emissiveNode = vec3(1, 0.86, 0.64).mul(uNight.mul(3.2).mul(lampOn(positionWorld)).add(0.15));
   make(parts.mhead, head, false, cyl(10));
@@ -420,6 +420,34 @@ function benchGeometry() {
     put(0.05, 0.035, 0.44, x, 0.665, 0.04, 0, "#2c3134"); put(0.045, 0.24, 0.04, x, 0.55, -0.16, 0, "#2c3134");
   }
   return (benchGeo = mergeGeometries(parts));
+}
+// A street bin, 0.56 m square with rounded corners and 1.06 m high: a slatted body on a dark plinth, a steel band, an opening front and
+// back under a domed steel hood. (A plain pattern of our own, not any one maker's.)
+let binGeo = null;
+function binGeometry() {
+  if (binGeo) return binGeo;
+  const parts = [], c = new THREE.Color();
+  const tint = (g, col) => { g = g.index ? g.toNonIndexed() : g; g.deleteAttribute("uv"); c.set(col); g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3)); parts.push(g); };
+  // A rounded square `w` across from y0 to y1, drawn in to `top` of its width at the upper end.
+  const slab = (w, y0, y1, col, top = 1, lid = true) => {
+    const r = 0.09, q = w / 2 - r, ring = [], v = [];
+    for (const [sx, sz, a0] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let k = 0; k < 3; k++) { const a = (a0 + k / 2) * Math.PI / 2; ring.push([sx * q + r * Math.cos(a), sz * q + r * Math.sin(a)]); }
+    for (let k = 0; k < 12; k++) {
+      const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % 12];
+      v.push(ax, y0, az, ax * top, y1, az * top, bx * top, y1, bz * top, ax, y0, az, bx * top, y1, bz * top, bx, y0, bz);
+      if (lid) v.push(0, y1, 0, bx * top, y1, bz * top, ax * top, y1, az * top);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); tint(g, col);
+  };
+  slab(0.5, 0, 0.07, "#1c1f21"); slab(0.56, 0.07, 0.74, "#2c3a36"); slab(0.575, 0.7, 0.745, "#9aa1a5"); slab(0.5, 0.745, 0.93, "#141617");
+  slab(0.58, 0.92, 0.965, "#8d9498"); slab(0.58, 0.965, 1.06, "#8d9498", 0.62);
+  const put = (sx, sy, sz, x, y, z, col) => tint(new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z), col);
+  for (const s of [-1, 1]) {
+    for (let k = -2; k <= 2; k++) { put(0.05, 0.56, 0.012, k * 0.078, 0.39, s * 0.285, "#3a4a45"); put(0.012, 0.56, 0.05, s * 0.285, 0.39, k * 0.078, "#3a4a45"); }
+    put(0.012, 0.19, 0.4, s * 0.272, 0.835, 0, "#8d9498");                                                    // closed sides; open front and back
+    for (const e of [-1, 1]) put(0.09, 0.19, 0.012, e * 0.2, 0.835, s * 0.272, "#8d9498");
+  }
+  return (binGeo = mergeGeometries(parts));
 }
 // A café umbrella of radius 1 and height 1: eight panels sagging between their ribs, a drop round the edge, a cap over the vent.
 let umbrellaGeo = null;

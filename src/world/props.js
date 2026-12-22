@@ -3,6 +3,8 @@
 // bushland on the hills, mangroves on the river banks. Each tree is drawn by trees.js (trunk, limbs, leaf clumps), instanced.
 import * as THREE from "three/webgpu";
 import { muddy } from "./highwater.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { quality } from "../render/engine.js";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
@@ -272,12 +274,16 @@ export function buildProps(scene, density = 1) {
     arms.push([v(x + di * 0.9, y + 8.4, z + dj * 0.9), rot, v(0.1, 0.1, 1.9)]);
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);
   }
-  const unit = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), centred = new THREE.BoxGeometry(1, 1, 1);
+  const centred = new THREE.BoxGeometry(1, 1, 1);
+  // A galvanised post: eight-sided, tapered, on a base plate with a collar and a hatch by the foot.
+  const post = quality === "low" ? new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0) : mergeGeometries([
+    new THREE.CylinderGeometry(0.36, 0.72, 1, 8, 1, true).translate(0, 0.5, 0), new THREE.CylinderGeometry(0.85, 0.92, 0.012, 8).translate(0, 0.008, 0),
+    new THREE.BoxGeometry(2, 0.003, 2).translate(0, 0.0015, 0), new THREE.BoxGeometry(0.5, 0.035, 0.1).translate(0, 0.1, 0.67)].map(g => { const f = g.toNonIndexed(); f.computeVertexNormals(); return f; }));
   // Poles and arms: a fraction of a pixel across once the camera is over SMALL from all of them (farview.js), so not
   // drawn there; the heads, which glow after dark, stay.
   const thin = m => { m.userData.far = "props"; hideBeyond(m, SMALL); return m; };
-  group.add(thin(instanced(unit, muddy(std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 })), poles, false)));
-  group.add(thin(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false)));
+  group.add(thin(instanced(post, muddy(std({ color: 0x9a9fa2, roughness: 0.6, metalness: 0.2 })), poles, false)));
+  group.add(thin(instanced(centred, std({ color: 0x9a9fa2, roughness: 0.6, metalness: 0.2 }), arms, false)));
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
   lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).mul(lampOn(positionWorld)).add(0.2));   // a faint glow by day, lit after dark until the flood puts it out
   group.add(instanced(centred, lamp, heads, false));

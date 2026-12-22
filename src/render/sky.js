@@ -76,7 +76,8 @@ function cloudDeck(base, d, at = time) {
 // little under cloud). Distance sets how much of it there is: the old range fog from 1.6 to 6 tile spans, and under
 // it a thin veil from the first few hundred metres (uAir, a few per cent: mixed in linear light, 7% already
 // lifted the shaded sides of the city to a milky grey from 3.5 km), so the far side of the tile reads farther off.
-const uHaze = uniform(new THREE.Color(0.79, 0.86, 0.9)), uHazeLow = uniform(new THREE.Color(0.6, 0.7, 0.8)), uHazeSun = uniform(new THREE.Color(0, 0, 0));
+export const uHaze = uniform(new THREE.Color(0.79, 0.86, 0.9));
+const uHazeLow = uniform(new THREE.Color(0.6, 0.7, 0.8)), uHazeSun = uniform(new THREE.Color(0, 0, 0));
 export const uSun = uniform(new THREE.Vector3().copy(SUN_DIR));
 export const uMist = uniform(0);                   // the rain's own haze on foot (rain.js): the most it takes, 0 … about 0.5
 const uFogNear = uniform(1500), uFogFar = uniform(6000), uAir = uniform(0), uAirLen = uniform(2500);
@@ -393,6 +394,8 @@ export function setClock(ms) {
   if (ms === null) sunDir.copy(SUN_DIR); else sunDir.fromArray(sunDirection(ms));
   applyLight();
 }
+// The hour in Brisbane at the moment shown (0 to 24), or mid-afternoon where no clock runs.
+export const hourNow = () => (clockMs === null ? 15 : ((clockMs / 36e5 + 10) % 24 + 24) % 24);
 // The light now: its direction, the sun's or moon's and the sky's light (linear colour × intensity).
 export const sunNow = () => ({ dir: lightDir, sun: sun.color.toArray().map(v => v * sun.intensity), sky: hemi.color.toArray().map(v => v * hemi.intensity) });
 export const sunHeight = () => sunDir.y;                  // the sine of the sun's height: 0 on the horizon

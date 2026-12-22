@@ -16,7 +16,7 @@ import { noise2 } from "../water/noise.js";
 import { uRain } from "../water/surface.js";
 import { wearNodes } from "./wearmaps.js";
 import { reflectGlass } from "../render/probe.js";
-import { texture, uniform, positionWorld, normalWorld, normalWorldGeometry, transformNormalToView, select, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, abs, fract, cos, sin, atan, floor, round, length, time, If, Fn } from "three/tsl";
+import { texture, uniform, positionWorld, normalWorld, normalWorldGeometry, transformNormalToView, select, cameraPosition, vec2, vec3, vec4, float, color, mix, smoothstep, fwidth, max, abs, fract, cos, sin, atan, floor, round, length, time, min, If, Fn } from "three/tsl";
 import { quality, uploadEarly } from "../render/engine.js";
 import { releaseLater } from "../render/release.js";
 import { groundDetail, kerbAngle, kerbGrad, GRID, h3 } from "./grounddetail.js";
@@ -27,7 +27,7 @@ import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
 import { nightLightAt, nightReflect, signalGlowAt, shelterAt } from "./nightlight.js";
-import { uNight } from "../render/sky.js";
+import { uNight, uHaze } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
 let mesh, drawn, vxN, vzN, kindTex, uVex, uHill, uUrban, zRange;   // mesh: the whole grid (picking, the material); drawn: its chunks
@@ -321,7 +321,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // How wet the ground's surface runs: fully in rain, after dark (its lamps in it) and where the flood has stood; at the edge of water still
   // rising over dry paving it is only damp, darker but dull. As glossy as the rest, that edge, metres wide on flat ground, was an ice-blue
   // rim of sky brighter than the water beside it.
-  const running = LOW ? float(1) : max(max(uRainWet, uNight), smoothstep(0.02, 0.2, wa.peak)).toVar();
+  const running = LOW ? float(1) : max(max(uRainWet, uNight), smoothstep(0.02, 0.2, wa.peak).mul(0.6)).toVar();
   rough = mix(rough, mix(mix(float(0.75), float(0.3), running), float(0.8), wGrass.add(wUnder).clamp(0, 1)), wet);   // (soaked turf stays dull: at 0.3 a lawn beside water was a grey mirror)
   // What turns glossy: paving and asphalt; a mud bank a little. Soil and litter under trees soak it up as a lawn does (they counted as
   // paving once, and the Gardens' lawns turned to grey mirrors in the rain), but darken as soil does (`bare`).
@@ -331,7 +331,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const wetK = wa.wet.mul(left).toVar();
   const hollow = urb.b.mul(0.6).add(rut.mul(0.12)).add(gutter.mul(0.3)).add(n9.x.mul(0.3)).add(n3.x.mul(0.3)).add(n1.x.mul(0.16)).add(n04.x.mul(0.05)).add(wPave.mul(0.08)).toVar();
   const film = LOW ? float(0.5) : n3.y.mul(0.5).add(n1.y.mul(0.35)).add(0.5).clamp(0, 1);
-  const fill = mix(float(1.1), float(0.4), smoothstep(0.3, 1, wa.wet)), pud0 = smoothstep(fill.sub(0.02), fill.add(0.16), hollow).mul(holds).mul(uUrban).mul(left);
+  const fill = mix(float(1.1), float(0.4), smoothstep(0.3, 1, wa.wet)), pud0 = smoothstep(fill, fill.add(LOW ? 0.16 : 0.07), hollow).mul(holds).mul(uUrban).mul(left);
   const damp = smoothstep(fill.sub(0.3), fill, hollow).mul(wetK);          // the soaked ground round a puddle
   // (Pale paving darkens most: water fills the pores that made it pale. Asphalt was dark already.)
   col = col.mul(wetK.mul(wPave.clamp(0, 1).mul(0.2).add(0.38).mul(bare).add(wGrass.mul(0.15))).oneMinus()).mul(damp.mul(bare).mul(0.24).oneMinus());
@@ -345,11 +345,17 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   const hours = wa.age.mul(48), lump = LOW ? fine.mul(0.35).add(0.5) : n3.x.mul(0.4).add(n1.x.mul(0.25)).add(0.5);
   const thick = smoothstep(0.0, 0.6, wa.silt).mul(0.55).add(lump.mul(0.45)).clamp(0, 1);
   const laid = noPhoto.mul(left).mul(mix(float(1), float(0.6), wGrass));
-  const siltK = smoothstep(0.0, 0.008, wa.peak).mul(0.62).add(smoothstep(0.008, 0.14, wa.peak).mul(0.38)).mul(laid).toVar();
+  const silt0 = smoothstep(0.0, 0.008, wa.peak).mul(0.62).add(smoothstep(0.008, 0.14, wa.peak).mul(0.38)).mul(laid);
   const dried = smoothstep(0.5, 6.5, hours.add(lump.mul(-3)).add(thick.mul(-2)).add(2.6)).toVar();
+  // Cars wear it off the wheel tracks as it dries, and push it into the gutter.
+  const siltK = (LOW ? silt0 : silt0.mul(rut.mul(smoothstep(0.15, 0.6, dried)).mul(n1.x.mul(0.3).add(0.72)).clamp(0, 0.85).oneMinus())).toVar();
   const swirl = LOW ? float(0) : n04.x.mul(0.5).add(n1.y.mul(0.6));
-  const mudCol = mix(mix(color("#4b3d2b"), color("#7a6950"), smoothstep(0.0, 0.5, dried)), color("#a8926c"), smoothstep(0.45, 1.0, dried)).mul(swirl.mul(0.16).add(1));
-  col = mix(col, mudCol, siltK.mul(mix(thick.mul(0.3).add(0.62), thick.mul(0.6).add(0.34).add(swirl.mul(0.16)), dried)).clamp(0, 0.92));
+  // Where it lies thick it cracks as it dries: plates about 12 cm across, in patches, their edges bent by two of the noises.
+  const cq = p.xz.div(0.125).add(n04.mul(0.95)).add(n01.mul(0.3)), cu = fract(cq.x.add(floor(cq.y).mul(0.37))), cv = fract(cq.y);
+  const crack = LOW ? float(0) : smoothstep(0.001, 0.0055, min(min(cu, cu.oneMinus()), min(cv, cv.oneMinus())).mul(0.125)).oneMinus().mul(smoothstep(-0.12, 0.25, n1.x.add(n04.y.mul(0.4)))).mul(smoothstep(0.5, 0.85, dried)).mul(smoothstep(0.42, 0.62, thick)).mul(smoothstep(0.004, 0.012, fwM).oneMinus()).mul(bare);
+  const mudCol = mix(mix(color("#4b3d2b"), color("#7a6950"), smoothstep(0.0, 0.5, dried)), color("#a8926c"), smoothstep(0.45, 1.0, dried)).mul(swirl.mul(LOW ? 0.16 : 0.3).add(1)).mul(crack.mul(0.36).oneMinus());
+  col = mix(col, mudCol, siltK.mul(LOW ? mix(thick.mul(0.3).add(0.62), thick.mul(0.6).add(0.34).add(swirl.mul(0.16)), dried)
+    : mix(thick.mul(0.5).add(0.5), smoothstep(0.12, 0.72, thick.add(swirl.mul(0.22))).mul(0.78).add(0.14), dried)).clamp(0, 0.92));
   const mudWet = siltK.mul(dried.oneMinus()).toVar();
   const turf = wGrass.add(wUnder).add(wMud.mul(0.6)).clamp(0, 1).toVar();       // mud among grass: its blades break the mirror up
   rough = mix(rough, mix(mix(mix(float(0.24), float(0.55), lump), float(0.74), turf), float(0.95), dried), siltK);   // wet: glossy in the hollows, duller on the ridges
@@ -362,12 +368,15 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // While the mud is wet, water stands in its hollows: still, dark mirrors of the sky and the street.
   const pudM = smoothstep(0.22, 0.3, hollow).mul(smoothstep(0.35, 0.75, mudWet)).mul(uUrban).mul(turf.mul(-0.85).add(1)).toVar();
   const pud = pud0.max(pudM).toVar();
-  col = col.mul(pud.mul(0.16).oneMinus());
+  // Under standing water paving loses its warmth as well as some light.
+  col = LOW ? col.mul(pud.mul(0.16).oneMinus()) : mix(col, vec3(col.dot(vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.66, 0.7, 0.74)), pud.mul(0.8));
   rough = mix(rough, float(0.06), pud);
   // How much of the street the ground mirrors (the reflection probe, walking): puddles most; the film on wet paving only where
   // you look along it (straight down it would wash the paving out to a pale blue instead of darkening it).
   const along = LOW ? float(0) : cameraPosition.sub(p).normalize().y.abs().oneMinus().pow(3);
-  const shine = pud.mul(0.85).add(mudWet.mul(turf.mul(-0.2).add(0.25))).add(wetK.mul(hard).mul(film.mul(0.45).add(0.1)).mul(along).mul(running)).min(0.9);
+  // (By day a puddle takes most of its picture from the sky: the probe's is blurred, and near things in it, dark walls or the Arbour's
+  // flowers, lay on the paving as brown and red stains.)
+  const shine = pud.mul(LOW ? float(0.85) : mix(float(0.15), float(0.85), uNight)).add(mudWet.mul(turf.mul(-0.2).add(0.25))).add(wetK.mul(hard).mul(film.mul(0.45).add(0.1)).mul(along).mul(running)).min(0.9);
   // After dark, pale paving is toned down: lit by the dusk's moonlight and the lamps and shops, the city's pale
   // stone and concrete (Queen Street Mall's setts most) read as a lit tan sheet. Brightness over 0.1 (linear) is
   // compressed (pale paving at 0.43 to about 0.2), hard ground only, so asphalt, grass and mud hardly change;
@@ -400,10 +409,14 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // took almost half its colour again as glow and read as snow, and a floor of 0.2 turned asphalt tan.
   const take = (lo) => max(col.div(col.mul(1.6).add(1)), vec3(lo));
   const soft = (x) => x.div(x.mul(0.7).add(1));
+  // By day a puddle mirrors the low sky, as strongly as water does at the angle it is seen from (Fresnel): bright ahead of you, dark at
+  // your feet. The lighting's own mirror is no brighter there than the wet paving's sheen, and puddles read as shadows. Broken where rain
+  // falls in it and softened by what stands round it (n1, n04: for the look).
+  const mirror = LOW ? vec3(0) : color(uHaze).mul(cameraPosition.sub(p).normalize().y.abs().oneMinus().pow(5).mul(0.98).add(0.02)).mul(pud).mul(shelterAt(p.xz, fine).oneMinus()).mul(n1.x.mul(0.2).add(n04.x.mul(0.1)).add(0.46)).mul(uNight.oneMinus());
   m.emissiveNode = take(0.06).mul(vec3(1, 0.86, 0.68)).mul(soft(nl.shop).mul(SHOP_GAIN))
     .add(take(0.11).mul(vec3(1, 0.76, 0.5)).mul(soft(nl.lamp).mul(LAMP_GAIN)))
     .add(take(0.11).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
-    .add(refl).mul(uNight);
+    .add(refl).mul(uNight).add(mirror);
   m.roughnessNode = rough;
   if (photo3) {                             // the surface's own slope, less where water lies on it
     const s = photo3.n.mul(pud.oneMinus()).mul(wetK.mul(-0.35).add(1)).mul(0.7).add(raindrops(p, pud, camD));

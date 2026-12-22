@@ -10,7 +10,7 @@ import { Fn, If, length, attribute, positionLocal, positionWorld, normalWorld, n
 import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom } from "./layout.js";
 import { standAt } from "./kerb.js";
-import { uNight } from "../render/sky.js";
+import { hourNow, uNight } from "../render/sky.js";
 import { quality, scene, params } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, steady, nightLightAt } from "./nightlight.js";
@@ -1304,8 +1304,13 @@ function roomsBehind(o) {
 const MUTED = ["#7a3d35", "#a8853f", "#3e5a78", "#58704f", "#d8d2c4", "#5b4a66", "#2e3236", "#8a8c8e", "#a47a5a", "#e6e3dc", "#6d7f86", "#9c6b4e"].map(C);
 const BRAND = ["#1f3d73", "#8c1d1d", "#0d5f66", "#c9971a", "#1b6a3e", "#3a3f45"].map(C);
 const SKIN = ["#e0b89a", "#c69274", "#8d5f45", "#5c3b2a"].map(C);
+// Whether cafés, dining rooms and bars, and the other shops are trading at the hour shown (about cafelife.js's hours).
+const uTrading = uniform(new THREE.Vector3(1, 1, 1)).onRenderUpdate(() => {
+  const h = hourNow(), on = (a, b) => (h >= a && h < b ? 1 : 0);
+  return tradeV.set(on(6.5, 15.75), on(11.25, 22.5), on(8.75, 18));
+}), tradeV = new THREE.Vector3();
 function shopRoom(o) {
-  const { x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, dl, dr, inset, open, band, span, hash } = o;
+  const { x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, dl, dr, inset, open: openAll, band, span, hash } = o;
   const v3 = c => vec3(c.r, c.g, c.b), f = v => typeof v === "number" ? float(v) : v;
   const sp = (lo, hi, x, w) => span(f(lo), f(hi), x, w);
   const pickC = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
@@ -1317,6 +1322,8 @@ function shopRoom(o) {
   const kind = mix(byChance, o.kind, step(0.5, o.kind)).toVar();
   const is = k => step(abs(kind.sub(k)), 0.5);
   const kC = is(1).toVar(), kS = is(2).toVar(), kF = is(3).toVar(), kR = is(4).toVar(), kD = is(5).toVar(), kG = is(6).toVar();
+  // Nobody sits in a café at two in the morning, or browses in a closed shop.
+  const trading = kF.mul(uTrading.x).add(kR.mul(uTrading.y)).add(kF.add(kR).min(1).oneMinus().mul(uTrading.z)), open = openAll.mul(trading);
   const eat = kF.add(kR).toVar();
   // The shell. Floors: pale timber (clothes), pale vinyl (shelves, display), terrazzo or timber (café), dark timber
   // (dining), grey carpet (desks).
@@ -1498,7 +1505,8 @@ function shopRoom(o) {
   const pc = mix(mix(vec3(0.2, 0.22, 0.28), muted(hash(rid.add(66.6))), torso), mix(pickC(SKIN, hash(rid.add(12.1))), vec3(0.08, 0.06, 0.05), smoothstep(1.65, P.a.add(1.65), P.y.add(abs(lp).mul(0.5)))), head);
   put(min(legs.add(torso).add(head), 1).mul(step(0.66, h4)).mul(kR.oneMinus()).mul(open), pc, P.t, P.z);
   // How bright by kind: dining dim and warm, cafés a little dim, stores bright.
-  return col.mul(kR.mul(0.7).add(kF.mul(0.92)).add(kC.add(kD).mul(1.02)).add(kS.add(kG).mul(1.08)));
+  // (closed after dark: the lights left on low)
+  return col.mul(trading.oneMinus().mul(uNight).mul(0.45).oneMinus()).mul(kR.mul(0.7).add(kF.mul(0.92)).add(kC.add(kD).mul(1.02)).add(kS.add(kG).mul(1.08)));
 }
 // Hanging garments seen edge-on along a rail at height `top`: 5.5 cm each, in runs of one colour (one line in its
 // sizes), lengths by run; settling to the run's colour once a pixel spans a few centimetres.
