@@ -649,9 +649,9 @@ export function buildSouthBank(scene) {
   {
     const shrubs = [], ferns = [], step = low ? 2.6 : 1.8;
     const pathD = (x, y) => { let d = Infinity; for (const l of data.paths) { if (l.length < 4) continue; d = Math.min(d, lineDist(x, y, l)); if (d < 1.6) return d; } return d; };
-    // The mapped walls beside the planting (edges.json, local metres), and the nearest to a point: how far its middle is, the way from
+    // The mapped walls and fences beside the planting (edges.json, local metres), and the nearest to a point: how far its middle is, the way from
     // it to the point, half its thickness.
-    const walls = (city.data?.edges?.walls || []).map(w => { const l = []; for (let k = 0; k < w.p.length; k += 3) l.push(w.p[k], w.p[k + 1]); const xs = l.filter((_, k) => k % 2 === 0), ys = l.filter((_, k) => k % 2); return { l, half: (w.t || 0.3) / 2, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+    const walls = [...(city.data?.edges?.walls || []), ...(city.data?.edges?.fences || []).map(f => ({ t: 0.1, l: f.p }))].map(w => { const l = w.l || []; if (!w.l) for (let k = 0; k < w.p.length; k += 3) l.push(w.p[k], w.p[k + 1]); const xs = l.filter((_, k) => k % 2 === 0), ys = l.filter((_, k) => k % 2); return { l, half: (w.t || 0.3) / 2, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
     const wallBy = (x, y) => {
       let b = null;
       for (const { l, half, box } of walls) {
