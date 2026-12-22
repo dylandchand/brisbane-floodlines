@@ -53,7 +53,7 @@ function clearAlong(seg, all, at, s0, s1, out) {
 }
 
 export function build({ segs, all, ox, oz, hx, hz, groundY }) {
-  const parts = [], clear = [];
+  const parts = [], clear = [], roofs = [];
   const stand = feet("kurilpa");
   const seg = segs.filter(g => g.wet.includes(true)).sort((a, b) => b.s.at(-1) - a.s.at(-1))[0];
   if (!seg) return { parts, clear };
@@ -164,6 +164,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   // ---- The canopy: panels about the length of a deck slab (4.9 m) in two rows, each tilted its own way, on struts from
   // the deck edges; some are photovoltaic. From the tie-down at Kurilpa Point to the one at North Quay.
   for (let q = sT0 + 1.5; q + 4.9 <= sT1 - 1; q += 4.9) {
+    { const D = at(q + 2.45), p = T(D, 0, D.Y + 4.6); roofs.push([p[0], p[2], D.h + 3, p[1]]); }
     for (const sg of [1, -1]) {
       const D0 = at(q + 0.2), D1 = at(q + 4.7), Dm = at(q + 2.45);
       const inner = 0.35 + R() * 0.3, outer = Dm.h + 2.6 + R() * 1.4, w = outer - inner, mid = sg * (inner + w / 2);
@@ -191,5 +192,5 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   };
   for (const { q } of pierTop) { platform(q - 13, q - 1, 1, 4.5); platform(q + 1, q + 13, -1, 4.5); }
 
-  return { parts, clear };
+  return { parts, clear, roofs };
 }

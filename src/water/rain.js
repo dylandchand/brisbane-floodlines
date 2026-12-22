@@ -60,7 +60,7 @@ export function buildRain(scene) {
   // a pixel wide and 18 long (half-width 0.00045 and length 0.012 of the distance, at the map's 35° view), however far off it falls.
   const wide = mix(max(float(0.0016), near.mul(0.00075)), near.mul(0.00045), high), tall = mix(sd.x.mul(0.3).add(0.3), near.mul(0.012).clamp(0.3, 2.5), high);
   // Under an awning or a deck there is none: the ground's height from the water's field, the cover's over it.
-  const roof = clearanceNode(centre.xz), under = roof.greaterThan(0.1).and(centre.y.lessThan(surfaceAt(centre).sub(depthAt(centre.xz)).add(roof))).select(float(0), float(1));
+  const roof = clearanceNode(centre.xz), under = roof.greaterThan(0.1).and(centre.y.lessThan(surfaceAt(centre).sub(depthAt(centre.xz)).max(0).add(roof))).select(float(0), float(1));
   m.positionNode = centre.add(side.mul(cn.x.mul(wide).mul(under))).sub(uLean.mul(cn.y.mul(tall).mul(under)));
   m.colorNode = mix(dropLight(centre.xz), vec3(0.82, 0.86, 0.9).mul(uNight.mul(-0.5).add(1)), high);
   // A drop right at the lens reads as a pillar, so they come in from about a metre off, and are fainter the farther they are.

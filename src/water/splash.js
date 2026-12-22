@@ -11,7 +11,7 @@ import { sendRange } from "../render/upload.js";
 import { cellAt, groundAt, W } from "../world/layout.js";
 import { surfaceAt } from "../camera/decks.js";
 import { walker } from "../camera/walk.js";
-import { awnings, clearanceAt } from "../world/cover.js";
+import { awnings, coverAt } from "../world/cover.js";
 import { nightLightAt } from "../world/nightlight.js";
 import { uRainWet } from "./field.js";
 
@@ -74,8 +74,8 @@ export function buildSplash(scene) {
 // Where a drop at (x, z) lands: the deck or ground at the walker's own level, or the water over it; null under cover.
 function lands(x, z) {
   const c = cellAt(x, z); if (c < 0) return null;
-  const s = surfaceAt(x, z, walker.feet), roof = clearanceAt(x, z);
-  if (roof > 0 && s.y < groundAt(x, z) + roof - 0.5) return null;
+  const s = surfaceAt(x, z, walker.feet), roof = coverAt(x, z);
+  if (roof != null && s.y < roof - 0.5) return null;
   return s.deck == null && S.h[c] > 0.01 ? Math.max(s.y, groundAt(x, z) + S.h[c] * W.vex) : s.y;
 }
 function put(list, k, x, y, z, t, p, q) {

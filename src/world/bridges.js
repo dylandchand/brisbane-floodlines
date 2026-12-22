@@ -19,10 +19,10 @@ import { SIGNATURES } from "./signature/index.js";
 import { JUNCTIONS, streetLevel, levelAt, DROP_ENDS, HAND_STAIRS } from "./junctions.js";
 import { quality } from "../render/engine.js";
 import { uNight, uShadowTexel } from "../render/sky.js";
-import { nightLightAt } from "./nightlight.js";
+import { nightLightAt, coverOver } from "./nightlight.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
-import { uRainWet } from "../water/field.js";
+import { uRainWet, surfaceAt, depthAt } from "../water/field.js";
 import { noise2 } from "../water/noise.js";
 import { releaseLater } from "../render/release.js";
 import { markPosts } from "../camera/decks.js";
@@ -62,7 +62,7 @@ const LIGHT_EVERY = 17;                  // { name, x, y, z } in world space, fo
 // treats them as walls (ui/walkhud.js). Null on the sample.
 export let rampCells = null;
 // The underside of the lowest deck over a point (world x, z), or Infinity: props.js keeps lamps out from under decks.
-const over = new Map();
+const over = new Map(), roofed = new Map();   // (roofed: the discs under the footbridges' own canopies, over their decks)
 export function deckOver(x, z) {
   let lo = Infinity; const i0 = Math.floor(x / 10), j0 = Math.floor(z / 10);
   for (let j = j0 - 1; j <= j0 + 1; j++) for (let i = i0 - 1; i <= i0 + 1; i++) for (const [px, pz, r, y] of over.get(`${i},${j}`) || [])
@@ -70,9 +70,10 @@ export function deckOver(x, z) {
   return lo;
 }
 // Those discs [x, z, radius, underside y] whose middles lie in a box, for the shelter from rain (cover.js).
-export function deckDiscs(x0, z0, x1, z1) {
+export const canopyDiscs = (x0, z0, x1, z1) => deckDiscs(x0, z0, x1, z1, roofed);
+export function deckDiscs(x0, z0, x1, z1, from = over) {
   const out = [];
-  for (let j = Math.floor(z0 / 10) - 1; j <= Math.floor(z1 / 10) + 1; j++) for (let i = Math.floor(x0 / 10) - 1; i <= Math.floor(x1 / 10) + 1; i++) { const b = over.get(`${i},${j}`); if (b) out.push(...b); }
+  for (let j = Math.floor(z0 / 10) - 1; j <= Math.floor(z1 / 10) + 1; j++) for (let i = Math.floor(x0 / 10) - 1; i <= Math.floor(x1 / 10) + 1; i++) { const b = from.get(`${i},${j}`); if (b) out.push(...b); }
   return out;
 }
 // Per structure over the river: its names, whether it crosses, and the lowest underside over water (m AHD).
@@ -117,7 +118,7 @@ export function buildBridges(scene) {
   deckLights.length = 0; riverPiers.length = 0;
   walkDeck.pieces = []; walkDeck.grid = null; deckWalks.length = 0;
   rampCells = null;
-  over.clear();
+  over.clear(); roofed.clear();
   if (S.scene !== "cbd" || !city.data?.features?.bridges) return;
   rampCells = new Uint8Array(S.NX * S.NY);
   const { meta, features } = city.data, ox = meta.width / 2, oz = meta.height / 2;
@@ -964,6 +965,7 @@ export function buildBridges(scene) {
       const r = sig.build({ segs: mine, all: drawn, ox, oz, hx, hz, groundY: (x, y) => ground(x, y) * W.vex });
       parts.push(...r.parts); sigParts.push(...r.parts); clear.push(...(r.clear || []));
       const name = [...mine[0].names].find(n => /bridge/i.test(n)) || "";
+      for (const o of r.roofs || []) { const key = `${Math.floor(o[0] / 10)},${Math.floor(o[1] / 10)}`; if (!roofed.has(key)) roofed.set(key, []); roofed.get(key).push(o); }
       for (const o of r.floors || []) walkDeck.pieces.push({ q: true, stand: true, name, ...o });
       for (const o of r.blocks || []) walkDeck.pieces.push({ q: true, stand: false, name, ...o });
     } catch (e) { console.warn("bridge signature failed", e); }
@@ -1121,8 +1123,10 @@ export function buildBridges(scene) {
 // Which is which goes by the vertex colour (TOP.road has a brightness of its own among the upward faces).
 function deckSurface(m) {
   const c = vertexColor().rgb.toVar(), lum = c.dot(vec3(0.2126, 0.7152, 0.0722)).toVar(), up = smoothstep(0.7, 0.85, normalWorldGeometry.y.abs()).toVar();
-  const road = smoothstep(0.075, 0.088, lum).mul(smoothstep(0.101, 0.106, lum).oneMinus()).mul(up).toVar(), wet = road.mul(uRainWet);
-  const damp = smoothstep(0.2, 0.3, lum).mul(smoothstep(0.7, 0.85, normalWorldGeometry.y)).mul(uRainWet).toVar();   // (tops only, not a deck's underside)
+  // Dry under a footbridge's canopy, or a deck passing overhead: whatever cover there is stands well above this surface.
+  const open = quality === "low" ? float(1) : smoothstep(1, 3, surfaceAt(positionWorld).sub(depthAt(positionWorld.xz)).max(0).add(coverOver(positionWorld.xz)).sub(positionWorld.y)).oneMinus(), rained = uRainWet.mul(open).toVar();
+  const road = smoothstep(0.075, 0.088, lum).mul(smoothstep(0.101, 0.106, lum).oneMinus()).mul(up).toVar(), wet = road.mul(rained);
+  const damp = smoothstep(0.2, 0.3, lum).mul(smoothstep(0.7, 0.85, normalWorldGeometry.y)).mul(rained).toVar();   // (tops only, not a deck's underside)
   let col = c, rough = float(0.85);
   if (LOOK) {
     const path = smoothstep(0.2, 0.3, lum).mul(up), near = smoothstep(70, 140, distance(cameraPosition, positionWorld)).oneMinus();

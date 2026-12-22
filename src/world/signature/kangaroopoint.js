@@ -60,7 +60,7 @@ function nearest(g, x, y) {
 const pt = (P, u, v, y) => [P.wx + P.dx * u - P.dy * v, y, P.wz + P.dy * u + P.dx * v];
 
 export function build({ segs, ox, oz, groundY }) {
-  const parts = [], clear = [];
+  const parts = [], clear = [], roofs = [];
   const stand = feet("kangaroo point");
   const wet = segs.filter(g => g.wet.some(Boolean)).map(norm).sort((a, b) => b.s[b.N - 1] - a.s[a.N - 1]);
   if (!wet.length) return { parts, clear };
@@ -230,6 +230,7 @@ export function build({ segs, ox, oz, groundY }) {
     const q = foot.g.s[k];
     if (q < 6 || q > fl - 6 || (q > fq0 - 3 && q < fq1 + 3)) { done(); continue; }
     const P = F.at(q), o = pt(P, 0, fSide * (P.h + 0.5), 0), n = pt(P, 0, -fSide * (P.h - 0.1), 0);
+    for (const g of [q, Math.min(fl - 6, q + 2.5)]) { const H = F.at(g), c = pt(H, 0, 0, 0); roofs.push([c[0], c[2], H.h + 0.9, H.Y + 3.1]); }
     under[0].push([o[0], P.Y + 3.7, o[2]]); under[1].push([n[0], P.Y + 3.1, n[2]]);
     over[0].push([o[0], P.Y + 3.78, o[2]]); over[1].push([n[0], P.Y + 3.18, n[2]]);
     if (k % 2 === 0) { const b = pt(P, 0, fSide * (P.h + 0.25), P.Y); parts.push(member(b, [b[0], P.Y + 3.7, b[2]], 0.1, 0.1, WHITE, 6)); }
@@ -248,5 +249,5 @@ export function build({ segs, ox, oz, groundY }) {
       parts.push(slab(link, P.Y - 0.6, P.Y - 0.04, DECK));
     }
   }
-  return { parts, clear };
+  return { parts, clear, roofs };
 }

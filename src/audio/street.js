@@ -7,7 +7,7 @@ import { walker } from "../camera/walk.js";
 import { city } from "../world/city.js";
 import { walkState, deadSignals } from "../world/streetlife.js";
 import { carsAbout } from "../world/traffic.js";
-import { clearanceAt } from "../world/cover.js";
+import { coverAt } from "../world/cover.js";
 import { uRainWet } from "../water/field.js";
 import { drawnRain } from "../world/weather.js";
 import { sunHeight } from "../render/sky.js";
@@ -86,7 +86,7 @@ export function updateStreet(dt, on) {
   }
   // Drips, while something overhead keeps the rain off (or it has just stopped).
   if (now >= next.drip) {
-    const cover = clearanceAt(walker.x, walker.z), run = Math.max(rain > 0.2 ? 1 : 0, wet > 0.5 ? 0.35 : 0);
+    const over = coverAt(walker.x, walker.z), cover = over == null ? 0 : over - walker.feet, run = Math.max(rain > 0.2 ? 1 : 0, wet > 0.5 ? 0.35 : 0);
     if (cover > 0 && cover < 9 && run) { const f = rand(650, 1500); note("sine", f, f * rand(1.25, 1.6), rand(0.03, 0.07), LEVEL.drip * rand(0.3, 1), rand(-0.7, 0.7), 0, 0.002); next.drip = now + rand(0.06, 0.4) / run; }
     else next.drip = now + 0.5;
   }

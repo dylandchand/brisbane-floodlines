@@ -17,7 +17,7 @@ const CONCRETE = C("#b3ad9f"), DECK = C("#a59e8e"), PATH = C("#a59e8e"), WALL = 
 export const match = names => names.has("Neville Bonner Bridge");
 
 export function build({ segs, ox, oz, groundY }) {
-  const parts = [], clear = [];
+  const parts = [], clear = [], roofs = [];
   const foot = feet("neville bonner");
   const seg = segs.find(g => g.wet.includes(true));
   if (!seg) return { parts, clear };
@@ -116,11 +116,11 @@ export function build({ segs, ox, oz, groundY }) {
   for (let q = c0; q <= c1 + 1e-6; q += 3) {
     const D = at(q);
     if (Math.abs(q - pierS) < 12) { prev = null; continue; }
-    const r = ring(D);
+    const r = ring(D), mid = W(D, 1, 0, D.Y + 3.4); roofs.push([mid[0], mid[2], D.h + 0.9, mid[1]]);
     if (prev) for (let i = 0; i < r.length - 1; i++) pos.push(...prev[i], ...r[i], ...r[i + 1], ...prev[i], ...r[i + 1], ...prev[i + 1]);
     prev = r;
     if (Math.round(q - c0) % 9 === 0) for (const sg of [1, -1]) parts.push(member(W(D, sg, D.h + 0.45, D.Y), W(D, sg, D.h + 0.6, D.Y + 3.4), 0.09, 0.09, WHITE, 6));
   }
   if (pos.length) parts.push(tris(pos, CANOPY));
-  return { parts, clear, floors, blocks };
+  return { parts, clear, floors, blocks, roofs };
 }

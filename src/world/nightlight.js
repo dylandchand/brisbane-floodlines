@@ -397,7 +397,12 @@ export function shelterAt(xz, rag = float(0)) {
   const u = sigUv(xz), m = max(u.sub(0.5).abs().x, u.sub(0.5).abs().y);
   return smoothstep(0.22, 0.4, texture(sigTex, vec2(u.x.clamp(0, 0.998).mul(0.5), u.y.clamp(0, 1))).a.add(rag.mul(0.16))).mul(smoothstep(0.46, 0.5, m).oneMinus()).mul(uCover);
 }
-// The cover's height over the ground there (m), or 0: read at the texel, for falling rain (vertex stage).
+// The same height read smoothly, for a surface that asks what stands over it (bridge decks): 0 under open sky, fading out at the picture's rim.
+export function coverOver(xz) {
+  const u = sigUv(xz), m = max(u.sub(0.5).abs().x, u.sub(0.5).abs().y);
+  return texture(sigTex, vec2(u.x.clamp(0, 0.998).mul(0.5), u.y.clamp(0, 1))).a.mul(255).sub(128).max(0).div(5).mul(smoothstep(0.46, 0.5, m).oneMinus()).mul(uCover);
+}
+// The cover's height over the ground there (m; over the river, from a level of 0), or 0: read at the texel, for falling rain (vertex stage).
 export function clearanceNode(xz) {
   const u = sigUv(xz), m = max(u.sub(0.5).abs().x, u.sub(0.5).abs().y), c = floor(u.clamp(0, 0.999).mul(SIG_N)).add(0.5);
   const a = texture(sigTex, vec2(c.x.div(2 * SIG_N), c.y.div(SIG_N)), 0).a.mul(255);

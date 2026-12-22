@@ -53,7 +53,7 @@ function clearAlong(seg, all, at, s0, s1, out) {
 }
 
 export function build({ segs, all, ox, oz, hx, hz, groundY }) {
-  const parts = [], clear = [];
+  const parts = [], clear = [], roofs = [];
   const foot = feet("goodwill");
   const seg = segs.filter(g => g.wet.includes(true)).sort((a, b) => b.s.at(-1) - a.s.at(-1))[0];
   if (!seg) return { parts, clear };
@@ -197,6 +197,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
     let n = 0;
     for (let q = q0; q + 3 <= q1; q += 3, n++) {
       const D0 = at(q), D1 = at(q + 3);
+      { const p = T(D0, 0, D0.Y + 4), o = T(D1, 0, 0); roofs.push([(p[0] + o[0]) / 2, (p[2] + o[2]) / 2, D0.h + 1.3, p[1]]); }
       const hi = D => T(D, -(D.h + 0.9), D.Y + 4.5), lo = D => T(D, D.h + 1.1, D.Y + 4.0);
       const a = hi(D0), b = lo(D0), c = lo(D1), d = hi(D1);
       put(tris([...a, ...b, ...c, ...a, ...c, ...d], ROOF), a, c);
@@ -204,5 +205,5 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
       if (n % 2 === 0) stick(T(D0, -(D0.h + 0.2), D0.Y), T(D0, -(D0.h + 0.2), D0.Y + 4.42), 0.08, 0.08, WHITE, 6);
     }
   }
-  return { parts, clear };
+  return { parts, clear, roofs };
 }
