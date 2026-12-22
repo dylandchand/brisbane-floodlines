@@ -19,12 +19,13 @@ This repo is public. Keep personal details, private links and credentials out of
 ## Running and checking
 
 - `npm run dev` (5173), `npm run build` (to `dist/`), `npm run preview` (4173). Dropped into a worktree, give the dev server its own port.
-- `npm test` (solver, a few minutes), `npm run test:replay` (40 s). Longer, only when the model changes: `test:drains`, `test:cbd`, `test:record`. `tests/gpu/` runs the GPU solver in a browser.
+- `npm test` (solver, a few minutes), `npm run test:replay` (40 s), `node tests/tryit-test.mjs` (25 s). Longer, only when the model changes: `test:drains`, `test:cbd`, `test:record`. `tests/gpu/` runs the GPU solver in a browser.
 - **The view check:** `npm run views` takes the same twelve views (map and street, day and night, wet and dry, desktop and phone) and sets them beside the last accepted set. Run it before a merge. See `tools/views/`.
 - **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which queues first come, first served (two at a time, a third when the card has room). Ask for several views in one run. Use `quiet: true` for timings only: it waits its turn, then runs alone.
-- Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?prof` (`__prof.report()`, `__prof.passes(6)`), `?bench&drive`, `?gputime`, `?boot`.
+- Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?tryit` (Try it yourself), `?noshopdetail`, `?prof` (`__prof.report()`, `__prof.passes(6)`), `?bench&drive`, `?gputime`, `?boot`.
 - A shared link opens any moment and view: `#flood=2022&at=2022-02-28T09:20&view=x,z,distance,elevation,azimuth&council=0`.
 - A hidden Browser pane throttles the page: don't judge speed or motion there. Close or blank `?prof` tabs when done.
+- A second Vite server run from a copy of the repo that shares `node_modules` empties `node_modules/.vite` for everyone: give the copy its own `cacheDir`.
 
 ## Working at street level: places and moments to check
 
@@ -32,7 +33,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: round 1 of the real-streets plan (the street look on every street, real shops on their own shopfronts, the split opening).
+- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: round 1 of the real-streets plan (the street look on every street, real shops on their own shopfronts, the split opening), and from the fifteen jobs of 22 Dec: the building card, trees, light and weather, shopfronts, Try it yourself (`?tryit`).
 - The order of work now: the deep review of 22 Dec 2026 and the real-streets plan (both kept outside git in `ideas/`).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
@@ -45,7 +46,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Scores** against Council's maps, open land, CSI: 0.79 (2022), 0.85 (2011), 0.73 (1974).
 - **Quality:** the device tier is fixed at load (`quality`: `high` on desktops, `low` on phones), read only after `initEngine` (in a function, never at module load). Within it the level (high, medium, low, lite; `isLite()`) steps up and down by itself.
 - **Phones:** WebGL 2 on iPhones, FXAA not MSAA, one shadow map, a facade shader of their own (`phoneFacade`), no shop signs, no probe or mirror, at most 80 fps, resting when still. The cost there is pixels, and memory: static geometry is freed once uploaded (`release.js`).
-- **Data pipeline** (inputs in `data-raw/`, never committed): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`. Each script's header says what it reads and writes.
+- **Data pipeline** (inputs in `data-raw/`, never committed): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the trees' bark. Each script's header says what it reads and writes.
 
 ## Lessons that cost time
 
@@ -54,6 +55,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`).
 - **Send only what changed** to the GPU: `sendFirst` / `sendRange` (upload.js), never a bare `needsUpdate` on a big buffer, and no `DynamicDrawUsage`.
 - **Alpha in data images:** browsers premultiply colour by alpha, so keep alpha at 128 or more on pixels that matter; lossy WebP halves R and G detail.
+- **Leaves and other cut-outs:** alpha to coverage leaves the covered share as the picture's alpha, so the page shows through unless the blend adds it back to 1 (`cover` in leaves.js); clear texels need the leaves' colour, not a canvas's black, and mipmaps must keep the covered share; a material's `mrtNode` must be null in passes whose target has no such picture (mirror, probe) or the object vanishes there; leaves use roughness 1, or their rims mirror the sky.
 - **Seeded random draws:** props.js, trees.js and city.js place things from fixed seeds, in order. Use a new random stream for anything new, or everything after it moves.
 - Things on the footpath stand on `standAt(x, z)` (ground plus the kerb's rise). Keep posts out from under decks (`deckOver`). What stops the walker is in `solids.js`; what people walk round in people.js's clearance field.
 - Names from OpenStreetMap go through `esc()` before they reach HTML.
@@ -78,6 +80,9 @@ What each module is for. Its own header says more.
 | `src/sim/worker.js` | Owns the authoritative water; runs a GPU batch per tick where WebGPU is there (gpu.js; `?cpu` opts out), else `advance(want, 12 ms)`, posts `h` |
 | `src/sim/gpu.js` | The solver on WebGPU compute: `createGpuSolver()` → `upload()`, `run(n)`, `read()`; `gpuEligible()` (not with a river profile it can't read) |
 | `src/sim/gpu-drains.js` | The pipes on WebGPU compute, one workgroup a step (`gpuDrains(device, B, slots)` → `upload`, `encode`, `copy`, `mapped`, `apply`) |
+| `src/sim/wholeflood.js` | A whole flood with one thing changed: `setupFlood`, `runFlood`, `reshapePeak`, `buildWall`, `compareDoors` |
+| `src/sim/wetstep.js` | The CPU step worked only where there is water, bit for bit the solver's (`wetStepper`); held river, no rain |
+| `src/sim/flood-worker.js`, `tryrun.js` | Such a run's own worker; its frames gathered into a recording that grows while it plays (`startRun`, `without`) |
 | `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain. `flow.vel` holds the drawing-only velocities |
 | `src/render/engine.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, tilt-shift, device tier + render level (auto step-down), picking |
 | `src/render/sky.js` | `SkyMesh`, sun with two shadow maps (the whole tile, and a fine one round the walker or a close map view: `setShadowFocus`, `mapShadowHalf`), hemisphere light, PMREM sky environment, fog |
@@ -91,10 +96,12 @@ What each module is for. Its own header says more.
 | `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling helpers, seeded `rng`, `houseLots()` |
 | `src/world/ground.js` | Terrain mesh at 2× grid resolution; TSL material reads a kind texture (road, channel, levee, roof); on the CBD the street layout (`streets.webp`: asphalt, kerbs, footpaths) |
 | `src/world/grounddetail.js` | Detail by surface within 36 m of the camera (slabs and pavers along the kerb, asphalt chips and seams, grass, leaf litter, lawn edges, bank rock and mud), and the paving of malls |
-| `src/world/lawnedge.js` | Grass tufts along lawn edges near the viewer, from landcover.webp decoded on the CPU, one instanced mesh rebuilt a few ms a frame (`buildLawnEdge`, `updateLawnEdge`); decorative |
+| `src/world/lawnedge.js` | Grass tufts along lawn edges and the plants in garden beds near the viewer (shrubs from leaves.js, strappy plants along the front), rebuilt a few ms a frame (`buildLawnEdge`, `updateLawnEdge`); decorative |
 | `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced |
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative |
-| `src/world/trees.js` | Tree parts, instanced: flared trunks, limbs and leaf clumps within 230 m of the camera, one or two blobs beyond and on phones (`treeMaker` → `add`, `meshes`, `update`) |
+| `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond and on phones (`treeMaker` → `add`, `meshes`, `update`, `state`) |
+| `src/world/leaves.js` | Leaves for trees and beds: sprays drawn in code into one atlas, the cards that carry them, the ragged cores, how both thin out with distance (`leaves`, `coreMaterial`, `cardGeometry`, `shrubMesh` for planters) |
+| `src/world/bark.js` | Bark by a tree's form, trunk and limb shapes (`barkMaterial`; `loadBark` fetches bark.avif near the first trees, computers only) |
 | `src/world/city.js` | CBD buildings: OSM footprints extruded into one merged mesh; TSL facade material by style (heritage stone and brick, flats, car parks, glass, brick, punched; shopfronts with signs, lobbies…) |
 | `src/world/facadeparts.js` | Facade relief as instanced boxes in 200 m blocks: fins, spandrel bands, louvred plant screens (`buildFacadeParts`, lists from city.js's `articulate` and `relief`) |
 | `src/world/landmarks.js` | Eleven CBD landmarks modelled by hand in code (City Hall, Treasury, Customs House, Parliament House, St Stephen's Cathedral, Brisbane Square, 1 William Street, Riparian Plaza…) |
@@ -112,6 +119,7 @@ What each module is for. Its own header says more.
 | `src/world/closures.js` | Road closures drawn at the dry ends of flooded stretches: barriers, a "ROAD CLOSED" board, a flashing lamp (`buildClosures`, `drawClosures`) |
 | `src/world/nightlight.js` | The night light map: lamp pools, spill from lit shopfronts and lobbies, awning downlights, as a texture (`buildNightLight`), read by `nightLightAt(xz)` in the ground |
 | `src/world/shopfronts.js`, `shopwalls.js` | Shops on their own shopfronts: walls cut at the shops' edges, names, the sign atlas (`placeShops`, `shopAttrs`, `nameAtlas`, `shopFrontage`, `wallRuns`) |
+| `src/world/shopdetail.js` | What stands out from the shopfronts near the viewer: frames, low walls, raised and hung signs, menus, cards, posters; one instanced mesh within 80 m (`buildShopDetail`), laid out by shopfronts.js's `doorSpan` and `signSpan` |
 | `src/world/kerb.js` | The kerb step: a 15 cm raised footpath skin with a kerb face round the viewer, ramps at crossings; `standAt` (ground + rise) for things on the footpath; `kerbAt` (distance behind the kerb) |
 | `src/world/index.js` | World facade: build, refresh, vex, pin, camera framing, `cellAtPointer` |
 | `src/world/highwater.js` | Past flood lines: each real flood's highest water per cell as a texture (`buildHighwater`), the playing flood's reach (`playHighwater`), `floodLinePaint` for the facade shaders (lines…) |
@@ -159,8 +167,13 @@ What each module is for. Its own header says more.
 | `src/ui/loader.js` | Loading card: `startLoading`, `stage`, `finishLoading`, `fetchTracked` (streams a file and reports its share) |
 | `src/ui/arrival.js` | First-load camera: `liftOff` (high turn while loading), the glide to the opening view, `arriving()`, `flyHome` (compass) |
 | `src/ui/inspect.js` | Tap to inspect: the card about a spot or building (water now, deepest so far, ground against the river, Council's years), following the pin; "Stand here" |
+| `src/ui/answer.js` | The one answer the building card and its share picture give: the flood on screen's deepest water here, its words, the three floods (`answer`, `waterNow`) |
+| `src/ui/depthfig.js` | The person in the water and the three bars, one scale, as shapes for SVG or canvas (`figure`, `svg`, `paint`) |
+| `src/ui/inspect.css` | The building card's look (`.in-rows` stays in styles.css for the full view's water balance) |
 | `src/ui/places.js` | Place names from places.json: `streetNear`, `placeNear`, `midpoint`, and the Find a place list (flies there and inspects) |
 | `src/ui/whatif.js` | What-if switches (simple and full views), the comparison line with the real flood at the same hour |
+| `src/ui/tryit.js`, `tryit.css` | "Try it yourself", behind `?tryit` until it is offered to visitors: change, run, answer, undo; example walls checked in the model first (`EXAMPLE`) |
+| `src/world/trymarks.js` | Ticks and warnings over the buildings such a run changed, and the drawn wall as bright blocks |
 | `src/ui/beside.js` | Set beside another flood: the buttons, the line about that flood's worst, the legend key |
 | `src/world/reach.js` | Another flood's furthest reach as a purple line in the ground and water materials (`setReach`, `reachOverlay`, `inReach`) |
 | `src/ui/explain.js` | Saying what things are where they are seen: the tag that follows the mouse over the map, and the once-only note on the first pink roof |

@@ -50,7 +50,7 @@ function load(id, cells) {
 }
 
 // Draw the chart into `host` (a <figure>), or hide it. id: a cache key for these cells (a building's index, or
-// "c" + the cell); door: a building (words say "at the door"). Called a few times a second by inspect.js.
+// "c" + the cell); door: a building (words say "along its walls"). Called a few times a second by inspect.js.
 export function drawChart(host, { id, cells, door }) {
   const play = playingKey();
   const any = REAL.some(k => (spotFlood(k, cells)?.peak ?? 0) >= WET) || (play && !REAL.includes(play) && (spotFlood(play, cells)?.peak ?? 0) >= WET);
@@ -58,7 +58,7 @@ export function drawChart(host, { id, cells, door }) {
   if (host.hidden) return;
   const svg = host.querySelector("svg"), cap = host.querySelector("figcaption");
   if (!cur || cur.id !== id || (play && !cur.keys.includes(play))) load(id, cells);
-  cap.textContent = `${door ? "Water at the door" : "Water here"} through each flood, lined up on the river's peak at the City gauge. Faint blue: the river beside it${play ? " in this flood" : ""}.`;
+  cap.textContent = `${door ? "The deepest water along its walls" : "Water here"} through each flood, lined up on the river's peak at the City gauge. Faint blue: the river beside it${play ? " in this flood" : ""}.`;
   const w = Math.round(host.clientWidth || 272), h = phone() ? 124 : 136;
   const { body, label } = plot(w, h, cells, door);
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -122,7 +122,7 @@ function plot(W, H, cells, door) {
     s += `<circle class="${l.on ? "c-dot-on" : "c-dot"}" cx="${l.x.toFixed(1)}" cy="${l.y.toFixed(1)}" r="2.5"/><text class="${l.on ? "c-lab-on" : "c-lab"}" x="${l.x.toFixed(1)}" y="${y.toFixed(1)}" text-anchor="${anchor}">${l.text}</text>`;
   }
   const words = order.map(k => { const v = ser.get(k); let pk = 0; for (const d of v) pk = Math.max(pk, d); return `${k}: ${pk >= WET ? `${f2(pk)} m at its deepest` : "dry"}`; });
-  const label = `Chart of the water ${door ? "at the door" : "here"} over each flood, hours from the river's peak. ${words.join("; ")}.${pr ? ` Now: ${when(pr.header.clock0 + sim.playTime * 1000)}.` : ""}`;
+  const label = `Chart of the ${door ? "deepest water along its walls" : "water here"} over each flood, hours from the river's peak. ${words.join("; ")}.${pr ? ` Now: ${when(pr.header.clock0 + sim.playTime * 1000)}.` : ""}`;
   return { body: s, label };
 }
 
@@ -140,7 +140,7 @@ const rng = (a, b) => {
 // One line about the uncertainty runs of flood `key` at `cells`, as HTML (a row of dots and words), or "" when there
 // were no runs for that flood or none of them put water there. door: a building.
 export function runsLine(key, cells, door) {
-  const where = door ? "this door" : "here";
+  const where = door ? "this building" : "here";
   const r = spotRuns(key, cells);
   if (r) {
     const M = r.depth.length, wet = Array.from(r.depth).filter(d => d >= WET), N = wet.length;

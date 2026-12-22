@@ -189,7 +189,7 @@ function draw() {
     const [W, H] = phone.matches ? [172, 142] : [186, 148], wet = r => r.d >= WET ? m2(r.d) : "dry";
     $("inFig").setAttribute("viewBox", `0 0 ${W} ${H}`);   // inspect.css draws it at this size, so its lettering stays 12 px
     html("inFig", svg(figure({ W, H, rows: a.rows, depth: a.depth, now: waterNow(cells).now })));
-    $("inFig").setAttribute("aria-label", `Drawn to one scale: an adult ${ADULT} m tall${a.depth >= WET ? ` in ${m2(a.depth)} of water` : ", dry"}${a.rows.length ? `, beside the deepest water ${hs ? "at the door" : "here"} in three floods: ${a.rows.map(r => `${r.label}, ${r.d == null ? "not known" : wet(r)}`).join("; ")}` : ""}.`);
+    $("inFig").setAttribute("aria-label", `Drawn to one scale: an adult ${ADULT} m tall${a.depth >= WET ? ` in ${m2(a.depth)} of water` : ", dry"}${a.rows.length ? `, beside the deepest water ${hs ? "along its walls" : "here"} in three floods: ${a.rows.map(r => `${r.label}, ${r.d == null ? "not known" : wet(r)}`).join("; ")}` : ""}.`);
   }
   // Said once to a screen reader when the card opens or another flood is picked, not as the clock runs.
   if (river) text("inSay", `${title}.`);
@@ -225,11 +225,11 @@ const spotBuilding = k => city.data?.buildings[k] || null;
 
 function drawDetails(cells, hs, c, cbd, bits, a) {
   const { now, peak, fast } = waterNow(cells), rows = [];
-  rows.push(["Now", now < WET ? (hs ? "Dry at the door." : "Dry here.") : `${nowWords(cells, hs)}. ${meaning(now, fast)}`]);
+  rows.push(["Now", now < WET ? (hs ? "Dry all round." : "Dry here.") : `${nowWords(cells, hs)}. ${meaning(now, fast)}`]);
   rows.push(["Deepest so far", peak >= WET ? `${m2(peak)}, ${depthWords(peak)}` : "It has stayed dry"]);
   const ground = cells.reduce((g, k) => Math.min(g, groundCell(k)), Infinity);
   const rv = riverLevel(S.stage, cells[0]), vs = ground - rv;   // the river's surface along its slope, abreast of here
-  rows.push([hs ? "Ground at the door" : "Ground", `${m2(ground)} above sea level, ${Math.abs(vs) < 0.05 ? "level with" : `${m2(Math.abs(vs))} ${vs > 0 ? "above" : "below"}`} the river beside it now (${m2(rv)})`]);
+  rows.push([hs ? "Lowest ground" : "Ground", `${m2(ground)} above sea level, ${Math.abs(vs) < 0.05 ? "level with" : `${m2(Math.abs(vs))} ${vs > 0 ? "above" : "below"}`} the river beside it now (${m2(rv)})`]);
   const b = cbd && hs?.b != null ? spotBuilding(hs.b) : null;
   if (b) rows.push(["Building", `${Math.round(b.top ?? b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`]);
   html("inRows", rows.map(([k, val]) => `<dt>${k}</dt><dd>${esc(val)}</dd>`).join(""));
@@ -238,11 +238,11 @@ function drawDetails(cells, hs, c, cbd, bits, a) {
   const council = cbd && S.floods;
   $("inCouncil").hidden = !council;
   $("inLines").hidden = !(cbd && hasLines(hs));
-  text("inScale", `${hs ? "“At the door” is the deepest water anywhere along the building's walls. " : ""}The figure is an adult ${ADULT} m tall, drawn to the same scale as the water.`);
+  text("inScale", `${hs ? "The ground is rarely level round a building, so its door may have had less water than this. " : ""}The figure is an adult ${ADULT} m tall, drawn to the same scale as the water.`);
   if (!council) { $("inChart").hidden = true; return; }
   const model = hasSpots();
   text("inCouncilT", hs ? "Every flood at this building" : "Every flood here");
-  text("inModelH", model ? (hs ? "Deepest at the door, in the model" : "Deepest in the model") : "");
+  text("inModelH", model ? (hs ? "Deepest along its walls, in the model" : "Deepest in the model") : "");
   let out = "", ranged = false;
   for (const r of [...REAL.map(y => ({ key: y, label: y, bit: BIT[y] })), ...SCENARIOS.map(sc => ({ key: sc.key, label: `${sc.year}, sea +${sc.rise} m`, what: true }))]) {
     const f = model ? spotFlood(r.key, cells) : null;

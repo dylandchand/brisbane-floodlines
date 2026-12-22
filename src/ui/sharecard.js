@@ -189,7 +189,7 @@ export async function shareBuilding(spot, btn) {
     const when = d ? `-${r.header.event}-${d.toISOString().slice(5, 16).replace(/[-T:]/g, "")}` : "";   // flood, then MMDDhhmm
     const file = new File([blob], `floodlines-${slug}${when}.jpg`, { type: "image/jpeg" });
     const { url } = shareLink({ building: spot.house.b });
-    const text = `${name}: ${rows.map(r => `${r.key} ${r.f && r.f.peak >= 0.05 ? `${r.f.peak.toFixed(2)} m` : "dry"}`).join(" · ")} at the door, in Brisbane Floodlines' model.`;
+    const text = `${name}: ${rows.map(r => `${r.key} ${r.f && r.f.peak >= 0.05 ? `${r.f.peak.toFixed(2)} m` : "dry"}`).join(" · ")} at the deepest point along its walls, in Brisbane Floodlines' model.`;
     if (import.meta.env.DEV) { window.__shareCard = { canvas, blob, url, text, file: file.name }; if (window.__shareDry) return; }   // console checks: make, don't send
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file], title: name, text: `${text} ${url}` }); say(""); return; }
