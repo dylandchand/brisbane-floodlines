@@ -19,8 +19,28 @@ class Run {
     this.pos.push(p[0], p[1], p[2]); this.nor.push(n[0], n[1], n[2]); this.col.push(q.col.r, q.col.g, q.col.b);
     this.fa.push(q.f[0], q.f[1], q.f[2]); this.fb.push(q.f2[0], 0, 0, q.f2[1]); this.fc.push(...q.f3); this.st.push(q.street);
   }
-  geometry() {
-    const g = new THREE.BufferGeometry(), a = (k, d, n) => g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(d), n));
+  // ring: the building's outline [[x, z], …]. Its triangles then go outermost first, so that from the street what stands
+  // in front hides what is behind it before that is shaded, the same picture for less work: awnings and their undersides,
+  // the upright faces by how far out their plane lies, then the rest. Pieces that share a plane keep the order they were
+  // drawn in, as the later one shows.
+  geometry(ring) {
+    let order = null;
+    if (ring) {
+      const n = this.count / 3, P = this.pos, N = this.nor, m = ring.length, out = new Float32Array(n); let cx = 0, cz = 0; for (const p of ring) { cx += p[0] / m; cz += p[1] / m; }
+      for (let t = 0; t < n; t++) {
+        const i = t * 9, x = (P[i] + P[i + 3] + P[i + 6]) / 3 - cx, z = (P[i + 2] + P[i + 5] + P[i + 8]) / 3 - cz;
+        if (Math.abs(N[i + 1]) < 0.3) { out[t] = Math.round((x * N[i] + z * N[i + 2]) * 40); continue; }      // to 2.5 cm
+        let d = 1e9, inside = false;
+        for (let k = 0; k < m; k++) {
+          const a = ring[k], b = ring[k + 1 < m ? k + 1 : 0], ex = b[0] - a[0], ez = b[1] - a[1], px = x + cx - a[0], pz = z + cz - a[1], u = Math.max(0, Math.min(1, (px * ex + pz * ez) / (ex * ex + ez * ez || 1))), dx = px - u * ex, dz = pz - u * ez;
+          d = Math.min(d, dx * dx + dz * dz); if ((a[1] > z + cz) !== (b[1] > z + cz) && px < ex * pz / ez) inside = !inside;
+        }
+        out[t] = !inside && d > 0.5 ? 1e6 : -1e6;
+      }
+      order = Array.from(out.keys()).sort((i, j) => out[j] - out[i] || i - j);
+    }
+    const sorted = (d, k) => { const e = new Float32Array(d.length), w = k * 3; if (!order) e.set(d); else for (let j = 0, o = 0; j < order.length; j++) for (let c = order[j] * w, z = c + w; c < z; c++) e[o++] = d[c]; return e; };
+    const g = new THREE.BufferGeometry(), a = (k, d, n) => g.setAttribute(k, new THREE.BufferAttribute(sorted(d, n), n));
     a("position", this.pos, 3); a("normal", this.nor, 3); a("color", this.col, 3); a("facade", this.fa, 3);
     a("facade2", this.fb, 4); a("facade3", this.fc, 4); a("street", this.st, 1);
     return g;

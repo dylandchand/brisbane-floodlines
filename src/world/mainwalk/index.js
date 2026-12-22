@@ -91,7 +91,7 @@ export function buildHand(L, b, W, meta) {
   L.build(K, { ring, b, shops: (b.sn || []).map(s => s[2]) });
   if (L.posts && !L.stood) { handPosts.push(...L.posts); L.stood = true; }   // once, however often it is built
   if (K.fine.count) fine.push({ key: L.key, g: K.fine.geometry() });
-  return { roof: K.roof.count ? [K.roof.geometry()] : [], rest: K.rest.count ? [K.rest.geometry()] : [] };
+  return { roof: K.roof.count ? [K.roof.geometry()] : [], rest: K.rest.count ? [K.rest.geometry(quality === "low" ? null : ring)] : [] };
 }
 
 // The small parts (glazing bars, dentils, balusters, lettering): a mesh a building, hidden from farther than they show.
@@ -101,7 +101,7 @@ export function buildFine(scene, material) {
   forgetFar(o => o.userData.far === "mainwalk");
   for (const m of meshes) { scene.remove(m); m.geometry.dispose(); }
   meshes = fine.map(({ key, g }) => {
-    const m = material(g); m.name = `mainwalk ${key}`; m.receiveShadow = true; m.userData.far = "mainwalk"; m.layers.set(MIRROR_SKIP);
+    const m = material(g); m.name = `mainwalk ${key}`; m.receiveShadow = true; m.userData.far = "mainwalk"; m.layers.set(MIRROR_SKIP); m.renderOrder = -2;   // before the walls they stand in front of (landmarks.js: -1)
     scene.add(m); hideBeyond(m, quality === "low" ? NEAR.low : NEAR.high); releaseLater(g);
     return m;
   });
