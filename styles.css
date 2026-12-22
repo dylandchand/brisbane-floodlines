@@ -561,6 +561,11 @@ body.loading .dock{visibility:hidden}
   .attrib>:not(.credit-short){display:none}
   .attrib .credit-short{display:inline;color:var(--mute);text-decoration:none}
   .layers li,.credits li,.changes-list>li{grid-template-columns:minmax(0,1fr);gap:2px}
+  /* The drawer fills a phone's screen and Limits opens partway down it, so its close button stays on the screen. The section
+     links wrap to two rows here: a heading jumped to stops below both. */
+  #drawerClose{position:fixed;top:8px;left:calc(min(620px,100vw) - 54px);z-index:2;background:var(--bg)}
+  .drawer-nav{padding-right:42px}
+  .sec{scroll-margin-top:80px}
   .standtip{max-width:min(260px,calc(100vw - 16px))}
   .tourbtn{min-height:34px;padding:4px 10px 4px 8px}
   .settings{right:var(--gap);left:var(--gap);width:auto;bottom:calc(var(--sheet-h) + var(--gap))}
