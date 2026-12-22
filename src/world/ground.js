@@ -153,7 +153,9 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     // half a metre to three metres across (one olive tone read as felt).
     const soil0 = smoothstep(0.1, 0.9, lc.g), soil = LOW ? soil0 : mix(soil0, smoothstep(0.34, 0.66, lc.g.mul(0.62).add(0.12).add(n1.x.mul(0.26)).add(n3.y.mul(0.3)).add(n04.x.mul(0.24)).add(n01.y.mul(0.2))).mul(lc.g.mul(0.5).add(0.5)).add(smoothstep(0.15, 0.7, lc.g).mul(0.16)).min(1), nearS).toVar();
     const under = mix(mix(color("#56713c"), color("#6e6447"), broad), mix(color("#665b40"), color("#7d7050"), n04.y.mul(0.5).add(0.5)), LOW ? float(0) : nearS.mul(0.7)).mul(fine.mul(0.08).add(1));
-    col = mix(col, mix(lawn, under, soil), kLawn);
+    // Grass left among the bare patches is thin and dull (it was as bright as open lawn, and in rain read as lime on brown).
+    const thin = LOW ? lawn : mix(lawn, mix(lawn, under, 0.3).mul(0.84), smoothstep(0.12, 0.6, lc.g).mul(nearS));
+    col = mix(col, mix(thin, under, soil), kLawn);
     lay(kLawn, float(1).sub(soil), 0, 0, soil);
     // The bank's mud and rock from the map, and steep drawn ground (cliff faces, cuttings, a seawall's face) as rock.
     // Rock: weathered stone, mottled along and up the face (not by plan position, which would smear down it); mud: dark and wet.
