@@ -12,7 +12,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - **Notes:** this file holds only what every session needs, and stays under 40 KB. A finished piece of work gets an entry at the end of `docs/history.md` (what, why, how, measured, checked, not checked, left) and, only if it changes a rule, a lesson or the file map, an edit here.
 - **Limits:** anything guessed, made up or drawn for the look is said in the drawer's limits (index.html) and README. New data gets a credit in the drawer, README and `public/data/cbd/LICENCE.md`.
 - **No page setting or drawing change may alter the model's files** (`grid.bin`, `drains.json`, the `replay-*.bin` recordings) unless that is the job: they're scored against Council's maps, and re-recording takes hours.
-- Pin new dependencies to releases at least two weeks old. Node is 26 (LTS to April 2029). Vite 6.4.6 and wrangler 4.86.0 were held back by Node 20 and can move now, as a job of their own; three is 0.187.0.
+- Pin new dependencies to releases at least two weeks old. Node is 26.15.0 here (LTS to April 2029); Vite is 6.4.6 (Node 20 held it back; it can move now, as a job of its own), wrangler 4.171.1, three 0.187.0. npm 11 skips packages' install scripts it hasn't been told to allow: esbuild and workerd work without theirs.
 - Commit, push and deploy only when asked. `npm run deploy` builds and publishes to Cloudflare Workers.
 - No Google Street View or Google 3D tracing; shop names in plain lettering, no logos.
 
