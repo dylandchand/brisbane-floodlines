@@ -13,7 +13,7 @@ import "@fontsource/source-serif-4/600.css";
 import { bootStep, bootTime, boot } from "./render/boot.js";
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork, splitOpening, drawHold, judgeFrom } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
-import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./render/sky.js";
+import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather, driftClouds } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
 import { updateRiver } from "./water/river.js";
@@ -175,7 +175,8 @@ function tick(now) {
   // clock is passed on meanwhile so the change eases instead of jumping.
   { const on = settings.weather && !app.trying && S.scene === "cbd" && app.replay && app.replayYear && !loading(), sky = on && !stageShowing();
     updateWeather(sky ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, sky ? app.replay.clock0 : null);
-    setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze); }
+    setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze);
+    driftClouds(-drawn.wx, drawn.wz, drawn.wind, fdt); }
   world.updateBounce();                    // the street look's bounced light
   lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are

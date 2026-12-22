@@ -6,7 +6,7 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vogelDiskSample, vec2, texture, abs } from "three/tsl";
+import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vogelDiskSample, vec2, texture, abs, If } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER } from "./engine.js";
 import { sunDirection } from "./solar.js";
@@ -260,6 +260,29 @@ const contactFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
   return mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1));
 });
 
+// ---------- the clouds' own shade ----------
+// Under a sky with some cloud and some sun, patches of shade a few hundred metres across drift over the tile with the hour's wind:
+// how much of the ground they take follows the record's cloud cover, where they lie is made up. It goes into the sun's
+// shadow, so everything that takes a shadow takes it, and it is worked out from numbers alone: the ground has no texture to spare. Towers
+// meet a patch a little before the street under them, as the light comes slanting.
+// uShade: how much of the sun a patch takes (0: none about, or a full deck, which has no gaps to let the sun through).
+const uShade = uniform(0), uShadeCut = uniform(0.6), uShadeAt = uniform(new THREE.Vector2()), uShadeSlant = uniform(new THREE.Vector2());
+const CELL = 430, SHADE = 0.72;
+const hash = p => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
+const lumps = p => { const i = floor(p).toVar(), f = fract(p).toVar(), u = f.mul(f).mul(f.mul(-2).add(3)).toVar();
+  return mix(mix(hash(i), hash(i.add(vec2(1, 0))), u.x), mix(hash(i.add(vec2(0, 1))), hash(i.add(vec2(1, 1))), u.x), u.y); };
+export const cloudShade = Fn(([p]) => {
+  const s = float(1).toVar();
+  If(uShade.greaterThan(0.002), () => {
+    const q = p.xz.sub(uShadeAt).sub(uShadeSlant.mul(p.y)).div(CELL).toVar(), r = vec2(q.x.mul(1.9).add(q.y.mul(1.4)), q.y.mul(1.9).sub(q.x.mul(1.4))).toVar();
+    const n = lumps(q).mul(0.62).add(lumps(r).mul(0.27)).add(lumps(r.mul(2.6).add(7.3)).mul(0.11));
+    s.assign(smoothstep(uShadeCut.sub(0.045), uShadeCut.add(0.075), n).mul(uShade).oneMinus());
+  });
+  return s;
+});
+// Once a frame: the patches move with the wind at the clouds' height, about twice what the airport's mast reads.
+export function driftClouds(toX, toZ, speed, dt) { const v = Math.max(4, speed * 2) * Math.min(dt, 0.1); uShadeAt.value.x += toX * v; uShadeAt.value.y += toZ * v; }
+
 // The sun's two maps and the node that picks between them per pixel.
 class TwoMapShadow extends THREE.ShadowBaseNode {
   constructor(light, near, far, uNear) {
@@ -277,7 +300,7 @@ class TwoMapShadow extends THREE.ShadowBaseNode {
       this.setupShadowPosition(b);
       const q = M.mul(vec4(shadowPositionWorld, 1)), uv = q.xy.div(q.w);
       const edge = min(min(uv.x, uv.x.oneMinus()), min(uv.y, uv.y.oneMinus()));
-      return mix(farS, nearS, smoothstep(0, 0.06, edge).mul(uNear));
+      return mix(farS, nearS, smoothstep(0, 0.06, edge).mul(uNear)).mul(cloudShade(positionWorld));
     })();
   }
 }
@@ -387,6 +410,9 @@ function applyLight() {
   // How overcast: nothing under about 3 oktas (the physical sky's own scattered cumulus), the deck closing from
   // broken cloud to a full grey lid at 8.
   const t = ss(0.35, 1, cloud);
+  uShade.value = !maps || params.has("noshade") ? 0 : SHADE * ss(0.06, 0.3, cloud) * (1 - ss(0.78, 0.97, cloud)) * up;
+  uShadeCut.value = 0.66 - 0.17 * cloud;
+  uShadeSlant.value.set(lightDir.x, lightDir.z).multiplyScalar(1 / Math.max(0.25, lightDir.y));
   sky.sunPosition.value.copy(sunDir);
   // The physical sky goes a muddy brown-black once the sun is well down; full night is a plain dark blue.
   sky.visible = night < 0.97;

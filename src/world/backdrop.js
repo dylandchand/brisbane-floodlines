@@ -24,7 +24,7 @@ import {
 } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { W, groundCell } from "./layout.js";
-import { uNight } from "../render/sky.js";
+import { uNight, cloudShade } from "../render/sky.js";
 import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
 import { sendRange } from "../render/upload.js";
 import { quality, scene, params, isLite, renderer } from "../render/engine.js";
@@ -79,7 +79,8 @@ function haze(col) {
   // against the sky at low angles (Dylan, 21 Dec 2026).
   const edge = smoothstep(7000, 11500, max(abs(positionWorld.x), abs(positionWorld.z)));
   const a = max(exp(d.div(-14000)).oneMinus().mul(0.85).oneMinus().mul(max(uShow, uMap)).oneMinus(), edge);   // from the map it keeps its colours and fades by opacity alone (fading into the haze's colour, the ring read as a pale band over the plinth's dark floor and vanished against the haze beyond)
-  return { color: col.mul(a.oneMinus()), emissive: vec3(fogCol).mul(a) };
+  // (It takes no shadows; the clouds' shade is put on by hand, or the patches would stop dead at the tile's rim.)
+  return { color: col.mul(a.oneMinus()).mul(mix(float(1), cloudShade(positionWorld), 0.75)), emissive: vec3(fogCol).mul(a) };
 }
 // Faded by blending, drawn before the tile's own see-through things (the water, rain, glass), writing depth.
 // Where nothing of it shows (from the map, outside the ring and the pointer's circle) its fragments are dropped, so
