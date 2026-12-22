@@ -26,7 +26,7 @@
 // updated as the recording plays), so it never shows a height the water hasn't reached yet. In the live model the
 // playing flood's line is left out.
 import * as THREE from "three/webgpu";
-import { Fn, If, textureLoad, texture, ivec2, vec2, vec3, float, floor, fract, mod, min, max, abs, clamp, step, smoothstep, mix, dot, dFdx, dFdy, fwidth, uniform, cameraPosition } from "three/tsl";
+import { Fn, If, materialColor, positionWorld, sin, vec4, textureLoad, texture, ivec2, vec2, vec3, float, floor, fract, mod, min, max, abs, clamp, step, smoothstep, mix, dot, dFdx, dFdy, fwidth, uniform, cameraPosition } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { DEPTH } from "../sim/replay.js";
 import { EVENTS, peakSurface } from "../sim/validate.js";
@@ -55,6 +55,45 @@ export const uPlayHide = uniform(0);            // 1: leave the playing flood's 
 // 1: the playing flood's line shows from the start, faint and dashed, where its water hasn't reached it yet: "where it
 // will stop" (ui/watch.js, watching the water rise at a building's door). Once reached it is the full line as usual.
 export const uPreview = uniform(0);
+
+// The mud a flood leaves on what stood in it: where the playing flood has been at its worst and dropped, everything below that
+// height wears a film of silt, darkest in a band along the top, dark and wet at first and paler as it dries (as the ground's,
+// ground.js). uMud 1 while a real flood's recording plays; uMudAge 0 at the gauge's peak … 1 thirty hours on.
+export const uMud = uniform(0), uMudAge = uniform(0);
+const uPlaySel = uniform(new THREE.Vector3());          // the playing flood's channel, as 1 of 3
+export const mudColour = () => mix(vec3(0.165, 0.118, 0.07), vec3(0.36, 0.275, 0.175), uMudAge);
+const hash = v => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453));
+const speck = v => { const i = floor(v), f = fract(v), q = f.mul(f).mul(float(3).sub(f.mul(2))); return mix(mix(hash(i), hash(i.add(vec2(1, 0))), q.x), mix(hash(i.add(vec2(0, 1))), hash(i.add(vec2(1, 1))), q.x), q.y); };
+// How thick it lies (0 … 1) d metres below the line's height, at u along the surface and y up it; px: a pixel's height there, m.
+const film = (d0, u, y, px) => {
+  const d = d0.add(speck(vec2(u.mul(1.3), 3.7)).sub(0.5).mul(0.05)).add(speck(vec2(u.mul(9), 1.3)).sub(0.5).mul(0.018)).toVar();
+  const near = smoothstep(0.004, 0.03, px).oneMinus(), run = mix(float(0.5), speck(vec2(u.mul(23), y.mul(1.9))), near), blot = speck(vec2(u.mul(2.1), y.mul(2.6)));
+  return smoothstep(0, max(px, 0.012), d).mul(mix(float(0.6), float(0.95), smoothstep(0.03, 0.14, d).oneMinus())).mul(run.mul(0.4).add(blot.mul(0.35)).add(0.62)).min(0.92);
+};
+// The mud on something standing in the street at world position p (furniture, posts, trunks: open cells). Two textures.
+export function mudAt(p) {
+  const tex = hwTexture(), NX = S.NX, NY = S.NY, topC = vec2(NX - 1, NY - 1), px = fwidth(p.y).toVar();
+  return Fn(() => {
+    const out = float(0).toVar();
+    If(uMud.greaterThan(0.5), () => {
+      const g = clamp(vec2(p.x.div(S.DX).add((NX - 1) / 2), p.z.div(S.DX).add((NY - 1) / 2)), vec2(0), topC), g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), topC);
+      const t = [textureLoad(tex, ivec2(g0)), textureLoad(tex, ivec2(vec2(g1.x, g0.y))), textureLoad(tex, ivec2(vec2(g0.x, g1.y))), textureLoad(tex, ivec2(g1))];
+      const w = [f.x.oneMinus().mul(f.y.oneMinus()), f.x.mul(f.y.oneMinus()), f.x.oneMinus().mul(f.y), f.x.mul(f.y)], lv = t.map(x => dot(x.xyz, uPlaySel)), has = lv.map((l, i) => step(0.01, l.abs()).mul(w[i]));
+      const P = has.reduce((a, b) => a.add(b)), level = lv.reduce((a, l, i) => a.add(l.mul(has[i])), float(0)).div(max(P, 1e-4));
+      out.assign(film(level.mul(W.vex).sub(p.y), p.x.add(p.z.mul(0.7)), p.y, px).mul(smoothstep(0.35, 0.65, P)).mul(texture(reachTex, g.add(0.5).div(vec2(NX, NY))).level(0).r));
+    });
+    return out;
+  })();
+}
+// Give a standard material the mud: over its colour, dull and rough. Its colour must be whole here (not completed by vertex or
+// instance colours, which are multiplied in after a colorNode): pass those in as `tint`.
+export function muddy(m, tint = null) {
+  const k = mudAt(positionWorld).toVar(), c = m.colorNode || materialColor;
+  m.colorNode = mix(tint ? vec3(c).mul(tint) : vec3(c), mudColour(), k);
+  m.roughnessNode = mix(m.roughnessNode || float(m.roughness), mix(float(0.5), float(0.95), uMudAge), k);
+  m.metalnessNode = float(m.metalness).mul(k.oneMinus());
+  return m;
+}
 
 let hwTex = null, reachTex = null, atlas = null;
 let surf = null, bits = null, src = null, fin = null;   // CPU copies: surfaces (N × 3), bits, each cell's source cell per flood, its final depth
@@ -147,8 +186,10 @@ export function buildHighwater(peaks) {
 // running peak per cell (sim.recordedPeak(): deepest water so far, m) with the frame it is at, whether the clock has
 // passed the gauge peak (for the river's own cells), and whether the live model runs on from it instead.
 let lastK = -2, lastPlay = -2;
-export function playHighwater(play, run, frame, pastPeak, live) {
+export function playHighwater(play, run, frame, pastPeak, live, since = 0) {
   uPlay.value = play; uPlayHide.value = live ? 1 : 0;
+  uPlaySel.value.set(play === 0 ? 1 : 0, play === 1 ? 1 : 0, play === 2 ? 1 : 0);
+  uMud.value = ready && play >= 0 && !live && run && S.scene === "cbd" ? 1 : 0; uMudAge.value = Math.min(1, Math.max(0, since / 30));
   if (!ready || play < 0 || live || !run) return;
   if (frame === lastK && play === lastPlay) return;
   lastK = frame; lastPlay = play;
@@ -195,7 +236,7 @@ export function lineAt(k, x, z) {
   return Pb > 1e-4 ? { level: sb / Pb, carry: Pb } : null;
 }
 
-// TSL: vec2(paint, keyline) for this wall pixel, each 0–1: how much is cream paint, and how much is the thin dark
+// TSL: vec4(paint, keyline, mud, 0) for this wall pixel, each 0–1 (mud: film over the wall below the playing flood's worst): how much is cream paint, and how much is the thin dark
 // keyline along each line and under each stencil letter (the line's edges in shadow), so a line reads on a pale wall
 // as well as a dark one. p, n: world position and normal; top: the
 // wall's roof (world m); cur: the water surface drawn here now (field.js surfaceAt, m); side: 1 on walls. Within FAR
@@ -208,8 +249,8 @@ export function floodLinePaint({ p, n, top, cur, side }) {
     const u = dot(p.xz, vec2(n.z.negate(), n.x)).toVar();              // along the wall (the facade's own u)
     const dux = dFdx(u).toVar(), duy = dFdy(u).toVar(), dyx = dFdx(p.y).toVar(), dyy = dFdy(p.y).toVar(), dPy = fwidth(p.y).toVar();
     const dist = cameraPosition.sub(p).length().toVar();
-    const gate = uLines.mul(side).mul(step(dist, FAR));
-    const out = vec2(0).toVar();
+    const gate = max(uLines, uMud).mul(side).mul(step(dist, FAR));
+    const out = vec4(0).toVar();
     If(gate.greaterThan(0.5), () => {
       const topC = vec2(NX - 1, NY - 1);
       const o = p.xz.add(n.xz.mul(OUT));                             // in front of the wall, in its own street
@@ -226,7 +267,7 @@ export function floodLinePaint({ p, n, top, cur, side }) {
       // the preview's dashes: 0.3 m of paint every 0.5 m along the wall, softened to an even tone far off
       const dA = max(abs(dux).add(abs(duy)).div(0.5), 0.02), dash = smoothstep(float(0.6).sub(dA), float(0.6).add(dA), fract(u.div(0.5))).oneMinus();
       const lv = [], vis = [];
-      let paint = float(0), key = float(0);
+      let paint = float(0), key = float(0), mudY = float(0), mudK = float(0);
       for (let k = 0; k < 3; k++) {
         const b = t.map(x => mod(floor(x.w.div(1 << k).add(0.01)), 2));
         // open cells decide on their own; building cells only where no open cell is in reach (see the header)
@@ -245,6 +286,7 @@ export function floodLinePaint({ p, n, top, cur, side }) {
         // `street` is one level for the whole building, which on a slope cut their lines off.)
         const there = smoothstep(0.35, 0.65, P).mul(step(y, top.sub(0.1))).mul(fadeD);
         const v = there.mul(above);
+        mudY = mudY.add(y.mul(playing)); mudK = mudK.add(there.mul(playing).mul(smoothstep(0.03, 0.06, Sk.sub(cur))).mul(reached).mul(uMud));
         const pre = there.mul(playing).mul(uPreview).mul(smoothstep(0, 0.03, Sk.sub(cur))).mul(reached.oneMinus());   // not reached yet
         lv.push(y); vis.push(max(v, pre.mul(0.6)));
         const dd = abs(p.y.sub(y)), vl = max(v, pre.mul(dash).mul(0.6));
@@ -269,7 +311,7 @@ export function floodLinePaint({ p, n, top, cur, side }) {
       const textFade = smoothstep(0.012, 0.03, dPy).oneMinus().mul(vSel);   // gone once a letter is a few pixels tall
       paint = max(paint, ink.mul(inBox).mul(textFade));
       key = max(key, ink2.mul(inBox2).mul(textFade).mul(0.8));
-      out.assign(vec2(clamp(paint, 0, 1), clamp(key, 0, 1)));
+      out.assign(vec4(clamp(paint, 0, 1).mul(uLines), clamp(key, 0, 1).mul(uLines), film(mudY.sub(p.y), u, p.y, dPy).mul(mudK), 0));
     });
     return out;
   })();

@@ -9,6 +9,7 @@
 // The forms are read from each crown's measured shape, not surveyed, so the bark is a likely one, not the tree's own.
 // Until the photograph has loaded (after the first view; computers only) a flat stand-in is bound, so it builds no shader.
 import * as THREE from "three/webgpu";
+import { mudAt, mudColour } from "./highwater.js";
 import { texture, uv, vec2, vec3, float, attribute, floor, fract, mix, select, smoothstep, max, distance, positionWorld, positionLocal, cameraPosition, normalWorldGeometry, normalize, cross, transformNormalToView, varying, Fn, texture3D } from "three/tsl";
 import { quality } from "../render/engine.js";
 
@@ -54,7 +55,8 @@ export function barkMaterial(std, low, sway, noise) {
   const tone = select(gum, mix(vec3(0.7, 0.66, 0.62), vec3(1.16, 1.12, 1.04), patch_), select(fig, vec3(band.mul(1.02), band, band.mul(0.97)), select(ring, vec3(mix(float(0.92), ringTone, near)), mix(vec3(1), vec3(1.05, 1, 0.94), n.r).mul(mix(float(0.95), rough, near)))));
   // Damp and dirt at the foot.
   const sw = attribute("sway", "vec4"), up = varying(positionLocal.y.sub(sw.y)), foot = mix(vec3(0.62, 0.64, 0.56), vec3(1), smoothstep(-0.1, 0.9, up.add(n.b.mul(0.5))));
-  m.colorNode = tone.mul(photoTone).mul(foot);
+  // (Mud where the flood stood, highwater.js; the bark's own colour is multiplied in after this, a brown of about a fifth.)
+  m.colorNode = mix(tone.mul(photoTone).mul(foot), mudColour().mul(vec3(5.4, 5, 5)), mudAt(positionWorld));
   const N = normalWorldGeometry, T = normalize(cross(vec3(0, 1, 0.001), N)), U = cross(N, T);
   const s = t.rg.mul(2).sub(1).mul(k.mul(near).mul(0.9));
   m.normalNode = transformNormalToView(normalize(N.add(T.mul(s.x)).add(U.mul(s.y))));

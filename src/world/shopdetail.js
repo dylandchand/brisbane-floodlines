@@ -19,7 +19,7 @@ import { onFar } from "./farview.js";
 import { nightLightAt } from "./nightlight.js";
 import { powerOff } from "./power.js";
 import { surfaceAt } from "../water/field.js";
-import { floodLinePaint, paintColour, NIGHT_GLOW } from "./highwater.js";
+import { floodLinePaint, paintColour, mudColour, NIGHT_GLOW } from "./highwater.js";
 import { W } from "./layout.js";
 import { PIER, DOORS, TRANSOM, doorSpan, signSpan, frontHash } from "./shopfronts.js";
 
@@ -260,7 +260,7 @@ function material() {
   const p = positionWorld, cur = surfaceAt(p).toVar(), side = step(abs(n.y), 0.5);
   const over = p.y.sub(cur.mul(W.vex)), wet = smoothstep(0.02, 0.4, over).oneMinus().mul(step(-0.6, over)).mul(side);
   const lines = floodLinePaint({ p: p.sub(vec3(n.x, 0, n.z).mul(0.1)), n: wallN, top: p.y.add(50), cur, side: side.mul(step(0.7, dot(n, wallN))) }).toVar();
-  const base = mix(mix(surf.xyz, surf.xyz.mul(0.35), lines.y), paintColour(), lines.x).toVar();
+  const base = mix(mix(mix(surf.xyz, mudColour(), lines.z), surf.xyz.mul(0.35), lines.y), paintColour(), lines.x).toVar();
   m.colorNode = base.mul(wet.mul(0.45).oneMinus());
   const nl = nightLightAt(p.xz.add(wallN.xz.mul(0.8)));
   const spill = base.mul(vec3(1, 0.76, 0.5).mul(nl.lamp).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(0.6))).mul(0.4).mul(side.mul(0.6).add(0.4)).min(0.3);   // (no more than that: a pale sign beside a lamp lost its letters in the glare)

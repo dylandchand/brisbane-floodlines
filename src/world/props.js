@@ -2,6 +2,7 @@
 // Trees are placed on a jittered grid and chosen by where they land: street verges, back yards,
 // bushland on the hills, mangroves on the river banks. Each tree is drawn by trees.js (trunk, limbs, leaf clumps), instanced.
 import * as THREE from "three/webgpu";
+import { muddy } from "./highwater.js";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
@@ -275,7 +276,7 @@ export function buildProps(scene, density = 1) {
   // Poles and arms: a fraction of a pixel across once the camera is over SMALL from all of them (farview.js), so not
   // drawn there; the heads, which glow after dark, stay.
   const thin = m => { m.userData.far = "props"; hideBeyond(m, SMALL); return m; };
-  group.add(thin(instanced(unit, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), poles, false)));
+  group.add(thin(instanced(unit, muddy(std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 })), poles, false)));
   group.add(thin(instanced(centred, std({ color: 0x8d9296, roughness: 0.5, metalness: 0.6 }), arms, false)));
   const lamp = std({ color: 0xfff6dd, roughness: 0.3 });
   lamp.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(3.2).mul(lampOn(positionWorld)).add(0.2));   // a faint glow by day, lit after dark until the flood puts it out

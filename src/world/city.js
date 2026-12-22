@@ -18,7 +18,7 @@ import { powerOff } from "./power.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
 import { surfaceAt } from "../water/field.js";
-import { floodLinePaint, paintColour, NIGHT_GLOW } from "./highwater.js";
+import { floodLinePaint, paintColour, mudColour, NIGHT_GLOW } from "./highwater.js";
 import { LANDMARKS } from "./landmarks.js";
 import { handStyle, handCut } from "./mainwalk/index.js";
 import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inFlat, frontAt, underSlabs, PIER, DOORS, TRANSOM } from "./shopfronts.js";
@@ -274,7 +274,7 @@ function phoneFacade({ names = null } = {}) {
   // Past floods' lines on the walls (world/highwater.js), as the full shader draws them.
   const lines = floodLinePaint({ p, n, top, cur, side }).toVar(), paint = lines.x;
   const base0 = mix(wall, pane, win);
-  m.colorNode = mix(mix(base0, base0.mul(0.35), lines.y), paintColour(), paint).mul(wet.mul(0.45).oneMinus());
+  m.colorNode = mix(mix(mix(base0, mudColour(), lines.z), base0.mul(0.35), lines.y), paintColour(), paint).mul(wet.mul(0.45).oneMinus());
   const bid = floor(base.mul(10).add(0.5)).mul(13).add(floor(top.mul(10).add(0.5)).mul(7));
   const id = floor(gU).add(row.mul(131));
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
@@ -283,8 +283,8 @@ function phoneFacade({ names = null } = {}) {
   const light = mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool);
   const on = powerOff(p, n).oneMinus();                               // flooded: its lights are out (power.js)
   m.emissiveNode = light.mul(win).mul(mix(litOn.mul(0.35), float(0.03), far)).mul(on).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW))).mul(uNight);
-  m.roughnessNode = mix(mix(float(0.82), float(0.2), win), float(0.75), paint);
-  m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win).mul(paint.oneMinus());
+  m.roughnessNode = mix(mix(mix(float(0.82), float(0.2), win), float(0.75), paint), float(0.9), lines.z);
+  m.metalnessNode = mix(float(0.04), mix(float(0.2), float(0.5), isGlass), win).mul(paint.oneMinus()).mul(lines.z.oneMinus());
   m.userData.glassShare = win.mul(0.5).mul(paint.oneMinus());
   if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
   return m;
@@ -638,7 +638,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // cream with its year stencilled above, as Brisbane marks its floods; the flood playing shows as water instead.
   const cur = surfaceAt(p).toVar();
   const lines = floodLinePaint({ p, n, top, cur, side }).toVar(), paint = lines.x;
-  col = mix(mix(col, col.mul(0.35), lines.y), paintColour(), paint);
+  col = mix(mix(mix(col, mudColour(), lines.z), col.mul(0.35), lines.y), paintColour(), paint);   // the flood's mud under the lines
   col = col.toVar();                              // used by the colour and the night light on walls: computed once
   // Where floodwater stands against a wall, the wall above it is wet and darker for a band that soaks up and
   // splashes, with a faint silt line at the top. Built at the current height exaggeration (a rebuild follows it).
@@ -711,7 +711,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     .add(vec3(1, 0.93, 0.82).mul(room).mul(winR).mul(openDay).mul(mix(float(DAY_SHOP()), float(DAY_SHOP() * 1.4), seeIn)))
     .add(vec3(0.92, 0.96, 1).mul(room).mul(winR).mul(dayUp).mul(mix(float(0.035), float(0.09), opened)))
     .add(sheen)
-    .mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW)).mul(uNight));   // paint over a lit window hides it
+    .mul(lines.z.mul(0.85).oneMinus()).mul(paint.oneMinus()).add(paintColour().mul(paint.mul(NIGHT_GLOW)).mul(uNight));   // paint over a lit window hides it
   m.roughnessNode = mix(mix(mix(float(0.82), float(0.18), winR), float(0.5), sign), float(0.75), paint);
   if (photoWall) {
     const bare = winR.oneMinus().mul(sign.oneMinus()).mul(paint.oneMinus()).toVar(), s = photoWall.n.mul(bare).mul(0.8);
@@ -719,11 +719,12 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     const flat = m.normalNode ?? normalView;
     m.normalNode = flat.add(cameraViewMatrix.mul(vec4(vec3(n.z.negate(), 0, n.x).mul(s.x).add(vec3(0, 1, 0).mul(s.y)), 0)).xyz).normalize();
   }
-  m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(seeIn, max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus());
+  m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(seeIn, max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus()).mul(lines.z.oneMinus());
+  m.roughnessNode = mix(m.roughnessNode, float(0.9), lines.z);
   // How much of this pixel is glass that mirrors the street, 0–1: panes on curtain walls (and on any wall whose
   // measured glass share is high) fully, other panes half, walls and signs not. The street's reflection (the lighting
   // work, render/probe.js reflectGlass) reads it; anything that changes which walls are glass should set it here.
-  const glassShare = winR.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).mul(mix(float(1), float(0.3), seeIn)).mul(opened.oneMinus()).mul(paint.oneMinus()).toVar();
+  const glassShare = winR.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).mul(mix(float(1), float(0.3), seeIn)).mul(opened.oneMinus()).mul(lines.z.oneMinus()).mul(paint.oneMinus()).toVar();
   m.userData.glassShare = glassShare;
   // Glass beyond the street probe's reach (render/probe.js): each pane tilted a fraction of a degree its own way, and
   // curtain-wall panels bowed a little (pillowing), so reflections break at the mullions as real glazing does; and the

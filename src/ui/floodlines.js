@@ -113,13 +113,13 @@ function playing() {
   const play = FLOODS.findIndex(f => f.key === key);
   if (play < 0) return { play: -1 };
   if (!r) return { play, live: true };
-  return { play, run: sim.recordedPeak(), frame: Math.floor(sim.playTime / r.header.step), pastPeak: sim.playTime >= r.header.peak };
+  return { play, run: sim.recordedPeak(), frame: Math.floor(sim.playTime / r.header.step), pastPeak: sim.playTime >= r.header.peak, since: (sim.playTime - r.header.peak) / 3600 };
 }
 
 export function updateFloodLines(dt) {
   if (!layer) return;
   const pl = playing();
-  playHighwater(pl.play, pl.run, pl.frame, pl.pastPeak, pl.live);
+  playHighwater(sim.dry ? -1 : pl.play, pl.run, pl.frame, pl.pastPeak, pl.live, pl.since);
   const walking = document.body.classList.contains("walking");
   const show = (on || visit) && S.scene === "cbd" && highwater.ready && !document.body.classList.contains("loading") && (walking || !document.body.classList.contains("story"));
   layer.hidden = !show;

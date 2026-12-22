@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "As the water drops it leaves its mud behind: on walls, posts, tree trunks and benches, up to the height it reached.",
     "Bridge roads have real asphalt under your feet, wet in the rain, instead of flat blue-grey.",
     "South Bank's Arbour has real-looking bougainvillea close up, the benches have slats, arms and legs, the mall's planters hold leafy shrubs, and café umbrellas have a proper shape.",
     "Birds: ibis feed on the lawns and round the bins and take off if you walk at them, gulls circle over the river, and flying foxes cross the sky at dusk.",

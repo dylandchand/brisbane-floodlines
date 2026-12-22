@@ -140,7 +140,7 @@ What each module is for. Its own header says more.
 | `src/world/wearmaps.js`, `wear-worker.js` | Which lane a point on the road is in and how far a wall is, worked out in a worker after the map opens, kept in the street map's spare alpha channel (`wantWear`, `wearNodes`); computers only |
 | `src/world/roadpaint.js` | Road paint and the kerb's face: two materials that wear, get wet and silt over as the ground does (`streetPaint`, `kerbFace`) |
 | `src/world/index.js` | World facade: build, refresh, vex, pin, camera framing, `cellAtPointer` |
-| `src/world/highwater.js` | Past flood lines: each real flood's highest water per cell as a texture (`buildHighwater`), the playing flood's reach (`playHighwater`), `floodLinePaint` for the facade shaders (lines…) |
+| `src/world/highwater.js` | Past flood lines: each real flood's highest water per cell as a texture (`buildHighwater`), the playing flood's reach (`playHighwater`), the mud it leaves on what stood in it (`muddy(material)`, `mudAt`), `floodLinePaint` for the facade shaders (lines…) |
 | `src/ui/watch.js` | Watch it rise: on foot at a building's door, the flood playing comes up to it in about 30 s with a readout and a closing sentence; and "Show the flood lines here" (`watchHere`, `linesHere`…) |
 | `src/ui/floodlines.js` | The "Past flood lines" switch, the playing flood handed to highwater.js each frame, and one label per flood on the nearest wall in view |
 | `src/world/weather.js` | The weather of the day from weather.json: `weatherAt`, `windAt`, `updateWeather` (eased by the replay's clock; hands the wind to wind.js), `drawn`, `drawnRain`, `rainWetAt`; drawing only |

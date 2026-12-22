@@ -12,8 +12,9 @@ import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { shrubMesh } from "./leaves.js";
+import { muddy } from "./highwater.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
+import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, vertexColor, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
 
 let group = null;
 // Light pole heads in the malls and squares, [x, head height, z, ground, strength] like props.js's lamps (strength 0.5), for the night light map.
@@ -38,6 +39,8 @@ export function buildFootpath(scene) {
   group = new THREE.Group();
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0, ...o });
+  // What the flood reaches wears its mud afterwards (highwater.js): plain things, and ones with a colour each (`tone`, set by make).
+  const mud = o => muddy(std(o)), toned = o => { const m = muddy(std(o), attribute("tone", "vec3")); m.userData.tone = true; return m; };
 
   // ---------- bus stops, benches, bins: instanced boxes ----------
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -117,8 +120,9 @@ export function buildFootpath(scene) {
   treePits(F.grates || [], parts, ox, oz);
   const make = (list, mat, shadow = true, geo = box) => {
     if (!list.length) return null;
+    if (mat.userData.tone) { geo = geo.clone(); geo.setAttribute("tone", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(l => (l[3] ? [l[3].r, l[3].g, l[3].b] : [1, 1, 1]))), 3)); }
     const m = new THREE.InstancedMesh(geo, mat, list.length), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), M = new THREE.Matrix4();
-    list.forEach(([p, h, s, c], k) => { m.setMatrixAt(k, M.compose(p, q.setFromAxisAngle(up, h), s)); if (c) m.setColorAt(k, c); });
+    list.forEach(([p, h, s, c], k) => { m.setMatrixAt(k, M.compose(p, q.setFromAxisAngle(up, h), s)); if (c && !mat.userData.tone) m.setColorAt(k, c); });
     m.castShadow = shadow; m.receiveShadow = true;
     group.add(m);
     // Small things (benches, bins, posts, planters, café tables, tree grates) aren't drawn once the camera is over
@@ -136,10 +140,10 @@ export function buildFootpath(scene) {
   make(parts.lamp, down, false);
   // Shelter glass: see-through, a faint grey-green tint; it neither casts shadows nor hides what's behind it.
   make(parts.glass, std({ color: 0xa9c2c4, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.22, depthWrite: false }), false);
-  make(parts.post, std({ color: 0x3a3f44, roughness: 0.5, metalness: 0.4 }));
+  make(parts.post, mud({ color: 0x3a3f44, roughness: 0.5, metalness: 0.4 }));
   // Shelter posters: a picture in the top two thirds (its colours by panel) over a pale strip, backlit, brighter after
   // dark. Made up: no source says what each shelter advertises.
-  make(parts.adframe, std({ color: 0x2f3438, roughness: 0.5, metalness: 0.3 }));
+  make(parts.adframe, mud({ color: 0x2f3438, roughness: 0.5, metalness: 0.3 }));
   const ad = std({ color: 0x202224, roughness: 0.25, metalness: 0 });
   ad.emissiveNode = Fn(() => {
     const k = fract(floor(positionWorld.x.mul(0.37)).mul(0.713).add(floor(positionWorld.z.mul(0.37)).mul(0.291)).mul(13.7)), y = uv().y;
@@ -158,23 +162,23 @@ export function buildFootpath(scene) {
     m.receiveShadow = true;
     group.add(m);
   }
-  make(parts.seat, std({ color: 0x8a6a48, roughness: 0.85 }));
-  make(parts.bench, std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }), true, benchGeometry());
+  make(parts.seat, mud({ color: 0x8a6a48, roughness: 0.85 }));
+  make(parts.bench, muddy(std({ color: 0xffffff, roughness: 0.75 }), vertexColor().rgb), true, benchGeometry());
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
-  make(parts.bin, std({ color: 0x2f3437, roughness: 0.7 }));
+  make(parts.bin, mud({ color: 0x2f3437, roughness: 0.7 }));
   // Malls and squares (footpath.json plaza and beds).
   const cyl = (n = 12) => new THREE.CylinderGeometry(1, 1, 1, n).translate(0, 0.5, 0);
-  const white = std({ color: 0xffffff });
+  const white = toned({ color: 0xffffff });
   make(parts.kiosk, white);
   make(parts.kglass, std({ color: 0x27333a, roughness: 0.15, metalness: 0.5 }));
   make(parts.kband, white, false);
   make(parts.kroof, std({ color: 0xe9ebea, roughness: 0.6, metalness: 0.2 }));
-  make(parts.mpole, std({ color: 0x3b4540, roughness: 0.45, metalness: 0.6 }), true, cyl(10));
+  make(parts.mpole, mud({ color: 0x3b4540, roughness: 0.45, metalness: 0.6 }), true, cyl(10));
   const head = std({ color: 0xf2efe6, roughness: 0.3 });
   head.emissiveNode = vec3(1, 0.86, 0.64).mul(uNight.mul(3.2).mul(lampOn(positionWorld)).add(0.15));
   make(parts.mhead, head, false, cyl(10));
-  make(parts.planter, std({ color: 0xb7b2a6, roughness: 0.9 }));
-  make(parts.rplanter, std({ color: 0xb7b2a6, roughness: 0.9 }), true, cyl(16));
+  make(parts.planter, mud({ color: 0xb7b2a6, roughness: 0.9 }));
+  make(parts.rplanter, mud({ color: 0xb7b2a6, roughness: 0.9 }), true, cyl(16));
   make(parts.soil, std({ color: 0x3d3226, roughness: 1 }), false);
   // The planters' shrubs: sprays of leaves on computers (leaves.js), a plain ball on phones.
   if (quality === "low" || !parts.shrub.length) make(parts.shrub, std({ color: 0xffffff, roughness: 0.85 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
@@ -183,14 +187,14 @@ export function buildFootpath(scene) {
       ...[0, 1, 2, 3].map(j => { const a = h + Math.PI / 4 + j * Math.PI / 2, q = 0.74 + 0.2 * hashOf(k * 3.3 + j), r = s.x * (0.5 + 0.18 * hashOf(k + j * 7.1)); return [new THREE.Vector3(p.x + Math.sin(a) * s.x * q, p.y + 0.12, p.z + Math.cos(a) * s.x * q), a, new THREE.Vector3(r, r * 1.05, r), c]; })]);
     const m = shrubMesh(list); m.name = "planter shrubs"; m.userData.far = "footpath"; hideBeyond(m, SMALL); group.add(m);
   }
-  make(parts.ttop, std({ color: 0xd9d6cf, roughness: 0.5, metalness: 0.3 }), false, cyl(20));
-  make(parts.chair, std({ color: 0xffffff, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }), false, chairGeometry());
-  make(parts.upole, std({ color: 0xcfcac0, roughness: 0.5, metalness: 0.4 }), false, cyl(6));
+  make(parts.ttop, mud({ color: 0xd9d6cf, roughness: 0.5, metalness: 0.3 }), false, cyl(20));
+  make(parts.chair, toned({ color: 0xffffff, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }), false, chairGeometry());
+  make(parts.upole, mud({ color: 0xcfcac0, roughness: 0.5, metalness: 0.4 }), false, cyl(6));
   make(parts.canopy, std({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), true, umbrellaGeometry());
-  make(parts.plinth, std({ color: 0xa9a294, roughness: 0.9 }));
+  make(parts.plinth, mud({ color: 0xa9a294, roughness: 0.9 }));
   make(parts.bronze, std({ color: 0x5b4630, roughness: 0.35, metalness: 0.8 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
-  make(parts.steel, std({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.8 }));
-  make(parts.phone, std({ color: 0xffffff, roughness: 0.5, metalness: 0.2 }));
+  make(parts.steel, mud({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.8 }));
+  make(parts.phone, toned({ color: 0xffffff, roughness: 0.5, metalness: 0.2 }));
   make(parts.stage, std({ color: 0xffffff, roughness: 0.7 }));
   kioskMeshes(parts, make, std);
   pitMeshes(parts, make, std);
@@ -489,17 +493,19 @@ function grateMaterial(std, round) {
     c = mix(mix(iron, soil, 0.35), c, fine);
     return abs(normalLocal.y).greaterThan(0.5).select(c, iron);
   })();
-  return m;
+  return muddy(m);
 }
 function pitMeshes(parts, make, std) {
+  const mud = o => muddy(std(o));
   make(parts.grate, grateMaterial(std, false), false);
   make(parts.rgrate, grateMaterial(std, true), false, new THREE.CylinderGeometry(0.5, 0.5, 1, 28).translate(0, 0.5, 0));
   // Granite for the mall's beds, warm sandstone for the parks'.
-  make(parts.bedwall, std({ color: 0x9c9890, roughness: 0.6 }));
+  make(parts.bedwall, mud({ color: 0x9c9890, roughness: 0.6 }));
   const ring = new THREE.LatheGeometry([new THREE.Vector2(0.86, 0), new THREE.Vector2(1, 0), new THREE.Vector2(1, 0.97), new THREE.Vector2(0.98, 1), new THREE.Vector2(0.88, 1), new THREE.Vector2(0.86, 0.97), new THREE.Vector2(0.86, 0)], 40);
-  make(parts.ring, std({ color: 0xc2ab86, roughness: 0.8 }), true, ring);
+  make(parts.ring, mud({ color: 0xc2ab86, roughness: 0.8 }), true, ring);
   const mulch = std({ color: 0x4a3828, roughness: 1 });
   mulch.colorNode = vec3(0.29, 0.21, 0.15).mul(fract(floor(positionWorld.x.div(0.05)).mul(0.71).add(floor(positionWorld.z.div(0.05)).mul(0.37)).mul(13.7)).mul(0.35).add(0.8));
+  muddy(mulch);
   make(parts.mulch, mulch, false);
   make(parts.rmulch, mulch, false, new THREE.CylinderGeometry(1, 1, 1, 28).translate(0, 0.5, 0));
   make(parts.groundcover, std({ color: 0xffffff, roughness: 0.85 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 0.5, 0));

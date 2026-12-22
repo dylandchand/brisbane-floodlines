@@ -12,6 +12,7 @@ import { uNight } from "../render/sky.js";
 import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 import { deckOver } from "./bridges.js";
+import { muddy } from "./highwater.js";
 
 let group = null, lamps = null, heads = [], lastT = -1;
 const SHOW = 700;                        // m: hidden when the map camera is farther than this from its target
@@ -170,7 +171,7 @@ export function buildStreetLife(scene) {
   const low = quality === "low";
   group = new THREE.Group();
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
-  const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0.2, ...o });
+  const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0.2, ...o }), mud = o => muddy(std(o));   // (mud: what the flood reaches wears it afterwards)
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const seg = low ? 6 : 10;
   const cyl = new THREE.CylinderGeometry(1, 1, 1, seg).translate(0, 0.5, 0);
@@ -391,7 +392,7 @@ export function buildStreetLife(scene) {
     return m;
   };
   const dark = std({ color: 0x1c1f21, roughness: 0.55, metalness: 0.3 });
-  make(P.pole, cyl, std({ color: 0x8d9296, roughness: 0.45, metalness: 0.6 }));
+  make(P.pole, cyl, mud({ color: 0x8d9296, roughness: 0.45, metalness: 0.6 }));
   make(P.arm, box.clone().translate(0, -0.5, 0), std({ color: 0x8d9296, roughness: 0.45, metalness: 0.6 }));
   make(P.housing, box, dark);
   make(P.rim, box, std({ color: 0xe8e8e2, roughness: 0.6, metalness: 0 }));
@@ -399,12 +400,12 @@ export function buildStreetLife(scene) {
   make(P.cleat, box.clone().translate(0, -0.5, 0), std({ color: 0xe8b511, roughness: 0.5, metalness: 0.1 }), false);
   make(P.visor, box, dark, false);
   make(P.ped, box, dark);
-  make(P.button, box, std({ color: 0x3a3f43, roughness: 0.5, metalness: 0.4 }), false);
+  make(P.button, box, mud({ color: 0x3a3f43, roughness: 0.5, metalness: 0.4 }), false);
   make(P.blade, box.clone().translate(0, -0.5, 0), bladeMat);
   make(P.plate, box.clone().translate(0, -0.5, 0), plateMat);
   make(P.rplate, box.clone().translate(0, -0.5, 0), roadMat);
-  make(P.bollard, cyl, std({ color: 0x2b2f31, roughness: 0.5, metalness: 0.5 }));
-  make(P.cap, cyl, std({ color: 0xb9bdbf, roughness: 0.3, metalness: 0.8 }), false);
+  make(P.bollard, cyl, mud({ color: 0x2b2f31, roughness: 0.5, metalness: 0.5 }));
+  make(P.cap, cyl, mud({ color: 0xb9bdbf, roughness: 0.3, metalness: 0.8 }), false);
   // clamps: six open sides, 12 triangles (there are about 6,000)
   make(P.clamp, new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), std({ color: 0x5d6266, roughness: 0.5, metalness: 0.6 }), false);
   lamps = make(P.lamp, disc, lampMat, false);
