@@ -67,7 +67,8 @@ export function buildSplash(scene) {
     const tall = t.mul(G * 0.022).add(0.015), wide = max(float(0.0025), d.mul(0.00062));
     m.positionNode = at.xyz.sub(vec3(0, fell, 0)).add(side.mul(c.x.mul(wide).mul(on))).add(vec3(0, c.y.mul(tall).mul(on), 0));
     m.colorNode = dropLight(at.xz).mul(1.15);
-    m.opacityNode = varying(smoothstep(EDGE * 0.6, EDGE, d).oneMinus().mul(0.6)).mul(varying(c.y).mul(0.6).oneMinus());
+    // (fainter after dark: lit by the lamps against a black street they read as white dashes)
+    m.opacityNode = varying(smoothstep(EDGE * 0.6, EDGE, d).oneMinus().mul(uNight.mul(-0.36).add(0.6))).mul(varying(c.y).mul(0.6).oneMinus());
   });
 }
 

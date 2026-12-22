@@ -50,7 +50,7 @@ export const lampOn = p => smoothstep(0.12, 0.35, nightLightAt(p.xz).lamp);
 // The facade shader's hash (city.js), in single precision so the same bays come out lit.
 const f = Math.fround, fract = x => f(x - Math.floor(x));
 export function hash11(x) { const q = fract(f(f(x) * f(0.1031))); const r = f(q * f(q + f(33.33))); return fract(f(r * f(r + r))); }
-// Is a ground-storey window lit? id = its column × 11 (row 0); bid from the building's street level and roof.
+// Is a ground-storey window lit? id = its column × 11 (row 0; a lobby's is 0 throughout, lit as one); bid from the building's street level and roof.
 export function bidOf(base, top) { return f(f(Math.floor(f(f(base) * 10) + 0.5) * 13) + f(Math.floor(f(f(top) * 10) + 0.5) * 7)); }
 export const litBay = (col, bid) => hash11(f(f(col * 11) + f(bid * f(2.3)))) >= 0.5;
 // Awnings: about three in four have their downlights on (by their index in footpath.json).
@@ -99,11 +99,11 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
   for (const l of deckLights) splat(1, l[0], l[2], deckR(l), (px, pz) => deckPool(l, px, pz));
   // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
   // sideways as it goes. Shops 1, lobbies 0.6.
-  for (const { ax, az, bx, bz, nx, nz, cellW, bid, power } of frontage) {
+  for (const { ax, az, bx, bz, nx, nz, cellW, bid, power, whole } of frontage) {
     const uOf = (x, z) => -nz * x + nx * z, ua = uOf(ax, az), ub = uOf(bx, bz), lo = Math.min(ua, ub), hi = Math.max(ua, ub);
     const L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, dir = Math.sign(ub - ua) || 1;
     for (let c = Math.floor(lo / cellW); c * cellW < hi; c++) {
-      if (!litBay(c, bid)) continue;
+      if (!litBay(whole ? 0 : c, bid)) continue;
       const u0 = Math.max(lo, c * cellW), u1 = Math.min(hi, (c + 1) * cellW);
       if (u1 - u0 < 0.3) continue;
       // The cell's middle on the wall, and a kernel in wall coordinates (d out, s along).
@@ -410,15 +410,19 @@ export function clearanceNode(xz) {
 }
 // Their highlights in wet paving: the nearest lit lantern to where a 4 m one would be mirrored here, as the lamps.
 function signalReflect(p, n, v, r, d, a) {
-  const t = along(p, r, 4), u = sigUv(t);
-  const cellI = floor(t.sub(uSig.xy).div(SIG_RES)).clamp(0, SIG_N - 1).add(0.5), cell = cellI.mul(SIG_RES).add(uSig.xy);
-  const q = texture(sigTex, vec2(cellI.x.add(SIG_N).div(2 * SIG_N), cellI.y.div(SIG_N))), code = q.b.mul(255);
-  const lxz = cell.add(q.rg.mul(255).sub(128).div(127).mul(SN_REACH));
-  const col = code.lessThan(1.5).select(vec3(...SIG_COL[0]), code.lessThan(2.5).select(vec3(...SIG_COL[1]), vec3(...SIG_COL[2])));
-  // A streak toward the eye, as the lamps' (a round reach of 7 m left round coloured spots).
-  const dh = normalize(r.xz.add(vec2(1e-5, 0))), o = t.sub(lxz), qa = dot(o, dh).div(9), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(1.1);
-  const reach = smoothstep(0, 1, qa.mul(qa).add(qc.mul(qc))).oneMinus();
+  const t = along(p, r, 4), u = sigUv(t), dh = normalize(r.xz.add(vec2(1e-5, 0)));
+  // Looked up at three points along the view, keeping the brightest, as the lamps: from one alone a streak ended in a hard flat
+  // edge where the next lantern became the nearest. Narrow, dying away to its ends, and never flat: a wide even patch read as a
+  // coloured lump lying on the road.
+  const at = k => {
+    const cellI = floor(t.add(dh.mul(k)).sub(uSig.xy).div(SIG_RES)).clamp(0, SIG_N - 1).add(0.5), cell = cellI.mul(SIG_RES).add(uSig.xy);
+    const q = texture(sigTex, vec2(cellI.x.add(SIG_N).div(2 * SIG_N), cellI.y.div(SIG_N))), code = q.b.mul(255);
+    const lxz = cell.add(q.rg.mul(255).sub(128).div(127).mul(SN_REACH));
+    const col = code.lessThan(1.5).select(vec3(...SIG_COL[0]), code.lessThan(2.5).select(vec3(...SIG_COL[1]), vec3(...SIG_COL[2])));
+    const o = t.sub(lxz), qa = dot(o, dh).div(10), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(0.75), tail = qa.mul(qa).add(qc.mul(qc)).min(1).oneMinus();
+    const g = glint(p, n, v, lxz, q.a.mul(255 / 20), a).mul(400);
+    return col.mul(g.div(g.div(1.9).add(1))).mul(tail.mul(tail)).mul(code.greaterThan(0.5).select(inSig(u), float(0)));
+  };
   // Not at your feet: a lantern a few metres off, at roughness 0.14, threw a wide coloured blob round the viewer.
-  return col.mul(min(glint(p, n, v, lxz, q.a.mul(255 / 20), a).mul(400), 2.5)).mul(code.greaterThan(0.5).select(inSig(u), float(0)))
-    .mul(reach).mul(smoothstep(4, 12, d.length()));
+  return max(at(0), max(at(-7), at(7))).mul(smoothstep(4, 12, d.length()));
 }

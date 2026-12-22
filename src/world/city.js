@@ -712,9 +712,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     smoothstep(0, 24, ys).oneMinus().mul(0.75).add(0.12)).mul(pool).mul(vec3(1, 0.82, 0.62)).mul(0.34);
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
   const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
-  const litOn = mix(paneOn, step(0.5, hash(id.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).mul(powered).toVar();
+  // A lobby is lit as one, all of a building's together (by bay, dark strips cut through one room).
+  const gid = id.mul(ground.mul(shop.oneMinus()).mul(isGlass.add(isPunch).add(isFlats)).min(1).oneMinus());
+  const litOn = mix(paneOn, step(0.5, hash(gid.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).mul(powered).toVar();
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
-  const light = mix(mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool), vec3(1, 0.9, 0.76), ground.mul(shop).mul(0.6)).mul(hash(id.mul(2.9).add(bid)).mul(0.5).add(0.75));
+  const light = mix(mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool), vec3(1, 0.9, 0.76), ground.mul(shop).mul(0.6)).mul(hash(gid.mul(2.9).add(bid)).mul(0.5).add(0.75));
   // Close up, a lit window shows a room behind it (interior mapping, roomsBehind), fading to the even glow by 120 m
   // or once a pixel spans 20 cm up the wall, before its edges could crawl. (Along the wall a pixel grows huge at a
   // slant, where the room's side wall is what shows, so that isn't the test.)
@@ -2001,7 +2003,8 @@ function addFrontage(b, st, ref, top, ox, oz, runs = null) {
   const cellW = shop ? 8 : s === FACADE.glass || s === FACADE.punched || s === FACADE.brick || s === FACADE.flats ? st.bay
     : s === FACADE.heritage ? Math.min(3.6, Math.max(2.6, st.storey * 0.72)) : 0;
   if (!cellW) return;
-  const power = shop ? 1 : s === FACADE.glass || s === FACADE.punched || s === FACADE.flats ? 0.6 : 0.35, bid = bidOf(ref, top);
+  const whole = !shop && (s === FACADE.glass || s === FACADE.punched || s === FACADE.flats);   // a lobby, lit as one
+  const power = shop ? 1 : whole ? 0.6 : 0.35, bid = bidOf(ref, top);
   for (const ring of b.rings.slice(0, b.n || 1)) {
     const m = ring.length / 2;
     for (let e = 0; e < m; e++) {
@@ -2010,7 +2013,7 @@ function addFrontage(b, st, ref, top, ox, oz, runs = null) {
       let nx = (by - ay) / L, ny = -(bx - ax) / L;
       if (inFlat((ax + bx) / 2 + nx * 0.3, (ay + by) / 2 + ny * 0.3, ring)) { nx = -nx; ny = -ny; }
       if (runs && onFront(runs, nx, ny, (ax + bx) / 2 - ox, (ay + by) / 2 - oz)) continue;
-      frontage.push({ ax: ax - ox, az: ay - oz, bx: bx - ox, bz: by - oz, nx, nz: ny, cellW, bid, power });
+      frontage.push({ ax: ax - ox, az: ay - oz, bx: bx - ox, bz: by - oz, nx, nz: ny, cellW, bid, power, whole });
     }
   }
 }

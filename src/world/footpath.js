@@ -164,7 +164,7 @@ export function buildFootpath(scene) {
     const hue = mix(mix(vec3(0.95, 0.42, 0.22), vec3(0.22, 0.55, 0.95), smoothstep(0.3, 0.35, k)), vec3(0.95, 0.8, 0.25), smoothstep(0.65, 0.7, k));
     const pic = mix(hue, hue.mul(0.45), smoothstep(0.55, 0.9, fract(uv().x.mul(1.7).add(y.mul(1.3)).add(k))));
     const face = mix(vec3(0.92, 0.94, 0.96), pic, smoothstep(0.3, 0.33, y));
-    return face.mul(uNight.mul(1.4).add(0.22));
+    return face.mul(uNight.mul(0.5).add(0.22));   // (at 1.4 the whole panel burnt out and glared across the street)
   })();
   make(parts.ad, ad, false);
   make(parts.prop, std({ color: 0x3b4441, roughness: 0.55, metalness: 0.3 }));
