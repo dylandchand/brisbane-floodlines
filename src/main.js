@@ -24,6 +24,7 @@ import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
 import { S } from "./sim/solver.js";
 import { sim } from "./sim/client.js";
+import { updateHands } from "./world/clockhands.js";
 import * as world from "./world/index.js";
 import { decideLook } from "./look/block.js";
 import { setTrafficClock } from "./world/traffic.js";
@@ -183,6 +184,7 @@ function tick(now) {
   lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
   setPeopleClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);
+  updateHands(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);       // the city's clocks tell the flood's time
   updateTimeline();
   updateMode();
   updateShare();

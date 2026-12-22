@@ -5,6 +5,7 @@
 //
 // World metres (x east, z south from the tile's middle); heights in metres above the building's ground.
 import { steady } from "../nightlight.js";
+import { addClock } from "../clockhands.js";
 import * as THREE from "three/webgpu";
 
 const STYLE = { plain: -1, glass: 0, punched: 1, brick: 2, heritage: 3, flats: 4 };
@@ -73,6 +74,9 @@ export function kit(ground, seed = 0, ang = 0.01, low = false) {
     return { col, f: [ground + from - g0, ground + top, STYLE[style]], f2: [storey, flags], f3: [gs, bay, ww, wh], street: ground + from - g0 };
   };
   K.roofed = (col, photo = true) => ({ col, f: [ground, ground + 60, STYLE.plain], f2: [3.5, 0], f3: photo ? [ROOF_CAP, ang, 0, 0] : [0, 3.2, 0.6, 0.52], street: ground });
+
+  // A clock's hands (clockhands.js draws and turns them): the face's middle, its outward direction, each hand's size.
+  K.clock = (c, n, o) => addClock({ c, n: [n[0], n[1]], ground, col: new THREE.Color("#1d2226"), ...o });
 
   // ---- Triangles ----
   const tri = (a, b, c, hint, q, run) => {

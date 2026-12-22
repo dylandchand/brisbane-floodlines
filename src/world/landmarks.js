@@ -12,6 +12,7 @@
 // city.js skips every index in LANDMARKS (the outlines and their tiers and parts); the flow model never sees any of
 // this (its walls are the outline cells, as before). Each landmark's main roofs are one run of vertices in this mesh,
 // registered with city.js (addRoof), so a landmark with water at the door turns magenta like any other building.
+import { addClock, forgetClocks, buildHands } from "./clockhands.js";
 import { WALLS_AT } from "../render/engine.js";
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -125,7 +126,7 @@ function kit(ground) {
   };
   const centre = ring => { let x = 0, y = 0; const m = ring.length / 2; for (let i = 0; i < ring.length; i += 2) { x += ring[i]; y += ring[i + 1]; } return [x / m, y / m]; };
   const K = {
-    ox, oz, P, faces, centre,
+    ox, oz, P, faces, centre, piece: add,
     // An outline (flat [x, y, …]) from h0 to h1: walls in `o`, the top cap as roof (o.cap: its colour; o.capRoof false:
     // not part of the roof that turns magenta). o.topAt(x, y): a sloping top instead of a level one.
     prism(ring, h0, h1, o) {
@@ -194,6 +195,8 @@ function kit(ground) {
       g.rotateY(Math.atan2(nx, ny)); g.translate(x - ox, ground + h, y - oz);
       add(g.toNonIndexed(), { ...o, top: h + r });
     },
+    // A clock's hands (clockhands.js turns them): the face's middle, the way it looks, each hand's size.
+    clock(x, y, h, nx, ny, o) { addClock({ c: [x - ox, ground + h, y - oz], n: [nx, ny], ground, col: HANDS, ...o }); },
     // Along each wall of an outline at least `min` long: string courses at the floor lines, a cornice under the
     // parapet, and engaged columns (or pilasters) at the facade shader's own bay lines, so they stand between its
     // windows. o: { top, floors: [h, …], bay (the shader's heritage bay), cols: [from, to] or null, colEvery, colour }.
@@ -285,9 +288,7 @@ const BUILD = {
         const [x, y] = T.at(nu * 6.9, nv * 6.9), nx = T.ux * nu - T.uy * nv, ny = T.uy * nu + T.ux * nv;
         K.disc(x, y, h(57), nx, ny, 2.55, { col: HANDS, depth: 0.3 });
         K.disc(x + nx * 0.12, y + ny * 0.12, h(57), nx, ny, 2.3, { col: FACE, depth: 0.2 });
-        const H = K.frame([x + nx * 0.3, y + ny * 0.3], [-ny, nx]);         // hands at ten past ten, in the face's plane
-        K.box(H, -0.09, -0.05, 0.09, 0.05, h(57), h(58.9), { col: HANDS, cap: HANDS, capRoof: false });
-        K.box(H, -1.25, -0.06, 0, 0.06, h(56.92), h(57.08), { col: HANDS, cap: HANDS, capRoof: false });
+        K.clock(x, y, h(57), nx, ny, { hour: { long: 1.25, wide: 0.24, out: 0.28 }, minute: { long: 1.9, wide: 0.16, out: 0.34 } });
       }
       K.box(T, -7.2, -7.2, 7.2, 7.2, h(61), h(62), { col: CREAM, cap: CREAM, capRoof: false });
       for (const su of [-1, 1]) for (const sv of [-1, 1]) K.box(T, su * 6.2 - 0.9, sv * 6.2 - 0.9, su * 6.2 + 0.9, sv * 6.2 + 0.9, h(62), h(70), { col: HELIDON, cap: null });
@@ -623,6 +624,7 @@ export function buildLandmarks(scene) {
   if (S.scene !== "cbd" || !data || !found.length) return;
   const geoms = [], spans = [];
   let offset = 0;
+  forgetClocks();
   for (const L of found) {
     const b = data.buildings[L.main];
     let K;
@@ -647,6 +649,7 @@ export function buildLandmarks(scene) {
   mesh.renderOrder = WALLS_AT;                     // with the city's walls (engine.js)
   scene.add(mesh);
   if (!mat) buildFine(scene, g => { shopAttrs(g, null); const m = new THREE.Mesh(g, facadeMats.map); useFacade(m); return m; });
+  if (!mat) buildHands(scene, (g, col, ground) => { const K = kit(ground); K.piece(g, { col, top: 100 }); const p = K.rest[0]; shopAttrs(p, null); return p; }, mergeGeometries, useFacade);
   releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (render/release.js)
   // Each landmark's roof run, for every outline of it the flood model counts as a building (city.js paints it).
   const attr = merged.attributes.color;

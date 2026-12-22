@@ -54,7 +54,7 @@ export default function (K, { ring, shops }) {
     F.pediment(c - 4.45, c + 4.45, Y.eave + 0.1, 1.95, { out: 0.62, t: 0.28, field: wall, trim, roof, deep: 5 });
     F.disc(c, 13.3, 0.62, 0.8, 0.06, trim, { run: K.rest }); F.disc(c, 13.3, 0, 0.62, 0.04, clock ? K.plain(WHITE) : trim, { run: K.rest });
     if (clock) { for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, x = c + Math.sin(a) * 0.52, y = 13.3 + Math.cos(a) * 0.52; F.rect(x - 0.025, x + 0.025, y - 0.05, y + 0.05, 0.05, K.plain(DARK), K.fine); }
-      for (const [a, l] of [[-0.95, 0.33], [1.05, 0.47]]) { const x = Math.sin(a), y = Math.cos(a); K.quad(F.at(c - y * 0.025, 13.3 + x * 0.025, 0.06), F.at(c + y * 0.025, 13.3 - x * 0.025, 0.06), F.at(c + x * l + y * 0.012, 13.3 + y * l - x * 0.012, 0.06), F.at(c + x * l - y * 0.012, 13.3 + y * l + x * 0.012, 0.06), [F.n[0], 0, F.n[1]], K.plain(DARK), K.fine); } }
+      K.clock(F.at(c, 13.3, 0), F.n, { hour: { long: 0.33, wide: 0.055, out: 0.06, deep: 0.012 }, minute: { long: 0.47, wide: 0.04, out: 0.08, deep: 0.012 } }); }
     for (const e of [-1, 1]) { const x = c + e * 1.05, w = e * 1.55; K.quad(F.at(x, 12.75, 0.05), F.at(x + w, 12.75, 0.05), F.at(x, 13.35, 0.05), F.at(x, 13.35, 0.05), [F.n[0], 0, F.n[1]], base, K.fine); }
   }
   F.text("GENERAL   POST   OFFICE", cr, 7.2, 0.27, K.plain(DARK), { o: 0.14, gap: 0.55 });
