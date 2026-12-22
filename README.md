@@ -10,7 +10,7 @@ It is a teaching and exploration tool, **not a flood map**. See [Limits](#limits
 
 ## Run it
 
-You need Node 20 or later. The site builds with [Vite](https://vite.dev/) into plain static files.
+You need Node 26 (the current long-term release). The site builds with [Vite](https://vite.dev/) into plain static files.
 
 ```sh
 npm install
