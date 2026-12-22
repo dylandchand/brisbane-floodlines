@@ -78,10 +78,15 @@ export function mudAt(p) {
     const out = float(0).toVar();
     If(uMud.greaterThan(0.5), () => {
       const g = clamp(vec2(p.x.div(S.DX).add((NX - 1) / 2), p.z.div(S.DX).add((NY - 1) / 2)), vec2(0), topC), g0 = floor(g), f = g.sub(g0), g1 = min(g0.add(1), topC);
-      const t = [textureLoad(tex, ivec2(g0)), textureLoad(tex, ivec2(vec2(g1.x, g0.y))), textureLoad(tex, ivec2(vec2(g0.x, g1.y))), textureLoad(tex, ivec2(g1))];
-      const w = [f.x.oneMinus().mul(f.y.oneMinus()), f.x.mul(f.y.oneMinus()), f.x.oneMinus().mul(f.y), f.x.mul(f.y)], lv = t.map(x => dot(x.xyz, uPlaySel)), has = lv.map((l, i) => step(0.01, l.abs()).mul(w[i]));
-      const P = has.reduce((a, b) => a.add(b)), level = lv.reduce((a, l, i) => a.add(l.mul(has[i])), float(0)).div(max(P, 1e-4));
-      out.assign(film(level.mul(W.vex).sub(p.y), p.x.add(p.z.mul(0.7)), p.y, px).mul(smoothstep(0.35, 0.65, P)).mul(texture(reachTex, g.add(0.5).div(vec2(NX, NY))).level(0).r));
+      // Whether water came here at all, first: a street that stayed dry skips the rest.
+      const came = texture(reachTex, g.add(0.5).div(vec2(NX, NY))).level(0).r.toVar();
+      If(came.greaterThan(0.001), () => {
+        const t = [textureLoad(tex, ivec2(g0)), textureLoad(tex, ivec2(vec2(g1.x, g0.y))), textureLoad(tex, ivec2(vec2(g0.x, g1.y))), textureLoad(tex, ivec2(g1))];
+        const w = [f.x.oneMinus().mul(f.y.oneMinus()), f.x.mul(f.y.oneMinus()), f.x.oneMinus().mul(f.y), f.x.mul(f.y)], lv = t.map(x => dot(x.xyz, uPlaySel)), has = lv.map((l, i) => step(0.01, l.abs()).mul(w[i]));
+        const P = has.reduce((a, b) => a.add(b)), level = lv.reduce((a, l, i) => a.add(l.mul(has[i])), float(0)).div(max(P, 1e-4));
+        const d = level.mul(W.vex).sub(p.y).toVar(), got = smoothstep(0.35, 0.65, P).mul(came).toVar();
+        If(d.greaterThan(-0.06).and(got.greaterThan(0.001)), () => { out.assign(film(d, p.x.add(p.z.mul(0.7)), p.y, px).mul(got)); });   // (nothing to work out over the line, or where no water came)
+      });
     });
     return out;
   })();
@@ -314,7 +319,9 @@ export function floodLinePaint({ p, n, top, cur, side }) {
       const textFade = smoothstep(0.012, 0.03, dPy).oneMinus().mul(vSel);   // gone once a letter is a few pixels tall
       paint = max(paint, ink.mul(inBox).mul(textFade));
       key = max(key, ink2.mul(inBox2).mul(textFade).mul(0.8));
-      out.assign(vec4(clamp(paint, 0, 1).mul(uLines), clamp(key, 0, 1).mul(uLines), film(mudY.sub(p.y), u, p.y, dPy).mul(mudK), 0));
+      const d = mudY.sub(p.y).toVar(), got = mudK.toVar(), coat = float(0).toVar();
+      If(d.greaterThan(-0.06).and(got.greaterThan(0.001)), () => { coat.assign(film(d, u, p.y, dPy).mul(got)); });
+      out.assign(vec4(clamp(paint, 0, 1).mul(uLines), clamp(key, 0, 1).mul(uLines), coat, 0));
     });
     return out;
   })();

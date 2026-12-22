@@ -6,7 +6,8 @@ import { rng } from "./layout.js";
 import { cardGeometry, leafMesh, leaves, packColour, packKind, STRIDE } from "./leaves.js";
 import { sendFirst } from "../render/upload.js";
 
-const NEAR = 92, CAP = 4200, MOVE = 9;
+// Within NEAR metres, every second one past HALF, where the lumps are coming back under them (every spray to 92 m cost 0.36 ms a frame).
+const NEAR = 66, HALF = 40, CAP = 4200, MOVE = 9;
 const GREEN = ["#2f5223", "#3d6a2c", "#4c7335", "#587f3a"], BRACT = ["#a51e63", "#b82a73", "#c93a86", "#d4559a"];
 let mesh = null, R = null, N = 0, last = null;
 
@@ -37,7 +38,7 @@ export function updateArbour(eye) {
   if (!mesh || last && Math.hypot(eye.x - last.x, eye.z - last.z) < MOVE && Math.abs(eye.y - last.y) < 20) return;
   last = { x: eye.x, y: eye.y, z: eye.z };
   const D = mesh.userData.records, cap = D.array.length / STRIDE; let n = 0;
-  if (eye.y < 140) for (let k = 0; k < N && n < cap; k++) { const o = k * STRIDE; if ((R[o] - eye.x) ** 2 + (R[o + 1] - eye.y) ** 2 + (R[o + 2] - eye.z) ** 2 < NEAR * NEAR) { D.array.set(R.subarray(o, o + STRIDE), n * STRIDE); n++; } }
+  if (eye.y < 140) for (let k = 0; k < N && n < cap; k++) { const o = k * STRIDE, d2 = (R[o] - eye.x) ** 2 + (R[o + 1] - eye.y) ** 2 + (R[o + 2] - eye.z) ** 2; if (d2 < NEAR * NEAR && (!(k & 1) || d2 < HALF * HALF)) { D.array.set(R.subarray(o, o + STRIDE), n * STRIDE); n++; } }
   mesh.geometry.instanceCount = n; mesh.visible = n > 0; if (n) sendFirst(D, n);
 }
 // For checks from the console.

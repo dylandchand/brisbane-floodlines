@@ -149,7 +149,7 @@ function materials() {
   // Near a viewer on a computer, sprays of leaves stand over these (arbour.js): there a clump is only the dark heart of them.
   if (quality === "low") bloom.colorNode = mix(green, bract, smoothstep(-0.02, 0.14, fl));
   else {
-    const mid = attribute("mid", "vec3"), far = varying(smoothstep(48, 84, distance(uEye, mid)));
+    const mid = attribute("mid", "vec3"), far = varying(smoothstep(34, 58, distance(uEye, mid)));
     bloom.positionNode = Fn(() => mid.add(positionLocal.sub(mid).mul(mix(float(0.16), float(1), far))))();
     bloom.colorNode = mix(green.mul(0.4), mix(green, bract, smoothstep(-0.02, 0.14, fl)), far);
   }
