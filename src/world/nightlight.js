@@ -87,19 +87,26 @@ function deckPool(l, px, pz) {
   const H = Math.max(2.4, l[1] - l[3]), R = 1.7 * H + 3, r2 = ((px - l[0]) ** 2 + (pz - l[2]) ** 2) / (H * H);
   return Math.pow(1 + r2, -1.6) * (1 - sstep(0.55 * R, R, Math.sqrt(r2) * H)) * 0.85;
 }
-let LAMPS = [], DECKS = [], level = new Float32Array(0);
+// An open flame [x, y, z, the floor under it, its reach] (the Shrine's, mainwalk/anzac.js): a small source a couple of metres up, gone by its
+// reach. Into the lamps' channel too, but it is no lamp: the flood doesn't put it out and wet paving has no streak of it.
+function firePool(l, px, pz) {
+  const H = l[1] - l[3], r = Math.hypot(px - l[0], pz - l[2]);
+  return 2.6 * Math.pow(1 + (r / H) ** 2, -1.1) * (1 - sstep(0.55 * l[4], l[4], r));
+}
+let LAMPS = [], DECKS = [], FIRES = [], level = new Float32Array(0);
 
 // Rebuild the map from the world just built: lamps [[x, headY, z, groundY, strength?]] (strength 1 when left out),
 // frontage (city.js: lit-able ground storeys' walls) and the CBD's awnings.
-export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null, deckLights = [] } = {}) {
+export function buildNightLight({ lamps = [], frontage = [], awnings = null, origin = [0, 0], signals = null, deckLights = [], fires = [] } = {}) {
   ensure();
   const w = S.NX * S.DX, h = S.NY * S.DX;
   uMap.value.set(-w / 2, -h / 2, 1 / SPAN_X, 1 / SPAN_Z);
   acc = [new Float32Array(NX * NZ), new Float32Array(NX * NZ)];
   buildSignalHeads(signals, origin);
-  LAMPS = lamps; DECKS = deckLights; level = new Float32Array(lamps.length).fill(1); patches.clear();
+  LAMPS = lamps; DECKS = deckLights; FIRES = fires; level = new Float32Array(lamps.length).fill(1); patches.clear();
   for (const l of lamps) splat(1, l[0], l[2], poolR(l), (px, pz) => pool(l, px, pz));
   for (const l of deckLights) splat(1, l[0], l[2], deckR(l), (px, pz) => deckPool(l, px, pz));
+  for (const l of fires) splat(1, l[0], l[2], l[4], (px, pz) => firePool(l, px, pz));
   // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
   // sideways as it goes. Shops 1, lobbies 0.6.
   for (const { ax, az, bx, bz, nx, nz, cellW, bid, power, whole } of frontage) {
@@ -208,6 +215,7 @@ export function sendLamps(most = 8) {
         if (level[n] > 0.5 && r2 < best) { best = r2; bx = Math.round(dx / LAMP_REACH * 127); bz = Math.round(dz / LAMP_REACH * 127); }
       }
       for (const l of decks) if ((l[0] - px) ** 2 + (l[2] - pz) ** 2 < deckR(l) ** 2) g += deckPool(l, px, pz);
+      for (const l of FIRES) if ((l[0] - px) ** 2 + (l[2] - pz) ** 2 < l[4] ** 2) g += firePool(l, px, pz);
       data[q + 1] = Math.min(255, Math.round(g / MAX * 255)); data[q + 2] = bx + 128; data[q + 3] = bz + 128;
       const e = (j * patchN + i) * 4;
       D[e] = data[q]; D[e + 1] = data[q + 1]; D[e + 2] = data[q + 2]; D[e + 3] = data[q + 3];

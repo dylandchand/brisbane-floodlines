@@ -21,6 +21,7 @@ import { buildSouthBank, setSouthBankData, southbankLamps } from "./southbank.js
 import { buildWharf, wharfLamps } from "./wharf.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
 import { buildBridges, deckLights } from "./bridges.js";
+import { anzacFires } from "./mainwalk/anzac.js";
 import { deckTopsAt } from "../camera/decks.js";
 import { buildStreets, setStreetPaint } from "./streets.js";
 import { buildFootpath, plazaLamps } from "./footpath.js";
@@ -208,7 +209,7 @@ function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
   const all = cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...wharfLamps, ...doorLamps] : lamps;
   buildLampFail(all, k => k < all.length - (cbd ? doorLamps.length : 0), cbd ? city.data?.footpath?.signals : null, m ? [m.width / 2, m.height / 2] : [0, 0]);   // (a lamp over a door is its building's)
-  buildNightLight({ lamps: all, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights });
+  buildNightLight({ lamps: all, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights, fires: cbd ? anzacFires() : [] });
 }
 
 // Terrain heights or kinds changed (levee painted or cleared).

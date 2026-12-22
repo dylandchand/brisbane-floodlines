@@ -25,7 +25,8 @@
 // door for a while: only in opening hours, and not where the building has lost power. Groups: about a quarter walk in twos or threes side by side at one pace (single file where the
 // footpath is narrow), and go in, cross and turn back together. Pace: each their own, slower in groups and pushing
 // a pram, drifting over a walk. Dressed for the hour's weather (the model's rain or the weather record's,
-// world/weather.js): hats, sunglasses and shorts in the sun; umbrellas up and rain jackets while it rains.
+// world/weather.js): hats, sunglasses and shorts in the sun; umbrellas up and rain jackets while it rains (an umbrella comes down
+// under an awning, a deck or a footbridge's roof, and goes up again on the way out).
 // Giving way: near the camera people keep out of each other's way (passing on the left, as Brisbane does) and out of
 // the walker's, and walk round tree trunks (a fig's roots too), lamp, signal and sign posts, bollards, bins, benches and bus shelters
 // (stamped into the clearance map with the buildings).
@@ -67,6 +68,7 @@ import { deckOver, deckWalks, pavedGap } from "./bridges.js";
 import { plazaSolids } from "./footpath.js";
 import { southbankSolids } from "./southbank.js";
 import { drawnRain, drawn as weather } from "./weather.js";
+import { coverAt } from "./cover.js";
 import { obstacles as propObstacles } from "./props.js";
 import { edgeSolids } from "./edges.js";
 import { kitSolids } from "./kit.js";
@@ -482,7 +484,7 @@ const newPerson = () => ({
   walkG: 0, noticed: false, glance: 0.5, nodT: 0.5, bump: 0.5, lookT: 0.5, lookYaw: 0.5, mate: null, lastSeat: -1, seatCool: 0.5,
   lastVant: -1, watchCool: 0.5, acc: 0.5, near: false, lx: 0.5, lz: 0.5, rank: 0, side: 0.5, tx: 0.5, tz: 0.5, ix: 0.5, iz: 0.5,
   visit: null, round: 1, roundT: 0, heldT: 0, heldX: 0.5, heldZ: 0.5, fx: 0, fz: 0, uid: 0, dir: 0.5, turnT: 0.5, deT: 0.5, gx: null, gz: 0.5, ex: null, ez: 0.5, ox: 0.5, oz: 0.5, escT: 0.5, escHold: 0.5, sawT: 0.5, stuckT: 0.5, wadeT: 0.5, crossT: 0.5, islT: 0.5, stall: 0.5, sx: 0.5, sz: 0.5, faceH: 0.5, cx: null, cs: 0, jit: 0.5, back: 0.5, goT: 0.5, react: 0.5, resumeH: 0.5, nxD: 0.5, nzD: 0.5, tick: 0, push: 0.5, jog: false,
-  dk: -1, ds: 0.5, dl: 0.5, dd: 1, rl: null, railT: 0.5,
+  dk: -1, ds: 0.5, dl: 0.5, dd: 1, rl: null, railT: 0.5, dry: 0, dryN: 0, dryT: 0.5, umbA: 0.5,
 });
 // A person's own ways: pace, how close to the kerb, how deep they'll wade, what they carry.
 function setUp(p, pram, young = 0, role = null) {
@@ -501,6 +503,7 @@ function setUp(p, pram, young = 0, role = null) {
   p.walkG = !kid && !p.look.pram && Math.random() < 0.12 ? (Math.random() < 0.45 ? G_EAR : G_TEXT) : !hand && !p.look.pram && !kid && Math.random() < 0.07 ? G_POCKET : !kid && !p.look.pram && HR >= 7 && HR < 11 && Math.random() < 0.08 ? G_SIP : 0;
   p.roundT = 0; p.heldT = tNow; p.noticed = false; p.glance = 0; p.nodT = 0; p.bump = 0; p.lookT = 0; p.lookYaw = 0; p.mate = null;
   p.lastSeat = -1; p.seatCool = 0; p.lastVant = -1; p.watchCool = 0; p.jog = false; p.dk = -1; p.rl = null; p.railT = tNow + 2 + Math.random() * 8;
+  p.dry = 0; p.dryN = 0; p.dryT = 0; p.umbA = umbrellaUp(p) ? 1 : 0;
 }
 // Out of a seat or a place at the water, or off a round of the tables.
 function release(p) {
@@ -794,7 +797,7 @@ function walk(p, dt, v) {
       let tx = -gz, tz = gx;
       if (tx * Math.sin(p.dir) + tz * Math.cos(p.dir) < 0) { tx = -tx; tz = -tz; }
       let want = Math.min(p.pref, d + B(x, z) - 0.8);              // a narrow footpath: between kerb and wall
-      if (raining && !umbrellaUp(p) && B(x, z) < 8) want = d + B(x, z) - 0.8;   // rain, no umbrella: along the shopfronts, under the awnings
+      if (caughtOut(p) && B(x, z) < 8) want = d + B(x, z) - 0.8;   // rain, no umbrella: along the shopfronts, under the awnings
       want = Math.max(0.6, want);
       const e = Math.max(-0.7, Math.min(0.7, (want - d) * 0.6));
       ang = Math.atan2(tx + gx * e, tz + gz * e);
@@ -1030,10 +1033,10 @@ function goIn(p, d, j = 0) {
 
 // A few times a second: water, doors and crossings passed, and their pace.
 function check(p, t) {
-  if (p.mode === DECK) { p.wading = false; p.stride = 1; p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (raining && !umbrellaUp(p) ? 1.3 : 1); return; }
+  if (p.mode === DECK) { p.wading = false; p.stride = 1; p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (caughtOut(p) ? 1.3 : 1); return; }
   const here = waterAt(p.x, p.z);
   p.wading = here > 0.02;
-  p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1) * (raining && !p.jog && !umbrellaUp(p) ? 1.3 : 1);   // hurrying in the rain
+  p.vk = (1 + 0.09 * Math.sin(t * 0.23 + p.seed * 9)) * (p.wading ? 0.45 : 1) * (caughtOut(p) && !p.jog ? 1.3 : 1);   // hurrying in the rain
   p.stride = p.wading ? 0.6 : 1 - 0.28 * p.look.age;
   if (p.mode === ESCAPE) {                                            // on the way out: dry footpath underfoot ends it
     p.escT += 0.35;
@@ -1560,7 +1563,23 @@ function notice(p) {
 }
 // What someone standing does with their hands: nothing much, in the pockets, folded, on the hips, behind the back.
 const idle = p => p.look.kid || p.look.pram ? 0 : [0, G_POCKET, G_FOLD, 0, G_BEHIND, 0, G_HIPS, G_FOLD][Math.floor(p.look.seed * 8) & 7];
-const umbrellaUp = p => raining && p.look.umb && !p.look.pram && !p.sitAmt;
+const umbrellaUp = p => raining && p.look.umb && !p.look.pram && !p.sitAmt && !p.dry;
+const caughtOut = p => raining && !p.dry && !umbrellaUp(p);          // in the rain without an umbrella
+// Under a roof (cover.js) the umbrella comes down: once there has been cover over them for about a second, a step to either side
+// too, and for the next four metres of their way, so nobody shuts it for a strip of awning or flickers along its edge. It goes
+// up again just short of the way out, and then stays up three seconds at least. Four looks a second, each in their own time;
+// a new arrival's first look settles it at once, and beyond the picture of the cover (some 90 m off) nothing changes.
+function shelter(p) {
+  if (tNow < p.dryT) return;
+  const x = p.x, z = p.z, first = !p.dryT;
+  if (coverAt(x, z) === undefined) return;
+  p.dryT = tNow + 0.2 + Math.random() * 0.1;
+  const fx = Math.sin(p.h), fz = Math.cos(p.h), go = p.sp > 0.3, over = (ahead, side) => coverAt(x + fx * ahead + fz * side, z + fz * ahead - fx * side) > p.y + 2;
+  if (p.dry) { if (!over(0, 0) || (go && !over(0.9, 0))) { p.dry = p.dryN = 0; p.dryT = tNow + 3; } return; }
+  p.dryN = over(0, 0) && over(0, 0.45) && over(0, -0.45) && (!go || (over(2, 0) && over(4, 0))) ? p.dryN + 1 : 0;
+  if (p.dryN > 3 || (first && p.dryN)) p.dry = 1;
+  if (first) p.umbA = umbrellaUp(p) ? 1 : 0;
+}
 function mind(p, dt, close) {
   const t = tNow;
   // The gesture wanted now: walking, the phone some carry (not under an umbrella, which needs the hand); sitting,
@@ -1571,6 +1590,7 @@ function mind(p, dt, close) {
   else if (p.mode === SIT || p.mode === WATCH) gw = 0;
   else if (p.mode === STAFF) gw = p.stage === 2 && p.timer < 2.5 ? G_TALK : p.walkG;
   else gw = umbrellaUp(p) || (p.walkG === G_RUN && !p.sp) ? 0 : p.walkG;
+  p.umbA = Math.max(0, Math.min(1, p.umbA + (umbrellaUp(p) ? dt : -dt) * 1.8));   // the arm goes up, then the umbrella
   if (p.waveT > t) gw = G_WAVE;
   if (p.g !== gw) { p.gb -= dt * 3; if (p.gb <= 0) { p.gb = 0; p.g = gw; } }
   else if (p.g) p.gb = Math.min(1, p.gb + dt * 2.5);
@@ -1841,6 +1861,7 @@ export function updatePeople(dt, walking) {
     advance(p, step_, t); p.acc = 0;
     const close = d2 < 900 && !p.inside;
     if (close && meOn) notice(p);
+    if (raining && p.look.umb && !p.look.pram) shelter(p);
     mind(p, step_, close);
   }
   chooseSpeech();
@@ -1854,11 +1875,11 @@ export function updatePeople(dt, walking) {
     if (!frustum.intersectsSphere(sph)) return;
     const d3 = d2 + (p.y + 1 - cy) ** 2, L = LV.find(q => d3 < q.r2 && q.n < q.cap);
     if (!L) return;
-    const D = L.d.array, e = L.n++ * STRIDE, k = p.look, up = raining && k.umb && !k.pram && !sit;
+    const D = L.d.array, e = L.n++ * STRIDE, k = p.look, umb = k.umb && !sit ? p.umbA : 0, up = umb > 0.8;
     D.set(k.gpu, e);
     D[e] = p.x; D[e + 1] = p.y; D[e + 2] = p.z; D[e + 3] = p.h;
     Q.phase = p.phase; Q.amp = p.amp; Q.sit = sit; Q.run = p.jog && p.sp > 0.5 ? 1 : 0; Q.g = p.g; Q.gb = p.gb; Q.gph = p.gph; Q.hy = p.hy; Q.hp = p.hp;
-    Q.seed = k.seed; Q.s = k.s; Q.wide = k.wide; Q.umb = up ? 1 : 0; Q.pram = k.pram && !sit ? 1 : 0; Q.bag = (k.bag === 1 || k.bag === 2) && sit < 0.5 ? 1 : 0; Q.age = k.age;
+    Q.seed = k.seed; Q.s = k.s; Q.wide = k.wide; Q.umb = umb * umb * (3 - 2 * umb); Q.pram = k.pram && !sit ? 1 : 0; Q.bag = (k.bag === 1 || k.bag === 2) && sit < 0.5 ? 1 : 0; Q.age = k.age;
     pose(D, e, Q);
     worn(k, D, e, up, raining, up || p.gb < 0.3 ? null : HOLDS[p.g], sit > 0.5);
   };

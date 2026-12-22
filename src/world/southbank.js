@@ -649,26 +649,49 @@ export function buildSouthBank(scene) {
   {
     const shrubs = [], ferns = [], step = low ? 2.6 : 1.8;
     const pathD = (x, y) => { let d = Infinity; for (const l of data.paths) { if (l.length < 4) continue; d = Math.min(d, lineDist(x, y, l)); if (d < 1.6) return d; } return d; };
+    // The mapped walls beside the planting (edges.json, local metres), and the nearest to a point: how far its middle is, the way from
+    // it to the point, half its thickness.
+    const walls = (city.data?.edges?.walls || []).map(w => { const l = []; for (let k = 0; k < w.p.length; k += 3) l.push(w.p[k], w.p[k + 1]); const xs = l.filter((_, k) => k % 2 === 0), ys = l.filter((_, k) => k % 2); return { l, half: (w.t || 0.3) / 2, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+    const wallBy = (x, y) => {
+      let b = null;
+      for (const { l, half, box } of walls) {
+        if (x < box[0] - 3 || y < box[1] - 3 || x > box[2] + 3 || y > box[3] + 3) continue;
+        for (let i = 0; i + 3 < l.length; i += 2) {
+          const dx = l[i + 2] - l[i], dy = l[i + 3] - l[i + 1], L = Math.hypot(dx, dy) || 1e-9, t = Math.max(0, Math.min(1, ((x - l[i]) * dx + (y - l[i + 1]) * dy) / (L * L)));
+          const qx = l[i] + dx * t, qy = l[i + 1] + dy * t, d = Math.hypot(x - qx, y - qy);
+          if (!b || d < b.d) b = { d, half, x: qx, y: qy, nx: d > 0.02 ? (x - qx) / d : -dy / L, ny: d > 0.02 ? (y - qy) / d : dx / L };
+        }
+      }
+      return b;
+    };
+    // A plant that would come out through the far side of a wall stands back from it by up to 0.9 m, on its own side unless only the other
+    // one is planted, and is smaller for what is still missing: [x, y, share of its size]. The rest stay where the draw put them. reach:
+    // how wide it spreads; a tree fern's crown passes over a wall, so only its trunk must clear it (reach 0).
+    const offWall = (px, py, reach, ring) => {
+      const w = wallBy(px, py), clear = h => reach ? reach - h : h + 0.25;
+      if (!w || w.d >= clear(w.half)) return [px, py, 1];
+      const at = q => [w.x + w.nx * q, w.y + w.ny * q], fits = q => { const [x, y] = at(q); return inRing(x, y, ring) && !inBuilding(x, y) && !onRoad(x, y) && pathD(x, y) >= 1.6; };
+      const sg = !fits(1) && fits(-1) ? -1 : 1, from = sg > 0 ? w.d : 0;
+      let q = Math.min(clear(w.half), from + 0.9); while (q > from && !fits(q * sg)) q -= 0.1;
+      const [x, y] = at(Math.max(q, from) * sg), v = wallBy(x, y);
+      return [x, y, reach ? Math.max(0.35, Math.min(1, (v.d + v.half) / reach)) : 1];
+    };
     for (const ring of data.woods) {
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
       for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
         const px = x + (R() - 0.5) * step, py = y + (R() - 0.5) * step;
         if (!inRing(px, py, ring) || inBuilding(px, py) || onRoad(px, py) || pathD(px, py) < 1.6) continue;
-        const k = R();
-        if (k < 0.16) ferns.push([wx(px), gy(px, py), wz(py), 2 + R() * 2.6, R() * 6.28]);
-        else if (k < 0.3) ferns.push([wx(px), gy(px, py), wz(py), 0, R() * 6.28]);        // a ground fern
-        else shrubs.push([wx(px), gy(px, py), wz(py), 0.55 + R() * 0.8, R() * 6.28, R()]);
+        const k = R(), fern = k < 0.3, h = k < 0.16 ? 2 + R() * 2.6 : 0, s = fern ? (h ? 1 : 0.55) : 0.55 + R() * 0.8, a = R() * 6.28, t = fern ? 0 : R();   // (h 0: a ground fern)
+        const [qx, qy, f] = offWall(px, py, h ? 0 : s * (fern ? 2.05 : 1.55), ring), to = [wx(qx), gy(qx, qy), wz(qy)];
+        if (fern) ferns.push([...to, h, a, s * f]); else shrubs.push([...to, s * f, a, t]);
       }
     }
     understorey.length = 0;
     if (!low) buildUnderstorey(shrubs, ferns);
     else if (shrubs.length) {
-      const g = lumpy(1, 1, 311, 0.28); g.translate(0, 0.55, 0);
-      const col = new Float32Array(g.attributes.position.count * 3).fill(1); g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      const m = new THREE.InstancedMesh(g, M.leaf, shrubs.length), o = new THREE.Object3D(), c = new THREE.Color();
-      const greens = ["#2f5a28", "#3c6a2e", "#284a23", "#4a7a35"].map(s => new THREE.Color(s));
-      shrubs.forEach(([x, y, z, s, a, t], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s * 1.2, s * (0.9 + t * 0.8), s * 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.copy(greens[(t * 4) | 0])); });
+      const m = new THREE.InstancedMesh(bush(), M.leaf, shrubs.length), o = new THREE.Object3D(), c = new THREE.Color();
+      shrubs.forEach(([x, y, z, s, a, t], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s * 1.2, s * (0.9 + t * 0.8), s * 1.2); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.copy(GREENS[(t * 4) | 0]).multiplyScalar(1.5)); });
       m.castShadow = true; m.receiveShadow = true; m.name = "rainforest-shrubs"; group.add(m);
     }
     if (low && ferns.length) {
@@ -690,8 +713,7 @@ export function buildSouthBank(scene) {
       const cm = new THREE.InstancedMesh(crown, M.leaf, ferns.length), o = new THREE.Object3D();
       const tall = ferns.filter(f => f[3] > 0), trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.16, 1, 7).translate(0, 0.5, 0), new THREE.MeshStandardNodeMaterial({ color: 0x4a3a2c, roughness: 0.95 }), Math.max(1, tall.length));
       let ti = 0;
-      ferns.forEach(([x, y, z, h, a], i) => {
-        const s = h > 0 ? 1 : 0.55;
+      ferns.forEach(([x, y, z, h, a, s], i) => {
         o.position.set(x, y + h, z); o.rotation.set(0, a, 0); o.scale.set(s, s, s); o.updateMatrix(); cm.setMatrixAt(i, o.matrix);
         if (h > 0) { o.position.set(x, y, z); o.scale.set(1, h, 1); o.updateMatrix(); trunk.setMatrixAt(ti++, o.matrix); }
       });
@@ -796,6 +818,32 @@ function lumpy(r, detail, seed, amt) {
   g.computeVertexNormals();
   return g;
 }
+// A shrub for phones, 1 m in radius, its foot at 0: ten bunches of leaves (icosahedra knocked out of shape) heaped into a dome,
+// each lit as part of the whole, pale on top and dark underneath and where bunches meet. What lies wholly inside another bunch is left
+// out: about 150 triangles (the plain ball had 80).
+function bush() {
+  const r = mulberry(4177), B = [[0, 0.5, 0, 0.66, 0.95]], pos = [], nor = [], col = [], tri = [];
+  for (let i = 0; i < 6; i++) { const a = (i + r() * 0.5) / 6 * 6.283, q = 0.56 + r() * 0.16; B.push([Math.cos(a) * q, 0.3 + r() * 0.16, Math.sin(a) * q, 0.36 + r() * 0.1, 0.8 + r() * 0.3]); }
+  for (let i = 0; i < 3; i++) { const a = (i + 0.3 + r() * 0.5) / 3 * 6.283, q = 0.34 + r() * 0.14; B.push([Math.cos(a) * q, 0.84 + r() * 0.2, Math.sin(a) * q, 0.3 + r() * 0.1, 0.9 + r() * 0.3]); }
+  const V = B.map(([x, y, z, R]) => { const g = mergeVerts(new THREE.IcosahedronGeometry(1, 0)), p = g.attributes.position, t = r() * 6.283, u = r() * 3; return { idx: g.index.array, v: Array.from({ length: p.count }, (_, i) => { const k = R * (0.72 + r() * 0.62), d = new THREE.Vector3().fromBufferAttribute(p, i).applyAxisAngle(new THREE.Vector3(0, 1, 0), t).applyAxisAngle(new THREE.Vector3(1, 0, 0), u); return [x + d.x * k, Math.max(0, y + d.y * k * 0.9), z + d.z * k, d]; }) }; });
+  const deep = (P, me) => { let d = 0; B.forEach(([x, y, z, R], j) => { if (j !== me) d = Math.max(d, 1 - Math.hypot(P[0] - x, P[1] - y, P[2] - z) / R); }); return d; };   // 0 outside every other bunch … 1 at the middle of one
+  V.forEach(({ idx, v }, b) => {
+    const D = v.map(P => deep(P, b)), at = pos.length / 3;
+    v.forEach((P, k) => {
+      const n = new THREE.Vector3(P[0], P[1] - 0.25, P[2]).normalize().multiplyScalar(0.8).add(P[3]).normalize();
+      const c = B[b][4] * Math.min(1.1, 0.5 + 0.5 * P[1]) * (0.82 + 0.18 * P[3].y) * (1 - 0.6 * Math.min(1, D[k] * 2.5));
+      pos.push(P[0], P[1], P[2]); nor.push(n.x, n.y, n.z); col.push(c * (0.94 + 0.12 * P[1]), c, c * 0.88);
+    });
+    for (let i = 0; i < idx.length; i += 3) {
+      const T = [idx[i], idx[i + 1], idx[i + 2]];
+      if (!T.every(k => D[k] > 0.04) && !T.every(k => v[k][1] < 0.15)) tri.push(...T.map(k => at + k));
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  for (const [k, a] of [["position", pos], ["normal", nor], ["color", col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3));
+  g.setIndex(tri);
+  return g;
+}
 function mergeVerts(g) {
   // IcosahedronGeometry is non-indexed in three: weld it so the lumps stay closed
   const p = g.attributes.position, map = new Map(), idx = [], pos = [];
@@ -866,7 +914,7 @@ function buildUnderstorey(shrubs, ferns) {
     if (F.length) {
       for (const [k, to] of [[0, near], [1, far]]) {
         const m = new THREE.InstancedMesh(crowns[k], frond, F.length);
-        F.forEach(([x, y, z, h, a], i) => { const s = h > 0 ? 1 : 0.55; o.position.set(x, y + (h || 0.04), z); o.rotation.set(0, a, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+        F.forEach(([x, y, z, h, a, s], i) => { o.position.set(x, y + (h || 0.04), z); o.rotation.set(0, a, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
         to.push(m);
       }
       const T = F.filter(f => f[3] > 0);

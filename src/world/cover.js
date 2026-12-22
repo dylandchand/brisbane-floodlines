@@ -1,7 +1,7 @@
 // What keeps the rain off: the street awnings, the bridge decks over the ground and buildings over a street, round the viewer. One picture of
 // it (coverWindow) rides in the fourth channel of the small light texture that follows the viewer (nightlight.js): the
 // ground under cover stays dry, falling rain stops at the awning. The same cells answer for the splashes and drips
-// (splash.js). Trees, umbrellas and bus shelters aren't in it. Drawn for the look; the model's own rain knows nothing of it.
+// (splash.js) and for people's umbrellas (people.js). Trees, umbrellas and bus shelters aren't in it. Drawn for the look; the model's own rain knows nothing of it.
 import { groundAt } from "./layout.js";
 import { deckDiscs, canopyDiscs } from "./bridges.js";
 import { overhead, inRing } from "./passages.js";
@@ -46,10 +46,10 @@ export function coverWindow(x0, z0, n, res) {
     cells(cx, cz, r, (k, x, z) => { if ((x - cx) ** 2 + (z - cz) ** 2 < r * r) win[k] = code(y - base(x, z)); });
   return win;
 }
-// The height of the cover's underside at a world point, or null under open sky (and outside the picture).
+// The height of the cover's underside at a world point, null under open sky, undefined outside the picture.
 export function coverAt(x, z) {
   const i = Math.floor((x - X0) / RES), j = Math.floor((z - Z0) / RES);
-  if (!win || i < 0 || j < 0 || i >= N || j >= N) return null;
+  if (!win || i < 0 || j < 0 || i >= N || j >= N) return undefined;
   const v = win[j * N + i];
   return v ? base(x, z) + (v - 128) / 5 : null;
 }

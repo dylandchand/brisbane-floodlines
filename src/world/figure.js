@@ -543,7 +543,7 @@ export function pose(D, e, q) {
         else if (q.g === G.WAVE) o += gb * 0.22 * Math.sin(q.gph * 7);
       }
     }
-    if (q.umb && k === 1) { mixTo(H.umb, 1); a += 0.02 * Math.sin(c0 * 2 * TAU); }
+    if (q.umb && k === 1) { mixTo(H.umb, q.umb); a += 0.02 * q.umb * Math.sin(c0 * 2 * TAU); }
     if (q.pram) mixTo(H.pram, 1);
     const breathe = 0.012 * Math.sin(idle * 1.4 + 1);
     // The figure's right is −x: its out and turn are mirrored.

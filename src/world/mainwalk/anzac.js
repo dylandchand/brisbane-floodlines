@@ -61,6 +61,9 @@ export function anzacSolids() {
   return { discs: [[CX, CZ, 4.95]], segs };
 }
 const POOL = [3.3, 9.6, 8.9, 12.2];
+// The Eternal Flame for the night light map (nightlight.js): its light dies inside the drum's edge, since the map knows no heights and the
+// drum's own wall stands below it.
+export const anzacFires = () => anzacOn ? [[CX, up(TOP + 1.9), CZ, up(TOP), R0 + 0.7]] : [];
 
 // { main, fine }: the whole, and its small parts for near.
 export function buildAnzac(low) {
@@ -68,9 +71,11 @@ export function buildAnzac(low) {
   const K = kit(LOW * W.vex, 3, Math.atan2(AZ, AX), low), G = K.ground, H = h => G + h - LOW;
   const sand = K.stone(C("#cdbb9e")), wall = K.stone(C("#bcaa8f")), smooth = K.plain(C("#d0c0a4")), granite = K.plain(C("#a7a29b")), tread = K.plain(C("#b4afa7")), pave = K.plain(C(low ? "#b3aa9d" : "#938b80"));
   const bronze = K.plain(C("#4c4131")), iron = K.plain(C("#23262a")), pool = K.plain(C("#3d6468")), dark = K.plain(C("#1d1c1a")), flame = K.plain(C("#ff9a3c"));
+  // A level face, and what stands on the platform, has its own height for a street level, so lamplight and the flame's reach it (city.js).
+  const on = (q, h) => ({ ...q, street: G + h - LOW });
   const p3 = (t, s, h) => { const [x, z] = P(t, s); return [x, H(h), z]; }, dir = (t, s) => [t * AX + s * NX, 0, t * AZ + s * NZ], pol = (r, f, h) => p3(r * Math.sin(f * rad), r * Math.cos(f * rad), h);
   const N = low ? 0.5 : 1, UP = [0, 1, 0], DOWN = [0, -1, 0];
-  const flat = (t0, t1, s0, s1, h, q, run) => K.quad(p3(t0, s0, h), p3(t1, s0, h), p3(t1, s1, h), p3(t0, s1, h), UP, q, run);
+  const flat = (t0, t1, s0, s1, h, q, run) => K.quad(p3(t0, s0, h), p3(t1, s0, h), p3(t1, s1, h), p3(t0, s1, h), UP, on(q, h), run);
   const upright = (a, b, h0, h1, n, q, run) => K.quad(p3(...a, h0), p3(...b, h0), p3(...b, h1), p3(...a, h1), dir(...n), q, run);
   const box = (t0, t1, s0, s1, h0, h1, q, run) => { flat(t0, t1, s0, s1, h1, q, run); upright([t0, s0], [t1, s0], h0, h1, [0, -1], q, run); upright([t0, s1], [t1, s1], h0, h1, [0, 1], q, run); upright([t0, s0], [t0, s1], h0, h1, [-1, 0], q, run); upright([t1, s0], [t1, s1], h0, h1, [1, 0], q, run); };
   // Round pieces: an upright ring face (facing out, or in), a level ring, over f0…f1 degrees; heights may change with the angle.
@@ -80,12 +85,12 @@ export function buildAnzac(low) {
   };
   const ring = (r0, r1, h, q, { f0 = 0, f1 = 360, n = Math.round((f1 - f0) / 6 * N), down = false, run } = {}) => {
     const A = typeof h === "function" ? h : () => h;
-    for (let i = 0; i < n; i++) { const a = f0 + (f1 - f0) * i / n, b = f0 + (f1 - f0) * (i + 1) / n; K.quad(pol(r0, a, A(a)), pol(r1, a, A(a)), pol(r1, b, A(b)), pol(r0, b, A(b)), down ? DOWN : UP, q, run); }
+    for (let i = 0; i < n; i++) { const a = f0 + (f1 - f0) * i / n, b = f0 + (f1 - f0) * (i + 1) / n; K.quad(pol(r0, a, A(a)), pol(r1, a, A(a)), pol(r1, b, A(b)), pol(r0, b, A(b)), down ? DOWN : UP, down ? q : on(q, A(a)), run); }
   };
 
   // ---- The forecourt: its paving, the walls under it, a parapet along them ----
   const strips = [T0, -14, -SIDE, SIDE, 14, T1];
-  for (let i = 0; i + 1 < strips.length; i++) { const a = strips[i], b = strips[i + 1]; K.quad(p3(a, BACK, street(a)), p3(b, BACK, street(b)), p3(b, FACE, street(b)), p3(a, FACE, street(a)), UP, pave); }
+  for (let i = 0; i + 1 < strips.length; i++) { const a = strips[i], b = strips[i + 1]; K.quad(p3(a, BACK, street(a)), p3(b, BACK, street(b)), p3(b, FACE, street(b)), p3(a, FACE, street(a)), UP, on(pave, street(0))); }
   flat(-SIDE, SIDE, FACE, FRONT, street(0), pave);
   // Its slabs, 1.2 by 0.8 m in broken rows, a shade apart, 1 cm joints between them (the paving under them is the joint's colour).
   const shades = low ? [] : ["#b9b0a3", "#b3aa9d", "#bdb5a9", "#aea598"].map(c => K.plain(C(c)));
@@ -94,7 +99,7 @@ export function buildAnzac(low) {
     s1 = Math.min(s + 0.79, FRONT - 0.36, strip && s + 1.1 > FACE - 0.36 ? FACE - 0.36 : 1e9);
     for (let i = 0, t = a - (j % 2) * 0.6; t < b; i++, t += 1.2) {
       const t0 = Math.max(a, t), t1 = Math.min(b, t + 1.19); if (t1 - t0 < 0.1 || Math.hypot((t0 + t1) / 2, (s + s1) / 2) < R0 - 0.9) continue;
-      const q = shades[(i * 7 + j * 13 + ((i * j) % 5)) % 4]; K.quad(p3(t0, s, street(t0) + 0.006), p3(t1, s, street(t1) + 0.006), p3(t1, s1, street(t1) + 0.006), p3(t0, s1, street(t0) + 0.006), UP, q, K.fine);
+      const q = shades[(i * 7 + j * 13 + ((i * j) % 5)) % 4]; K.quad(p3(t0, s, street(t0) + 0.006), p3(t1, s, street(t1) + 0.006), p3(t1, s1, street(t1) + 0.006), p3(t0, s1, street(t0) + 0.006), UP, on(q, street(0)), K.fine);
     }
   }
   const PAR = 1.0, TH = 0.36;
@@ -127,7 +132,7 @@ export function buildAnzac(low) {
     arc(R2, LOW - 0.3, rail, wall, { f0: q * D, f1: q * E, n: 16 * N }); arc(R1, f => curve(Math.abs(f)) - 0.2, rail, wall, { f0: q * D, f1: q * E, n: 16 * N, inward: true });
     ring(R1 - 0.05, R2 + 0.06, f => rail(f) + 0.12, smooth, { f0: q * D, f1: q * E, n: 16 * N }); arc(R2 + 0.06, rail, f => rail(f) + 0.12, smooth, { f0: q * D, f1: q * E, n: 16 * N }); arc(R1 - 0.05, rail, f => rail(f) + 0.12, smooth, { f0: q * D, f1: q * E, n: 16 * N, inward: true });
   }
-  ring(R0, R1, LAND, tread, { f0: -F0, f1: F0, n: 6 }); K.quad(p3(-HALF, 7, LAND), p3(HALF, 7, LAND), p3(HALF, S0, LAND), p3(-HALF, S0, LAND), UP, tread);
+  ring(R0, R1, LAND, tread, { f0: -F0, f1: F0, n: 6 }); K.quad(p3(-HALF, 7, LAND), p3(HALF, 7, LAND), p3(HALF, S0, LAND), p3(-HALF, S0, LAND), UP, on(tread, LAND));
   // The tablet on the drum's front, over the landing.
   arc(R0 + 0.05, 11.95, 13.05, bronze, { f0: -9, f1: 9, n: 3 });
   // The middle flight, between stone cheeks that step down with it to a pier.
@@ -144,15 +149,15 @@ export function buildAnzac(low) {
   }
 
   // ---- The colonnade: 18 Doric columns, the ring they carry (open to the sky), the urn ----
-  const RC = 4.42, HC = TOP + 5.2, M = 18;
+  const RC = 4.42, HC = TOP + 5.2, M = 18, column = on(sand, TOP), inner = on(smooth, TOP);
   for (let i = 0; i < M; i++) {
     const f = (i + 0.5) * 360 / M, t = RC * Math.sin(f * rad), s = RC * Math.cos(f * rad), [x, z] = P(t, s), h = y => y - LOW;
-    K.turned(x, z, [[0.43, h(TOP)], [0.42, h(TOP + 1.7)], [0.34, h(HC - 0.42)], [0.36, h(HC - 0.38)], [0.5, h(HC - 0.2)]], sand, { sides: 16 });
+    K.turned(x, z, [[0.43, h(TOP)], [0.42, h(TOP + 1.7)], [0.34, h(HC - 0.42)], [0.36, h(HC - 0.38)], [0.5, h(HC - 0.2)]], column, { sides: 16 });
     const u = [Math.cos(f * rad), -Math.sin(f * rad)], v = [Math.sin(f * rad), Math.cos(f * rad)], c = (a, b) => P(t + u[0] * a + v[0] * b, s + u[1] * a + v[1] * b), sq = [c(-0.52, -0.5), c(0.52, -0.5), c(0.52, 0.5), c(-0.52, 0.5)];
-    K.walls(sq, h(HC - 0.2), h(HC), smooth); K.level(sq, h(HC - 0.2), smooth, { down: true });
+    K.walls(sq, h(HC - 0.2), h(HC), inner); K.level(sq, h(HC - 0.2), smooth, { down: true });
     if (low) continue;
     // Flutes: a dark-free groove would cost thousands of faces; twelve thin fillets catch the light instead.
-    for (let k = 0; k < 12; k++) { const g = (k + 0.5) * 30 * rad, a = [x + Math.cos(g) * 0.425, h(TOP + 0.02), z + Math.sin(g) * 0.425], b = [x + Math.cos(g) * 0.345, h(HC - 0.45), z + Math.sin(g) * 0.345]; K.beam(a, b, 0.035, 0.035, sand, K.fine); }
+    for (let k = 0; k < 12; k++) { const g = (k + 0.5) * 30 * rad, a = [x + Math.cos(g) * 0.425, h(TOP + 0.02), z + Math.sin(g) * 0.425], b = [x + Math.cos(g) * 0.345, h(HC - 0.45), z + Math.sin(g) * 0.345]; K.beam(a, b, 0.035, 0.035, column, K.fine); }
     // Railings to the next column.
     const f2 = f + 360 / M, e = [RC * Math.sin(f2 * rad), RC * Math.cos(f2 * rad)], B = k => { const [X, Z] = P(t + (e[0] - t) * k, s + (e[1] - s) * k); return [X, Z]; };
     for (const y of [0.15, 1.1]) { const p = B(0.25), r = B(0.75); K.beam([p[0], h(TOP + y), p[1]], [r[0], h(TOP + y), r[1]], 0.05, 0.04, iron, K.fine); }
@@ -162,11 +167,11 @@ export function buildAnzac(low) {
   arc(4.86, HC, HC + 0.62, sand, Q); ring(4.86, 4.92, HC + 0.62, smooth, { ...Q, down: true }); arc(4.92, HC + 0.62, HC + 0.7, smooth, Q); ring(4.86, 4.92, HC + 0.7, smooth, Q);   // architrave and its band
   arc(4.86, HC + 0.7, HC + 1.32, sand, Q);                                                    // the frieze, with the battles' names
   ring(4.86, 5.2, HC + 1.32, smooth, { ...Q, down: true }); arc(5.2, HC + 1.32, HC + 1.56, smooth, Q); ring(3.95, 5.2, HC + 1.56, smooth, Q); arc(4.7, HC + 1.56, HC + 1.8, sand, Q); ring(4.1, 4.7, HC + 1.8, smooth, Q); arc(4.1, HC + 1.56, HC + 1.8, sand, IN);
-  arc(3.95, HC, HC + 1.56, sand, IN); ring(3.95, 4.86, HC, smooth, { ...Q, down: true });
+  arc(3.95, HC, HC + 1.56, column, IN); ring(3.95, 4.86, HC, smooth, { ...Q, down: true });
   if (!low) for (let i = 0; i < 36; i++) { const f = i * 10, a = pol(4.86, f, HC + 1.01), b = pol(4.93, f, HC + 1.01), rel = p => [p[0], p[1] - G, p[2]]; K.beam(rel(a), rel(b), 0.3, 0.3, smooth, K.fine); K.beam(rel(b), rel(pol(4.96, f, HC + 1.01)), 0.14, 0.14, sand, K.fine); }   // rosettes
   const y = h => TOP + h - LOW;
   K.turned(CX, CZ, [[1.15, y(0)], [1.15, y(0.18)], [0.85, y(0.18)], [0.85, y(0.36)], [0.5, y(0.36)], [0.42, y(1.0)], [0.55, y(1.08)], [0.55, y(1.16)]], granite, { sides: 16 });
   K.turned(CX, CZ, [[0.16, y(1.16)], [0.13, y(1.26)], [0.42, y(1.46)], [0.55, y(1.66)], [0.58, y(1.7)], [0.5, y(1.72)], [0.1, y(1.6)]], bronze, { sides: 16 });
-  K.turned(CX, CZ, [[0.13, y(1.62)], [0.17, y(1.74)], [0.09, y(1.95)], [0, y(2.15)]], flame, { sides: 7 });
+  for (const [r0, r1, a, b] of [[0.13, 0.17, 1.62, 1.74], [0.17, 0.09, 1.74, 1.95], [0.09, 0, 1.95, 2.15]]) K.post(CX, CZ, r0, r1, y(a), y(b), on(flame, TOP + a), { sides: 7 });   // (upright faces: they take its own light after dark)
   return { main: K.rest.geometry(), fine: K.fine.count ? K.fine.geometry() : null };
 }

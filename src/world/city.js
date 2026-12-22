@@ -705,9 +705,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // Each building gets its own pattern (seeded by its base and roof heights). Far off, a faint average glow. Signs
   // and lobbies glow too; car parks stay dark inside.
   // Lamps and lit shopfronts light the walls beside them (the night light map, a metre out from the wall): lamps up
-  // the first few storeys, a shop's own light round its frame and sign.
+  // the first few storeys, a shop's own light round its frame and sign. Steps and paving laid by hand at their own street level
+  // (`street`) take it as the ground beside them does.
   const nl = nightLightAt(p.xz.add(n.xz.mul(0.8)));
-  const wallLit = col.mul(win.oneMinus()).mul(side).mul(step(street.sub(0.2), p.y)).mul(
+  const laid = step(0.7, n.y).mul(smoothstep(0.3, 1, ys).oneMinus());
+  const wallLit = col.mul(win.oneMinus()).mul(max(side, laid)).mul(step(street.sub(0.2), p.y)).mul(
     vec3(1, 0.76, 0.5).mul(nl.lamp).mul(smoothstep(2, 13, ys).oneMinus()).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(smoothstep(0.5, 4.5, ys).oneMinus()).mul(0.6))).mul(0.4);
   // Floodlit heritage: about three heritage buildings in five (and every landmark drawn in the heritage style) are
   // washed with warm light from fittings at their feet after dark, brightest low down and between the bays, fading
