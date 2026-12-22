@@ -6,7 +6,8 @@
 const CHANGES = [
   { date: "2026-12-22", items: [
     "The map opens much sooner on a computer: in Chrome or Edge a first visit waits about 10 seconds instead of about a minute, and the streets fill in their detail while you look around; Firefox opens faster too.",
-    "A first block with a more real look: walk the flooded streets round Fish Lane in South Brisbane (on a computer) for light that bounces between buildings, photographed brick, stone and asphalt, and brown floodwater with fine ripples. The rest of the city may follow.",
+    "Every street has a more real look on a computer: softer light that bounces between buildings, photographed brick, stone, concrete and asphalt, and brown floodwater with fine ripples that looks like water in the sun.",
+    "On a computer, shop signs now carry the names of today's shops, on the buildings and street sides they open on.",
     "Buildings lose their power once floodwater reaches their door: no lit windows, signs or open shops for the rest of the flood.",
     "Fixed: South Bank's roofs turn pink, not black, when water reaches them, and lights at Queen's Wharf go out with the rest.",
     "Easier to read: shin deep sits between ankle and knee deep, the pink numbers on dark cards are brighter, the peak's label stays on a phone's screen, and the pink-roof note no longer covers the help card.",

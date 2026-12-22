@@ -297,6 +297,7 @@ body.watching .gauge,body.watching .stick,body.watching .minimap,body.watching .
 .minimap{position:absolute;top:var(--gap);right:var(--gap);padding:6px;line-height:0}
 .minimap canvas{width:180px;height:180px;border-radius:7px;cursor:pointer;display:block}
 .walkhint{position:absolute;bottom:calc(var(--gap) + 22px + 112px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);white-space:nowrap}
+.walkui:has(#gShops:not([hidden])) .walkhint{bottom:calc(var(--gap) + 22px + 140px)}   /* the shop note makes the card a line taller */
 /* guided tour: a story card where the tools sit, everything else steps back */
 .tourbtn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:5px 12px 5px 9px;font-weight:600;white-space:nowrap}
 .tourbtn svg{width:16px;height:16px;fill:currentColor;stroke-width:1.2}

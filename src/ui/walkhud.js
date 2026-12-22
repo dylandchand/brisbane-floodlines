@@ -1,6 +1,7 @@
 // Walk-mode furniture: the Walk button (pick a spot on the map to stand, with a figure showing where you'll
 // land), drag-to-look, the depth gauge with the flood hazard class at your feet, a north-up mini-map you can
 // click to jump, a touch stick, and a time bar (play, the clock, jump to the peak, speed, sound).
+import { shopSigns } from "../world/city.js";
 import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
 import { renderer, camera, view, quality, splitOpening } from "../render/engine.js";
@@ -296,9 +297,18 @@ function start(x, z, yaw, fly = true, level = null) {
   enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
   uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater); world.setRoofFlags(false); world.pinWalking(true);
   paintMini(); lastText = ""; drawTime();
+  shopNote(quality !== "low" && shopSigns.at.some(s => Math.hypot(s[0] - x, s[1] - z) < 60));
+}
+
+// The floods are old and the shop names are today's: said for the first ten seconds of a walk where there are shops (phones draw no signs).
+let shopT = 0;
+function shopNote(on) {
+  clearTimeout(shopT); $("gShops").hidden = !on;
+  if (on) shopT = setTimeout(() => shopNote(false), 10000);
 }
 
 function stop(restoreVex = true) {
+  shopNote(false);
   if (document.pointerLockElement) document.exitPointerLock();
   exitWalk(restoreVex);                              // a rebuild cuts straight out
   uWalk.value = 0; uMarks.value = 1; setWaterWalk(false); world.setRoofFlags(true); world.pinWalking(false);
