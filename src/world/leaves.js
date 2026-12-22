@@ -142,7 +142,7 @@ export function leafAtlas() {
   atlas.mipmaps = coverMips(g.getImageData(0, 0, N * 4, N * 2).data, N * 4, N * 2);
   atlas.image = atlas.mipmaps[0];
   atlas.generateMipmaps = false; atlas.minFilter = THREE.LinearMipmapLinearFilter; atlas.magFilter = THREE.LinearFilter;
-  atlas.colorSpace = THREE.NoColorSpace; atlas.anisotropy = quality === "low" ? 1 : 4; atlas.flipY = false; atlas.needsUpdate = true;
+  atlas.colorSpace = THREE.NoColorSpace; atlas.anisotropy = quality === "low" ? 1 : 2; atlas.flipY = false; atlas.needsUpdate = true;
   return atlas;
 }
 // The texture's smaller copies: colour averaged over the covered part only, and covered shares scaled so that as much
@@ -182,7 +182,7 @@ export function bumpOf(seed) {
 // clump, turned at random, its face within about 50° of facing out. `of`: how many cards the full build has (a coarser
 // one is its first n). size: half a card's width. Attribute "card": the card's centre, and its place in the order (0–1).
 // still: cards that don't thin out with distance (the far blobs').
-export function cardGeometry(seed, n, of = n, size = 0.3, dome = false, still = false) {
+export function cardGeometry(seed, n, of = n, size = 0.295, dome = false, still = false) {
   const r = rng(seed), bump = bumpOf(seed), pos = [], nor = [], uvs = [], card = [], idx = [];
   const d = new THREE.Vector3(), f = new THREE.Vector3(), t = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Vector3(), e = new THREE.Vector3();
   // Directions spread evenly over the ball (a golden spiral), taken in a scattered order, so the first few of the order
@@ -191,7 +191,7 @@ export function cardGeometry(seed, n, of = n, size = 0.3, dome = false, still = 
   for (let k = 0; k < n; k++) {
     const g = order[k], u = 1 - 2 * (g + 0.5) / of, ph = g * 2.399963 + r() * 0.5, sq = Math.sqrt(1 - u * u);
     d.set(sq * Math.cos(ph), dome ? Math.abs(u) : u, sq * Math.sin(ph)).normalize();
-    const depth = k % 4 === 3 ? 0.42 + r() * 0.2 : 0.72 + r() * 0.24;       // one in four deeper inside
+    const depth = k % 6 === 5 ? 0.45 + r() * 0.2 : 0.72 + r() * 0.24;       // one in six deeper inside
     c.copy(d).multiplyScalar(bump(d.x, d.y, d.z) * depth); if (d.y < 0) c.y *= 0.86;
     e.set(r() - 0.5, r() - 0.5, r() - 0.5).multiplyScalar(2);
     t.copy(d).multiplyScalar(0.5).add(e).addScaledVector(e.set(0, -1, 0), 0.22);   // the way the spray grows
@@ -248,7 +248,7 @@ const unpack = () => {
 };
 const turn = (v, yaw) => { const c = cos(yaw), s = sin(yaw); return vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))); };
 // How much of a clump's full build shows at distance d: all of it to 30 m, two fifths by 85 m, a fifth by 220 m.
-export const LOD = [[30, 85, 0.385], [105, 220, 0.19]];
+export const LOD = [[30, 85, 0.39], [105, 220, 0.195]];
 const keepAt = d => LOD.reduce((k, [a, b, to], i) => mix(k, float(to), smoothstep(a, b, d)), float(1));
 
 // Where a fragment lies in its crown (r: 0 at the centre, 1 on its ellipsoid) and the shade that gives: a crown is dark
@@ -264,7 +264,7 @@ function crownAt(p) {
 export function leafMaterial(std, sway) {
   const m = std({ roughness: 1, side: THREE.DoubleSide });
   const { at, yaw, size, kind, col } = unpack(), card = attribute("card", "vec4"), pg = positionGeometry;
-  const keep = keepAt(away(at)), grow = smoothstep(0, 0.12, keep.sub(card.w)).mul(keep.pow(-0.42));
+  const keep = keepAt(away(at)), grow = smoothstep(0, 0.12, keep.sub(card.w)).mul(keep.pow(-0.3));
   const place = v => at.add(turn(v.mul(size), yaw)), mid = place(card.xyz);
   // Right at the eye a card shrinks away, so a walk through low leaves never fills the screen with one.
   // One seen on its edge does too, or it would draw a bare straight line against the sky.
@@ -313,12 +313,12 @@ export function cover(m, c, solid = c.greaterThan(0.5)) {
 export function coreMaterial(std, sway, lumps, fixed = 0) {
   const m = std({ roughness: 1 });
   const { at, yaw, size, kind, col } = unpack(), d = away(at);
-  const k = fixed ? float(fixed) : mix(mix(float(0.3), float(0.54), smoothstep(20, 85, d)), float(0.64), smoothstep(100, 220, d));
+  const k = fixed ? float(fixed) : mix(mix(float(0.3), float(0.62), smoothstep(20, 85, d)), float(0.74), smoothstep(100, 220, d));
   const rest = at.add(turn(positionGeometry.mul(size).mul(k), yaw)), put = p => Fn(() => { positionLocal.assign(p); return sway ? positionLocal.add(sway()) : positionLocal; })();
   m.positionNode = put(rest);
-  // Its shadow is smaller still close by, so light comes down between the leaves, and as wide as the clump past 230 m,
+  // Its shadow is smaller still close by, so light comes down between the leaves, and as wide as the clump past 90 m,
   // where the cards cast none (trees.js).
-  if (!fixed) m.castShadowPositionNode = put(at.add(turn(positionGeometry.mul(size).mul(mix(mix(float(0.2), k, smoothstep(40, 150, d)), float(0.9), smoothstep(200, 240, d))), yaw)));
+  if (!fixed) m.castShadowPositionNode = put(at.add(turn(positionGeometry.mul(size).mul(mix(float(0.2), float(0.86), smoothstep(55, 95, d))), yaw)));
   const cr = crownAt(rest), pos = varying(rest), nW = varying(normalize(cr.out.mul(0.6).add(turn(normalize(normalGeometry.div(size)), yaw))));
   const { bend, tone } = lumps(pos, distance(cameraPosition, pos));
   // Leaves over it, from the atlas's masses laid on from the side it faces (mirrored at each edge, so there is no seam),

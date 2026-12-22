@@ -129,7 +129,7 @@ let CLOSE = 90, NEAR = 230;
 export function setCloseTrees(m) { uReach.value = m / 90; CLOSE = m; NEAR = 230 * uReach.value; }   // film mode: every card farther out (no frame budget)
 export const FAR1 = 600, FAR2 = 1200;
 // Cards a clump in each band, of CARDS in all; and on each far blob.
-const CARDS = 72, SOME = 28, FEW = 14, BLOB1 = 10, BLOB0 = 5;
+const CARDS = 60, SOME = 24, FEW = 12, BLOB1 = 10, BLOB0 = 5;
 // A crown the photo saw out over the road from a trunk on the footpath: the crown sits over the trunk's top, moved
 // toward that side by up to SIDE of its radius, and spreads out on that side by up to SPREAD of it (props.js caps the
 // trunk's lean at 8°, so the trunk can't carry the crown out there itself).
@@ -518,7 +518,7 @@ export function treeMaker(low) {
     const leafy = (list, at) => { const kinds = new Uint8Array(list.length); each(list, at, 0, (A, o, t, it, k) => { kinds[k] = KIND[t.form] ?? 0; }); const D = packLeaves(list, kinds); for (const t of trees) { const [a, n] = at(t); for (let k = a; k < a + n; k++) wind(D, k * STRIDE + 12, t); } return { D }; };
     const tsrc = woody(trunks, t => [t.t0, t.tn]), bsrc = leafy(blobs, t => [t.b0, t.bn]), csrc = leafy(clumps, t => [t.c0, t.cn]);
     // The cores near (they sway), and the far blobs (they don't; on phones every blob).
-    const blobM = coreMaterial(std, low ? () => leafSway(0.25) : null, low ? () => ({ bend: vec3(0), tone: float(1) }) : lumpy([[3, 0.5], [1.2, 0.35]]), low ? 1 : 0.97);
+    const blobM = coreMaterial(std, low ? () => leafSway(0.25) : null, low ? () => ({ bend: vec3(0), tone: float(1) }) : lumpy([[3, 0.55]]), low ? 1 : 0.97);
     const part = (g, m, cap, src) => ({ mesh: leafMesh(g, m, cap), src });
     lod = { near: new Uint8Array(trees.length), last: null, first: true, bands: [] };
     if (low) {
@@ -526,7 +526,7 @@ export function treeMaker(low) {
       const b = part(coreGeometry(11, 1), blobM, blobs.length, bsrc), bf = part(coreGeometry(11, 0), blobM, blobs.length, bsrc); far(bf.mesh);
       lod.bands = [[[tf, "t"], [bf, "b"]], [[tf, "t"], [bf, "b"]], [[t, "t"], [b, "b"]]];
     } else {
-      const leaves = sharedLeaves(), coreM = coreMaterial(std, () => leafSway(0.4), lumpy([[2.6, 0.55], [0.8, 0.45]]));
+      const leaves = sharedLeaves(), coreM = coreMaterial(std, () => leafSway(0.4), lumpy([[1.6, 0.6]]));
       const n = clumps.length, frondM = std({ roughness: 0.7, side: THREE.DoubleSide }); frondLook(frondM);
       const lsrc = woody(limbs, t => [t.l0, t.ln]);
       const t2 = { mesh: lodMesh(trunkGeometry(14, true), bark, trunks.length), src: tsrc }, t1 = { mesh: lodMesh(trunkGeometry(7), bark, trunks.length), src: tsrc }, t0 = { mesh: far(lodMesh(farTrunkGeometry(), barkFar, trunks.length)), src: tsrc };
@@ -535,9 +535,9 @@ export function treeMaker(low) {
       const cards = [CARDS, SOME, FEW].map(k => part(cardGeometry(11, k, CARDS), leaves, n, csrc));
       const core1 = part(coreGeometry(11, 1), coreM, n, csrc), core0 = part(coreGeometry(11, 0), coreM, n, csrc);
       // The far blobs' cards: big enough already (the shader's growth with distance has stopped by there).
-      const blob = [BLOB1, BLOB0].map(k => part(cardGeometry(29, k, k, 0.185, false, true), leaves, blobs.length, bsrc)), blobCore = [1, 0].map(k => part(coreGeometry(29, k), blobM, blobs.length, bsrc));
+      const blob = [BLOB1, BLOB0].map(k => part(cardGeometry(29, k, k, 0.2, false, true), leaves, blobs.length, bsrc)), blobCore = [1, 0].map(k => part(coreGeometry(29, k), blobM, blobs.length, bsrc));
       for (const q of [...blob, ...blobCore]) far(q.mesh);
-      for (const q of [cards[2], ...blob]) q.mesh.castShadow = false;      // from afar the core's shadow is enough (coreMaterial)
+      for (const q of [cards[1], cards[2], ...blob]) q.mesh.castShadow = false;      // past CLOSE the core's shadow is enough (coreMaterial)
       lod.bands = [
         [[t0, "t"], [blob[1], "b"], [blobCore[1], "b"]], [[t0, "t"], [blob[0], "b"], [blobCore[0], "b"]],
         [[t1, "t"], [cards[2], "c"], [core0, "c"], [frond, "f"]],
