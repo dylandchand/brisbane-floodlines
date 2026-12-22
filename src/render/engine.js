@@ -53,8 +53,8 @@ export const view = { orbit: true, tilt: true, story: false };   // story: the f
 // The visitor's choices (ui/settings.js stores them): quality "auto" | "high" | "medium" | "low" | "lite", tilt-shift.
 export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true, silt: false };   // clock: daylight follows a recording's time; weather: its sky and rain from the record; silt: brown floodwater on the map in flood
 // The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
-// brightness it starts at) and a grade after tone mapping (saturation, an S-curve's share, vignette).
-export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0), warm: uniform(0) };
+// brightness it starts at) and a grade after tone mapping (saturation, highlights held, an S-curve's share, vignette).
+export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0), warm: uniform(0), hold: uniform(0) };
 const uAspect = uniform(1);
 
 // Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
@@ -166,7 +166,11 @@ function grade(node) {
   // White balance first: look.warm > 0 warms (more red, less blue), as under an overcast sky.
   const wb = rgb.mul(vec3(look.warm.mul(0.55).add(1), look.warm.mul(0.12).add(1), look.warm.mul(-0.6).add(1))).clamp(0, 1);
   const sat = mix(vec3(dot(wb, vec3(0.2126, 0.7152, 0.0722))), wb, look.sat).clamp(0, 1);
-  const curved = mix(sat, sat.mul(sat).mul(sat.mul(-2).add(3)), look.contrast);
+  // look.hold: highlights held back, as a photographer exposes for pale stone in full sun. Bright tones (paving, pale walls)
+  // come down by about that much, middle tones and white itself stay, so the steps between the brightest open up.
+  const lum = dot(sat, vec3(0.2126, 0.7152, 0.0722)).toVar(), dip = smoothstep(0.5, 0.8, lum).mul(smoothstep(0.84, 1, lum).oneMinus()).mul(look.hold);
+  const held = sat.mul(lum.sub(dip).div(max(lum, 1e-3)));
+  const curved = mix(held, held.mul(held).mul(held.mul(-2).add(3)), look.contrast);
   const d = screenUV.sub(0.5).mul(vec2(uAspect, 1)).length();
   return vec4(curved.mul(smoothstep(0.4, 1.05, d).mul(look.vignette).oneMinus()), c.a);
 }

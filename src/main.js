@@ -60,6 +60,7 @@ const view = document.getElementById("view"), perf = document.getElementById("pe
 const film = import.meta.env.DEV && new URLSearchParams(location.search).has("film") ? await import("./film/film.js") : null;
 film?.prepare();
 
+const tryit = new URLSearchParams(location.search).has("tryit") ? await import("./ui/tryit.js") : null;   // ?tryit: change a flood and run it again
 bootStep("modules loaded");
 readShare();         // a shared link: which flood, when and from where
 applyStoredMode();   // simple or full view, before the panel fills in
@@ -94,6 +95,7 @@ try {
   initWhatIf();
   initBeside();
   onTap(inspect);
+  tryit?.initTryIt();
 } catch (err) {
   finishLoading();
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;
@@ -164,12 +166,12 @@ function tick(now) {
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   lap("sim");
   // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).
-  setClock(settings.clock && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
+  setClock(settings.clock && !app.trying && S.scene === "cbd" && app.replay && !loading() ? app.replay.clock0 + S.time * 1000 : null);
   // The weather of that hour from the record (cloud, rain, haze; drawn only), clear while the first flood loads, as
   // the sun is; otherwise the live model's own rain (the sample suburb), as before.
   // It waits for the loading stage to go (its flight and the opening view behind it are clear), then rolls in: the
   // clock is passed on meanwhile so the change eases instead of jumping.
-  { const on = settings.weather && S.scene === "cbd" && app.replay && app.replayYear && !loading(), sky = on && !stageShowing();
+  { const on = settings.weather && !app.trying && S.scene === "cbd" && app.replay && app.replayYear && !loading(), sky = on && !stageShowing();
     updateWeather(sky ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, sky ? app.replay.clock0 : null);
     setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze); }
   world.updateBounce();                    // the street look's bounced light

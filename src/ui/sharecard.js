@@ -1,7 +1,7 @@
 // "Share this building" on the building card (ui/inspect.js): a picture made in the browser, 1080 × 1350 (4:5, as
-// phones' feeds show it): the view as it is now, cropped round the building, then the building's name, its deepest
-// water at the door in each real flood (spots.bin, the card's own figures), the site's name and what it isn't (a
-// property report). Sent through the system share sheet (navigator.share with a file) where the browser has one;
+// phones' feeds show it): the view as it is now, cropped round the building, then the card's own answer, laid out as the
+// card lays it out: the building's name, the large number for the flood on screen with its words (ui/answer.js), the
+// adult and the three floods to one scale (ui/depthfig.js), the site's name and what it isn't (a property report). Sent through the system share sheet (navigator.share with a file) where the browser has one;
 // otherwise the picture downloads. Either way a link to this building at this moment (share.js, with the building)
 // goes with it, or onto the clipboard. Nothing leaves the browser but what the visitor sends.
 import * as THREE from "three/webgpu";
@@ -14,14 +14,16 @@ import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { city } from "../world/city.js";
 import { app } from "./panels.js";
 import { spotFlood } from "./spots.js";
-import { depthWords } from "./depth.js";
+import { answer, WET, REAL } from "./answer.js";
+import { figure, paint } from "./depthfig.js";
 import { shareLink } from "./share.js";
 import { streetNear } from "./places.js";
 
 const $ = id => document.getElementById(id);
 const CW = 1080, CH = 1350;                         // the card (the picture's height on it follows the words)
-const INK = "#0f1f28", TEXT = "#e6f0f3", MUTE = "#9fb4bd", LINE = "#2a4653", MAG = "#e0388f";
-const FLOODS = [["2022", "Feb 2022"], ["2011", "Jan 2011"], ["1974", "Jan 1974"]];
+const INK = "#0f1f28", TEXT = "#e6f0f3", MUTE = "#9fb4bd", LINE = "#2a4653", HOT = "#ff5fae", MAG = "#e0388f";
+// The drawing's colours: inspect.css's, on this picture's ink.
+const FIG = { man: "#cbd6da", water: "rgba(98,167,198,0.32)", level: HOT, "bar-on": "#62a7c6", bar: "#396478", ground: MUTE, lab: TEXT, "lab-on": HOT, mute: MUTE };
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const SANS = "Inter, system-ui, sans-serif", SERIF = "'Source Serif 4', Georgia, serif";
 
@@ -46,7 +48,7 @@ function grab() {
 
 // The building's figures: the deepest water at the door in each real flood, from spots.bin.
 function figures(hs) {
-  return FLOODS.map(([key, label]) => ({ key, label, f: spotFlood(key, hs.ring) }));
+  return REAL.map(key => ({ key, f: spotFlood(key, hs.ring) }));
 }
 
 const fitText = (g, text, max) => { if (g.measureText(text).width <= max) return text; let t = text; while (t.length > 3 && g.measureText(t + "…").width > max) t = t.slice(0, -1); return t.trimEnd() + "…"; };
@@ -67,14 +69,14 @@ function wrap(g, text, max, lines) {
 // The picture, as a canvas.
 async function compose(spot) {
   const hs = spot.house, b = city.data?.buildings[hs.b];
-  await Promise.all([`600 64px ${SERIF}`, `600 30px ${SANS}`, `700 40px ${SANS}`, `400 28px ${SANS}`].map(f => document.fonts.load(f).catch(() => {})));
+  await Promise.all([`600 64px ${SERIF}`, `600 30px ${SANS}`, `700 104px ${SANS}`, `400 28px ${SANS}`].map(f => document.fonts.load(f).catch(() => {})));
   // The view as it is if the building stands well inside it and not far off; else, for this one picture, the
   // building framed from the same heading, 34° up (the camera goes back at once).
   const roof = b ? (b.base ?? 0) + (b.top ?? b.h) : groundCell(hs.j * S.NX + hs.i) + 8;   // the roof, where the pin goes
   const at = new THREE.Vector3(cellX(hs.i), roof * W.vex, cellZ(hs.j));
   let p = at.clone().project(camera), restore = null;
   // (A tall screen, a phone, only ever gives a band across its middle: there it is always framed.)
-  const el = renderer.domElement, band = Math.min(1, el.clientWidth / 1.37 / el.clientHeight);   // 1.37: about CW / the picture's height
+  const el = renderer.domElement, band = Math.min(1, el.clientWidth / 1.49 / el.clientHeight);   // 1.49: about CW / the picture's height
   if (band < 0.75 || !(p.z < 1 && Math.abs(p.x) < 0.8 && Math.abs(p.y) < 0.75 && camera.position.distanceTo(at) < 900)) {
     const t = new THREE.Vector3(at.x, roof * 0.45 * W.vex, at.z), off = camera.position.clone().sub(controls.target);
     const size = (roof - groundCell(hs.j * S.NX + hs.i)) + Math.sqrt(hs.cells.length * S.DX * S.DX / Math.PI);
@@ -99,7 +101,8 @@ async function compose(spot) {
   g.font = `600 64px ${SERIF}`;
   const title = wrap(g, named ? hs.name || b.name : street ? `A building on ${street}` : "A building", CW - 128, 2);
   const sub = named && street;
-  const PH = CH - (6 + 70 + 72 * (title.length - 1) + (sub ? 44 : 0) + 46 + 52 + 22 + 3 * 64 + 70 + 56);
+  const FW = 500, FH = 350;                          // the drawing
+  const PH = CH - (6 + 70 + 72 * (title.length - 1) + (sub ? 44 : 0) + 34 + FH + 50 + 24 + 56);
 
   // The view, cropped round the building to the picture's shape, as large as the screen allows.
   const sw = shot.width, sh = shot.height, aspect = CW / PH;
@@ -145,29 +148,22 @@ async function compose(spot) {
   for (const t of title) { g.fillText(t, 64, y); y += 72; }
   y -= 72;
   if (sub) { y += 44; g.font = `400 28px ${SANS}`; g.fillStyle = MUTE; g.fillText(fitText(g, `on ${street}, Brisbane`, CW - 128), 64, y); }
-  y += 46;
-  g.fillStyle = LINE; g.fillRect(64, y, CW - 128, 2);
-  y += 52;
-  g.font = `400 26px ${SANS}`; g.fillStyle = MUTE;
-  g.fillText("Deepest water at the door, in the model", 64, y);
-  y += 22;
+  y += 34;
 
-  // Three floods: a bar to scale, the depth and what it means.
-  const rows = figures(hs), top = Math.max(1, ...rows.map(x => x.f?.peak || 0));
-  const play = app.replay && !String(app.replayKey).includes("-") ? app.replayKey : "";
-  for (const row of rows) {
-    y += 64;
-    const wet = row.f && row.f.peak >= 0.05, on = row.key === play;
-    g.font = `600 30px ${SANS}`; g.fillStyle = on ? MAG : TEXT;
-    g.fillText(row.label, 64, y);
-    const bx = 250, bw = 300;
-    g.fillStyle = LINE; g.fillRect(bx, y - 20, bw, 14);
-    if (wet) { g.fillStyle = on ? MAG : "#86c0dc"; g.fillRect(bx, y - 20, Math.max(6, bw * row.f.peak / top), 14); }
-    g.font = `700 36px ${SANS}`; g.fillStyle = on ? MAG : TEXT;
-    const v = !row.f ? "–" : wet ? `${row.f.peak.toFixed(2)} m` : "stayed dry";
-    g.fillText(v, bx + bw + 32, y);
-    if (wet) { const vw = g.measureText(v).width; g.font = `400 26px ${SANS}`; g.fillStyle = MUTE; g.fillText(depthWords(row.f.peak), bx + bw + 32 + vw + 16, y); }
-  }
+  // The answer: the number and its words on the left, the drawing on the right, standing on one line.
+  const a = answer(hs.ring, hs), foot = y + FH;
+  paint(g, figure({ W: FW, H: FH, rows: a.rows, depth: a.depth, fs: 28 }), CW - 64 - FW, y, FIG, (px, bold) => `${bold ? 600 : 400} ${px}px ${SANS}`);
+  const tw = CW - 128 - FW - 44;
+  g.textAlign = "left";
+  g.font = `400 28px ${SANS}`;
+  const what = wrap(g, a.what, tw, 5);
+  let ty = foot - 8 - 38 * (what.length - 1);
+  g.fillStyle = MUTE; what.forEach((s, k) => g.fillText(s, 64, ty + 38 * k));
+  ty -= 52;
+  if (a.words) { g.font = `600 40px ${SANS}`; g.fillStyle = TEXT; for (const s of wrap(g, a.words, tw, 2).reverse()) { g.fillText(s, 64, ty); ty -= 48; } ty -= 10; }
+  let big = 104; do g.font = `700 ${big}px ${SANS}`; while (g.measureText(a.big).width > tw && (big -= 4) > 40);
+  g.fillStyle = a.depth >= WET ? HOT : TEXT; g.fillText(a.big, 60, ty);
+  g.fillStyle = LINE; g.fillRect(64, CH - 56 - 24 - 28, CW - 128, 2);
 
   // What it isn't, and where it came from.
   g.font = `400 24px ${SANS}`; g.fillStyle = MUTE;
@@ -175,7 +171,7 @@ async function compose(spot) {
   g.textAlign = "right"; g.font = `600 24px ${SANS}`; g.fillStyle = TEXT;
   g.fillText(location.host || "Brisbane Floodlines", CW - 64, CH - 56);
   g.textAlign = "left";
-  return { canvas: c, name: title.join(" "), rows };
+  return { canvas: c, name: title.join(" "), rows: figures(hs) };
 }
 
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
@@ -193,7 +189,7 @@ export async function shareBuilding(spot, btn) {
     const when = d ? `-${r.header.event}-${d.toISOString().slice(5, 16).replace(/[-T:]/g, "")}` : "";   // flood, then MMDDhhmm
     const file = new File([blob], `floodlines-${slug}${when}.jpg`, { type: "image/jpeg" });
     const { url } = shareLink({ building: spot.house.b });
-    const text = `${name}: ${rows.map(r => `${r.key} ${r.f && r.f.peak >= 0.05 ? `${r.f.peak.toFixed(2)} m` : "dry"}`).join(" · ")} at the door, in Brisbane Floodlines' model.`;
+    const text = `${name}: ${rows.map(r => `${r.key} ${r.f && r.f.peak >= 0.05 ? `${r.f.peak.toFixed(2)} m` : "dry"}`).join(" · ")} at the deepest point along its walls, in Brisbane Floodlines' model.`;
     if (import.meta.env.DEV) { window.__shareCard = { canvas, blob, url, text, file: file.name }; if (window.__shareDry) return; }   // console checks: make, don't send
     if (navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file], title: name, text: `${text} ${url}` }); say(""); return; }

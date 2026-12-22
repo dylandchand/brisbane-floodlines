@@ -6,7 +6,8 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { standAt } from "./kerb.js";
-import { city } from "./city.js";
+import { city, shopfrontAt } from "./city.js";
+import { doorSpan, signSpan } from "./shopfronts.js";
 import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
@@ -103,7 +104,8 @@ export function buildDoors(scene) {
     group.add(m);
   }
 
-  // Street numbers: a dark plaque 1.7 m to the right of the door (seen from the street), 2.3 m up.
+  // Street numbers: a dark plaque 1.7 m to the right of the door (seen from the street), 2.3 m up; on a shopfront, whose sign and
+  // glass are there, a smaller one on the lintel over the shop's own door (shopdetail.js's frame is 8.5 cm proud).
   if (!low && D.numbers.length) {
     const labels = [...new Set(D.numbers.filter((v, i) => i % 5 === 4))].slice(0, 512), cell = new Map(labels.map((l, k) => [l, k]));
     atlas?.dispose(); atlas = numberAtlas(labels);
@@ -114,8 +116,13 @@ export function buildDoors(scene) {
       const g = new THREE.PlaneGeometry(w, 0.24).rotateY(Math.PI / 2);
       const uv = g.attributes.uv, cu = (k % 16) / 16, cv = 1 - (Math.floor(k / 16) + 1) / 32;
       for (let v = 0; v < uv.count; v++) uv.setXY(v, cu + uv.getX(v) / 16, cv + uv.getY(v) / 32);
-      const px = x - (-nz) * 1.7, pz = z - nx * 1.7;
-      g.applyMatrix4(frame(px, pz, nx, nz, besideAt(x, z, nx, nz) + 2.3).multiply(new THREE.Matrix4().makeTranslation(0.025, 0, 0)));
+      let px = x - (-nz) * 1.7, pz = z - nx * 1.7, py = besideAt(x, z, nx, nz) + 2.3, proud = 0.025;
+      const s = low ? null : shopfrontAt(nx, nz, x, z) || shopfrontAt(nx, nz, px, pz);   // (phones draw no shopfronts)
+      if (s) {
+        const [d0, d1] = doorSpan(s.type, s.q, s.c1 - s.c0), u = s.c0 + (d0 + d1) / 2;
+        px = -s.nz * u + s.nx * s.c; pz = s.nx * u + s.nz * s.c; py = s.floor + signSpan(s.h0).head - 0.045; proud = 0.104; g.scale(0.62, 0.62, 0.62);
+      }
+      g.applyMatrix4(frame(px, pz, nx, nz, py).multiply(new THREE.Matrix4().makeTranslation(proud, 0, 0)));
       plaques.push({ x, z, g });
     }
     const pm = new THREE.MeshStandardNodeMaterial({ map: atlas, roughness: 0.5, metalness: 0.2 });

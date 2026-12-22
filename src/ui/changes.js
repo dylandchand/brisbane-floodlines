@@ -5,6 +5,11 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-22", items: [
+    "On a computer, shopfronts look like places you could walk into: set-back doors with frames and handles, window frames and low walls that stand out from the wall, raised signs with crisp names, signs hung over the footpath, menus, and window displays to suit each kind of shop.",
+    "Tap a building and the answer is one look: how deep the water got, an adult standing in it, and the three floods side by side. Everything else is under Details. The depth is the deepest point along the building's walls, and the card now says so.",
+    "Trees and garden beds look like leaves, bark and planting, up close and from the map, instead of smooth green blobs.",
+    "Cloudy and rainy hours are brighter and clearer, with real-looking clouds, and sunsets change smoothly into night. In sun, trees and towers no longer look hazy, and awnings now shade the footpath.",
+    "Depth words match a 1.7 m adult: water is neck deep from 1.4 m, head deep from 1.5 m and over an adult's head from 1.7 m.",
     "The map opens much sooner on a computer: in Chrome or Edge a first visit waits about 10 seconds instead of about a minute, and the streets fill in their detail while you look around; Firefox opens faster too.",
     "Every street has a more real look on a computer: softer light that bounces between buildings, photographed brick, stone, concrete and asphalt, and brown floodwater with fine ripples that looks like water in the sun.",
     "On a computer, shop signs now carry the names of today's shops, on the buildings and street sides they open on.",
