@@ -350,7 +350,7 @@ async function start() {
   go(0);
 }
 
-// The story of the recorded flood that is showing (2022 if none is): load it if need be, then from its start.
+// The story of the recorded flood that is showing (the one the site opens on if none is): load it if need be, then from its start.
 const until = (ok, ms = 20000) => new Promise(res => {
   const t0 = performance.now(), tick = () => (ok() ? res(true) : performance.now() - t0 > ms ? res(false) : requestAnimationFrame(tick));
   tick();

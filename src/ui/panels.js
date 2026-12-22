@@ -63,7 +63,7 @@ export const app = {
 const DAYLIGHT = 20 * Math.PI / 180;
 export function leadIn(r) {
   if (app.storyFirst) return openMoment(r.header);   // the story's first card (storyshots.js)
-  const at = app.lead ? firstMoment(r.header) : null;   // ?first=2011 (firstflood.js)
+  const at = app.lead ? firstMoment(r.header) : null;   // the flood the site opens on (firstflood.js)
   if (at !== null) return at;
   const want = app.lead ? Math.max(0, r.header.peak - app.lead * r.duration / app.len) : 0;
   const day = t => sunPosition(r.header.clock0 + t * 1000).alt > DAYLIGHT;
@@ -661,7 +661,7 @@ export async function showCbd() {
     setPlaces(d.places, d.meta);
     if (loading()) afterFirst = () => loadExtras(d.meta); else loadExtras(d.meta);
     const lv = $("lvl"); lv.min = 0; lv.max = 7; lv.step = 0.05;
-    // the 2022 flood, or the one a shared link names
+    // the flood the site opens on (firstflood.js), or the one a shared link names
     const link = sharedLink(), ev = EVENTS.find(e => e.year === (link?.year || FIRST));
     if (link?.whatif) app.whatif = SCENARIOS.find(s => s.key === link.whatif)?.kind || "";
     const k0 = Math.max(0, CBD_PRESETS.findIndex(p => p.n === ev.preset));

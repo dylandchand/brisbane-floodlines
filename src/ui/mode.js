@@ -79,7 +79,7 @@ export async function setMode(m) {
 }
 
 // The simple view has no tools, no live model and no other scenes: put the levee and probe tools down and,
-// unless a recorded flood is already playing, play one (the event picked last, else 2022).
+// unless a recorded flood is already playing, play one (the event picked last, else the one the site opens on).
 async function simpleState() {
   document.querySelector('#tools [data-t="look"]').click();
   const year = currentYear();
@@ -106,7 +106,7 @@ function pickChoice(b) {
   const go = () => { picking = false; b.classList.remove("chosen"); w.classList.remove("picked"); choose(b.dataset.view); };
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) go(); else setTimeout(go, 260);
 }
-// "Follow the 2022 flood" is the simple view with the story started: the story's cards say how to get around
+// "Follow the 2011 flood" is the simple view with the story started: the story's cards say how to get around
 // and what the pink roofs are, so neither card pops up on top of it.
 // Chosen before the city has loaded: remember it, and initMode finishes the job.
 async function choose(m) {
