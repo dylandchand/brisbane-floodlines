@@ -1,6 +1,7 @@
 // Model controls and readouts: presets, sliders, playback, tools, probe and sparkline, loading terrain.
 // The map furniture around them (drawer, sheet, zoom, compass, file drop) lives in hud.js.
 // Model edits go through the worker client (sim); drawing goes through the world facade.
+import { clearStops } from "../world/footpath.js";
 import { FIRST, firstMoment } from "./firstflood.js";
 import { openMoment } from "./storyshots.js";
 import { canvas2d } from "../render/canvas2d.js";
@@ -611,6 +612,7 @@ async function fetchCbdFiles() {
   for (const [k, wc] of Object.entries(walls?.wc || {})) if (buildings[k] && buildings[k].wc == null) buildings[k].wc = wc;
   // Streets Beach's water and sand, traced off the photo, are in lagoon.json for the same reason (world/southbank.js).
   if (southbank) Object.assign(southbank, { lagoon: lagoon?.lagoon || [], lagoonLevel: lagoon?.lagoonLevel ?? null }, lagoon?.sand ? { sand: lagoon.sand } : {});
+  clearStops(footpath, survey?.trees);
   app.milestones = milestones;
   setWeatherRecord(weather);
   return (cbdFiles = { meta, grid: grid_, buildings, features, drains, gauge, survey, places, milestones, kerbmarks, footpath, kerb, roofShapes: roofs, decks, roofPlant: plant?.roofs || null, southbank, edges, pits, kit, doors, kerbside });

@@ -1518,8 +1518,12 @@ function goods(along, y, seed, a) {
   const c = mix(pickMuted(gs), vec3(0.45), 0.12);
   const label = smoothstep(0.35, 0.37, sy.div(ih)).mul(smoothstep(0.62, 0.64, sy.div(ih)).oneMinus()).mul(step(0.5, fract(gs.mul(7.3))));
   const detail = mix(mix(vec3(0.16, 0.16, 0.17), mix(c, vec3(0.88, 0.86, 0.8), label.mul(0.7)), item), vec3(0.33, 0.34, 0.36), smoothstep(0.06, 0.08, sy).oneMinus());
-  const far = mix(vec3(0.16), c, ih.mul(0.8)).mul(0.9);
-  return mix(detail, far, smoothstep(0.012, 0.04, a));
+  // Past the size where single items show: the shelves still do, as rows of small mixed goods with a dark gap over each; whole runs
+  // in one colour read as a patchwork quilt from across the street.
+  const bit = hash11(floor(along.div(0.15)).add(si.mul(5.3)).add(seed)), blur = smoothstep(0.03, 0.12, a), gap = smoothstep(ih.sub(0.1), ih.add(0.12), sy), rail = smoothstep(0.05, 0.14, sy).oneMinus();
+  const mixed = mix(vec3(0.27, 0.255, 0.24), c.mul(bit.mul(0.7).add(0.55)), blur.oneMinus().mul(0.3).add(0.12));
+  const far = mix(mix(mixed, vec3(0.12), gap.mul(0.8)), vec3(0.34, 0.34, 0.35), rail.mul(0.7)).toVar();
+  return mix(detail, mix(far, vec3(0.215, 0.205, 0.195), smoothstep(0.1, 0.25, a)), smoothstep(0.012, 0.04, a));
 }
 // Bottles on the shelves behind a bar: 1.2–2.3 m, three shelves, narrow amber, green and clear shapes.
 function bottles(along, y, seed, a) {

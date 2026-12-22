@@ -27,7 +27,9 @@ function runs() {
 }
 
 const ground = c => groundCell(c) * W.vex;
-const top = c => Math.max(groundCell(c), S.z[c] + S.h[c]) * W.vex;
+// Where a building stands across the tile's edge the model's ground is raised to its wall: the edge follows the real ground
+// there, or a sheet of water colour climbs 8 m up beside it.
+const top = c => { const g = groundCell(c); return (S.z[c] > g + 0.01 ? g : Math.max(g, S.z[c] + S.h[c])) * W.vex; };
 
 function sideMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0, side: THREE.DoubleSide });

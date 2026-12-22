@@ -30,6 +30,20 @@ const inRing = (r, x, y) => {
   return c;
 };
 
+// The map puts a few bus shelters where the aerial photo saw a tree: those stand along the kerb by up to 6 m, clear of every
+// trunk. Done once on the data, before anything reads it, so the people waiting there and the walker's obstacles follow.
+export function clearStops(footpath, trees) {
+  let moved = 0;
+  for (const s of footpath?.stops || []) {
+    const [x, y, ux, uy, shelter] = s; if (!shelter) continue;
+    const near = (trees || []).map(t => [(t[7] ?? t[0]) - x, (t[8] ?? t[1]) - y]).filter(([dx, dy]) => dx * dx + dy * dy < 100).map(([dx, dy]) => [dx * uy - dy * ux, dx * ux + dy * uy]);
+    const free = d => near.every(([a, b]) => Math.abs(a - d) > 2.5 || Math.abs(b) > 1.5);
+    if (free(0)) continue;
+    for (let d = 0.5; d <= 6; d += 0.5) { const k = free(d) ? d : free(-d) ? -d : 0; if (k) { s[0] = x + uy * k; s[1] = y - ux * k; moved++; break; } }
+  }
+  return moved;
+}
+
 export function buildFootpath(scene) {
   forgetFar(o => o.userData.far === "footpath");
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
