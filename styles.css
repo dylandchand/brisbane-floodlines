@@ -187,7 +187,7 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 .lbl{position:absolute;left:0;top:0;font-size:12px;line-height:1;padding:3px 6px;border-radius:3px;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--bg) 82%,transparent);box-shadow:0 1px 2px rgb(0 0 0/.18)}
 .lbl::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:6px;background:var(--ink);opacity:.55}
-.lbl.bridge{font-style:italic;color:var(--brown)}
+.lbl.bridge{font-style:italic;color:light-dark(#8a4516,#f0b48a)}
 .lbl.suburb,.lbl.area,.lbl.park,.lbl.street{background:none;box-shadow:none;padding:0;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
 .lbl.suburb::after,.lbl.area::after,.lbl.park::after,.lbl.street::after{display:none}
 .lbl.suburb{font-size:14px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}

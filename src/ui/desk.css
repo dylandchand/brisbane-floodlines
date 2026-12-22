@@ -83,7 +83,6 @@ body.simple .drynote,body.walking .drynote{position:absolute;width:1px;height:1p
 .mc-go svg{width:20px;height:20px}
 .mc-go b{display:block;font-size:var(--fs-s);font-weight:600}
 .mc-go small{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--mute)}
-.lbl.bridge{color:light-dark(#8a4516,#f0b48a)}
 .mc-l{font-size:var(--fs-s);font-weight:600}
 .mc-cmp,.mc-sw{display:grid;gap:9px;border-top:1px solid var(--line);padding-top:10px}
 .mc-cmp[hidden],.mc-speed[hidden]{display:none}

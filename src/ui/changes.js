@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "Bridge names on the map are light enough to read on their dark labels.",
     "On phones, an open building card steps aside while you choose where to stand.",
     "With a phone held sideways, the story card keeps its title, its way out and Next on the screen, the walking circle no longer covers Play, and the first card ends above the time bar.",
     "On older iPhones (iOS 16 to 17.4) the cards have their background and colours; before, they were black words with nothing behind them.",
