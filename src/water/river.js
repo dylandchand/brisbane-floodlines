@@ -22,9 +22,9 @@ import { S, KIND } from "../sim/solver.js";
 import { W, rng } from "../world/layout.js";
 import { city } from "../world/city.js";
 import { riverPiers } from "../world/bridges.js";
-import { quality, params } from "../render/engine.js";
+import { quality, params, camera } from "../render/engine.js";
 import { fieldTex } from "./field.js";
-import { KINDS, KIND_OF, NO_DEBRIS, put, readyFlotsam, tintsOf } from "./flotsam.js";
+import { KINDS, KIND_OF, NO_DEBRIS, put, readyFlotsam, tintsOf, uAbove } from "./flotsam.js";
 
 export const RES = 2.5;                            // texel, m
 export const NO_RIVER = params.has("noriver");     // ?noriver: the river as before (for comparing costs)
@@ -306,7 +306,10 @@ export function updateRiver(dt) {
   share = Math.min(1, Math.max(0, ((S.stage ?? 0) - 1.6) / 2.6)) ** 1.1;
   const big = (S.stage ?? 0) > 4.2, jump = !(Math.abs((S.stage ?? 0) - lastStage) < 0.3);   // a scrub or a new flood: anywhere
   lastStage = S.stage ?? 0;
+  // From the map a log of its true size is a hair on the water: seen from higher up they are drawn larger, paler and a little proud.
+  const up = uAbove.value = Math.min(1, Math.max(0, (camera.position.y - 40) / 160));
   for (const d of kinds) {
+    const grow = d.name === "pontoon" ? 1 : 1 + up * 0.9;
     const live = d.name === "pontoon" ? (big ? d.list.length : 0) : Math.round(d.list.length * share);
     d.out = live;
     for (let j = 0; j < d.list.length; j++) {
@@ -339,7 +342,7 @@ export function updateRiver(dt) {
       const want = Math.atan2(-uz, ux) + it.bias, diff = Math.atan2(Math.sin(want - P[o + 2]), Math.cos(want - P[o + 2]));
       P[o + 2] += diff * Math.min(1, dt * 0.12) + it.spin * dt * (0.3 + v * 0.3);
       const bob = Math.sin(clock * 1.1 * it.wob + it.ph), lively = Math.min(1, v);
-      put(d.k, x, surface(x, z) * W.vex + bob * 0.03, z, P[o + 2], bob * 0.03 * lively, Math.sin(clock * 0.9 * it.wob + it.ph * 2) * 0.04 * lively, it.s, it.c);
+      put(d.k, x, surface(x, z) * W.vex + bob * 0.03 + up * 0.3, z, P[o + 2], bob * 0.03 * lively, Math.sin(clock * 0.9 * it.wob + it.ph * 2) * 0.04 * lively, it.s * grow, it.c);
     }
   }
 }

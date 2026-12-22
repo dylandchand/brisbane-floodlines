@@ -8,8 +8,8 @@
 // far as the fourth value says: a bin's lid takes the tint, its body doesn't.
 // Made-up things in plain colours, no names or marks on them. Drawn for the look: the model carries nothing.
 import * as THREE from "three/webgpu";
-import { attribute, vec3, mix, float, color, smoothstep, positionGeometry } from "three/tsl";
-import { quality, params, scene } from "../render/engine.js";
+import { attribute, vec3, mix, float, color, smoothstep, positionGeometry, uniform } from "three/tsl";
+import { quality, params, scene, MIRROR_SKIP } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
 import { rng } from "../world/layout.js";
 
@@ -136,6 +136,8 @@ export const KIND_OF = {
 export const KINDS = Object.keys(KIND_OF);
 
 // ---------- the meshes ----------
+export const uAbove = uniform(0);                                // 0 near the water … 1 high above it: paler then, or it is lost on the map (river.js)
+const TALL = new Set(["box", "bin", "pontoon"]);
 const CAP = () => (quality === "low" ? 40 : 128);
 let pool = null, shown = true;
 function build() {
@@ -143,13 +145,14 @@ function build() {
   const paint = attribute("paint", "vec4"), wet = smoothstep(0.0, 0.05, positionGeometry.y).oneMinus();   // darker and shinier at the waterline
   // Everything the flood has carried wears its silt, thickest low down.
   const silt = smoothstep(0.02, 0.24, positionGeometry.y).oneMinus().mul(0.4).add(0.16);
-  m.colorNode = mix(paint.xyz.mul(mix(vec3(1), attribute("tint", "vec3"), paint.w)), color("#6f6148"), silt).mul(wet.mul(-0.35).add(1));
+  m.colorNode = mix(paint.xyz.mul(mix(vec3(1), attribute("tint", "vec3"), paint.w)), color("#6f6148"), silt).mul(wet.mul(-0.35).add(1)).mul(uAbove.mul(1.1).add(1));
   m.roughnessNode = mix(float(0.82), float(0.5), wet);
   pool = KINDS.map(name => {
     const g = MAKE[name](r), tint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     g.setAttribute("tint", tint);
     const mesh = new THREE.InstancedMesh(g, m, cap);
     mesh.name = "flotsam " + name; mesh.frustumCulled = false; mesh.receiveShadow = true; mesh.castShadow = false; mesh.count = 0; mesh.visible = false;
+    if (!TALL.has(name)) mesh.layers.set(MIRROR_SKIP);            // what lies flat hides its own reflection
     scene.add(mesh);
     return { mesh, tint, n: 0 };
   });

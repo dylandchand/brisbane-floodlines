@@ -390,8 +390,8 @@ function walkWater(tex, refl = null, plain = false) {
     // drawn out along the flow, nearly closed at the wall and opening into flecks as they drift off; none in still water. (Lines
     // along a noise's zero read as handwriting, round patches as soap. Carried in the flow's two layers, like everything else here.)
     const stir = max(push.z, smoothstep(0.5, 1, speed.div(sqrt(h.max(0.04).mul(9.81)))).mul(smoothstep(0.25, 0.5, speed)).mul(0.6)).toVar();
-    const lace = two((q, n) => { const a = [-0.42, -0.14, 0.14, 0.42].map(t => noise1(q.add(dir.mul(t)).mul(3.4).add(n))).reduce((a, b) => a.add(b)).mul(0.5), g = noise2(q.mul(17).add(n.add(9))); return vec3(a, g); }).mul(flow.even).toVar();
-    const T = mix(float(0.95), float(-0.2), stir), shed = smoothstep(T, T.add(0.6), lace.x.mul(1.2).add(lace.y.mul(0.55)).add(lace.z.mul(0.25))).mul(mix(float(0.35), float(0.75), stir)).mul(smoothstep(0.02, 0.15, stir));
+    const lace = two((q, n) => { const a = [-0.32, 0, 0.32].map(t => noise1(q.add(dir.mul(t)).mul(3.4).add(n))).reduce((a, b) => a.add(b)).mul(0.58), g = noise2(q.mul(17).add(n.add(9))); return vec3(a, g); }).mul(flow.even).toVar();
+    const T = mix(float(0.95), float(-0.2), stir), shed = smoothstep(T.add(0.12), T.add(0.48), lace.x.mul(1.2).add(lace.y.mul(0.55)).add(lace.z.mul(0.25))).mul(mix(float(0.35), float(0.8), stir)).mul(lace.z.mul(0.6).add(0.8).clamp(0.4, 1)).mul(smoothstep(0.02, 0.15, stir));
     foam = max(max(max(foam, line.mul(lace.y.mul(0.8).add(0.4).clamp(0, 0.8))), scumLines(flow, vel, speedD).mul(near)), shed);
   }
   foam = foam.clamp(0, 1).toVar();
