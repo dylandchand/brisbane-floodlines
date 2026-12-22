@@ -20,6 +20,7 @@ import station, * as stationAt from "./station.js";
 import fox, * as foxAt from "./fox.js";
 import fishlane, * as fishAt from "./fishlane.js";
 import bcec, * as bcecAt from "./bcec.js";
+import gpo from "./gpo.js";
 
 // What city.js draws below `cut`: its styleFor's fields, an old building's front (heritage) with shopfronts (flag 1).
 const front = ({ wall, storey, flags = 1, bay = 3, ww = 0.4, wh = 0.56 }) => ({ wall, style: 3, storey, flags, doorW: 1.8, gs: ww * wh, bay, ww, wh, bal: 0 });
@@ -35,6 +36,7 @@ const SPECS = [
   { key: "fox", at: [-845, 217], also: [[-836, 230]], build: fox, ...lower(foxAt) },
   { key: "fishlane", at: [-905, 255], build: fishlane, ...lower(fishAt) },
   { key: "bcec", at: [-740, 500], also: [[-588, 500]], build: bcec, posts: bcecAt.posts, style: { ...front({ wall: C("#d5cdb6"), storey: 5.5, flags: 0 }), style: 1, gs: 0.5 } },
+  { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
 export const handPosts = [];
@@ -52,8 +54,10 @@ const inside = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 2; i
 export function findWalk(d) {
   hand.clear(); cuts.clear(); found = []; handPosts.length = 0;
   const bs = d?.buildings, ox = d.meta.width / 2, oz = d.meta.height / 2, out = [];
-  if (new URLSearchParams(location.search).has("nomainwalk")) return out;
+  const off = new URLSearchParams(location.search).get("nomainwalk");   // "" leaves them all out, "gpo,fox" just those
+  if (off === "") return out;
   for (const sp of SPECS) {
+    if (off?.split(",").includes(sp.key)) continue;
     const has = ([x, z]) => bs.findIndex(b => !b.part && b.of == null && inside(x + ox, z + oz, b.rings[0])), k = has(sp.at);
     if (k < 0) continue;
     const skip = [];

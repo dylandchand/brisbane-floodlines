@@ -78,6 +78,18 @@ export function kit(ground, seed = 0, ang = 0.01, low = false) {
       K.quad([a[0], ground + h0, a[1]], [b[0], ground + h0, b[1]], [b[0], ground + H(...b), b[1]], [a[0], ground + H(...a), a[1]], n, q);
     }
   };
+  // A moulding (profile [[out, y], …], as F.mould takes) carried round an outline with its corners mitred; skip(e) leaves
+  // an edge out, whose neighbours still run into the corner; open: a line of walls with square ends, not a closed outline.
+  K.around = (pts, prof, q, { skip = null, open = false, run = rest } = {}) => {
+    const m = pts.length; let A = 0; for (let i = 0; i < m; i++) { const a = pts[i], b = pts[(i + 1) % m]; A += a[0] * b[1] - b[0] * a[1]; }
+    const s = A > 0 ? 1 : -1, N = pts.map((a, i) => { const b = pts[(i + 1) % m], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[1] - a[1]) / L * s, -(b[0] - a[0]) / L * s]; });
+    const M = pts.map((_, i) => { if (open && (i === 0 || i === m - 1)) return N[i ? m - 2 : 0]; const p = N[(i + m - 1) % m], n = N[i], k = 1 + p[0] * n[0] + p[1] * n[1]; return k < 0.2 ? n : [(p[0] + n[0]) / k, (p[1] + n[1]) / k]; });
+    for (let i = 0; i < m; i++) {
+      if (skip?.(i) || (open && i === m - 1)) continue;
+      const j = (i + 1) % m, P = (k, [o, y]) => [pts[k][0] + M[k][0] * o, ground + y, pts[k][1] + M[k][1] * o];
+      for (let e = 0; e + 1 < prof.length; e++) { const u = prof[e], v = prof[e + 1]; K.quad(P(i, u), P(j, u), P(j, v), P(i, v), [N[i][0] * (v[1] - u[1]), u[0] - v[0], N[i][1] * (v[1] - u[1])], q, run); }
+    }
+  };
   // An upright round post or column (world x, z), r0 at the foot, r1 at the head.
   K.post = (x, z, r0, r1, h0, h1, q, { sides = 10, run = rest, dx = 0, dz = 0 } = {}) => {
     if (low) sides = Math.min(sides, 6);
@@ -225,6 +237,31 @@ export function kit(ground, seed = 0, ang = 0.01, low = false) {
       if (key) F.box(h.s - 0.14, h.s + 0.14, h.y1 - 0.05, h.y1 + w + key, q, o, E + 0.07);
     };
     const r_ = t => [r[0] * Math.cos(t), r[1] * Math.cos(t)];
+    // A pediment from s0 to s1 standing on y0, `rise` high: its field at o, raking mouldings t thick and `out` proud, and
+    // its own small roof running back `deep` metres (0: a free-standing gable, closed behind).
+    F.pediment = (s0, s1, y0, rise, { o = 0, out = 0.4, t = 0.4, field, trim, roof: top = null, deep = 0, over = 0.15 } = {}) => {
+      const m = (s0 + s1) / 2, a = s0 - over, b = s1 + over, back = deep ? o : o - 0.35;
+      K.quad(at(a, y0, o), at(b, y0, o), at(m, y0 + rise, o), at(m, y0 + rise, o), N, field);
+      if (!deep) K.quad(at(a, y0, back), at(b, y0, back), at(m, y0 + rise + t, back), at(m, y0 + rise + t, back), neg(N), field);
+      for (const [e, d] of [[a, -1], [b, 1]]) {
+        const P = (h, oo) => at(e, y0 + h, oo), Q = (h, oo) => at(m, y0 + rise + h, oo), up = [r[0] * d * rise, (b - a) / 2, r[1] * d * rise];
+        K.quad(P(0, o + out), Q(0, o + out), Q(t, o + out), P(t, o + out), N, trim); K.quad(P(0, o), Q(0, o), Q(0, o + out), P(0, o + out), neg(up), trim);
+        K.quad(P(t, back), Q(t, back), Q(t, o + out), P(t, o + out), up, trim); K.quad(P(0, back), P(t, back), P(t, o + out), P(0, o + out), [r[0] * d, 0, r[1] * d], trim);
+        if (deep) K.quad(P(t, o), Q(t, o), at(m, y0 + rise + t, o - deep), at(m, y0 + rise + t, o - deep), up, top, roof);
+      }
+    };
+    // A round disc or ring in the wall's plane, r0 inside (0 for a disc) to r1.
+    F.disc = (s, y, r0, r1, o, q, { sides = 20, run = fine } = {}) => {
+      if (low) sides = 10;
+      const P = (i, e) => at(s + Math.cos(i / sides * Math.PI * 2) * e, y + Math.sin(i / sides * Math.PI * 2) * e, o);
+      for (let i = 0; i < sides; i++) K.quad(P(i, r1), P(i + 1, r1), P(i + 1, r0), P(i, r0), N, q, run);
+    };
+    // An iron railing: a top rail, a foot rail and thin flat bars.
+    F.railing = (s0, s1, y0, y1, o, q, step = 0.16) => {
+      F.box(s0, s1, y1 - 0.05, y1, q, o - 0.03, o + 0.03, { run: fine, back: true, ends: 0 }); F.box(s0, s1, y0 + 0.08, y0 + 0.12, q, o - 0.02, o + 0.02, { run: fine, ends: 0, bottom: false });
+      const k = Math.max(1, Math.round((s1 - s0) / (low ? step * 2 : step)));
+      for (let i = 0; i <= k; i++) { const c = s0 + (s1 - s0) * i / k; F.rect(c - 0.014, c + 0.014, y0 + 0.1, y1 - 0.04, o, q, fine); }
+    };
     // A column or half column standing on the wall, its middle `o` out: base, shaft and capital.
     F.column = (s, y0, y1, r0, o, q, { sides = 12, cap = 0.6, foot = 0.35, wide = 1.35, taper = 0.86, run = rest } = {}) => {
       const [x, z] = F.xz(s, o);
@@ -277,5 +314,9 @@ const GLYPH = {
   c: { w: 0.4, l: [[0.4, 0.56, 0.29, 0.68, 0.12, 0.68, 0, 0.54, 0, 0.14, 0.12, 0, 0.29, 0, 0.4, 0.12]] }, d: { w: 0.42, l: [[0.42, 1, 0.42, 0], [0.42, 0.12, 0.3, 0, 0.12, 0, 0, 0.14, 0, 0.54, 0.12, 0.68, 0.3, 0.68, 0.42, 0.56]] },
   l: { w: 0.06, l: [[0.03, 0, 0.03, 1]] }, p: { w: 0.42, l: [[0, 0.68, 0, -0.28], [0, 0.12, 0.12, 0, 0.3, 0, 0.42, 0.14, 0.42, 0.54, 0.3, 0.68, 0.12, 0.68, 0, 0.56]] }, u: { w: 0.4, l: [[0, 0.68, 0, 0.14, 0.12, 0, 0.28, 0, 0.4, 0.14], [0.4, 0.68, 0.4, 0]] },
   g: { w: 0.42, l: [[0.42, 0.68, 0.42, -0.14, 0.3, -0.28, 0.1, -0.28], [0.42, 0.12, 0.3, 0, 0.12, 0, 0, 0.14, 0, 0.54, 0.12, 0.68, 0.3, 0.68, 0.42, 0.56]] }, m: { w: 0.66, l: [[0, 0.68, 0, 0], [0, 0.56, 0.1, 0.68, 0.22, 0.68, 0.33, 0.56, 0.33, 0], [0.33, 0.56, 0.44, 0.68, 0.56, 0.68, 0.66, 0.56, 0.66, 0]] },
-  " ": { w: 0.3, l: [] },
+  0: { w: 0.52, l: [[0.16, 0, 0, 0.2, 0, 0.8, 0.16, 1, 0.36, 1, 0.52, 0.8, 0.52, 0.2, 0.36, 0, 0.16, 0]] }, 1: { w: 0.2, l: [[0, 0.8, 0.16, 1, 0.16, 0]] },
+  5: { w: 0.48, l: [[0.46, 1, 0.06, 1, 0.02, 0.54, 0.16, 0.62, 0.34, 0.62, 0.48, 0.48, 0.48, 0.16, 0.34, 0, 0.14, 0, 0, 0.12]] },
+  8: { w: 0.48, l: [[0.14, 0.54, 0.02, 0.66, 0.02, 0.88, 0.14, 1, 0.34, 1, 0.46, 0.88, 0.46, 0.66, 0.34, 0.54, 0.14, 0.54, 0, 0.4, 0, 0.14, 0.14, 0, 0.34, 0, 0.48, 0.14, 0.48, 0.4, 0.34, 0.54]] },
+  9: { w: 0.48, l: [[0.02, 0.12, 0.14, 0, 0.34, 0, 0.48, 0.2, 0.48, 0.84, 0.34, 1, 0.14, 1, 0, 0.84, 0, 0.58, 0.14, 0.44, 0.34, 0.44, 0.48, 0.58]] },
+  ".": { w: 0.06, l: [[0.03, 0, 0.03, 0.1]] }, " ": { w: 0.3, l: [] },
 };
