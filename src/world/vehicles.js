@@ -1,37 +1,41 @@
-// Vehicles, and what floodwater does to them. Cars, utes, vans and buses with shaped bodies (carbody.js: a bonnet,
-// a cabin with a sloped windscreen and rear glass, a boot, wheel arches, lamps, plates, mirrors), one of nine shapes
-// per vehicle by a seeded draw, instanced: one draw per shape near the camera, with four wheels under arches; a
-// coarse body per group beyond it (`NEAR`), with no wheels. Only vehicles on show are in the instance lists, kept
-// packed (a vehicle leaving one moves the last into its place), and only the used part of each buffer goes to the
-// GPU. (Until 20 Dec 2026 every vehicle was three boxes on wheels, all drawn whether on the road or not.)
+// Vehicles, and what floodwater does to them. Cars, utes, vans, light trucks and buses with modelled bodies (carbody.js), one of
+// nine shapes per vehicle by a seeded draw, all in the same three materials (carpaint.js), instanced: one draw per shape and
+// level of detail. Three levels by distance from the camera (`BANDS`): beside you with clear windows over seats, a driver in the
+// ones that move, and wheels that roll and steer; farther with dark glass (also all that phones get); then a coarse body with
+// no wheels. Only vehicles on show are in the instance lists, kept packed (a vehicle leaving one moves the last into its place),
+// and only the used part of each buffer goes to the GPU.
 //
 // In a flood (checked a few times a second against the water now, so a scrubbed recording is right at once):
 //   traffic   in the lanes, queued or driving, is gone once water stands on the road at it or 6 m ahead or behind:
 //             roads under water are closed, and nobody should be shown driving through a flood. On the CBD the
 //             lane traffic moves (traffic.js), and turns away from flooded roads itself.
-//   parked    cars stay where they were left. Water rises round them; at about 0.55 m (a ute 0.65 m) a car
-//             lifts off its wheels and floats, nose down and listing, bobbing a little, up to 0.35 m off the
-//             road; once water is over the windows it has filled and settles back on the road, under water.
-// Cars that drive carry head and tail lights: lit after dark (with a pool of light on the road ahead), tail
-// lights bright while braking.
-// Illustrative: the model knows the depth at each car, not what any car did. Decorative: the model never sees them.
+//   parked    cars stay where they were left while water rises round them. At `FLOAT` for its shape a car floats: its tail lifts
+//             first, then the nose, and it rides nose down, listing, bobbing a little. The depths come from tests of real cars in a
+//             tank (Smith, Modra, Tucker and Cox 2017, Vehicle Stability Testing for Flood Flows, UNSW Water Research Laboratory
+//             technical report 2017/07): a small sedan floated at 0.6 m, a large four-wheel drive at 0.95 m, both rear first.
+//             The shapes between are set between those two here, by size. In deep water a car fills and settles on the road.
+//             One that has floated comes down a little out of its bay, turned, a wheel perhaps on the kerb.
+//             The line the water reached stays on the paint, with silt under it.
+// Illustrative: the model knows the depth at each car, not what any car did; how far one drifts, turns or lists is a seeded draw.
+// Decorative: the model never sees them.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
+import { sim } from "../sim/client.js";
 import { W, groundAt } from "./layout.js";
-import { vec3, uv, float, smoothstep, attribute, step, abs, color, mix } from "three/tsl";
-import { quality, camera } from "../render/engine.js";
-import { uNight } from "../render/sky.js";
-import { reflectGlass } from "../render/probe.js";
+import { standAt } from "./kerb.js";
+import { quality, camera, MIRROR_SKIP } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
 import { moveTraffic, addMover, resetTraffic } from "./traffic.js";
-import { SHAPES, FAR, FAR_OF, PART, buildShape, wheelGeometry, lampsOf, heightOf } from "./carbody.js";
+import { SHAPES, FAR, FAR_OF, buildShape, wheelGeometry, driverGeometry, heightOf } from "./carbody.js";
+import { bodyMaterial, glassMaterial, underMaterial, DRY_MARK, BEAM_W, BEAM_L } from "./carpaint.js";
 
-const DRAFT = [0.55, 0.65, Infinity];          // depth that lifts a car, a ute; buses are never parked here
-const RISE = 0.35, FILL = 0.7, SETTLE = 1.1;   // above DRAFT: fully afloat by RISE, sinks back from FILL to SETTLE
+// Depth (m) of water that floats each shape: the two tested cars' figures, and by size between them.
+export const FLOAT = { hatch: 0.6, sedan: 0.6, taxi: 0.6, wagon: 0.62, suv: 0.7, van: 0.75, ute: 0.85, truck: 0.95, bus: Infinity };
+const REAR = 0.12;                             // m less water lifts the tail than the nose
+const RISE = 0.35, FILL = 0.7, SETTLE = 1.1;   // above FLOAT: fully afloat by RISE, sinks back from FILL to SETTLE
 const CLOSED = 0.05;                           // m of water that closes a road to traffic
-// Shaped bodies and wheels within NEAR of the camera (in at the first figure, out past the second); farther, the
-// coarse body (a car there is a few pixels long).
-const NEAR = () => quality === "low" ? [70, 85] : [150, 175];
+// Level of detail 0 within the first pair of distances, 1 within the second (in at the first figure, out past the second).
+const BANDS = () => quality === "low" ? [[-1, -1], [70, 85]] : [[46, 54], [150, 175]];
 let fleet = [], pools = [], afloat = [], lastCheck = -Infinity, lastTime = NaN, lastFrame = NaN, lastBands = -Infinity;
 
 export function resetVehicles() { fleet = []; pools = []; afloat = []; lastTime = NaN; lastFrame = NaN; lastBands = -Infinity; resetTraffic(); }
@@ -63,239 +67,247 @@ function paintFor(shape, seed) {
   for (const [h, w] of PAINT) { if ((x -= w) < 0) { hex = h; break; } }
   return new THREE.Color(hex).offsetHSL(0, (hash(seed * 3.3) - 0.5) * 0.06, (hash(seed * 4.4) - 0.5) * 0.05);
 }
-// Hubs: silver on most, graphite on some, painted steel on vans and trucks.
-const HUBS = [new THREE.Color("#a9adb0"), new THREE.Color("#3d4044"), new THREE.Color("#cfcfca")];
-const hubFor = (shape, seed) => HUBS[shape === "van" || shape === "truck" || shape === "bus" ? 2 : hash(seed * 6.1) < 0.28 ? 1 : 0];
+// Wheels: silver on most, graphite on some, painted steel on vans, trucks and buses.
+const HUBS = [new THREE.Color("#a4a8ac"), new THREE.Color("#2e3135"), new THREE.Color("#b4b4ae")];
+const steel = shape => shape === "van" || shape === "truck" || shape === "bus";
+const hubFor = (shape, seed) => HUBS[steel(shape) ? 2 : hash(seed * 6.1) < 0.28 ? 1 : 0];
 
 // Instances of one mesh, `stride` per vehicle, packed from 0: add, remove (the last moves into the gap), and the
-// used part sent to the GPU once a frame.
+// used part sent to the GPU once a frame. Each instance has a matrix, a paint and a state (carpaint.js).
 class Pool {
-  constructor(name, geo, mat, cap, stride, { paint = false, tint = false } = {}) {
+  constructor(name, geo, mat, cap, stride = 1, { paint = true } = {}) {
     this.name = name; this.stride = stride; this.slots = [];
-    if (paint) geo.setAttribute("paint", new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * stride * 3), 3));
-    this.mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, cap) * stride);
-    if (tint) this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, cap) * stride * 3), 3);
+    const n = Math.max(1, cap) * stride, inst = w => new THREE.InstancedBufferAttribute(new Float32Array(n * w), w);
+    if (paint) geo.setAttribute("paint", this.paint = inst(3));
+    geo.setAttribute("state", this.state = inst(4));
+    this.mesh = new THREE.InstancedMesh(geo, mat, n);
     this.mesh.frustumCulled = false;          // the instances move: no fixed bounds hold them
     this.mesh.name = "vehicles " + name;
-    this.colours = paint ? geo.attributes.paint : tint ? this.mesh.instanceColor : null;
     this.sync(); pools.push(this);
   }
-  add(car, locals, cols) {
-    const slot = { pool: this, i: this.slots.length, locals };
+  add(car, paint, state) {
+    const slot = { pool: this, i: this.slots.length };
     this.slots.push(slot); car.slots.push(slot);
-    if (cols) for (let j = 0; j < this.stride; j++) cols[Math.min(j, cols.length - 1)].toArray(this.colours.array, (slot.i * this.stride + j) * 3);
-    this.sync(); return slot;
+    if (this.paint) for (let j = 0; j < this.stride; j++) paint.toArray(this.paint.array, (slot.i * this.stride + j) * 3);
+    this.mark(slot, state); this.sync(); return slot;
   }
+  mark(slot, state) { for (let j = 0; j < this.stride; j++) this.state.array.set(state, (slot.i * this.stride + j) * 4); this.marked = true; }
+  put(slot, j, m) { m.toArray(this.mesh.instanceMatrix.array, (slot.i * this.stride + j) * 16); this.dirty = true; }
   remove(car, slot) {
     const last = this.slots.pop(), st = this.stride;
     if (last !== slot) {
-      const from = this.slots.length, a = this.mesh.instanceMatrix.array;
-      a.copyWithin(slot.i * st * 16, from * st * 16, (from + 1) * st * 16);
-      if (this.colours) { const w = st * 3; this.colours.array.copyWithin(slot.i * w, from * w, (from + 1) * w); }
+      const from = this.slots.length, move = (a, w) => a.array.copyWithin(slot.i * st * w, from * st * w, (from + 1) * st * w);
+      move(this.mesh.instanceMatrix, 16); move(this.state, 4); if (this.paint) move(this.paint, 3);
       this.slots[slot.i] = last; last.i = slot.i;
     }
     car.slots.splice(car.slots.indexOf(slot), 1);
     this.sync();
   }
-  // Draw the vehicles in use; with none, one set of zero-size instances, so the mesh still draws (and its shader
-  // is built with the rest during the warm-up, not on the first vehicle that comes near).
+  // Draw the vehicles in use; with none, nothing (the warm-up shows hidden meshes for itself: one zero-size set is there for it).
   sync() {
     const n = this.slots.length;
-    this.mesh.count = Math.max(1, n) * this.stride;
+    this.mesh.count = Math.max(1, n) * this.stride; this.mesh.visible = n > 0;
     if (!n) this.mesh.instanceMatrix.array.fill(0, 0, this.stride * 16);
-    this.dirty = this.tinted = true;
+    this.dirty = this.marked = this.painted = true;
   }
   send() {
     if (this.dirty) sendFirst(this.mesh.instanceMatrix, this.mesh.count);
-    if (this.tinted && this.colours) sendFirst(this.colours, this.mesh.count);
-    this.dirty = this.tinted = false;
+    if (this.marked) sendFirst(this.state, this.mesh.count);
+    if (this.painted && this.paint) sendFirst(this.paint, this.mesh.count);
+    this.dirty = this.marked = this.painted = false;
   }
 }
+
+const NONE = new THREE.Color(1, 1, 1);
+const RIDERS = 9;                              // seats taken at most, drawn in a bus
+// Per shape, in the vehicle's own frame: its wheels, its driver, the shade under it, its headlights' pool.
+function layoutOf(name) {
+  const s = SHAPES[name], bus = s.kind === 2, f = FAR[FAR_OF[name]], width = bus ? 0.3 : s.r > 0.35 ? 0.25 : 0.215;
+  const wheels = s.axles.flatMap((a, k) => [1, -1].map(sx => {
+    const w = s.truck && !k ? 0.44 : width;                                  // (a truck's twin rear wheels: one wide one)
+    return { x: sx * (s.W / 2 - w / 2 - (bus ? 0.045 : 0.03)), y: s.r, z: a - s.L / 2, w, d: s.r * 2, front: k === s.axles.length - 1, sx };
+  }));
+  const hw = s.house.base.w / 0.8, driver = bus ? [-0.6, 1.02, s.L / 2 - 1.62] : [-0.37 * hw, s.hip + 0.02, s.seats[0] - s.L / 2 - 0.02];
+  return { s, wheels, driver, base: s.axles[s.axles.length - 1] - s.axles[0], track: s.W - 0.3, mid: (s.axles[0] + s.axles[s.axles.length - 1]) / 2 - s.L / 2,
+    far: new THREE.Matrix4().makeScale(s.W / f.W, heightOf(s) / heightOf(f), s.L / f.L),
+    shade: new THREE.Matrix4().makeTranslation(0, 0.02, 0).multiply(new THREE.Matrix4().makeScale(s.W + 0.5, 1, s.L + 0.45)),
+    beam: new THREE.Matrix4().makeTranslation(0, 0.07, s.L / 2 + 0.3 + BEAM_L / 2).multiply(new THREE.Matrix4().makeScale(BEAM_W, 1, BEAM_L)) };
+}
+// A flat unit square for the shade (mode 0) or the lights' pool (1).
+function flat(mode) { const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2); g.setAttribute("mode", new THREE.BufferAttribute(new Float32Array(4).fill(mode), 1)); return g; }
 
 // cars: [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked, lane]: lane ([way, direction, lane, arc
 // length], traffic.js) sets it moving. Returns the meshes to add to the scene.
 export function vehicleMeshes(cars) {
-  const first = fleet.length, low = quality === "low";
+  const first = fleet.length, low = quality === "low", layouts = {};
   const made = cars.map(([x, z, h, kind, , parked, lane]) => {
     const seed = hash(x * 0.37 + z * 1.91), shape = shapeFor(kind, seed), s = SHAPES[shape];
-    return { x, z, h, kind, shape, paint: paintFor(shape, seed), hub: hubFor(shape, seed), lane, parked: !!parked, y: groundAt(x, z), slots: [], band: 1, state: -1, lift: 0, seed, front: s.L / 2 + 0.3 };
+    return { x, z, h, x0: x, z0: z, h0: h, kind, shape, paint: paintFor(shape, seed), hub: hubFor(shape, seed), lane, parked: !!parked, y: groundAt(x, z), slots: [], band: 2, state: -1,
+      lift: 0, rear: 0, peak: 0, seed, front: s.L / 2 + 0.3, spin: seed * 40, steer: parked && hash(seed * 8.3) < 0.3 ? (hash(seed * 2.3) - 0.5) * 0.7 : 0,
+      tp: 0, tr: 0, dive: 0, st: [lane ? 1 : 0, 0, 0, DRY_MARK], at: layouts[shape] ||= layoutOf(shape) };
   });
-  // One mesh per near shape, per far group, the wheels and the lamps, sized for every vehicle that could use it.
-  const body = bodyMaterial(), wheelMat = wheelMaterial(), lamp = lampMat();
-  const count = f => made.filter(f).length;
-  const near = {}, far = {};
-  for (const k of Object.keys(SHAPES)) { const n = count(c => c.shape === k); if (n) near[k] = new Pool(k, buildShape(SHAPES[k]), body, n, 1, { paint: true }); }
-  for (const k of Object.keys(FAR)) { const n = count(c => FAR_OF[c.shape] === k); if (n) far[k] = new Pool("far " + k, buildShape(FAR[k], true), body, n, 1, { paint: true }); }
-  const wheels = new Pool("wheels", wheelGeometry(), wheelMat, made.length, 4, { paint: true });
-  const moving = count(c => c.lane);
-  const head = moving ? new Pool("head", new THREE.BoxGeometry(1, 1, 1), lamp, moving, 2, { tint: true }) : null;
-  const tail = moving ? new Pool("tail", new THREE.BoxGeometry(1, 1, 1), lamp, moving, 2, { tint: true }) : null;
-  const beam = moving && !low ? new Pool("beam", new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), beamMat(), moving, 1) : null;
-  // Each shape's parts in the vehicle's own frame (x across, y up from the road, z forward).
-  const v = (x, y, z) => new THREE.Vector3(x, y, z), mat = (p, s) => new THREE.Matrix4().compose(p, ONE, s);
-  const locals = {};
-  for (const [k, s] of Object.entries(SHAPES)) {
-    const f = FAR[FAR_OF[k]], { head: hl, tail: tl } = lampsOf(s), wx = s.W / 2 - 0.13 - (s.kind === 2 ? 0.05 : 0);
-    locals[k] = {
-      body: [new THREE.Matrix4()],
-      far: [mat(v(0, 0, 0), v(s.W / f.W, heightOf(s) / heightOf(f), s.L / f.L))],
-      // (a truck's rear wheels are twins: one wide wheel stands in for the pair)
-      wheels: s.axles.flatMap((a, k) => [1, -1].map(sx => mat(v(sx * (wx - (s.truck && !k ? 0.08 : 0)), s.r, a - s.L / 2), v(s.kind === 2 ? 0.3 : s.truck && !k ? 0.42 : 0.24, s.r * 2, s.r * 2)))),
-      head: [1, -1].map(sx => mat(v(sx * hl[0], hl[1], hl[2] + 0.012), v(hl[3], hl[4], 0.02))),
-      tail: [1, -1].map(sx => mat(v(sx * tl[0], tl[1], tl[2] - 0.012), v(tl[3], tl[4], 0.02))),
-      beam: [mat(v(0, 0.07, s.L / 2 + 0.3 + BEAM_L / 2), v(BEAM_W, 1, BEAM_L))],
-    };
+  // One mesh per shape and level, per far group, and for the wheels, drivers, shade and lights, each sized for every vehicle that
+  // could use it.
+  const body = bodyMaterial(), under = underMaterial(), glass = low ? null : glassMaterial();
+  const count = f => made.filter(f).length, near = {}, clear = {}, mid = {}, far = {};
+  for (const k of Object.keys(SHAPES)) {
+    const n = count(c => c.shape === k); if (!n) continue;
+    mid[k] = new Pool(k, buildShape(k, 1).body, body, n);
+    if (!low) { const g = buildShape(k, 0); near[k] = new Pool("near " + k, g.body, body, n); clear[k] = new Pool("glass " + k, g.glass, glass, n); }
   }
+  for (const k of Object.keys(FAR)) { const n = count(c => FAR_OF[c.shape] === k); if (n) far[k] = new Pool("far " + k, buildShape(Object.keys(SHAPES).find(j => SHAPES[j] === FAR[k]), 2).body, body, n); }
+  const nSteel = count(c => steel(c.shape)), moving = count(c => c.lane), buses = count(c => c.kind === 2);
+  const wheels = new Pool("wheels", wheelGeometry("plain"), body, made.length, 4);
+  const alloys = low ? null : new Pool("alloy wheels", wheelGeometry("alloy"), body, made.length - nSteel, 4), steels = low || !nSteel ? null : new Pool("steel wheels", wheelGeometry("steel"), body, nSteel, 4);
+  const shade = new Pool("shade", flat(0), under, made.length, 1, { paint: false });
+  const beam = moving && !low ? new Pool("beam", flat(1), under, moving, 1, { paint: false }) : null;
+  const driver = moving && !low ? new Pool("drivers", driverGeometry(), body, moving) : null;
+  const riders = buses && !low ? new Pool("riders", driverGeometry(), body, buses, RIDERS) : null;
   for (const car of made) {
-    car.pools = { near: near[car.shape], far: far[FAR_OF[car.shape]], wheels, head: car.lane ? head : null, tail: car.lane ? tail : null, beam: car.lane ? beam : null };
-    car.locals = locals[car.shape];
-    car.band = bandOf(car, 1);
+    const mine = !car.parked && car.lane;
+    car.pools = [
+      low ? [] : [near[car.shape], clear[car.shape], steel(car.shape) ? steels : alloys, shade, mine && driver, mine && car.kind === 2 && riders, mine && beam],
+      [mid[car.shape], wheels, shade, mine && beam],
+      [far[FAR_OF[car.shape]], mine && beam],
+    ].map(l => l.filter(Boolean));
+    car.roles = new Map([[near[car.shape], "body"], [clear[car.shape], "body"], [mid[car.shape], "body"], [far[FAR_OF[car.shape]], "far"], [alloys, "wheels"], [steels, "wheels"], [wheels, "wheels"], [shade, "shade"], [beam, "beam"], [driver, "driver"], [riders, "riders"]]);
+    car.band = bandOf(car, 2);
     fleet.push(car);
     if (car.lane) addMover(car, ...car.lane);
   }
   for (let n = first; n < fleet.length; n++) place(fleet[n], 0);
-  const all = [...Object.values(near), ...Object.values(far), wheels, head, tail, beam].filter(Boolean);
+  const all = [...Object.values(mid), ...Object.values(far), ...Object.values(near), wheels, alloys, steels, driver, riders, ...Object.values(clear), shade, beam].filter(Boolean);
   for (const p of all) {
-    const m = p.mesh;
-    m.castShadow = m.receiveShadow = p !== head && p !== tail && p !== beam;
-    if (p === beam) m.renderOrder = 2;
+    const m = p.mesh, flatOne = p === shade || p === beam, clearOne = m.material === glass;
+    m.castShadow = !flatOne && !clearOne && p !== driver && p !== riders; m.receiveShadow = !flatOne;
+    m.renderOrder = flatOne ? 0 : clearOne ? 1 : 0;                          // the shade, then the windows, then the water (2)
+    if (clearOne || flatOne) m.layers.set(MIRROR_SKIP);                      // not in the water's mirror or the glass's own reflections
     p.send();
   }
   return all.map(p => p.mesh);
 }
 
-// Near (0) or far (1) from the camera, kept as it was inside the band between NEAR's two figures.
+// Which level a car is drawn at from here, kept as it was inside a pair of distances.
 function bandOf(car, was) {
-  const [a, b] = NEAR(), d2 = (car.x - camera.position.x) ** 2 + (car.z - camera.position.z) ** 2;
-  return d2 < a * a ? 0 : d2 > b * b ? 1 : was;
+  const d = Math.hypot(car.x - camera.position.x, car.z - camera.position.z), B = BANDS();
+  for (let k = 0; k < 2; k++) if (d < B[k][was <= k ? 1 : 0]) return k;
+  return 2;
 }
 
 // Put a vehicle in the meshes it should be in now (none when hidden), and pose it.
 function place(car, t) {
-  const P = car.pools, want = [];
-  if (car.state !== 1) {
-    if (car.band === 0) want.push(["near", P.near], ["wheels", P.wheels]); else want.push(["far", P.far]);
-    if (P.head) want.push(["head", P.head], ["tail", P.tail]);
-    if (P.beam) want.push(["beam", P.beam]);
-  }
-  for (const slot of [...car.slots]) if (!want.some(([, p]) => p === slot.pool)) slot.pool.remove(car, slot);
-  for (const [role, p] of want) {
+  const want = car.state === 1 ? [] : car.pools[car.band];
+  for (const slot of [...car.slots]) if (!want.includes(slot.pool)) slot.pool.remove(car, slot);
+  for (const p of want) {
     if (car.slots.some(s => s.pool === p)) continue;
-    const L = role === "near" ? car.locals.body : car.locals[role];
-    const cols = role === "near" || role === "far" ? [car.paint] : role === "wheels" ? [car.hub] : role === "head" ? [HEAD, HEAD] : role === "tail" ? (car.braking ? [BRAKE, BRAKE] : [TAIL, TAIL]) : null;
-    const slot = p.add(car, L, cols);
-    if (role === "beam") slot.beam = true;
-    if (role === "tail") car.tail = slot;
+    const role = car.roles.get(p);
+    p.add(car, role === "wheels" ? car.hub : role === "driver" || role === "riders" ? NONE : car.paint, role === "shade" ? SHADED : car.st).role = role;
   }
-  if (!car.slots.some(s => s.pool === P.tail)) car.tail = null;
-  pose(car, car.lift, t);
+  if (want.length) { if (car.band < 2 && !car.move) settle(car); pose(car, t); }
 }
-
-const HEAD = new THREE.Color(0.95, 0.92, 0.82), TAIL = new THREE.Color(0.55, 0.04, 0.03), BRAKE = new THREE.Color(1.7, 0.1, 0.06);
-// The bodies: one material for every shape, near and far; each triangle's `part` picks its colour, roughness and
-// sheen, the paint is the vehicle's own (`paint`, per instance). Glass is dark and mirrors the sky (and, walking,
-// the street through the probe).
-function bodyMaterial() {
-  const m = new THREE.MeshStandardNodeMaterial();
-  const part = attribute("part", "float"), paint = attribute("paint", "vec3");
-  const is = k => step(abs(part.sub(k)), 0.5);
-  const tab = [   // part: colour, roughness, metalness
-    [PART.trim, color(0x17191b), 0.72, 0],
-    [PART.glass, color(0x34414b), 0.05, 0.85],
-    [PART.chrome, color(0x9a9ea2), 0.3, 0.8],
-    [PART.red, color(0x6e0d0b), 0.25, 0],
-    [PART.lens, color(0xc9ccc8), 0.12, 0.3],
-    [PART.plate, color(0xe8e6dc), 0.55, 0],
-    [PART.sign, color(0x1a1208), 0.5, 0],
-    [PART.box, color(0xe2e2dc), 0.5, 0.05],
-    [PART.taxi, color(0xf2e6b0), 0.35, 0],
-  ];
-  let col = paint.mul(is(PART.paint)), rough = is(PART.paint).mul(0.32), metal = is(PART.paint).mul(0.3);
-  for (const [k, c, r, mt] of tab) { col = col.add(c.mul(is(k))); rough = rough.add(is(k).mul(r)); metal = metal.add(is(k).mul(mt)); }
-  m.colorNode = col; m.roughnessNode = rough; m.metalnessNode = metal;
-  // A bus's destination sign: amber letters' glow, brighter after dark.
-  // A taxi's roof sign: a warm white glow, stronger after dark.
-  m.emissiveNode = vec3(1, 0.55, 0.12).mul(is(PART.sign)).mul(uNight.mul(1.2).add(0.35))
-    .add(vec3(1, 0.86, 0.45).mul(is(PART.taxi)).mul(uNight.mul(0.9).add(0.12)));
-  return reflectGlass(m, is(PART.glass));
-}
-function wheelMaterial() {
-  const m = new THREE.MeshStandardNodeMaterial();
-  const hub = step(abs(attribute("part", "float").sub(PART.chrome)), 0.5);
-  m.colorNode = mix(color(0x1b1c1e), attribute("paint", "vec3"), hub);
-  m.roughnessNode = float(0.9).sub(hub.mul(0.55)); m.metalnessNode = hub.mul(0.6);
-  return m;
-}
-// Lamps: per-instance colour, dim by day, lit (and blooming) after dark.
-function lampMat() {
-  const m = new THREE.MeshBasicNodeMaterial({ color: 0xffffff });
-  m.colorNode = vec3(1).mul(uNight.mul(2.4).add(0.3));
-  return m;
-}
-// A headlight pool: brightest by the car, fading ahead and to the sides; added onto the scene, after dark only.
-// Low beams on the road ahead: two lobes from the lamps (0.6 m either side of the middle), each spreading at about
-// 16° and falling off with distance (an inverse square softened over the first metres), so the light is
-// strongest 4–8 m ahead, overlaps into one pool farther on, and is gone by about 24 m. Additive, after dark only.
-const BEAM_W = 9, BEAM_L = 24;
-function beamMat() {
-  const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  const s = uv().y.oneMinus().mul(BEAM_L), a = uv().x.sub(0.5).mul(BEAM_W);   // m ahead of the bumper, m across
-  const w = s.mul(0.28).add(0.35);
-  const lobe = off => { const q = a.sub(off).div(w); return q.mul(q).oneMinus().max(0).pow(1.5); };
-  const fall = float(1).div(s.div(9).pow(2).add(1)).mul(smoothstep(0.3, 4, s)).mul(smoothstep(BEAM_L * 0.7, BEAM_L, s).oneMinus());
-  m.colorNode = vec3(1, 0.93, 0.8).mul(lobe(-0.6).add(lobe(0.6)).mul(fall)).mul(uNight).mul(float(0.2));
-  m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
-  return m;
-}
+const SHADED = [1, 0, 0, DRY_MARK];
 
 const hash = x => { const s = Math.sin(x) * 43758.5453; return s - Math.floor(s); };
 
 // Depth (m) at a world point, bilinear over the model's cells.
-function depthAt(x, z) {
-  const { NX, NY, DX, h } = S;
+function depthAt(x, z, h = S.h) {
+  const { NX, NY, DX } = S;
   const gx = Math.min(NX - 1, Math.max(0, x / DX + (NX - 1) / 2)), gz = Math.min(NY - 1, Math.max(0, z / DX + (NY - 1) / 2));
   const i = Math.min(NX - 2, Math.floor(gx)), j = Math.min(NY - 2, Math.floor(gz)), fx = gx - i, fz = gz - j, c = j * NX + i;
   return (h[c] * (1 - fx) + h[c + 1] * fx) * (1 - fz) + (h[c + NX] * (1 - fx) + h[c + NX + 1] * fx) * fz;
 }
 
-const M = new THREE.Matrix4(), C = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, "YXZ");
-const ONE = new THREE.Quaternion(), UNIT = new THREE.Vector3(1, 1, 1), POS = new THREE.Vector3();
+const M = new THREE.Matrix4(), C = new THREE.Matrix4(), N = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(0, 0, 0, "YXZ");
+const UNIT = new THREE.Vector3(1, 1, 1), POS = new THREE.Vector3(), SC = new THREE.Vector3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const TAU = 2 * Math.PI, turnTo = (a, b) => { const d = b - a; return d - Math.round(d / TAU) * TAU; };
 
-// Write a vehicle's instance matrices: on the road, lifted by `lift` with a float's list (t: seconds).
-function pose(car, lift, t) {
+// How the road tilts a car: the ground under its four wheels (the kerb too, `on`, for one that has come down across it) → its height, pitch (nose down
+// +) and roll (left side up +).
+function lie(car, on = groundAt) {
+  const { base, track, mid } = car.at, fx = Math.sin(car.h), fz = Math.cos(car.h), g = (l, f) => on(car.x + fz * l + fx * f, car.z - fx * l + fz * f);
+  const a = g(track / 2, mid + base / 2), b = g(-track / 2, mid + base / 2), c = g(track / 2, mid - base / 2), d = g(-track / 2, mid - base / 2);
+  return [(a + b + c + d) / 4, Math.atan((c + d - a - b) / 2 / base), Math.atan((a + c - b - d) / 2 / track)];
+}
+// A still car on the ground it stands on (once, and again when the flood has moved it).
+function settle(car) {
+  const [y, p, r] = lie(car, car.adrift ? standAt : groundAt);
+  car.y = y; car.tp = p; car.tr = r;
+}
+
+// Write a vehicle's instance matrices: on the road or afloat, with its wheels turned as it has driven (t: seconds).
+function pose(car, t) {
   if (!car.slots.length) return;
-  const f = lift / RISE, s = car.seed;
-  const bob = lift > 0 ? 0.025 * Math.sin(t * 1.3 + s * 40) : 0;
-  E.set(f * (-0.07 + 0.02 * Math.sin(t * 0.9 + s * 17)), car.h + f * (s - 0.5) * 0.25, f * ((s * 7 % 1) - 0.5) * 0.16 + f * 0.015 * Math.sin(t * 1.1 + s * 9));
-  C.compose(POS.set(car.x, car.y + (lift + bob) * (lift > 0 ? 1 : 0), car.z), Q.setFromEuler(E), UNIT);
+  const { base, wheels } = car.at, s = car.seed, lift = (car.lift + car.rear) / 2, f = Math.min(1, lift / RISE);
+  let y = car.y, pitch = car.tp + car.dive, roll = car.tr;
+  if (car.rear > 0) {
+    const bob = 0.022 * f * Math.sin(t * 1.3 + s * 40);
+    y += lift + bob;
+    pitch = car.tp * (1 - f) + Math.atan((car.rear - car.lift) / base) + f * (0.018 + 0.012 * Math.sin(t * 0.9 + s * 17));
+    roll = car.tr * (1 - f) + f * ((s * 7 % 1) - 0.5) * 0.13 + f * 0.013 * Math.sin(t * 1.1 + s * 9);
+  }
+  E.set(pitch, car.h, roll);
+  C.compose(POS.set(car.x, y, car.z), Q.setFromEuler(E), UNIT);
   for (const slot of car.slots) {
-    const { pool, i, locals } = slot, st = pool.stride;
-    for (let j = 0; j < st; j++) {
-      if (slot.beam) M.multiplyMatrices(C, M2.multiplyMatrices(beamTilt(car), locals[j]));
-      else M.multiplyMatrices(C, locals[j]);
-      pool.mesh.setMatrixAt(i * st + j, M);
+    const p = slot.pool;
+    if (slot.role === "body") p.put(slot, 0, C);
+    else if (slot.role === "far") p.put(slot, 0, M.multiplyMatrices(C, car.at.far));
+    else if (slot.role === "shade") p.put(slot, 0, car.rear > 0.25 ? ZERO : M.multiplyMatrices(C, car.at.shade));
+    else if (slot.role === "beam") p.put(slot, 0, M.multiplyMatrices(C, N.multiplyMatrices(beamTilt(car), car.at.beam)));
+    else if (slot.role === "wheels") wheels.forEach((w, j) => {
+      E.set(w.sx > 0 ? car.spin : -car.spin, (w.sx > 0 ? 0 : Math.PI) + (w.front ? car.steer : 0), 0);
+      p.put(slot, j, M.multiplyMatrices(C, N.compose(POS.set(w.x, w.y - Math.min(0.07, (w.front ? car.lift : car.rear) * 0.4), w.z), Q.setFromEuler(E), SC.set(w.w, w.d, w.d))));
+    });
+    else if (slot.role === "driver") p.put(slot, 0, M.multiplyMatrices(C, N.makeTranslation(...car.at.driver)));
+    else if (slot.role === "riders") for (let j = 0; j < RIDERS; j++) {
+      const r = hash(s * 31.7 + j * 5.3); if (r > 0.75) { p.put(slot, j, ZERO); continue; }
+      const L = car.at.s.L, side = j % 2 ? 1 : -1, z = 1.2 + 0.86 * (1 + j) - L / 2 + (side < 0 && j > 5 ? 0.86 : 0);
+      p.put(slot, j, M.multiplyMatrices(C, N.makeTranslation(side * (r < 0.35 ? 0.98 : 0.54), car.at.s.hip + 0.02, z)));
     }
-    pool.dirty = true;
   }
 }
 // The headlight pool lies along the road ahead, not level with the car: on a street climbing 3% a level 24 m pool
 // sank under the road after a couple of metres. Tilted about the front bumper to the ground 12 m ahead.
-const TILT = new THREE.Matrix4(), TR = new THREE.Matrix4(), M2 = new THREE.Matrix4(), M3 = new THREE.Matrix4();
+const TILT = new THREE.Matrix4(), TR = new THREE.Matrix4(), M3 = new THREE.Matrix4();
 function beamTilt(car) {
   const fx = Math.sin(car.h), fz = Math.cos(car.h);
   // On a bridge deck the ground under it says nothing about the deck's slope: left level there.
   const slope = Math.abs(groundAt(car.x, car.z) - car.y) > 1 ? 0 : (groundAt(car.x + fx * 12, car.z + fz * 12) - car.y) / 12;
-  const a = -Math.atan(Math.max(-0.3, Math.min(0.3, slope)));
+  const a = -Math.atan(Math.max(-0.3, Math.min(0.3, slope))) - car.tp - car.dive;      // (the car's own pitch is in its matrix)
   return TILT.makeTranslation(0, 0, car.front).multiply(TR.makeRotationX(a)).multiply(M3.makeTranslation(0, 0, -car.front));
 }
 
-// How far a parked car is off the road at depth d: afloat from its draft, settled back once it has filled.
-function liftAt(d, kind) {
-  const x = d - DRAFT[kind];
-  if (x <= 0 || x >= SETTLE) return 0;
-  if (x < RISE) return x;
-  if (x < FILL) return RISE;
-  return RISE * (SETTLE - x) / (SETTLE - FILL);
+// How far a parked car's nose and tail are off the road at depth d, for one that floats at `at`: the tail from REAR less, both up to
+// RISE, settled back once it has filled.
+function lifts(d, at) {
+  const x = d - at;
+  if (x <= -REAR || x >= SETTLE) return [0, 0];
+  if (x < 0) return [0, x + REAR];
+  if (x < FILL) { const n = Math.min(x, RISE); return [n, n + REAR]; }
+  const k = (SETTLE - x) / (SETTLE - FILL); return [RISE * k, (RISE + REAR) * k];
+}
+// The height the water has reached on a car's body, once it has stood `d` deep there (a floating car rises with it).
+const reached = (d, at) => { const [n, r] = lifts(d, at); return d - (n + r) / 2; };
+
+// A parked car in d metres of water, `pk` the deepest there so far: its lift, where it has come to rest, and the water's line on it.
+function soak(car, d, pk) {
+  const at = FLOAT[car.shape], s = car.seed, was = car.adrift || 0;
+  [car.lift, car.rear] = lifts(d, at);
+  // Once it has floated it doesn't come down where it was: up to about 0.4 m off and 13° round, by its seed.
+  const x = Math.max(0, Math.min(1, (pk - at) / RISE)), w = x * x * (3 - 2 * x), r = k => hash(s * k + k) - 0.5;
+  car.adrift = w;
+  if (w !== was) {
+    const a = r(12.7) * 0.7 * w, l = r(5.9) * 0.6 * w, fx = Math.sin(car.h0), fz = Math.cos(car.h0);
+    car.x = car.x0 + fx * a + fz * l; car.z = car.z0 + fz * a - fx * l; car.h = car.h0 + r(3.1) * 0.46 * w;
+    settle(car);
+  }
+  return pk > 0.03 ? car.y + (car.lift + car.rear) / 2 + reached(pk, at) : DRY_MARK;
+}
+
+// The vehicle's lights and waterline, sent on when they change.
+function tell(car, st) {
+  if (st.every((v, k) => Math.abs(v - car.st[k]) < 0.004)) return;
+  car.st = st;
+  for (const slot of car.slots) if (slot.role !== "shade") slot.pool.mark(slot, st);
 }
 
 // Once a frame: a few times a second (or when the flood's clock jumps) check every vehicle against the water;
@@ -304,41 +316,67 @@ export function updateVehicles() {
   if (!fleet.length || !S.h) return;
   const now = performance.now(), t = now / 1000;
   if (now - lastCheck > 300 || S.time !== lastTime && Math.abs(S.time - lastTime) > 600) {
+    const back = S.time < lastTime - 1, deepest = sim.recordedPeak?.() ?? null;      // the recording's own deepest water so far; else what has been seen here
     lastCheck = now; lastTime = S.time; afloat = [];
     for (const car of fleet) {
-      let state = 0, lift = 0;
+      let state = 0;
       if (car.parked) {
-        lift = liftAt(depthAt(car.x, car.z) * W.vex, car.kind);
-        if (lift > 0) { state = 2; afloat.push(car); }
-      } else if (car.move) state = car.move.off ? 1 : 0;   // traffic.js: off the road (fewer cars now)
-      else {
-        const sn = Math.sin(car.h) * 6, cs = Math.cos(car.h) * 6;
-        const d = Math.max(depthAt(car.x, car.z), depthAt(car.x + sn, car.z + cs), depthAt(car.x - sn, car.z - cs));
-        if (d > CLOSED) state = 1;
+        const d = depthAt(car.x0, car.z0) * W.vex;
+        if (back) car.peak = 0;
+        const pk = car.peak = Math.max(d, deepest ? depthAt(car.x0, car.z0, deepest) * W.vex : car.peak), lift = car.lift, rear = car.rear, drift = car.adrift;
+        if (pk > 0.03 || car.st[3] !== DRY_MARK) tell(car, [0, 0, 0, soak(car, d, pk)]);
+        if (car.rear > 0) { state = 2; afloat.push(car); }
+        if (state === car.state && state !== 2 && lift === car.lift && rear === car.rear && drift === car.adrift) continue;
+      } else {
+        if (car.move) state = car.move.off ? 1 : 0;   // traffic.js: off the road (fewer cars now)
+        else {
+          const sn = Math.sin(car.h) * 6, cs = Math.cos(car.h) * 6;
+          const d = Math.max(depthAt(car.x, car.z), depthAt(car.x + sn, car.z + cs), depthAt(car.x - sn, car.z - cs));
+          if (d > CLOSED) state = 1;
+        }
+        if (state === car.state) continue;
       }
-      const lifted = car.lift !== lift; car.lift = lift;
-      if (state === car.state && state !== 2 && !lifted) continue;
       const shown = car.state !== 1; car.state = state;
-      if (shown !== (state !== 1)) place(car, t); else pose(car, lift, t);
+      if (shown !== (state !== 1)) place(car, t); else pose(car, t);
     }
-  } else for (const car of afloat) pose(car, car.lift, t);
+  } else for (const car of afloat) if (car.band < 2) pose(car, t);
   if (now - lastBands > 200) {
     lastBands = now;
     for (const car of fleet) { const b = bandOf(car, car.band); if (b !== car.band) { car.band = b; if (car.state !== 1) place(car, t); } }
   }
-  const dt = lastFrame === lastFrame ? t - lastFrame : 0; lastFrame = t;
+  const dt = lastFrame === lastFrame ? Math.min(0.1, t - lastFrame) : 0; lastFrame = t;
   for (const car of moveTraffic(dt, t) || []) {
-    if ((car.state !== 1) !== (car.slots.length > 0)) place(car, t); else pose(car, 0, t);
-    if (car.tail && car.braking !== car.move.brake) {
-      car.braking = car.move.brake;
-      const { pool, i } = car.tail, a = pool.colours.array, c = car.braking ? BRAKE : TAIL;
-      c.toArray(a, i * 6); c.toArray(a, i * 6 + 3); pool.tinted = true;
-    }
+    drive(car, dt, t);
+    if ((car.state !== 1) !== (car.slots.length > 0)) place(car, t); else pose(car, t);
   }
   for (const p of pools) p.send();
 }
 
+// A car traffic.js has just moved: its wheels, how it sits on the road and leans on its springs, and its lights.
+function drive(car, dt, t) {
+  const m = car.move, dx = car.x - (car.lx ?? car.x), dz = car.z - (car.lz ?? car.z), ds = Math.hypot(dx, dz), jump = car.lx === undefined || ds > 4;
+  if (car.band < 2) {
+    const deck = car.top != null || Math.abs(groundAt(car.x, car.z) - car.y) > 1;
+    let y = car.y, p = car.tp, r = 0;
+    if (!deck) [y, p, r] = lie(car); else if (!jump && ds > 0.02) p = Math.max(-0.12, Math.min(0.12, -Math.atan((car.y - car.ly) / ds) * (car.reversing ? -1 : 1)));
+    const k = jump ? 1 : 1 - Math.exp(-dt * 9);
+    car.y = y; car.tp += (p - car.tp) * k; car.tr += (r - car.tr) * k;
+    if (jump) { car.steer = car.dive = 0; car.lv = m.v; }
+    else {
+      const way = car.reversing ? -1 : 1;
+      car.spin += way * ds / car.at.s.r;
+      if (ds > 0.004) { const want = Math.max(-0.6, Math.min(0.6, Math.atan(car.at.base * turnTo(car.lh, car.h) / ds) * way)); car.steer += (want - car.steer) * (1 - Math.exp(-dt * 7)); }
+      // Nose down a little as it brakes, up as it pulls away; it leans out of a turn.
+      const a = Math.max(-6, Math.min(4, dt > 0 ? (m.v - car.lv) / dt : 0));
+      car.dive += (-a * 0.0045 - car.dive) * (1 - Math.exp(-dt * 5));
+    }
+  }
+  car.lx = car.x; car.lz = car.z; car.lh = car.h; car.ly = car.y; car.lv = m.v;
+  const ind = m.sign && (t * 1.45 + car.seed * 3) % 1 < 0.55 ? m.sign : 0;
+  tell(car, [1, car.reversing ? -1 : m.brake ? 1 : 0, ind, DRY_MARK]);
+}
+
 // For checks from the console: every vehicle with its state (-1 not yet checked, 0 as placed, 1 gone, 2 afloat),
-// shape and band (0 near, 1 far); and the meshes with how many vehicles each holds.
+// shape and band (0 beside you, 1 near, 2 far); and the meshes with how many vehicles each holds.
 export const vehicles = () => fleet;
-export const vehiclePools = () => pools.map(p => ({ name: p.name, n: p.slots.length, count: p.mesh.count, tris: (p.mesh.geometry.attributes.position.count / 3) * p.mesh.count }));
+export const vehiclePools = () => pools.map(p => ({ name: p.name, n: p.slots.length, count: p.mesh.count, tris: (p.mesh.geometry.attributes.position.count / 3) * (p.slots.length ? p.mesh.count : 0) }));
