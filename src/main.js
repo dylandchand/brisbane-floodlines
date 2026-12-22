@@ -17,6 +17,8 @@ import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather } from "./
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
 import { updateRiver } from "./water/river.js";
+import { updateDrift } from "./water/drift.js";
+import { begin as beginFlotsam, end as endFlotsam } from "./water/flotsam.js";
 import { updateBackdrop } from "./world/backdrop.js";
 import { updateProbe } from "./render/probe.js";
 import { updateWake } from "./water/wake.js";
@@ -206,7 +208,10 @@ function tick(now) {
     // Settings "Silty river in flood": brown everywhere once the river passes minor flood level (1.7 m at the City gauge).
     { const d = walker.active || swooping() ? camera.position.y : camera.position.distanceTo(controls.target), t = Math.min(1, Math.max(0, (d - 130) / 60));
       setSiltView(settings.silt && S.scene === "cbd" && S.stage > 1.7 ? 1 : 1 - t * t * (3 - 2 * t), fdt); }
+    beginFlotsam();
     updateRiver(fdt);                      // the river's drawn current and what floats on it
+    updateDrift(fdt, walker.active ? walker : null);   // what floats down the streets round you
+    endFlotsam();
     updateBackdrop(camera);                // the land beyond the tile, as the camera comes down to the ground
     lap("water");
     world.updateKerbView(walker.active && !walker.flying);
