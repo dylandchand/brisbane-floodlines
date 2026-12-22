@@ -16,7 +16,7 @@
 // of a pixel (alpha to coverage) instead of all or nothing.
 import * as THREE from "three/webgpu";
 import { positionGeometry, positionLocal, vec2, vec3, vec4, float, varying, texture, uniform, uv, smoothstep, mix, distance, mrt,
-  cameraPosition, positionWorld, normalize, attribute, floor, mod, length, dot, sin, cos, Fn, select, fwidth, max, transformNormalToView, normalGeometry } from "three/tsl";
+  cameraPosition, positionWorld, normalize, attribute, floor, mod, length, dot, sin, cos, Fn, select, fwidth, dFdx, dFdy, cross, max, transformNormalToView, normalGeometry } from "three/tsl";
 import { rng } from "./layout.js";
 import { quality, renderer } from "../render/engine.js";
 import { uSun } from "../render/sky.js";
@@ -101,6 +101,8 @@ export function leafAtlas() {
       for (let i = 2; i <= NP; i++) for (const s of [-1, 1]) {
         const u = i / NP, [px, py] = at(u), aa = a + 2 * bow * u + s * (1.05 - 0.3 * u), PL = 0.085 * Math.sin(Math.PI * (0.12 + 0.8 * u)) + 0.02;
         const ex = px + Math.cos(aa) * PL, ey = py + Math.sin(aa) * PL, sh = l + (r() - 0.5) * 0.16;
+        // (A solid strip under the leaflets: with sky between them each was a dot, and against a bright sky a crown broke into specks.)
+        g.strokeStyle = tone(sh * 0.74, t1 + s * 0.12, t2); g.lineWidth = 0.0105; g.lineCap = "butt"; g.beginPath(); g.moveTo(px, py); g.lineTo(ex, ey); g.stroke();
         g.strokeStyle = tone(sh, t1 + s * 0.12, t2); g.lineWidth = 0.0115; g.setLineDash([0.0062, 0.0062 + 0.0045]); g.lineCap = "butt";
         g.beginPath(); g.moveTo(px, py); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]); g.lineCap = "round";
       }
@@ -298,11 +300,13 @@ export function leafMaterial(std, sway) {
   const m = std({ roughness: 1, side: THREE.DoubleSide });
   const { at, yaw, size, kind, col } = unpack(), card = attribute("card", "vec4"), pg = positionGeometry;
   const keep = keepAt(away(at)), grow = smoothstep(0, 0.12, keep.sub(card.w)).mul(keep.pow(-0.3));
-  const place = v => at.add(turn(v.mul(size), yaw)), mid = place(card.xyz);
+  // Ferny crowns (jacaranda, poinciana) are few wide clumps: their sprays stand closer in, or the outer ones hung in the air clear of any twig.
+  const ferny = kind.sub(2).abs().lessThan(0.5), own = card.xyz.mul(select(ferny, float(0.84), float(1)));
+  const place = v => at.add(turn(v.mul(size), yaw)), mid = place(own);
   // Right at the eye a card shrinks away, so a walk through low leaves never fills the screen with one.
   // One seen on its edge does too, or it would draw a bare straight line against the sky.
   const s = grow.mul(smoothstep(0.5, 1.5, distance(uEye, mid))).mul(smoothstep(0.04, 0.22, dot(turn(normalGeometry, yaw), normalize(uEye.sub(mid))).abs()));
-  const rest = place(card.xyz.add(pg.sub(card.xyz).mul(s)));
+  const rest = place(own.add(pg.sub(card.xyz).mul(s)));
   m.positionNode = Fn(() => { positionLocal.assign(rest); return positionLocal.add(sway()); })();
   const cr = crownAt(mid), dir = turn(normalize(card.xyz.div(size)), yaw);
   // Lit as the mass of leaves is, not as flat cards: mostly the crown's own roundness and the clump's, a little the card's.
@@ -346,7 +350,7 @@ export function cover(m, c, solid = c.greaterThan(0.5)) {
 export function coreMaterial(std, sway, lumps, fixed = 0) {
   const m = std({ roughness: 1 });
   const { at, yaw, size, kind, col } = unpack(), d = away(at);
-  const k = fixed ? float(fixed) : mix(mix(float(0.3), float(0.62), smoothstep(20, 85, d)), float(0.74), smoothstep(100, 220, d));
+  const k = fixed ? float(fixed) : mix(mix(select(kind.sub(2).abs().lessThan(0.5), float(0.42), float(0.3)), float(0.62), smoothstep(20, 85, d)), float(0.74), smoothstep(100, 220, d));
   const rest = at.add(turn(positionGeometry.mul(size).mul(k), yaw)), put = p => Fn(() => { positionLocal.assign(p); return sway ? positionLocal.add(sway()) : positionLocal; })();
   m.positionNode = put(rest);
   // Its shadow is smaller still close by, so light comes down between the leaves, and as wide as the clump past 90 m,
@@ -361,7 +365,9 @@ export function coreMaterial(std, sway, lumps, fixed = 0) {
   const tc = texture(leafAtlas(), vec2(varying(kind), 1).add(uvA.fract().sub(0.5).abs().mul(0.96).add(0.26)).mul(vec2(0.25, 0.5)));
   const far = smoothstep(tile * 0.04, tile * 0.12, distance(cameraPosition, pos).mul(uPix)), leafy = mix(mix(float(phone ? 0.68 : 0.42), phone ? tc.r.mul(1.1).add(0.42) : tc.r.mul(1.5).add(0.22), smoothstep(0.15, 0.7, tc.a)), float(0.9), far), tilt = vec3(tc.g.sub(0.5), tc.g.add(tc.b).sub(1).mul(0.5), tc.b.sub(0.5));
   m.normalNode = transformNormalToView(normalize(nW.add(bend).add(tilt.mul(far.oneMinus())).add(uSun.mul(0.25))));
-  if (!phone) cover(m, max(tc.a.sub(CUT).div(max(fwidth(tc.a), 0.02)).add(0.5).clamp(0, 1), far), positionWorld.y.greaterThan(-1e4));   // its shadow stays whole
+  // (Ragged only toward its rim: gaps in the middle of a core let the bright sky through as a lattice of white dots.)
+  const facing = smoothstep(0.3, 0.55, dot(normalize(cross(dFdx(positionWorld), dFdy(positionWorld))), normalize(cameraPosition.sub(positionWorld))).abs());
+  if (!phone) cover(m, max(tc.a.sub(CUT).div(max(fwidth(tc.a), 0.02)).add(0.5).clamp(0, 1), max(far, facing)), positionWorld.y.greaterThan(-1e4));   // its shadow stays whole
   m.colorNode = vec3(varying(col.mul(cr.shade).mul(fixed ? float(1) : mix(float(0.55), float(1), smoothstep(40, 200, d)))).mul(tone).mul(leafy));
   m.userData.blockSoft = true;
   return m;

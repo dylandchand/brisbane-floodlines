@@ -11,12 +11,16 @@ import { nightLightAt } from "./nightlight.js";
 
 const turned = (q, perM, a) => { const c = Math.cos(a) * perM, s = Math.sin(a) * perM; return noise2(vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))).toVar(); };
 
-// A colour once rain and the flood have been at it, and its roughness: as ground.js, more simply. lump: noise about −0.7 … 0.7.
-function weathered(col, dry, lump) {
+// The mud a flood leaves on what lies in the street: its colour as it dries, and how much of it covers (k). Also the drain lids' (pits.js).
+export function siltOver(lump) {
   const wa = wetAt(positionWorld), peak = smoothstep(0.0, 0.008, wa.peak).mul(0.62).add(smoothstep(0.008, 0.14, wa.peak).mul(0.38)),   // (as the ground round it: from the first centimetre, or lines lay clean on a muddy street)
     dried = smoothstep(0.5, 6.5, wa.age.mul(48).add(lump.mul(-1.5)).add(0.5));
   const silt = mix(mix(color("#4b3d2b"), color("#7a6950"), smoothstep(0.0, 0.5, dried)), color("#a8926c"), smoothstep(0.45, 1.0, dried));
-  const soaked = col.mul(wa.wet.mul(0.36).oneMinus()), k = peak.mul(mix(float(0.78), float(0.6), dried)).mul(lump.mul(0.25).add(1)).clamp(0, 0.95);
+  return { wa, silt, dried, k: peak.mul(mix(float(0.78), float(0.6), dried)).mul(lump.mul(0.25).add(1)).clamp(0, 0.95) };
+}
+// A colour once rain and the flood have been at it, and its roughness: as ground.js, more simply. lump: noise about −0.7 … 0.7.
+function weathered(col, dry, lump) {
+  const { wa, silt, dried, k } = siltOver(lump), soaked = col.mul(wa.wet.mul(0.36).oneMinus());
   return { col: mix(soaked, silt, k).mul(uNight.mul(-0.35).add(1)), rough: mix(mix(float(dry), float(0.4), wa.wet), float(0.9), k.mul(dried)) };
 }
 
