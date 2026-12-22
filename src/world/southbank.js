@@ -649,16 +649,42 @@ export function buildSouthBank(scene) {
   {
     const shrubs = [], ferns = [], step = low ? 2.6 : 1.8;
     const pathD = (x, y) => { let d = Infinity; for (const l of data.paths) { if (l.length < 4) continue; d = Math.min(d, lineDist(x, y, l)); if (d < 1.6) return d; } return d; };
+    // The mapped walls beside the planting (edges.json, local metres), and the nearest to a point: how far its middle is, the way from
+    // it to the point, half its thickness.
+    const walls = (city.data?.edges?.walls || []).map(w => { const l = []; for (let k = 0; k < w.p.length; k += 3) l.push(w.p[k], w.p[k + 1]); const xs = l.filter((_, k) => k % 2 === 0), ys = l.filter((_, k) => k % 2); return { l, half: (w.t || 0.3) / 2, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }; });
+    const wallBy = (x, y) => {
+      let b = null;
+      for (const { l, half, box } of walls) {
+        if (x < box[0] - 3 || y < box[1] - 3 || x > box[2] + 3 || y > box[3] + 3) continue;
+        for (let i = 0; i + 3 < l.length; i += 2) {
+          const dx = l[i + 2] - l[i], dy = l[i + 3] - l[i + 1], L = Math.hypot(dx, dy) || 1e-9, t = Math.max(0, Math.min(1, ((x - l[i]) * dx + (y - l[i + 1]) * dy) / (L * L)));
+          const qx = l[i] + dx * t, qy = l[i + 1] + dy * t, d = Math.hypot(x - qx, y - qy);
+          if (!b || d < b.d) b = { d, half, x: qx, y: qy, nx: d > 0.02 ? (x - qx) / d : -dy / L, ny: d > 0.02 ? (y - qy) / d : dx / L };
+        }
+      }
+      return b;
+    };
+    // A plant that would come out through the far side of a wall stands back from it by up to 0.9 m, on its own side unless only the other
+    // one is planted, and is smaller for what is still missing: [x, y, share of its size]. The rest stay where the draw put them. reach:
+    // how wide it spreads; a tree fern's crown passes over a wall, so only its trunk must clear it (reach 0).
+    const offWall = (px, py, reach, ring) => {
+      const w = wallBy(px, py), clear = h => reach ? reach - h : h + 0.25;
+      if (!w || w.d >= clear(w.half)) return [px, py, 1];
+      const at = q => [w.x + w.nx * q, w.y + w.ny * q], fits = q => { const [x, y] = at(q); return inRing(x, y, ring) && !inBuilding(x, y) && !onRoad(x, y) && pathD(x, y) >= 1.6; };
+      const sg = !fits(1) && fits(-1) ? -1 : 1, from = sg > 0 ? w.d : 0;
+      let q = Math.min(clear(w.half), from + 0.9); while (q > from && !fits(q * sg)) q -= 0.1;
+      const [x, y] = at(Math.max(q, from) * sg), v = wallBy(x, y);
+      return [x, y, reach ? Math.max(0.35, Math.min(1, (v.d + v.half) / reach)) : 1];
+    };
     for (const ring of data.woods) {
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       for (let i = 0; i < ring.length; i += 2) { x0 = Math.min(x0, ring[i]); x1 = Math.max(x1, ring[i]); y0 = Math.min(y0, ring[i + 1]); y1 = Math.max(y1, ring[i + 1]); }
       for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
         const px = x + (R() - 0.5) * step, py = y + (R() - 0.5) * step;
         if (!inRing(px, py, ring) || inBuilding(px, py) || onRoad(px, py) || pathD(px, py) < 1.6) continue;
-        const k = R();
-        if (k < 0.16) ferns.push([wx(px), gy(px, py), wz(py), 2 + R() * 2.6, R() * 6.28]);
-        else if (k < 0.3) ferns.push([wx(px), gy(px, py), wz(py), 0, R() * 6.28]);        // a ground fern
-        else shrubs.push([wx(px), gy(px, py), wz(py), 0.55 + R() * 0.8, R() * 6.28, R()]);
+        const k = R(), fern = k < 0.3, h = k < 0.16 ? 2 + R() * 2.6 : 0, s = fern ? (h ? 1 : 0.55) : 0.55 + R() * 0.8, a = R() * 6.28, t = fern ? 0 : R();   // (h 0: a ground fern)
+        const [qx, qy, f] = offWall(px, py, h ? 0 : s * (fern ? 2.05 : 1.55), ring), to = [wx(qx), gy(qx, qy), wz(qy)];
+        if (fern) ferns.push([...to, h, a, s * f]); else shrubs.push([...to, s * f, a, t]);
       }
     }
     understorey.length = 0;
@@ -690,8 +716,7 @@ export function buildSouthBank(scene) {
       const cm = new THREE.InstancedMesh(crown, M.leaf, ferns.length), o = new THREE.Object3D();
       const tall = ferns.filter(f => f[3] > 0), trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.16, 1, 7).translate(0, 0.5, 0), new THREE.MeshStandardNodeMaterial({ color: 0x4a3a2c, roughness: 0.95 }), Math.max(1, tall.length));
       let ti = 0;
-      ferns.forEach(([x, y, z, h, a], i) => {
-        const s = h > 0 ? 1 : 0.55;
+      ferns.forEach(([x, y, z, h, a, s], i) => {
         o.position.set(x, y + h, z); o.rotation.set(0, a, 0); o.scale.set(s, s, s); o.updateMatrix(); cm.setMatrixAt(i, o.matrix);
         if (h > 0) { o.position.set(x, y, z); o.scale.set(1, h, 1); o.updateMatrix(); trunk.setMatrixAt(ti++, o.matrix); }
       });
@@ -866,7 +891,7 @@ function buildUnderstorey(shrubs, ferns) {
     if (F.length) {
       for (const [k, to] of [[0, near], [1, far]]) {
         const m = new THREE.InstancedMesh(crowns[k], frond, F.length);
-        F.forEach(([x, y, z, h, a], i) => { const s = h > 0 ? 1 : 0.55; o.position.set(x, y + (h || 0.04), z); o.rotation.set(0, a, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+        F.forEach(([x, y, z, h, a, s], i) => { o.position.set(x, y + (h || 0.04), z); o.rotation.set(0, a, 0); o.scale.setScalar(s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
         to.push(m);
       }
       const T = F.filter(f => f[3] > 0);
