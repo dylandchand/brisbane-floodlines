@@ -29,13 +29,14 @@ const ALL = {
   end: HERO,
   beside: { mark: [337.5, 102.5], at: [290, 60], az: 60, el: 50, dist: 420, to: { dist: 390 }, secs: 14 },
   road: { mark: [-822.5, 512.5], eye: [-848, 463, 2.8], look: [-816, 518, 0.8], to: { eye: [-844, 470, 2.4], look: [-816, 518, 0.8] }, secs: 14 },
-  dark: { mark: [-862, 445], eye: [-834, 490, 2.4], look: [-884, 408, 0.9], to: { eye: [-838, 484, 2.2], look: [-884, 408, 0.9] }, phone: { at: [-862, 445], az: -30, el: 60, dist: 240, to: { az: -24, dist: 225 }, secs: 14 }, secs: 14 },
+  dark: { mark: [-862, 445], eye: [-834, 490, 2.4], look: [-884, 408, 0.9], to: { eye: [-838, 484, 2.2], look: [-884, 408, 0.9] }, phone: { at: [-862, 445], az: 178, el: 55, dist: 260, to: { az: 172, dist: 240 }, secs: 14 }, secs: 14 },
   down: { mark: [-862, 445], eye: [-834, 490, 2.2], look: [-884, 408, 0.7], to: { eye: [-838, 484, 2], look: [-884, 408, 0.7] }, secs: 14 },
 };
 const BY = {
   2022: {
     miss: { az: 60 },
-    down: { mark: [422.5, 412.5], eye: [425, 445, 1.9], look: [428, 350, 0.4], to: { eye: [425.5, 438, 1.8], look: [428, 350, 0.4] }, secs: 14 },
+    road: { ...ALL.road, phone: { at: [-822, 507], az: -30, el: 48, dist: 190, to: { az: -24, dist: 175 }, secs: 14 } },   // after dark
+    down: { mark: [422.5, 412.5], eye: [425, 445, 1.9], look: [428, 350, 0.4], to: { eye: [425.5, 438, 1.8], look: [428, 350, 0.4] }, phone: { at: [422, 412], az: -30, el: 62, dist: 260, to: { az: -24, dist: 240 }, secs: 14 }, secs: 14 },
   },
   2011: {
     miss: { az: 150 },

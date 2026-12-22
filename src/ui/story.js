@@ -449,7 +449,7 @@ export function storyStations() {
   out.settle = async () => {
     out.standDepth = (await wetAt(r, standT))[standPin.j * S.NX + standPin.i];
     out.downDepth = (await wetAt(r, downAt))[downPin.j * S.NX + downPin.i];
-    if (out.standDepth > 1.5) standS.title = "Over your head";
+    if (out.standDepth > 1.7) standS.title = "Over your head";
     if (!drainS) return;
     const c = drainPin.j * S.NX + drainPin.i;
     let dry = null, t = null;
