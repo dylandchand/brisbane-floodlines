@@ -1254,11 +1254,13 @@ function roomsBehind(o) {
           const zq = min(float(0.9).add(h2.mul(0.5)), D.mul(0.4)), tq = zq.div(dz), yq = y0.add(dy.mul(tq)), xq = x0.add(dx.mul(tq)), aQ = max(pix.mul(d0.add(tq)).mul(1.5), 0.004);
           const pl = s2 => {
             const lq = xq.sub(W.mul(s2)), pot = span(float(-0.32), float(0.32), lq, aQ).mul(span(float(0), float(0.6), yq, aQ));
-            const bq = vec2(lq.div(0.55), yq.sub(1.1).div(0.62)), lobe = sin(atan(bq.y, bq.x).mul(7).add(h1.mul(6).add(s2 * 5))).mul(0.07).add(1);
-            const r2 = bq.length().mul(lobe), bush = smoothstep(1, aQ.div(0.55).add(1), r2).oneMinus();
-            const leafy = hash(floor(lq.div(0.09)).mul(7.1).add(floor(yq.div(0.09)).mul(3.3)).add(rid)).mul(0.5).add(0.65);
-            const g = vec3(0.16, 0.3, 0.14).mul(mix(leafy, float(0.9), smoothstep(0.01, 0.03, aQ)));
-            return { m: max(pot, bush.mul(step(0.55, yq))), c: mix(g, vec3(0.2, 0.2, 0.21), pot) };
+            // Long leaves fanned out of the pot and bending over with their length, a darker row behind. (A lobed blob read as a cloud.)
+            const by = yq.sub(0.5).max(0.001), rq = vec2(lq, by).length(), up = atan(lq, by), bent = up.mul(rq.mul(rq).mul(0.25).oneMinus());
+            const blades = (gap, shift, long) => { const f = bent.div(gap).add(shift), id = hash(floor(f).add(rid).add(s2 * 9)), q = rq.div(id.mul(0.35).add(long));
+              return { m: smoothstep(-1, 1, sin(q.min(1).mul(Math.PI)).mul(0.075).sub(abs(fract(f).sub(0.5)).mul(gap).mul(rq)).div(aQ)).mul(step(q, 1)), k: id.mul(0.45).add(0.6) }; };
+            const A = blades(0.3, s2, 1.15), B = blades(0.23, s2 + 0.4, 0.95), leaves = max(A.m, B.m).mul(step(0.5, yq));
+            const g = vec3(0.15, 0.27, 0.12).mul(mix(B.k.mul(0.55), A.k, A.m));
+            return { m: max(pot, leaves), c: mix(g, vec3(0.2, 0.2, 0.21), pot) };
           };
           const L1 = pl(0.1), L2 = pl(0.9), both = step(0.4, h3), first = step(0.5, h1);
           const m1 = L1.m.mul(max(first, both)), m2 = L2.m.mul(max(first.oneMinus(), both));
