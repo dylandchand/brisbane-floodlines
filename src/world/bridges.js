@@ -8,7 +8,7 @@
 // clearance of its navigation span; one that runs along the river (the Riverside Expressway, riverwalks) clears
 // the tide like land. The flow model ignores decks: water passes under every bridge.
 import * as THREE from "three/webgpu";
-import { vertexColor, normalWorld, normalWorldGeometry, positionWorld, cameraPosition, distance, smoothstep, mix, max, select, float, vec2, vec3 } from "three/tsl";
+import { vertexColor, normalWorld, normalWorldGeometry, positionWorld, cameraPosition, distance, smoothstep, step, mix, max, select, float, vec2, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
 import { W, groundCell, groundAt } from "./layout.js";
@@ -1129,7 +1129,8 @@ function deckSurface(m) {
   const damp = smoothstep(0.2, 0.3, lum).mul(smoothstep(0.7, 0.85, normalWorldGeometry.y)).mul(rained).toVar();   // (tops only, not a deck's underside)
   let col = c, rough = float(0.85);
   if (LOOK) {
-    const path = smoothstep(0.2, 0.3, lum).mul(up), near = smoothstep(70, 140, distance(cameraPosition, positionWorld)).oneMinus();
+    // (not the pale panels of a canopy seen from below: with the footpath's scuffs on them they looked like crumpled paper)
+    const path = smoothstep(0.2, 0.3, lum).mul(up).mul(smoothstep(0.46, 0.5, lum).mul(step(cameraPosition.y, positionWorld.y)).oneMinus()), near = smoothstep(70, 140, distance(cameraPosition, positionWorld)).oneMinus();
     const photo = photoSurface({ uv: vec2(positionWorld.x, positionWorld.z.negate()), layer: select(road.greaterThan(0.5), float(LAYER.asphalt), float(LAYER.concrete)), k: uLook.mul(near).mul(max(road, path.mul(0.8))), ground: true, cracks: float(0) });
     col = mix(c, vec3(1.56, 1.45, 1.26).mul(lum), road.mul(uLook)).mul(mix(vec3(1), max(photo.tone, vec3(road.mul(0.8))), mix(float(0.55), float(1), road)));
     rough = mix(rough, photo.rough.max(0.55), photo.k.mul(0.7));

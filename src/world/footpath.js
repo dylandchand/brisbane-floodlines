@@ -463,7 +463,9 @@ function treePits(list, parts, ox, oz) {
     const x = lx - ox, z = ly - oz, h = -deg * Math.PI / 180, hs = hashOf(lx * 7.3 + ly * 3.1);
     if (kind === 1 || kind === 4) {
       // Flush with the paving: its top 2 cm up, its body sunk so a slope doesn't lift an edge.
-      const g = groundAt(x, z);
+      // None on a bank: laid flat there it stands out of the slope on one side.
+      const g = groundAt(x, z), q = size / 2;
+      if (Math.max(Math.abs(groundAt(x + q, z) - groundAt(x - q, z)), Math.abs(groundAt(x, z + q) - groundAt(x, z - q))) > 0.25) continue;
       put(kind === 1 ? parts.grate : parts.rgrate, x, z, h, 0, 0, g - 0.06, size, 0.08, size);
       continue;
     }
