@@ -18,6 +18,7 @@ import { S } from "../sim/solver.js";
 import { W } from "./layout.js";
 import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
 import { releaseLater } from "../render/release.js";
+import { findWalk, buildHand, buildFine } from "./mainwalk/index.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
 export const LANDMARKS = new Set();
@@ -59,6 +60,7 @@ export function setLandmarkData(d) {
     for (const k of all) LANDMARKS.add(k);
     found.push({ ...sp, ks: [...all], main: ks.find(k => bs[k].name === sp.name) ?? ks[0] });
   }
+  for (const w of findWalk(d)) { for (const k of w.skip) LANDMARKS.add(k); found.push(w); }   // the main walks' buildings (mainwalk/index.js)
 }
 
 function inRing(x, y, r) {
@@ -621,8 +623,9 @@ export function buildLandmarks(scene) {
   const geoms = [], spans = [];
   let offset = 0;
   for (const L of found) {
-    const b = data.buildings[L.main], K = kit(b.base * W.vex);
-    try { BUILD[L.key](K, b, data.buildings, L.ks); }
+    const b = data.buildings[L.main];
+    let K;
+    try { if (L.hand) K = buildHand(L, b, W, data.meta); else { K = kit(b.base * W.vex); BUILD[L.key](K, b, data.buildings, L.ks); } }
     catch (e) { console.warn("landmark", L.key, e); continue; }
     const roofN = K.roof.reduce((n, g) => n + g.attributes.position.count, 0);
     spans.push({ L, start: offset, count: roofN });
@@ -640,12 +643,13 @@ export function buildLandmarks(scene) {
   mesh.name = "landmarks";
   mesh.castShadow = mesh.receiveShadow = true;
   scene.add(mesh);
+  if (!mat) buildFine(scene, g => { shopAttrs(g, null); const m = new THREE.Mesh(g, facadeMats.map); useFacade(m); return m; });
   releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (render/release.js)
   // Each landmark's roof run, for every outline of it the flood model counts as a building (city.js paints it).
   const attr = merged.attributes.color;
   for (const { L, start, count } of spans) {
     if (!count) continue;
     const a = attr.array, col = new THREE.Color(a[start * 3], a[start * 3 + 1], a[start * 3 + 2]);
-    for (const k of L.ks) if (!data.buildings[k].part || data.buildings[k].of == null) addRoof(k, { start, count, col, attr });
+    for (const k of L.ks) if (!data.buildings[k].part || data.buildings[k].of == null) addRoof(k, { start, count, col, attr }, L.hand);
   }
 }

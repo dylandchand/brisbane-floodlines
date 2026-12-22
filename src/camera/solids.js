@@ -2,7 +2,8 @@
 // tree trunks and lamp poles (props.js), signal, sign and name-blade posts, bollards, benches, bins and bus shelters
 // (footpath.json), the malls' kiosks, planters and café tables (footpath.js plazaSolids), the street kit (kit.js),
 // fences, walls and stair handrails (edges.json), the Wheel's legs and the Piazza's stage (southbank.js), bridge piers
-// on land (bridges.js), and parked and moving cars and buses (vehicles.js, their live poses).
+// on land (bridges.js, and the named bridges' own: signature/piers.js), the posts and columns of the hand-made
+// buildings on the main walks (mainwalk/), and parked and moving cars and buses (vehicles.js, their live poses).
 //
 // All read-only from those modules. Things are discs [x, z, r], line segments with a half thickness (fences, walls,
 // rails) or closed polygons (kiosks, planters, kit), in world metres, put into 10 m buckets once per city (as pushOut
@@ -16,6 +17,8 @@ import { plazaSolids } from "../world/footpath.js";
 import { southbankSolids } from "../world/southbank.js";
 import { kitSolids } from "../world/kit.js";
 import { landPiers } from "../world/bridges.js";
+import { handPiers, pierCount } from "../world/signature/piers.js";
+import { handPosts } from "../world/mainwalk/index.js";
 import { vehicles } from "../world/vehicles.js";
 import { SHAPES } from "../world/carbody.js";
 
@@ -44,7 +47,7 @@ const poly = ring => {                                     // ring: flat [x, z, 
 
 function build() {
   const d = city.data;
-  const k = `${S.scene}|${d?.buildings?.length}|${obstacles.length}|${landPiers.length}|${d?.footpath?.plaza?.length}|${!!d?.edges}|${!!d?.kit}`;
+  const k = `${S.scene}|${d?.buildings?.length}|${obstacles.length}|${landPiers.length}|${pierCount()}|${handPosts.length}|${d?.footpath?.plaza?.length}|${!!d?.edges}|${!!d?.kit}`;
   if (k === built) return;
   built = k; discs = []; segs = []; polys = []; grid = new Map();
   // Trunks and lamp poles are in world metres already; a trunk's radius is its foot (the flare) at least.
@@ -113,6 +116,8 @@ function build() {
     const tx = Math.cos(a), tz = Math.sin(a), nx = -tz, nz = tx, c = (u, v) => [x + tx * u + nx * v, z + tz * u + nz * v];
     poly([...c(-w / 2, -dd / 2), ...c(w / 2, -dd / 2), ...c(w / 2, dd / 2), ...c(-w / 2, dd / 2)]);
   }
+  for (const r of handPiers()) poly(r);
+  for (const [x, z, r] of handPosts) disc(x, z, r);
 }
 
 // ---------- pushing out ----------

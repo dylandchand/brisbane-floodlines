@@ -15,6 +15,7 @@
 // upstream: footpath, cycleway, the busway OSM maps, a third bus lane, a barrier, the downstream footpath OSM maps
 // widened), lamp posts every 26 m on both outer edges, and every colour. Scenery: the flood model never sees it.
 import { C, HAT, tris, beam, member, along, pier } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const CONCRETE = C("#bdb8ad"), SOFFIT = C("#a8a398"), PIERC = C("#aea99e"), CAP = C("#8f8b82"), JOINT = C("#4b4a47");
 const PATH = C("#b9b4a8"), CYCLE = C("#4f5a52"), ASPHALT = C("#4a4b4d"), LINE = C("#e8e6dd");
@@ -80,6 +81,7 @@ function band(A, q0, q1, step, o0, o1, y, col) {
 
 export function build({ segs, all, ox, oz, groundY }) {
   const parts = [], clear = [];
+  const stand = feet("victoria");
   const pool = all || segs;
   const bus = pool.filter(g => [...g.names].includes("South East Busway") && crosses(g, "road"))
     .sort((a, b) => b.s[b.s.length - 1] - a.s[a.s.length - 1])[0];
@@ -198,7 +200,7 @@ export function build({ segs, all, ox, oz, groundY }) {
   for (const tp of PIERS) {
     const P = A.at(q(tp)), c = A.side(P, 1, U(cB), 0), Pc = { ...P, wx: c[0], wz: c[2] };
     const top = P.Y - depth(tp) + 0.05, bed = groundY(P.x + (c[0] - P.wx), P.y + (c[2] - P.wz)) - 0.5;
-    parts.push(pier(Pc, bed, top, 4.2, bw * 2 * 0.95, PIERC));
+    parts.push(pier(Pc, bed, top, 4.2, bw * 2 * 0.95, PIERC)); stand(c[0], c[2], P.dx, P.dy, 4.2, bw * 2 * 0.95, 20);
     const c0 = HAT - 1.2 + P.lift, c1 = HAT + 0.6 + P.lift;
     if (c1 > bed) parts.push(pier(Pc, Math.max(bed, c0), c1, 8, bw * 2 + 3, CAP));
   }

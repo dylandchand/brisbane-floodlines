@@ -8,6 +8,7 @@
 // the canopy as a shallow white vault on posts, the observation deck's shape (a lozenge round the mast) and every
 // colour. Scenery: the flood model never sees it.
 import { C, HAT, member, slab, tris, pier, along } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const WHITE = C("#ebe9e3"), STAY = C("#a4abb0"), CANOPY = C("#e4e1d8");
 const CONCRETE = C("#b3ad9f"), DECK = C("#a59e8e"), GLASS = C("#a9c3cc");
@@ -16,6 +17,7 @@ export const match = names => names.has("Neville Bonner Bridge");
 
 export function build({ segs, ox, oz, groundY }) {
   const parts = [], clear = [];
+  const foot = feet("neville bonner");
   const seg = segs.find(g => g.wet.includes(true));
   if (!seg) return { parts, clear };
   const { at, side: W, len, river } = along(seg, ox, oz);
@@ -25,7 +27,7 @@ export function build({ segs, ox, oz, groundY }) {
   clear.push([P.x, P.y, 200]);                              // no generic piers over the river: one pier, drawn here
 
   // The pier: an oval concrete column from the bed to under the deck.
-  parts.push(pier(P, groundY(P.x, P.y), P.Y - 1.4, 11, 4.4, CONCRETE));
+  parts.push(pier(P, groundY(P.x, P.y), P.Y - 1.4, 11, 4.4, CONCRETE)); foot(P.wx, P.wz, P.dx, P.dy, 11, 4.4, 20);
 
   // The observation deck at the centre: a lozenge round the mast, 18 m across and 34 m along, with a glass rail.
   const lz = [];

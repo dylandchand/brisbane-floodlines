@@ -19,6 +19,7 @@
 // ties, the number and angle of the fan stays, the pier shapes, the shade roof's panels, the platforms' outlines and
 // every colour. Scenery: the flood model never sees it.
 import { C, member, beam, slab, tris, strip, pier, along } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const WHITE = C("#ecedea"), CABLE = C("#8f979c"), ROOF = C("#b8c3ca"), DECK = C("#b48d82"), PALE = C("#d4d2ca");
 const CONCRETE = C("#b3ad9f"), GLASS = C("#a9c3cc"), TIMBER = C("#8f7d68"), STEEL = C("#9aa1a5");
@@ -53,6 +54,7 @@ function clearAlong(seg, all, at, s0, s1, out) {
 
 export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   const parts = [], clear = [];
+  const foot = feet("goodwill");
   const seg = segs.filter(g => g.wet.includes(true)).sort((a, b) => b.s.at(-1) - a.s.at(-1))[0];
   if (!seg) return { parts, clear };
   const { at, side, len } = along(seg, ox, oz);
@@ -139,6 +141,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
     const ring = [[-4, FOOT[0] - 1.4], [4, FOOT[0] - 1.4], [4, FOOT[1] + 1.4], [-4, FOOT[1] + 1.4]]
       .map(([u, t]) => [D.wx + u * ca + t * sa, D.wz + u * sa - t * ca]);
     put(slab(ring, bed, spring, CONCRETE), [D.wx, spring, D.wz]);
+    { const m = (FOOT[0] + FOOT[1]) / 2; foot(D.wx + m * sa, D.wz - m * ca, D.dx, D.dy, 8, FOOT[1] - FOOT[0] + 2.8); }
     put(pier(D, spring, D.Y - 1.4, 3, 2.4, CONCRETE, 12), [D.wx, spring, D.wz]);
   }
 
@@ -146,7 +149,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
   // column, and the mast; a viewing platform at deck level on the upstream side.
   {
     const P = at(sPav), bed = groundY(P.x, P.y), low = 4.6 + P.lift;
-    put(pier(shifted(P, -2), bed, low - 1, 18, 9, CONCRETE, 18), [P.wx, low, P.wz]);
+    put(pier(shifted(P, -2), bed, low - 1, 18, 9, CONCRETE, 18), [P.wx, low, P.wz]); foot(shifted(P, -2).wx, shifted(P, -2).wz, P.dx, P.dy, 18, 9, 18);
     const ring = [[-12, -4], [0, -15], [12, -4], [13, 6], [3, 10], [-9, 7]].map(([u, t]) => { const p = T(at(sPav + u), t, 0); return [p[0], p[2]]; });
     put(slab(ring, low - 1, low, PALE), [P.wx, low, P.wz]);
     put(pier(P, low, P.Y - 1.4, 4, 2.4, CONCRETE, 12), [P.wx, low, P.wz]);
@@ -157,7 +160,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
     put(rail([plat[1], plat[2], plat[3], plat[0]].map(p => [p[0], p[2]]), py), ...plat);
     for (const [u, t] of [[10, 8], [18, 8]]) {
       const D = at(sPav + u), c = T(D, t, 0);
-      stick([c[0], groundY(D.x, D.y), c[2]], [c[0], py - 0.6, c[2]], 0.5, 0.5, CONCRETE, 10);
+      stick([c[0], groundY(D.x, D.y), c[2]], [c[0], py - 0.6, c[2]], 0.5, 0.5, CONCRETE, 10); foot(c[0], c[2], 1, 0, 1, 1, 10);
     }
     // The mast: from the downstream side of the lower platform, leaning across the deck to 33.7 m AHD, a stay down to
     // the viewing platform and a fan of stays to both deck edges over the span toward Gardens Point.
@@ -176,7 +179,7 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
     if (head - bed < 3 || generic.some(g => Math.abs(g - q) < 8)) continue;
     const top = [D.wx, head, D.wz];
     put(beam(T(D, -(D.h + 1.8), head - 0.4), T(D, D.h + 1.8, head - 0.4), 1.2, 0.8, CONCRETE), top);
-    for (const sg of [1, -1]) put(pier(shifted(D, sg * (D.h + 1.0)), bed, head - 0.8, 1.2, 1.2, CONCRETE, 12), top);
+    for (const sg of [1, -1]) { const c = shifted(D, sg * (D.h + 1.0)); put(pier(c, bed, head - 0.8, 1.2, 1.2, CONCRETE, 12), top); foot(c.wx, c.wz, 1, 0, 1.2, 1.2, 12); }
   }
 
   // ---- Seating bays outspanning the deck on the upstream side.

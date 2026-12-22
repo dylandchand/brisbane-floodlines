@@ -20,6 +20,7 @@ import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
 import { surfaceAt } from "../water/field.js";
 import { floodLinePaint, paintColour, NIGHT_GLOW } from "./highwater.js";
 import { LANDMARKS } from "./landmarks.js";
+import { handStyle, handCut } from "./mainwalk/index.js";
 import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inFlat, frontAt, underSlabs, PIER, DOORS, TRANSOM } from "./shopfronts.js";
 import { buildShopDetail, FRAMES, RISERS, SIGNS } from "./shopdetail.js";
 import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
@@ -80,6 +81,7 @@ function pointIn(p, pts) {
 // tower or spire), and not a tier rising over 34 m.
 // → { wall, style, storey, flags, doorW, gs, bay, ww, wh, bal }
 function styleFor(b, r) {
+  if (handStyle(b)) return { ...handStyle(b) };        // hand-made above its ground storey (mainwalk/index.js)
   const o = b.of != null ? data.buildings[b.of] : b, use = o.use;
   const area = Math.abs(THREE.ShapeUtils.area(flatPts(b.rings[0])));
   const out = (wall, style, flags = 0, doorW = 2.4) => {
@@ -1775,19 +1777,20 @@ export function buildCity(scene) {
     const r = rng(7001 + k * 131), st = styleFor(b, r), art = articulate(b, k, st), wall = st.wall, roof = roofColour(k, b);
     // A roof shaped from the LiDAR (roofshapes.bin): the walls stop at its eave and the mesh stands on them. A part
     // or tier standing on such a roof may start lower (at that roof's eave), so it doesn't float over a pitch.
-    const shape = data.roofShapes?.roofs.get(k), mh = data.roofShapes?.floors.get(k) ?? b.mh;
+    const cut = handCut(k);                        // only the ground storey, up to this height: mainwalk/index.js draws the rest
+    const shape = cut == null && data.roofShapes?.roofs.get(k), mh = data.roofShapes?.floors.get(k) ?? b.mh;
     const bottom = b.open ? Math.max(mh || 0, b.h - 0.6) : mh || 0, grounded = bottom === 0;
     // A flat roof measured from the LiDAR (roofplant.json): what stands on it, and the roof's own level, to which the
     // walls drop when that plant is what lifted the building's height (its 90th percentile) above the roof.
-    const lp = !shape && data.roofPlant?.[k];
+    const lp = cut == null && !shape && data.roofPlant?.[k];
     let wallTop = shape ? shape.eave : b.h;
     if (lp && lp[1].length && lp[0] + Math.max(...lp[1].map(x => x[5])) >= b.h - 0.6) wallTop = Math.min(b.h, lp[0] + 0.9);
     // A flat roof lies a parapet's height under the walls' top (parapetRing): the roof plant stands on it. A piece
     // standing on another reaches 1.5 m down into it, so no slit shows under it over the lowered roof below.
-    const ang = mainAngle(b), par = !shape && !b.open && wallTop - bottom >= 3 && parapetRing(b, wallTop >= 15 ? 0.35 : 0.25);
+    const ang = mainAngle(b), par = cut == null && !shape && !b.open && wallTop - bottom >= 3 && parapetRing(b, wallTop >= 15 ? 0.35 : 0.25);
     const pd = !par ? 0 : lp && lp[0] < wallTop - 0.3 ? Math.min(1.4, Math.max(0.4, wallTop - lp[0])) : wallTop >= 15 ? 0.95 : wallTop >= 7 ? 0.7 : 0.45;
     const under = grounded || b.open ? 0 : Math.min(1.5, bottom);
-    const depth = wallTop - pd - bottom + under + (grounded ? SINK : 0);
+    const depth = (cut ?? wallTop - pd) - bottom + under + (grounded ? SINK : 0);
     if (depth <= 0.2) return;
     let g;
     try { g = new THREE.ExtrudeGeometry(shapesOf(b, ox, oz), { depth, bevelEnabled: false, curveSegments: 1 }); }
@@ -2220,7 +2223,7 @@ export function reflectLite(on) {
 }
 onProbeDraw(reflectLite);
 export { shopAttrs };
-export function addRoof(k, r) { roofs.set(k, r); drawnFor.set(k, [k]); shown.delete(k); }
+export function addRoof(k, r, parts = false) { roofs.set(k, r); drawnFor.set(k, [k, ...(parts ? (drawnFor.get(k) || []).filter(d => d !== k) : [])]); shown.delete(k); }   // parts: keep the parts city.js draws on it
 function linkParts() {
   drawnFor = new Map();
   const parts = [], tiers = new Map();

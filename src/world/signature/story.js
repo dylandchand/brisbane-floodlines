@@ -26,6 +26,7 @@
 // colour (a blue-grey steel, weathered concrete). Scenery: the flood model never sees it.
 import * as THREE from "three/webgpu";
 import { C, paint, beam } from "../bridgekit.js";
+import { feet } from "./piers.js";
 
 const STEEL = C("#7d898d"), STEEL_D = C("#6b777b"), CONCRETE = C("#b7b0a2"), CONCRETE_D = C("#a39c8e");
 
@@ -79,6 +80,7 @@ function elevation(outline, wx, wz, rot, t, c) {
 
 export function build({ segs, ox, oz, groundY }) {
   const parts = [], clear = [];
+  const foot = feet("story");
   const road = segs.filter(g => g.kind === "road" && g.wet.includes(true));
   if (road.length < 1) return { parts, clear };
   const fs = road.map(byY);
@@ -203,7 +205,7 @@ export function build({ segs, ox, oz, groundY }) {
     if (y + 6 < yCut) return;
     for (const sg of [-1, 1]) {
       const [lx, ly] = lc(sg * s.hs), wx = lx - ox, wz = ly - oz, g0 = groundY(lx, ly) - 1;
-      parts.push(shaft(wx, wz, rot, g0, topY - 3.2, a0, b0, a1, b1, CONCRETE));
+      parts.push(shaft(wx, wz, rot, g0, topY - 3.2, a0, b0, a1, b1, CONCRETE)); foot(wx, wz, ax, ay, a0, b0);
       // Stepped capital: three bands, each wider than the one under it, then the bearing block.
       for (let k = 0; k < 3; k++) {
         const h0 = topY - 3.2 + k * 0.8, gr = 0.35 * (k + 1);
@@ -249,7 +251,7 @@ export function build({ segs, ox, oz, groundY }) {
     const s = st(y), w = s.hs - 3;
     for (const sg of [-1, 1]) {
       const lx = s.cx + ex * sg * w, ly = y + ey * sg * w;
-      parts.push(shaft(lx - ox, ly - oz, rot, groundY(lx, ly) - 1, s.Y - under - 1.6, col, col, col * 0.9, col * 0.9, conc));
+      parts.push(shaft(lx - ox, ly - oz, rot, groundY(lx, ly) - 1, s.Y - under - 1.6, col, col, col * 0.9, col * 0.9, conc)); foot(lx - ox, ly - oz, ax, ay, col, col);
     }
     const [lx, ly] = [s.cx, y];
     parts.push(shaft(lx - ox, ly - oz, rot, s.Y - under - 1.6, s.Y - under, col + 0.4, 2 * w + col + 1, col + 0.4, 2 * w + col + 1, CONCRETE_D));
