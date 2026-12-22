@@ -376,13 +376,15 @@ function walkWater(tex, refl = null, plain = false) {
   const hE = h.add(edgeN.mul(0.012)), fade = smoothstep(0.002, 0.022, hE).toVar();
   const froth = smoothstep(0.004, 0.014, hE).mul(smoothstep(0.014, 0.04, hE).oneMinus()).mul(smoothstep(0.52, 0.75, foamN)).mul(0.5);
   let foam = max(max(smoothstep(0.9, 2.2, speed).mul(smoothstep(0.35, 0.75, foamN)), froth), max(rv.foam, wk.churn));
-  foam = max(foam, line);
   if (!lite) {
-    // The froth a post sheds is a web of thin broken lines, closing up where there is more of it: an even film of it read as one
-    // more pale reflection. (Carried in the flow's two layers, like everything else here: moved by speed × time it shears without end.)
-    const web = two((q, n) => abs(noise1(q.mul(2.6).add(n)).add(noise1(q.mul(7).add(n.add(5))).mul(0.7))).mul(2.2).min(1).oneMinus());
-    const thin = mix(float(0.95), float(0.2), push.z);
-    foam = max(max(foam, scumLines(flow, vel, speedD).mul(near)), smoothstep(thin, thin.add(0.3), web).mul(smoothstep(0.02, 0.2, push.z)));
+    // The froth a post sheds: soft patches of bubbles, nearly closed beside the post, that open up and break into flecks as they
+    // drift off. (Lines along a noise's zero read as handwriting, an even film as one more pale reflection. Carried in the flow's two
+    // layers, like everything else here: moved by speed × time it shears without end.) x: how thick, y: its bubbles.
+    const lather = two((q, n) => { const a = noise2(q.mul(2.3).add(n)), b = noise2(q.mul(7).add(n.add(5))), c = noise2(q.mul(23).add(n.add(9))); return vec2(a.x.add(b.x.mul(0.7)), c.x.add(b.y.mul(0.6))); }).mul(flow.even).toVar();
+    const open = mix(float(0.45), float(-0.7), push.z.mul(1.25).min(1)), patch = smoothstep(open, open.add(0.8), lather.x);
+    const fleck = smoothstep(0.1, 0.9, lather.y.add(lather.x.mul(0.6))).mul(0.4);
+    const shed = max(patch.mul(lather.y.mul(0.5).add(0.42).clamp(0.12, 0.65)), fleck).mul(smoothstep(0.02, 0.3, push.z));
+    foam = max(max(max(foam, line.mul(lather.y.mul(0.9).add(0.35).clamp(0, 0.8))), scumLines(flow, vel, speedD).mul(near)), shed);
   }
   foam = foam.clamp(0, 1).toVar();
   const froths = color("#efe7d5");
@@ -401,7 +403,8 @@ function walkWater(tex, refl = null, plain = false) {
     };
     const s0 = specks(flow.q0, flow.cyc, 0), s1 = specks(flow.q1, flow.cyc.add(0.5), 50);
     speck = s0.x.mul(flow.w0).add(s1.x.mul(flow.w0.oneMinus())).mul(near).mul(smoothstep(0.04, 0.12, h)).mul(rv.on.mul(smoothstep(8, 20, camDist)).oneMinus()).mul(uFull).toVar();
-    const speckCol = mix(mix(color("#3d3220"), color("#56622c"), step(0.5, s0.y)), color("#d8d2c0"), step(0.82, mix(s1.y, s0.y, flow.w0)));
+    const kind = select(s0.x.mul(flow.w0).greaterThan(s1.x.mul(flow.w0.oneMinus())), s0.y, s1.y);      // (its own layer's: a blend of the two changed a leaf's colour as it went)
+    const speckCol = mix(mix(color("#3d3220"), color("#56622c"), step(0.5, kind)), color("#d8d2c0"), step(0.82, kind));
     surf = mix(surf, speckCol, speck);
   }
   // The rings round a wading walker: crests a little lighter, troughs darker, so they read looking down too

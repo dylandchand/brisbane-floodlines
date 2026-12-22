@@ -44,11 +44,12 @@ export function pushNode(p, dir) {
       const ripple = cos(e.mul(2 * Math.PI).div(max(0.12, v.mul(v).mul(0.64)))).mul(exp(e.div(v.mul(0.6).add(0.15)).negate())).mul(ahead).mul(v.mul(0.3));
       const back = max(x, 0).toVar(), arm = abs(y).sub(r).sub(back.mul(0.34)).div(back.mul(0.03).add(0.12)).toVar();
       const ridge = arm.mul(exp(arm.mul(arm).negate())).mul(exp(back.div(v.mul(4).add(0.8)).negate())).mul(step(r.negate(), x)).mul(v.mul(0.4));
-      const sway = sin(back.mul(0.9).div(r.add(0.1)).sub(time.mul(v).mul(0.9).div(r.add(0.1)))).mul(r).mul(0.5).mul(smoothstep(0, 3, back.div(r)));
+      // (Its beat goes by the post's width alone: by the speed too, the wake jumped sideways each time the replay's current changed.)
+      const sway = sin(back.mul(0.9).sub(time.mul(0.36)).div(r.add(0.1))).mul(r).mul(0.5).mul(smoothstep(0, 3, back.div(r)));
       const wake = smoothstep(0.35, 1.15, abs(y.sub(sway)).div(r.add(back.mul(0.09)).add(0.03))).oneMinus().mul(step(0, x)).mul(exp(back.div(r.mul(8).add(v.mul(4))).negate()));
       const L = r.mul(14).add(v.mul(6)).add(1), reach = smoothstep(L.mul(0.5), L.mul(0.95), x).oneMinus();   // (gone before the square stamp() fills ends)
       const collar = exp(e.div(0.1).negate()).mul(ahead.mul(0.7).add(0.3));
-      out.assign(vec4(rad.mul(bank.add(ripple)).add(across.mul(sign(y)).mul(ridge)), max(wake.mul(0.8), collar).mul(smoothstep(0.15, 0.5, v)), wake).mul(on).mul(reach));
+      out.assign(vec4(rad.mul(bank.add(ripple)).add(across.mul(sign(y)).mul(ridge)), max(wake.mul(0.8), collar.mul(0.4)).mul(smoothstep(0.15, 0.5, v)), wake).mul(on).mul(reach));
     });
     return out;
   })();
