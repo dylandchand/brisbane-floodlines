@@ -45,7 +45,10 @@ export const FORCE_WEBGL = params.has("webgl") || !!lostBefore || (IOS && !param
 
 export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(35, 1, 0.5, 20000);
-export const MIRROR_SKIP = 1;          // a layer the main camera sees and the water's reflection pass doesn't
+// A layer the main camera sees and the water's mirror doesn't, nor the glass's probe. What lies flat and faces up belongs on it: the mirror
+// looks from under the water's level, so it only ever sees such a thing's back, which isn't drawn, yet each cost a shader of its own (0.2 to
+// 0.7 s) before street level was in.
+export const MIRROR_SKIP = 1;
 camera.layers.enable(MIRROR_SKIP);
 // A layer for things drawn only from afar (far trees: world/trees.js), which the sun's sharp near map can leave out
 // (render/sky.js). Every camera that draws the scene sees it (the mirror's is a clone of this one; the probe's set it).

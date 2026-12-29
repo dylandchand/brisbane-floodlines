@@ -321,12 +321,14 @@ export async function prepareStreet() {
     markStreet("rest"); phase = "ready";
   } finally { if (g === gen) streetWork.on = false; }
 }
-// Each part is switched on by itself, with the graphics card caught up and half a second between: the mirror, the walk water, the
+// Each part is switched on by itself, with the graphics card caught up and at least half a second after the one before: the mirror, the walk water, the
 // glass's reflections and the full facades coming on together held up one frame for a third of a second.
+let lastPart = -Infinity;
 async function takeTurn(part, g) {
   await gpuIdle(1000);
-  partIn(part, g);
-  if (g === gen) await new Promise(r => setTimeout(r, 500));
+  const wait = lastPart + 500 - performance.now();
+  if (g === gen && wait > 0) await new Promise(r => setTimeout(r, wait));
+  partIn(part, g); lastPart = performance.now();
 }
 function partIn(part, g) {
   if (g !== gen) return;

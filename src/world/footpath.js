@@ -501,6 +501,8 @@ function treePits(list, parts, ox, oz) {
     const r = size / 2;
     let lo = Infinity, hi = -Infinity;
     for (let k = 0; k < 9; k++) { const a = k * Math.PI / 4, d = k === 8 ? 0 : r; const g = groundAt(x + Math.cos(a) * d, z + Math.sin(a) * d); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+    // None across a drop: on the edge of a cliff or a bank its walls hung down the face like a tall drum (93 of the raised beds).
+    if (hi - lo > 1) continue;
     const top = hi + 0.45, y0 = lo - 0.1, H = top - y0;
     if (kind === 2) {
       const t = 0.32;

@@ -14,7 +14,7 @@ import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, onFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, vec2, Fn } from "three/tsl";
+import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, vec2, If, Fn } from "three/tsl";
 import { noise2 } from "../water/noise.js";
 
 let group = null;
@@ -26,8 +26,9 @@ const BASE = 0.6;   // the stone base under a stone fence's palisade (style 5)
 // Wall colours by material (1 concrete, 2 sandstone, 3 brick) and kind (3 hedge, 4 guard rail, 5 jersey barrier).
 const WALL_COL = { 1: 0x9e9a91, 2: 0xc4b597, 3: 0x8a5040 };
 const KIND_COL = { 3: 0x425230, 4: 0xa9afb3, 5: 0xb8b3a9 };
-// What the wall pattern draws (an attribute per vertex): 1 concrete panels, 2 coursed stone, 3 brick, 4 hedge, 5 steel.
+// What the wall pattern draws (an attribute per vertex): 1 concrete panels, 2 coursed stone, 3 brick, 4 hedge, 5 steel, 6 rubble.
 const PATTERN = { 1: 1, 2: 2, 3: 3 };
+const RUBBLE = 0xa08d78;   // rough field stone, as photographed at the Kangaroo Point lookout (pattern 6)
 
 export function buildEdges(scene) {
   forgetFar(o => o.userData.far === "edges");
@@ -43,12 +44,13 @@ export function buildEdges(scene) {
   for (let k = 0; k < (E.gates || []).length; k += 6) gates.push(E.gates.slice(k, k + 6));
 
   // ---------- walls, retaining walls, hedges, rails ----------
-  const runs = (E.walls || []).map(w => ({ ...w, pts: Array.from({ length: w.p.length / 3 }, (_, k) => [w.p[3 * k] - ox, w.p[3 * k + 1] - oz, w.p[3 * k + 2]]) }));
+  // (Free-standing stone walls, all of them on top of the Kangaroo Point cliffs, are rough stone with a steel rail along the top.)
+  const runs = (E.walls || []).map(w => ({ ...w, rubble: w.k === 1 && w.m === 2, pts: Array.from({ length: w.p.length / 3 }, (_, k) => [w.p[3 * k] - ox, w.p[3 * k + 1] - oz, w.p[3 * k + 2]]) }));
   // Stone bases under the stone fences (style 5): a low wall, the palisade standing on it.
   for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, BASE]) });
   const wallMat = wallMaterial();
   for (const list of blocks(runs, r => r.pts[0], 200)) {
-    const geos = list.map(r => wallGeometry(r)).filter(Boolean);
+    const geos = list.flatMap(r => r.rubble ? [wallGeometry(r), topRail(r)] : [wallGeometry(r)]).filter(Boolean);
     if (!geos.length) continue;
     const m = new THREE.Mesh(mergeGeometries(geos), wallMat);
     geos.forEach(g => g.dispose());
@@ -268,7 +270,7 @@ function stairs(st, ox, oz) {
 function wallGeometry(r) {
   const P = r.pts; if (P.length < 2) return null;
   const n = P.length, half = (r.t || 0.3) / 2, pos = [], uvs = [], col = [], pat = [], idx = [];
-  const c = new THREE.Color(KIND_COL[r.k] ?? WALL_COL[r.m] ?? WALL_COL[1]), pt = r.k === 3 ? 4 : r.k === 4 ? 5 : PATTERN[r.m] ?? 1;
+  const c = new THREE.Color(r.rubble ? RUBBLE : KIND_COL[r.k] ?? WALL_COL[r.m] ?? WALL_COL[1]), pt = r.rubble ? 6 : r.k === 3 ? 4 : r.k === 4 ? 5 : PATTERN[r.m] ?? 1;
   const L = [], R = [], top = [], bot = [], along = [0];
   for (let k = 0; k < n; k++) {
     const a = P[Math.max(0, k - 1)], b = P[Math.min(n - 1, k + 1)], dl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -316,6 +318,29 @@ function wallGeometry(r) {
   return ng;
 }
 
+// The steel rail along the top of a rough stone wall: a pipe on short posts every 2.4 m, as wallGeometry's own attributes.
+function topRail(r) {
+  const n = r.pts.length, tops = r.pts.map(([x, z, h]) => standAt(x, z) + h), parts = [], c = new THREE.Color(KIND_COL[4]);
+  const bar = (a, b, rad) => {
+    const d = new THREE.Vector3().subVectors(b, a), len = d.length(); if (len < 0.02) return;
+    const g = new THREE.CylinderGeometry(rad, rad, len, 6, 1, true).toNonIndexed();
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    parts.push(g);
+  };
+  const at = (k, up) => new THREE.Vector3(r.pts[k][0], tops[k] + up, r.pts[k][1]);
+  let since = 9;
+  for (let k = 0; k < n; k++) {
+    if (k) { bar(at(k - 1, 0.16), at(k, 0.16), 0.024); since += at(k, 0).distanceTo(at(k - 1, 0)); }
+    if (since >= 2.4 || k === n - 1) { bar(at(k, -0.05), at(k, 0.16), 0.018); since = 0; }
+  }
+  if (!parts.length) return null;
+  const g = mergeGeometries(parts), m = g.attributes.position.count;
+  parts.forEach(p => p.dispose());
+  g.setAttribute("color", new THREE.Float32BufferAttribute(Array.from({ length: m * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+  g.setAttribute("pat", new THREE.Float32BufferAttribute(new Array(m).fill(5), 1));
+  return g;
+}
+
 // The wall's surface by pattern: concrete panels with joints every 2.4 m, coursed stone, brick, hedge leaves, steel.
 // Each fades to its average before its lines are a pixel or two apart.
 function wallMaterial() {
@@ -339,7 +364,19 @@ function wallMaterial() {
     // (from the shared noise: squares of 7 cm read as building blocks)
     const hedge = base.mul(float(0.82).add(noise2(vec2(u.mul(34), v.mul(34).add(u.mul(9)))).x.mul(0.42)).add(noise2(vec2(u.mul(5), v.mul(7))).y.mul(0.2))).mul(smoothstep(0.1, 0.7, v).mul(0.4).add(0.6));
     const steel = base;
-    return select(pat.lessThan(1.5), conc, select(pat.lessThan(2.5), stone, select(pat.lessThan(3.5), brick, select(pat.lessThan(4.5), hedge, steel))));
+    // rubble: stones 15 to 45 cm on a jittered grid, tan, brown and grey, in pale mortar (the two nearest centres, as in grounddetail.js)
+    const rubble = Fn(() => {
+      const q = vec2(u.div(0.36), v.div(0.27)).add(noise2(vec2(u.mul(1.3), v.mul(1.3))).mul(0.3)).toVar(), cell = floor(q), f1 = float(9).toVar(), f2 = float(9).toVar(), tone = float(0).toVar();
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const o = cell.add(vec2(a, b)), h = hash(o.x.add(17), o.y.add(5)), c = o.add(vec2(h, hash(o.x.add(3), o.y.add(41))).mul(0.8).add(0.1)), d = q.sub(c).length();
+        If(d.lessThan(f1), () => { f2.assign(f1); f1.assign(d); tone.assign(h); }).ElseIf(d.lessThan(f2), () => { f2.assign(d); });
+      }
+      const near = smoothstep(0.05, 0.14, fw).oneMinus(), e = f2.sub(f1), gap = smoothstep(0.05, float(0.13).add(fw.mul(3)), e);
+      const hue = mix(mix(vec3(0.72, 0.66, 0.62), vec3(1.22, 1.08, 0.9), fract(tone.mul(7.3))), vec3(1.12, 0.82, 0.6), smoothstep(0.78, 0.82, tone));
+      const stoneCol = hue.mul(smoothstep(0, 0.5, e).mul(0.25).add(0.8));
+      return base.mul(mix(vec3(0.96), mix(vec3(1.12, 1.1, 1.06), stoneCol, gap), near));
+    })();
+    return select(pat.lessThan(1.5), conc, select(pat.lessThan(2.5), stone, select(pat.lessThan(3.5), brick, select(pat.lessThan(4.5), hedge, select(pat.lessThan(5.5), steel, rubble)))));
   })();
   return m;
 }

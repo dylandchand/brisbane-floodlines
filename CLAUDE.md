@@ -4,7 +4,7 @@ A browser flood simulator: a real 2D (depth-averaged) shallow-water model runnin
 
 This repo is public. Keep personal details, private links and credentials out of tracked files; they belong in `CLAUDE.local.md`, which is gitignored.
 
-**The full record** of what was built, why, how it was measured and what was tried and dropped is in [docs/history.md](docs/history.md) (650 KB). Don't read it whole: search it for the file, function or place you're about to change (`grep -n "streets.js" docs/history.md | cut -c1-400`), since most odd-looking code has a reason written there.
+**The full record** of what was built, why, how it was measured and what was tried and dropped is in [docs/history.md](docs/history.md) (790 KB). Don't read it whole: search it for the file, function or place you're about to change (`grep -n "streets.js" docs/history.md | cut -c1-400`), since most odd-looking code has a reason written there.
 
 ## House rules
 

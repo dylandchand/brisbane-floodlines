@@ -34,8 +34,11 @@ async function serve(G, port) {
   const s = await createServer({ root: G, configFile: path.join(G, "vite.config.js"), cacheDir: path.join(G, ".vite-gate"), logLevel: "error", server: { port, strictPort: true, hmr: false, watch: null, fs: { allow: [G, main] } } });
   await s.listen(); return s;
 }
+// Starting a dev server sets NODE_ENV to development for this whole program, and a build started from it would come out half a
+// development one, which doesn't even open. So what is started here gets the setting as it was before.
+const clean = () => { const e = { ...process.env }; delete e.NODE_ENV; return e; };
 const run = (name, cmd, cwd) => new Promise(done => {
-  let o = ""; const t = Date.now(), p = spawn(cmd, { shell: true, cwd });
+  let o = ""; const t = Date.now(), p = spawn(cmd, { shell: true, cwd, env: clean() });
   p.stdout.on("data", d => o += d); p.stderr.on("data", d => o += d);
   p.on("close", s => { say(name, Math.round((Date.now() - t) / 1000) + " s", "", !s, s ? o.trim().split("\n").slice(-12).join("\n      ") : ""); done(o); });
 });
@@ -94,34 +97,59 @@ async function site(url) {
   ]);
 }
 
-// ms a frame on the card at two places a visit. Base and change in turn, twice; the lower of each pair counts, since a busy card
-// only ever adds.
+// ms a frame on the card at two places a visit: base and change in turn, three times.
 const SPOTS = [["2011-01-12T14:30", [["Edward Street, day", 167, -345, 0.75], ["Queen Street Mall, day", -70, -280, 0.9]]], ["2022-02-28T02:00", [["river bank, night rain", -395, 640, 0.6], ["Edward Street, night rain", 167, -345, 0.75]]]];
+// Milliseconds only compare at the same speed, and a graphics card slows itself when it has little to do: the lighter version was once
+// timed at 2,190 MHz and the heavier at 2,850. So a page being timed also gives the card 8 ms of plain sums a frame, which holds it at
+// its top speed, and nvidia-smi (where there is one) says what that was. The figure is the mean of all the frames, over three loads of each
+// version in turn. Frames come in two kinds, about one in three doing half a millisecond more (the far shadow map is redrawn every third
+// frame): the fastest tenth misses that work, and the middle frame tips from one kind to the other. The same version read twice differs by
+// 0.1 to 0.2 ms from load to load, so one load each says little; the range over the loads is given beside the figure.
+const STEADY = `(async()=>{const R=window.__flood.renderer,dev=R.backend.device,raf=()=>new Promise(r=>requestAnimationFrame(r));
+  let F=window.__fill;if(!F){const pipe=dev.createComputePipeline({layout:"auto",compute:{entryPoint:"main",module:dev.createShaderModule({code:"@group(0) @binding(0) var<storage,read_write> o:array<f32>;@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g:vec3u){var x=f32(g.x)*.001+.1;for(var i=0u;i<9000u;i++){x=fract(x*1.7+.31)*1.01;}o[g.x&1023u]=x;}"})}});
+    const bg=dev.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:dev.createBuffer({size:4096,usage:GPUBufferUsage.STORAGE})}}]});let K=8;
+    F=window.__fill=()=>{const e=dev.createCommandEncoder(),c=e.beginComputePass();c.setPipeline(pipe);c.setBindGroup(0,bg);for(let i=0;i<K;i++)c.dispatchWorkgroups(4096);c.end();dev.queue.submit([e.finish()])};
+    await dev.queue.onSubmittedWorkDone();const t=performance.now();for(let i=0;i<10;i++)F();await dev.queue.onSubmittedWorkDone();K=Math.max(1,Math.min(400,Math.round(K*80/(performance.now()-t))))}
+  const t=[];let from=0;for(let i=0;i<150;i++){await raf();F();const v=await R.resolveTimestampsAsync("render");if(i===50)from=Date.now();if(v>0&&i>50)t.push(v)}
+  return JSON.stringify([t.reduce((a,b)=>a+b,0)/t.length||0,from,Date.now()])})()`;
+function clocks() {
+  const seen = [], p = spawn("nvidia-smi", ["--query-gpu=clocks.gr", "--format=csv,noheader,nounits", "-lms", "100"]);
+  p.on("error", () => {}); p.stdout.on("data", d => { for (const l of String(d).split("\n")) if (+l > 0) seen.push([Date.now(), +l]); });
+  return { mhz: (a, b) => { const w = seen.filter(q => q[0] >= a && q[0] <= b).map(q => q[1]).sort((x, y) => x - y); return w[w.length >> 1]; }, stop: () => p.kill() };
+}
 async function timing(A, B) {
-  const got = { [base]: {}, [id]: {} }, keep = (c, k, v) => { if (v > 0) got[c][k] = Math.min(got[c][k] ?? Infinity, v); };
-  for (let r = 0; r < 2; r++) for (const [at, L] of SPOTS) for (const [c, url] of r ? [[id, B], [base, A]] : [[base, A], [id, B]]) {
+  const loads = { [base]: {}, [id]: {} }, clock = clocks(), mean = l => l?.length ? l.reduce((a, q) => a + q[0], 0) / l.length : 0;
+  for (let r = 0; r < 3; r++) for (const [at, L] of SPOTS) for (const [c, url] of r % 2 ? [[id, B], [base, A]] : [[base, A], [id, B]]) {
     const p = await open({ url: `${url}/?novideo&quality=high&gputime#flood=${at.slice(0, 4)}&at=${at}&council=0`, quiet: true, limit: 120 });
     try {
       if (!await p.ready(60)) throw new Error("never got ready"); await p.ev(`window.__flood.setQuality("high"),1`); await street(p);
       for (const [n, x, z, y] of L) { await p.ev(stand(x, z, y, -0.2)); await sleep(3500);
-        keep(c, n, +await p.ev(`(async()=>{const R=window.__flood.renderer,t=[];for(let i=0;i<48;i++){await new Promise(r=>requestAnimationFrame(r));const v=await R.resolveTimestampsAsync("render");if(v>0&&i>5)t.push(v)}t.sort((a,b)=>a-b);return t[t.length>>1]??0})()`)); }
+        const [v, from, to] = JSON.parse(await p.ev(STEADY)); if (v > 0) (loads[c][n] ||= []).push([v, clock.mhz(from, to)]); }
     } catch (e) { say(`timing ${c} ${at}`, "failed", "", false, e.message); } finally { await p.close(); }
   }
-  for (const k of SPOTS.flatMap(s => s[1].map(l => l[0]))) added(k, "ms", got[base][k], got[id][k], LIM.frameMs);
+  clock.stop();
+  for (const k of SPOTS.flatMap(s => s[1].map(l => l[0]))) {
+    const A = loads[base][k], B = loads[id][k], mhz = [...A || [], ...B || []].map(q => q[1]).filter(Boolean), lo = Math.min(...mhz), hi = Math.max(...mhz);
+    const range = l => l.map(q => q[0].toFixed(2)).sort().join(", ");
+    if (mhz.length && hi - lo > 0.03 * hi) say(`${k}, added ms`, "no fair figure", LIM.frameMs, false, `the card ran at ${lo} to ${hi} MHz: time it again`);
+    else added(k, "ms", mean(A), mean(B), LIM.frameMs, A && B ? `${mhz.length ? `, at ${lo} to ${hi} MHz` : ""} (loads: ${range(A)} and ${range(B)})` : "");
+  }
 }
-const added = (k, u, a, b, lim) => { if (!a || !b) say(k, "no figure", "", false); else say(`${k}, added ${u}`, (b - a).toFixed(2), lim, b - a <= lim, `${a.toFixed(2)} on ${base}, ${b.toFixed(2)} on ${id}`); };
+const added = (k, u, a, b, lim, more = "") => { if (!a || !b) say(k, "no figure", "", false); else say(`${k}, added ${u}`, (b - a).toFixed(2), lim, b - a <= lim, `${a.toFixed(2)} on ${base}, ${b.toFixed(2)} on ${id}${more}`); };
 
 // When the map and the street were ready on a first visit (a fresh browser each time) to the site as built: the dev server hands
 // over every file by itself, which says little about a visitor's wait. A round to warm up, then the middle of five, in turn: a single visit
 // varies by up to a second with whatever else the computer is doing.
 async function opening(H, G) {
-  await Promise.all([H, G].map(d => new Promise((done, no) => spawn("npx vite build", { shell: true, cwd: d, stdio: "ignore" }).on("close", c => c ? no(new Error("no build in " + d)) : done()))));
+  await Promise.all([H, G].map(d => new Promise((done, no) => spawn("npx vite build", { shell: true, cwd: d, stdio: "ignore", env: clean() }).on("close", c => c ? no(new Error("no build in " + d)) : done()))));
   const S = await Promise.all([H, G].map((root, k) => preview({ root, configFile: false, logLevel: "error", build: { outDir: "dist" }, preview: { port: 5392 + k, strictPort: true } }))), got = { [base]: [], [id]: [] }, turn = [[base, 5392], [id, 5393]];
+  const wrong = new Set();
   for (let r = 0; r < 6; r++) for (const [c, port] of r % 2 ? turn : [...turn].reverse()) {
     const p = await open({ url: `http://localhost:${port}/?novideo&quality=high#flood=2011&at=2011-01-12T14:30&council=0`, quiet: true, limit: 100 });
     try { if (!await p.ready(60)) throw new Error("never got ready"); await street(p); const s = JSON.parse(await p.ev("JSON.stringify(window.__boot.steps)")), when = q => s.find(x => q.test(x[0]))?.[1] / 1000; if (r) got[c].push([when(/^ready$/), when(/street ready/)]); }
-    catch (e) { say(`opening ${c}`, "failed", "", false, e.message); } finally { await p.close(); }
+    catch (e) { say(`opening ${c}`, "failed", "", false, [e.message, ...p.errors().slice(0, 3)].join("\n      ")); } finally { if (c === id) p.errors().forEach(e => wrong.add(e)); await p.close(); }
   }
+  say("the site as built: page errors", wrong.size, LIM.pageErrors, wrong.size <= LIM.pageErrors, [...wrong].slice(0, 3).join("\n      "));
   const mid = (c, i) => got[c].map(v => v[i]).sort((a, b) => a - b)[got[c].length >> 1];
   added("map ready", "s", mid(base, 0), mid(id, 0), LIM.openS); added("street ready", "s", mid(base, 1), mid(id, 1), LIM.streetS);
   await Promise.all(S.map(s => s.close()));

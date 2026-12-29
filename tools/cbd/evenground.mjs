@@ -1,5 +1,5 @@
 // Even footpaths, for the drawing only: public/data/cbd/evenground.bin, how far the drawn ground stands off the model's
-// at each 5 m cell. Run: npm run cbd:even (after cbd:build, cbd:streets, cbd:landcover and the recordings).
+// at each 5 m cell. Run: npm run cbd:even (after cbd:build, cbd:streets and the recordings).
 //
 // The model's ground is the mean of the 1 m survey over 5 m cells. Where a planter, a raised forecourt a few metres wide or a
 // piece of building the survey kept as ground runs beside a street at a slant, the cells catch it by turns, and the footpath
@@ -121,8 +121,10 @@ export function moved(D0, D1, on) {
 }
 export async function floodedShare(log = () => {}) {
   const share = new Float32Array(N), cand = new Uint8Array(N), chosen = new Uint8Array(N), M = await moments();
-  // (Not where a fifth of the cell is lawn or garden bed: landcover.webp's R, under half inside one.)
-  const cover = await sharp(read("landcover.webp")).raw().toBuffer({ resolveWithObject: true }), lawn = (i, j) => { let n = 0; for (let b = 0; b < DX; b++) for (let a = 0; a < DX; a++) if (cover.data[((j * DX + b) * W + i * DX + a) * cover.info.channels] < 128) n++; return n >= DX * DX / 5; };
+  // (Not where a fifth of the cell is lawn or garden bed on OpenStreetMap, off the street map's footpaths. Not from landcover.webp, whose lawns
+  // are partly read off the State's photo: that is for non-commercial use only, and this file goes out under OpenStreetMap's licence.)
+  const { osmLawn } = await import("./greens.mjs"), { readOsm } = await import("./osm.mjs"), grass = osmLawn(readOsm(new URL("../../data-raw/cbd/osm.xml", import.meta.url)));
+  const lawn = (i, j) => { let n = 0; for (let b = 0; b < DX; b++) for (let a = 0; a < DX; a++) { const x = i * DX + a, y = j * DX + b; if (grass[y * W + x] && st[px(x, y) + 1] / 255 * 8 - 4 >= 0) n++; } return n >= DX * DX / 5; };
   for (let c = 0; c < N; c++) {
     const i = c % NX, j = (c / NX) | 0, x = (i + 0.5) * DX - W / 2, y = (j + 0.5) * DX - H / 2;
     if (Math.abs(want[c]) < 0.02 || dryShare(c) === 1) continue;

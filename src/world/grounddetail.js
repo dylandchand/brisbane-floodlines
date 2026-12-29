@@ -89,7 +89,8 @@ function uhashN(c, k) {
 // p: world position; w: { pave, tar, grass, under } weights (0–1); d: kerb distance in m (or null); ang: kerbAngle
 // (or null); calm: 1 where the kerb runs straight, 0 round a bend, where no joints are drawn (or null); noise: ground.js's, two
 // a read, each named for the size of its lumps (n9 about 9 m, n17 1.7 m, n04 0.4 m, n01 14 cm); fw: metres per pixel; low: phones;
-// lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud.
+// lawn: distance to the lawn's edge in m, negative on the lawn (or null). w may also carry rock and mud, and cliff: how far
+// that rock is a cliff's (broken blocks) rather than a bank's pitched stones.
 // place: { tex (a texture node), span: [x m, z m], size: [w, h] texels } the land cover map, for the places' paving (or null);
 // fp: distance to the footpath's edge (streets.webp G, negative inside: a mall's or square's edge), or null.
 // up: the ground's own normal (world), for laying stones on a steep face, or null.
@@ -328,16 +329,18 @@ export function groundDetail({ p, w, up = null, d = null, ang = null, calm = nul
         const rz = up ? select(up.y.lessThan(0.72), select(up.x.abs().greaterThan(up.z.abs()), vec2(p.z, p.y.negate()), vec2(p.x, p.y.negate())), xz).toVar() : xz, rip = (size, seed) => h12(floor(rz.div(size)).add(seed));
         if (!low) {
           // (The grid is bent by noise a hand's breadth, so the stones' sides aren't straight and no two are of a size.)
-          const rc = rz.div(0.46).add(n1.mul(0.22)).add(n01.mul(0.05)), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar(), own = vec2(0).toVar();
+          // (A cliff's blocks are larger and taller than wide: each a flat face tilted its own way, so its shade runs across it, with only here and there a dark crack between.)
+          const cl = (w.cliff ?? float(0)).greaterThan(0.5).toVar();
+          const rc = rz.div(select(cl, vec2(0.9, 1.3), vec2(0.46))).add(n1.mul(select(cl, float(0.45), float(0.22)))).add(n01.mul(select(cl, float(0.02), float(0.05)))).toVar(), cb = floor(rc), f1 = float(9).toVar(), f2 = float(9).toVar(), id = vec2(0).toVar(), own = vec2(0).toVar();
           for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
             const c = cb.add(vec2(a, b)), q = c.add(h22(c.add(61)).mul(0.86).add(0.07)), v = rc.sub(q).toVar(), dd = length(v);
             If(dd.lessThan(f1), () => { f2.assign(f1); f1.assign(dd); id.assign(c); own.assign(v); }).ElseIf(dd.lessThan(f2), () => { f2.assign(dd); });
           }
           // Each stone: its own grey, some warmer, some rusty; rounded, so lighter to the north where the sun stands and dark
           // toward its edge; the gap deep, with weeds in it here and there.
-          const e = f2.sub(f1), far = show(0.46, 4), gap = smoothstep(0.015, 0.06, e), h = h12(id.add(67)), k = h12(id.add(73));
+          const e = f2.sub(f1), far = show(0.46, 4), gap = max(smoothstep(0.015, 0.06, e), select(cl, smoothstep(-0.1, 0.5, n3.y.add(n04.y.mul(0.4))).mul(0.55).add(0.45), float(0))), h = h12(id.add(67)), k = h12(id.add(73));
           const hue = mix(vec3(1.02, 0.99, 0.95), mix(vec3(0.95, 0.99, 1.02), vec3(1.06, 0.97, 0.88), step(0.84, k)), step(0.45, k));
-          const round = smoothstep(0, 0.42, e).mul(0.3).add(0.74).add(own.y.mul(-0.32)).add(own.x.mul(0.1));
+          const round = select(cl, own.y.mul(h12(id.add(79)).mul(0.7).sub(0.55)).add(own.x.mul(h.sub(0.5)).mul(1.1)).add(1), smoothstep(0, 0.42, e).mul(0.3).add(0.74).add(own.y.mul(-0.32)).add(own.x.mul(0.1)));
           const stone = hue.mul(h.sub(0.5).mul(0.5).add(1)).mul(round), weed = mix(vec3(0.3, 0.28, 0.25), vec3(0.33, 0.37, 0.23), smoothstep(0.15, 0.6, n3.x.add(n01.y.mul(0.5))));
           rk = mix(vec3(0.94), mix(weed, stone, gap), far);
           // Pale lichen in blotches, and a grain at two sizes.

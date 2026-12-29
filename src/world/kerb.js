@@ -13,6 +13,7 @@ import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float, smoothstep
 import { S, KIND } from "../sim/solver.js";
 import { groundAt, meshGround, cellAt } from "./layout.js";
 import { sendFirst } from "../render/upload.js";
+import { MIRROR_SKIP } from "../render/engine.js";
 import { depthAt } from "../water/field.js";
 import { wantWear } from "./wearmaps.js";
 import { kerbFace } from "./roadpaint.js";
@@ -209,14 +210,14 @@ function place(scene, o) {
   if (!o.tv) { drop(); return; }
   const r = Math.SQRT2 * R + 5;
   sphere.center.set(o.cx, 0, o.cz); sphere.radius = r + 200;     // generous in height: the skin follows the ground
-  if (!skin) { skin = new THREE.Mesh(holder(null, o.tv), mat); skin.receiveShadow = true; skin.name = "kerb skin"; scene.add(skin); }
+  if (!skin) { skin = new THREE.Mesh(holder(null, o.tv), mat); skin.receiveShadow = true; skin.name = "kerb skin"; skin.layers.set(MIRROR_SKIP); scene.add(skin); }
   const g = holder(skin, o.tv);
   g.attributes.position.array.set(TP.subarray(0, 3 * o.tv)); g.attributes.normal.array.set(TN.subarray(0, 3 * o.tv));
   sendFirst(g.attributes.position, o.tv); sendFirst(g.attributes.normal, o.tv);
   g.setDrawRange(0, o.tv); g.boundingSphere = sphere.clone();
   skin.visible = true;
   if (o.wv) {
-    if (!face) { face = new THREE.Mesh(holder(null, o.wv), faceMat ||= kerbFace()); face.receiveShadow = true; face.name = "kerb face"; scene.add(face); }
+    if (!face) { face = new THREE.Mesh(holder(null, o.wv), faceMat ||= kerbFace()); face.receiveShadow = true; face.name = "kerb face"; face.layers.set(MIRROR_SKIP); scene.add(face); }
     const fg = holder(face, o.wv), P = fg.attributes.position.array, N = fg.attributes.normal.array;
     P.set(WP.subarray(0, 3 * o.wv));
     for (let t = 0; t < o.wv; t += 3) {                           // flat normals, as computeVertexNormals: (C − B) × (A − B)
