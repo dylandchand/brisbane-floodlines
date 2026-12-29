@@ -36,7 +36,7 @@ import { addRoof, city, plainRoof } from "./city.js";
 import { hideBeyond, forgetFar, onFar, SMALL } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { noise2 } from "../water/noise.js";
-import { buildArbour, garlandGeometry, layArbour, walkSides } from "./arbour.js";
+import { buildArbour, garlandGeometry, SPRAYS, layArbour, walkSides } from "./arbour.js";
 import { uEye, shrubMesh } from "./leaves.js";
 import { releaseLater } from "../render/release.js";
 // Small parts (the Arbour's blades, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
@@ -156,10 +156,11 @@ function materials() {
   const bloom = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 });
   // Near a viewer on a computer, sprays of leaves stand over these (arbour.js): there a garland is only the dark heart of them.
   const leafy = mix(green, bract, smoothstep(least, least.add(0.16), fl)).mul(normalWorld.y.mul(0.18).add(0.92));   // (darker underneath)
-  if (quality === "low") bloom.colorNode = leafy;
+  const low = quality === "low";
+  if (low && !SPRAYS) bloom.colorNode = leafy;
   else {
-    const far = varying(smoothstep(34, 58, distance(uEye, mid.xyz)));
-    bloom.positionNode = Fn(() => mid.xyz.add(positionLocal.sub(mid.xyz).mul(mix(float(0.16), float(1), far))))();
+    const far = varying(smoothstep(low ? 16 : 34, low ? 30 : 58, distance(uEye, mid.xyz)));
+    bloom.positionNode = Fn(() => mid.xyz.add(positionLocal.sub(mid.xyz).mul(mix(float(low ? 0.5 : 0.16), float(1), far))))();
     bloom.colorNode = mix(green.mul(0.4), leafy, far);
   }
   bloom.normalNode = transformNormalToView(normalize(normalWorld.add(nb.mul(0.7))));
@@ -253,7 +254,7 @@ export function buildSouthBank(scene) {
     m.castShadow = m.receiveShadow = true; m.name = "arbour-bougainvillea-" + v;
     group.add(m);
   }
-  if (!low) buildArbour(group, arb.garlands);
+  if (!low || SPRAYS) buildArbour(group, arb.garlands, low);
   // (R's place in its stream, as the Arbour once left it: the benches and the rainforest below are drawn from it.)
   const R = mulberry(9241 + (low ? 9232 : 15318) * 0x6d2b79f5);
 

@@ -115,7 +115,7 @@ What each module is for. Its own header says more.
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative |
 | `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond; phones: blobs, but leaves on the nearest 24 (`?leafy=0` none), drawn where in view (`treeMaker` → `add`, `meshes`, `update`, `state`) |
 | `src/world/leaves.js` | Leaves for trees and beds: sprays drawn in code into one atlas, their cards, the ragged cores (`leaves`, `coreMaterial`, `cardGeometry`, `shrubMesh`) |
-| `src/world/arbour.js` | The Grand Arbour, laid out from LiDAR (`ROWS`, `RIBBON`, `layArbour`); its sprays of leaves within 66 m are computers only (`buildArbour`, `updateArbour`) |
+| `src/world/arbour.js` | The Grand Arbour, laid out from LiDAR (`ROWS`, `RIBBON`, `layArbour`); its sprays of leaves within 66 m, 34 on phones (`buildArbour`, `updateArbour`) |
 | `src/world/bark.js` | Bark by a tree's form, trunk and limb shapes (`barkMaterial`; `loadBark` fetches bark.avif near the first trees, computers only) |
 | `src/world/city.js` | CBD buildings: OSM footprints extruded into one merged mesh; TSL facade material by style (heritage stone and brick, flats, car parks, glass, brick, punched; shopfronts with signs, lobbies…) |
 | `src/world/facadeparts.js` | Facade relief as instanced boxes in 200 m blocks: fins, spandrel bands, louvred plant screens (`buildFacadeParts`, lists from city.js's `articulate` and `relief`) |
@@ -193,7 +193,7 @@ What each module is for. Its own header says more.
 | `src/audio/street.js` | The street's own sounds behind `?street`: crossing ticks, passing cars, drips under cover, birds, crickets (`buildStreet`, `updateStreet`, `LEVEL`) |
 | `src/world/stand.js` | The figure and rings showing where you'll stand while picking a walk spot |
 | `src/world/plinth.js` | The tile as a model on a plinth: soil sides with water in section, a dark base, a floor that fades into the haze; scenery |
-| `src/world/backdrop.js` | The land beyond the tile (backdrop.bin, backdrop.webp): ground, river, suburbs, trees, the Story Bridge's north half; greyer from the map, where phones have the plinth |
+| `src/world/backdrop.js` | The land beyond the tile (backdrop.bin, backdrop.webp): ground, river, suburbs, trees, the far ends of the Story and Captain Cook bridges; greyer from the map, where phones have the plinth |
 | `src/world/pipes.js` | CBD stormwater pipes (wide lines shaded by fill, Depth map only), rings on spilling drains and valved outlets |
 | `src/world/doubt.js` | The unsure edge: land the uncertainty runs disagree on (ranges.bin), dotted under Council's outline when the legend switch is on; `setDoubt`, `showDoubt`, `unsureAt` |
 | `src/world/marks.js` | The map's three marks in one texture (Council's outline, the unsure edge, another flood's reach): `setMark`, `marksAt(p)` |

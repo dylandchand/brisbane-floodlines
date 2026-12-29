@@ -12,12 +12,14 @@
 // under the main span's middle, 2–3 m), the boxes' widths (from the drawn decks, so the two boxes differ where OSM's
 // carriageways do), the piers' shape (one tapered wall under each box, on a pile cap in the river), lamp posts every
 // 36.6 m on the outer edges, and every colour (weathered concrete). The tile's south edge cuts the bridge before its
-// fourth pier and the Kangaroo Point abutment. Scenery: the flood model never sees it.
+// fourth pier and the Kangaroo Point abutment: from there on it is scenery for the land beyond (`rest`, drawn with it by world/backdrop.js), a
+// plain deck on the same line, its heights past the survey run on by bridges.js. Scenery: the flood model never sees it.
 import { C, HAT, tris, slab, beam, member, along } from "../bridgekit.js";
 import { feet } from "./piers.js";
+import { beyond } from "./story.js";
 
 const CONCRETE = C("#b4b0a6"), SOFFIT = C("#a29e95"), PIERC = C("#a9a59b"), JOINT = C("#4b4a47");
-const CAP = C("#8f8b82"), POLE = C("#8e959a"), LAMP = C("#d8d6cc");
+const CAP = C("#8f8b82"), POLE = C("#8e959a"), LAMP = C("#d8d6cc"), ROAD = C("#5a5956"), LINE = C("#d9d7d0");
 
 // OSM's outline of the bridge (both carriageways): the middle of its north (Gardens Point) and south (Kangaroo
 // Point) ends, local metres.
@@ -41,18 +43,9 @@ function proj(g, x, y) {
   }
   return { q, d: Math.sqrt(best) };
 }
-// Distance along and across the axis from the north end to the south end.
-const AX = S_END[0] - N_END[0], AY = S_END[1] - N_END[1], AL = Math.hypot(AX, AY);
-const onAxis = (x, y) => { const vx = x - N_END[0], vy = y - N_END[1];
-  return { t: (vx * AX + vy * AY) / AL, n: (-vx * AY + vy * AX) / AL }; };
-// A carriageway of this bridge: a road whose run over the river starts and ends on the axis, crossing (not along).
-function isMine(g) {
-  if (g.kind !== "road") return false;
-  const w = [...g.wet], w0 = w.indexOf(true), w1 = w.lastIndexOf(true);
-  if (w0 < 0 || g.s[w1] - g.s[w0] < 150) return false;
-  const a = onAxis(g.xs[w0], g.ys[w0]), b = onAxis(g.xs[w1], g.ys[w1]);
-  return [a, b].every(p => Math.abs(p.n) < 25 && p.t > -40 && p.t < AL + 40) && Math.abs(b.t - a.t) > 140;
-}
+// A carriageway of this bridge: a road that passes both its ends. (By where its run over the river starts and ends, neither was one: bridges.js
+// joins each to the Riverside Expressway, which stands over the river too, and the bridge went undrawn for some days before 30 Dec 2026.)
+const isMine = g => g.kind === "road" && [N_END, S_END].every(e => proj(g, ...e).d < 20) && Math.abs(proj(g, ...S_END).q - proj(g, ...N_END).q) > LENGTH * 0.8;
 
 // A member of constant section along a segment between arc lengths q0 and q1, its four corners given per station by
 // sec(P) → [[off, y] × 4] (TL, BL, BR, TR; off to the left of the line), cut at the tile's edge; faces: left, bottom,
@@ -144,6 +137,26 @@ export function build({ segs, all, ox, oz, hx, hz, groundY }) {
       const d = depth(tOf(qq)), bot = P.Y - d - 0.02;
       return [[bw + 0.02, bot + 0.3], [bw + 0.02, bot], [-bw - 0.02, bot], [-bw - 0.02, bot + 0.3]];
     }, SOFFIT, inside, true));
+    // Past the tile's edge: the box, the deck with its road and parapets, the last pier, the abutment and the lamps.
+    const off = P => !inside(P), rest = (sec, col, open = false, from = off) => beyond.parts.push(...sweep(A, q(PIERS[2]), q(LENGTH), 4, sec, col, from, open));
+    // (The deck from 7 m inside it, a little lower: bridges.js stops its own at the last 5 m step before the edge.)
+    const under = P => Math.abs(P.x - ox) > hx - 7 || Math.abs(P.y - oz) > hz - 7, LOW = 0.06;
+    rest((P, qq) => { const top = P.Y - 1.3, bot = P.Y - depth(tOf(qq)); return [[tw, top], [bw, bot], [-bw, bot], [-tw, top]]; }, CONCRETE);
+    rest(P => { const l = P.h + (outer > 0 ? 0.2 : -0.3), m = -P.h - (outer < 0 ? 0.2 : -0.3); return [[l, P.Y - 0.14], [l, P.Y - 1.2], [m, P.Y - 1.2], [m, P.Y - 0.14]]; }, CONCRETE, false, under);   // (short of the other road on its inner side: the two decks lap)
+    rest(P => [[P.h, P.Y - LOW], [P.h, P.Y - 0.1], [-P.h, P.Y - 0.1], [-P.h, P.Y - LOW]], ROAD, false, under);
+    rest(P => { const e = outer * P.h; return [[e + 0.15, P.Y + 1 - LOW], [e + 0.15, P.Y - 0.1], [e - 0.15, P.Y - 0.1], [e - 0.15, P.Y + 1 - LOW]]; }, CONCRETE, false, under);
+    // Lane lines: 3 m dashes every 12 m, on a lane's 3.5 m.
+    for (let t = PIERS[2]; t < LENGTH - 4; t += 12) for (const o of [-3.5, 0, 3.5]) {
+      const a = A.at(q(t)), b = A.at(q(t + 3)); if (!off(a) || !off(b)) continue;
+      const [a0, a1, b0, b1] = [[a, o - 0.07], [a, o + 0.07], [b, o - 0.07], [b, o + 0.07]].map(([P, x]) => A.side(P, 1, x, P.Y - LOW + 0.03));
+      beyond.parts.push(tris(dir > 0 ? [...a0, ...a1, ...b1, ...a0, ...b1, ...b0] : [...a0, ...b1, ...a1, ...a0, ...b0, ...b1], LINE));
+    }
+    for (const [t, a, b] of [[PIERS[3], 3, bw * 1.9], [LENGTH - 2, 5, hw * 2]]) { const P = A.at(q(t)); if (off(P)) beyond.parts.push(wallPier(P, P.wx, P.wz, -4, P.Y - (t === PIERS[3] ? depth(t) - 0.05 : 0.1), a, b * 0.9, b, PIERC)); }
+    for (let t = 12; t < LENGTH - 5; t += 36.6) {
+      const P = A.at(q(t)); if (!off(P)) continue;
+      const topP = A.side(P, outer, P.h + 0.15, P.Y + 12);
+      beyond.parts.push(member(A.side(P, outer, P.h + 0.15, P.Y + 1), topP, 0.13, 0.09, POLE, 6), member(topP, A.side(P, outer, P.h - 2.2, P.Y + 12.3), 0.06, 0.06, POLE, 4));
+    }
     // Halving joints at the ends of the drop-in span: a dark line round the box.
     for (const tj of [PIERS[1] + (MAIN - DROP) / 2, PIERS[1] + (MAIN + DROP) / 2]) {
       parts.push(...sweep(A, q(tj - 0.12), q(tj + 0.12), 1, P => {

@@ -139,10 +139,11 @@ function riverMaterial() {
   const p = positionGeometry;
   m.positionNode = vec3(p.x, mix(dot(uLev, hot), lv, step(-500, lv)), p.z);
   const dist = positionWorld.sub(cameraPosition).length(), far = smoothstep(220, 900, dist);
-  const blue = mix(mix(color(PAL.deep), color(PAL.far), far.mul(0.6)), color("#1a3a4a"), far.oneMinus().mul(0.85));
-  const mud = mix(color(MUD.deep), color(MUD.far), far.mul(0.6));
   const tint = varying(attribute("bank", "float"));
-  const col = mix(mix(blue, mud, uSilt), mix(color("#6d9aa3"), color("#a08a5e"), uSilt), tint);
+  // (Blue: the model's own river colours, its channel's to its banks' (surface.js riverBlue), or the river changes colour along the tile's edge.)
+  const blue = mix(mix(color(PAL.chan), color(PAL.bank), tint.mul(1.5)), color("#1a3a4a"), far.oneMinus().mul(0.85));
+  const mud = mix(color(MUD.deep), color(MUD.far), far.mul(0.6));
+  const col = mix(blue, mix(mud, color("#a08a5e"), tint), uSilt);
   // As strong as the tile's ripple on a running river (2.2 m and 1.25 m waves), each gone before a wave is a pixel or
   // two across (left in further, the finer one glittered brighter than the tile's water beside it).
   const w = positionWorld.xz, fw = fwidth(w.x).add(fwidth(w.y)), t = time.mul(0.12);

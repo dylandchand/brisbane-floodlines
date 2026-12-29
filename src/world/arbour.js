@@ -11,7 +11,7 @@
 // A guess: a blade's 58 cm at the foot and 20 cm of thickness; the plates' length, thickness and three tones, and their paler tops; the
 // brackets; the first 40 m from the south (under trees in the survey); and which stretch flowers, in which colour.
 //
-// Close to (computers only) the creeper is sprays of leaves and bracts (leaves.js's cards) over the garlands drawn for the distance,
+// Close to (nearer and fewer on phones) the creeper is sprays of leaves and bracts (leaves.js's cards) over the garlands drawn for the distance,
 // which shrink away where the sprays are.
 import * as THREE from "three/webgpu";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
@@ -243,12 +243,16 @@ export function garlandGeometry(seed, sprigs = 16) {
 
 // ---------- close to: sprays ----------
 // Within NEAR metres, every second one past HALF, where the garlands are coming back under them (every spray to 92 m cost 0.36 ms a frame).
-const NEAR = 66, HALF = 36, CAP = 4200, MOVE = 9;
+// Phones have them closer in and fewer (`?sprays=0` for none), over garlands that keep more of their size (southbank.js).
+const PC = { near: 66, half: 36, cap: 4200, move: 9 }, PHONE = { near: 34, half: 17, cap: 1300, move: 5 };
+let T = PC;
+export const SPRAYS = !(typeof location !== "undefined" && /[?&]sprays=0/.test(location.search));   // (phones only)
 // Leaves, and the bracts from magenta to purple; now and then a paler, older one.
 const GREEN = ["#2f5223", "#3d6a2c", "#4c7335", "#5f8439", "#7c9742"], MAGENTA = new THREE.Color("#c02a86"), PURPLE = new THREE.Color("#982d9a"), OLD = new THREE.Color("#dd9fd0");
 let mesh = null, R = null, N = 0, last = null;
 
-export function buildArbour(group, garlands) {
+export function buildArbour(group, garlands, low = false) {
+  T = low ? PHONE : PC;
   last = null; N = 0; mesh = R = null; if (!garlands.length) return;
   // (Plain numbers into one array: the city is waiting behind the loading card.)
   const r = rng(5107), c = new THREE.Color(), greens = GREEN.map(h => packColour(c.set(h))), kind = packKind(0), many = a => Math.round(3.6 + a * 2.8);
@@ -267,16 +271,16 @@ export function buildArbour(group, garlands) {
       o += STRIDE;
     }
   }
-  mesh = leafMesh(cardGeometry(83, 16, 16, 0.52), leaves(), Math.min(N, CAP)); mesh.name = "arbour leaves";
+  mesh = leafMesh(cardGeometry(83, 16, 16, 0.52), leaves(), Math.min(N, T.cap)); mesh.name = "arbour leaves";
   mesh.geometry.instanceCount = 1; mesh.visible = false; group.add(mesh);   // (one, so the warm-up has something to compile; seen only from near, so that is street level's, prepare.js)
 }
 // Once a frame: the sprays within reach, picked again when the viewer has moved.
 export function updateArbour(eye) {
-  if (!mesh || last && Math.hypot(eye.x - last.x, eye.z - last.z) < MOVE && Math.abs(eye.y - last.y) < 20) return;
+  if (!mesh || last && Math.hypot(eye.x - last.x, eye.z - last.z) < T.move && Math.abs(eye.y - last.y) < 20) return;
   last = { x: eye.x, y: eye.y, z: eye.z };
   const D = mesh.userData.records, cap = D.array.length / STRIDE; let n = 0;
-  if (eye.y < 140) for (let k = 0; k < N && n < cap; k++) { const o = k * STRIDE, d2 = (R[o] - eye.x) ** 2 + (R[o + 1] - eye.y) ** 2 + (R[o + 2] - eye.z) ** 2; if (d2 < NEAR * NEAR && (!(k & 1) || d2 < HALF * HALF)) { D.array.set(R.subarray(o, o + STRIDE), n * STRIDE); n++; } }
+  if (eye.y < 140) for (let k = 0; k < N && n < cap; k++) { const o = k * STRIDE, d2 = (R[o] - eye.x) ** 2 + (R[o + 1] - eye.y) ** 2 + (R[o + 2] - eye.z) ** 2; if (d2 < T.near * T.near && (!(k & 1) || d2 < T.half * T.half)) { D.array.set(R.subarray(o, o + STRIDE), n * STRIDE); n++; } }
   mesh.geometry.instanceCount = n; mesh.visible = n > 0; if (n) sendFirst(D, n);
 }
 // For checks from the console.
-export const arbourState = () => ({ sprays: mesh?.visible ? mesh.geometry.instanceCount : 0, of: N });
+export const arbourState = () => ({ mesh, sprays: mesh?.visible ? mesh.geometry.instanceCount : 0, of: N });
