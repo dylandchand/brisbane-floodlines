@@ -124,6 +124,7 @@ export function storyStations() {
   // An aerial, pulled back and up in steps until its marker and 45% of the water it is about (over `min` m deep, within
   // `reach` m of the marker, or all of it) sit clear of the card: a small window's card covers more of the view.
   const aerial = async (key, t, { pin = null, reach = 150, min = 0.05, share = 0.45, q = shotFor(year, key) } = {}) => {
+    if (q.phone && quality === "low") q = q.phone;
     const p = pin && markerAt(pin), T = ([x, z]) => V(x, groundAt(x, z), z);
     const pts = (await wetPoints(r, t, min)).filter(w => !p || Math.hypot(w[0] - p[0], w[2] - p[2]) < reach);
     let a, k = 1, up = 0;

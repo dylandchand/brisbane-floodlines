@@ -22,7 +22,8 @@ const ALL = {
   first: { eye: [107.4, 616, 1.8], look: [98.5, 566, 0.9], to: { eye: [105, 606, 1.8], look: [98.5, 564, 0.8] }, secs: 12 },   // past the Captain Cook Bridge's pier at (108, 620)
   drain: { mark: [-882.5, 417.5], eye: [-885, 411, 1.4], look: [-882, 418.5, 0.1], to: { eye: [-886.2, 408, 1.9], look: [-876, 428, 0.3] }, secs: 14 },
   pipes: { at: [-865, 445], az: -120, el: 52, dist: 400 },
-  rise: { mark: [-857.5, 437.5], at: [-942, 476], az: 178, el: 43, dist: 340, to: { az: 172, dist: 310 }, secs: 14 },
+  rise: { mark: [-857.5, 437.5], at: [-942, 476], az: 178, el: 43, dist: 340, to: { az: 172, dist: 310 }, secs: 14,
+    phone: { at: [-890, 476], az: -136, el: 50, dist: 325, to: { az: -142, dist: 305 }, secs: 14 } },   // (a phone draws nothing past the map's edge: a third of its picture was empty)
   ask: { at: [-20, 370], az: -108, el: 14, dist: 620, to: { az: -104, dist: 570 }, secs: 14 },
   peak: { at: [-400, 130], az: -20, el: 38, dist: 1700, to: { az: -16, dist: 1600 }, secs: 14 },
   stand: { mark: [-786, 148], eye: [-803, 122, 1.8], look: [-775, 167, 1.2], to: { eye: [-798, 130, 1.8], look: [-774, 168, 1.2] }, secs: 14 },

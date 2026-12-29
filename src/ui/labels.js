@@ -79,7 +79,8 @@ export function updateLabels() {
     v.project(camera);
     let show = d < it.range && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1;
     // A street's name goes where the street is seen: laid over the tower in front of it, it read as the tower's own.
-    if (show && it.q && behindRoof(it.p, camera.position)) show = false;
+    // (So does a bridge's or a park's: with the map tilted low the towers in front wore them.)
+    if (show && (it.q || it.kind === "bridge" || it.kind === "park") && behindRoof(it.p, camera.position)) show = false;
     let x = 0, y = 0, rot = 0;
     if (show) {
       if (!it.w) { it.el.style.display = ""; it.w = it.el.offsetWidth; it.h = it.el.offsetHeight; }

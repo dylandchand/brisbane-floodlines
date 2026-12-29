@@ -24,7 +24,7 @@ const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
 const v = new THREE.Vector3();
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const m2 = d => d.toFixed(2) + " m";
-let tip, note, ev = null, dirty = false, since = 0;
+let tip, note, ev = null, dirty = false, since = 0, hush = null;
 let noteFor = null, noteLeft = 0, noteCheck = 0;
 // Phones skip the note: the sheet's line of pink-roofed buildings says the same, and the map has no room for it.
 const phone = matchMedia("(max-width: 720px)");
@@ -46,10 +46,12 @@ export function initExplain() {
   const cv = renderer.domElement;
   cv.addEventListener("pointermove", e => {
     if (e.pointerType !== "mouse" || e.buttons) { ev = null; tip.hidden = true; return; }
-    ev = { clientX: e.clientX, clientY: e.clientY }; dirty = true;
+    // Once clicked, the card says it: quiet until the mouse has moved on, or the tag came back over the card it had opened.
+    if (hush && Math.hypot(e.clientX - hush.clientX, e.clientY - hush.clientY) < 24) return;
+    hush = null; ev = { clientX: e.clientX, clientY: e.clientY }; dirty = true;
   });
   cv.addEventListener("pointerleave", () => { ev = null; tip.hidden = true; });
-  cv.addEventListener("pointerdown", () => { tip.hidden = true; });
+  cv.addEventListener("pointerdown", e => { tip.hidden = true; ev = null; hush = { clientX: e.clientX, clientY: e.clientY }; });
   cv.addEventListener("wheel", () => { dirty = true; }, { passive: true });
 }
 
@@ -101,6 +103,8 @@ function drawTip() {
   let x = ev.clientX + 16, y = ev.clientY + 18;
   if (x + w > innerWidth - 8) x = ev.clientX - w - 12;
   if (y + h > innerHeight - 8) y = ev.clientY - h - 12;
+  if (underCard(x, y, x + w, y + h, 0)) x = ev.clientX - w - 12;      // (beside a card: on the pointer's other side, or not at all)
+  if (x < 8 || underCard(x, y, x + w, y + h, 0)) { tip.hidden = true; return; }
   tip.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
 }
 

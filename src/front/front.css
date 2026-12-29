@@ -5,7 +5,7 @@
 .fr.gone{opacity:0;pointer-events:none}
 :where(.fr) :where(button){font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
 .fr button:focus-visible{outline:2px solid var(--key);outline-offset:3px}
-.fr h2:focus{outline:0}
+.fr h2:focus,.fr.mouse button:focus-visible{outline:0}
 .fr p,.fr h1,.fr h2{margin:0}
 .fr svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .fr svg.solid{fill:currentColor;stroke:none}
