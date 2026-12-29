@@ -88,7 +88,7 @@ export const FILMS = {
     width: 1920, height: 1080, fps: 24, year: 2011, clock: false, qp: 18, blur: 64, shutter: 0.5, finish: true, council: 0,
     shots: [
       { kind: "fly", dur: 5, cut: true, t: "2011-01-12T18:10", fov: 46, tilt: 0, bank: 0, look: [-150, 130, 40], path: [[-358, 330, 1.3], [-350, 322, 1.5], [-340, 313, 1.9]], lens: { focus: 70, size: 0.05 } },
-      { kind: "fly", dur: 6, cut: true, t: "2011-01-12T18:20", fov: 34, tilt: 0, bank: 0, look: [300, 121, 1], path: [[342, 89.5, 0.7], [338, 92.5, 0.62], [334, 95.5, 0.6]], lens: { focus: [7, 18], size: 0.05, from: 0.2, to: 0.7 } },
+      { kind: "fly", dur: 6, cut: true, t: "2011-01-12T18:12", fov: 38, tilt: 0, bank: 0, look: [330, 103, 0.6], path: [[346.5, 88.6, 1.05], [344, 90.5, 0.95], [341.6, 92.3, 0.85]], lens: { focus: [6.5, 20], size: 0.035, from: 0.3, to: 0.8 }, finish: { expose: 1.7 } },
       { kind: "fly", dur: 7, cut: true, t: ["2011-01-12T21:00", "2011-01-13T03:30"], fov: 44, tilt: 0, bank: 0, look: [385, -520, 5], path: [[400, -430, 1.0], [399.6, -432, 1.0], [399.2, -434, 1.05]], lens: { focus: 40, size: 0.06 }, finish: { expose: 1.6 } },
       { kind: "fly", dur: 6, cut: true, t: "2011-01-13T06:00", fov: 36, tilt: 0, bank: 0, ease: "inout", look: [215, -60, 22], path: [[752, 852, 1.7], [751.6, 851.4, 1.9], [751.2, 850.8, 2.2]], lens: { focus: [2.6, 900], size: 0.035, from: 0.15, to: 0.6 } },
     ],

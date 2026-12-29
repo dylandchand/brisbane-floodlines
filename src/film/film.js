@@ -7,7 +7,8 @@
 //   ?film=showcase              the whole film, as an MP4
 //   &shot=4                     that shot only (from 1; with the shots before it run fast, unrecorded, if they
 //                               lead into it without a cut)
-//   &stills                     a PNG of each shot's middle frame instead of a video (film/<name>/shot-NN.png)
+//   &stills                     a PNG of each shot's middle frame instead of a video (film/<name>/shot-NN.png);
+//                               &stills=3 for its first, middle and last frames (shot-NNa, b, c)
 //   &ss=2                       render at twice the size and scale down (sharper edges; slower)
 //   &nocaptions                 no captions or clock (to caption it in an editor)
 //   &fps=60                     frames a second (default the film's, usually 30)
@@ -48,6 +49,7 @@ const NAME = params.get("film") || "showcase";
 const FILM = FILMS[NAME];
 const SS = Math.max(1, Math.min(3, +params.get("ss") || 1));
 let STILLS = params.has("stills");
+const THREE_EACH = params.get("stills") === "3";
 const CAPTIONS = !params.has("nocaptions");
 const ONLY = params.has("shot") ? +params.get("shot") : 0;
 const CHECK = params.has("check");                // check every shot against the city (clearance.js); render nothing
@@ -529,10 +531,12 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
       walker.pitch = lerp(shot.pitch ?? -0.05, shot.pitchTo ?? shot.pitch ?? -0.05, k);
     }
   };
+  // Which frames are kept as stills, and what each adds to the name.
+  const wanted = !STILLS || !record ? {} : THREE_EACH && frames > 2 ? { 0: "a", [Math.floor(frames / 2)]: "b", [frames - 1]: "c" } : { [Math.floor(frames / 2)]: "" };
   own = shot.finish; const F = shot.lens?.focus, focusAt = u => Array.isArray(F) ? F[0] * (F[1] / F[0]) ** smoother(Math.max(0, Math.min(1, (u - (shot.lens.from ?? 0)) / ((shot.lens.to ?? 1) - (shot.lens.from ?? 0))))) : F;
   for (let f = 0; ; f++) {
     if (swoop ? !swooping() && f > 1 : f >= frames) break;
-    const frameMs = 1000 / fps, keep = STILLS ? record && f === Math.floor(frames / 2) : record;
+    const frameMs = 1000 / fps, keep = STILLS ? f in wanted : record;
     const subs = keep ? BLUR : 1, shutter = FILM.shutter ?? 0.5, subMs = frameMs * shutter / subs;
     if (swoop) await showTime(sim.playTime + rate / fps);
     for (let s = 0; s < subs; s++) {
@@ -552,9 +556,9 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
       if (shot.card) endCard(shot.card, Math.min(1, (f / fps) / 0.6));
     }
     status.frame++;
-    if (STILLS && record && f === Math.floor(frames / 2)) {
+    if (f in wanted) {
       const blob = await out.convertToBlob({ type: "image/png" });
-      status.file = await save(file, blob);
+      status.file = await save(file.replace(".png", wanted[f] + ".png"), blob);
     }
     if (record && !STILLS) await addFrame(); else if (f % 4 === 3) await yieldNow();
     if (f % 15 === 0) say(STILLS ? "stills" : record ? "recording" : "running", { shot: n });

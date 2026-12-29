@@ -1,7 +1,7 @@
 // The film finish: what a cinema camera and a lab do to a picture. Film mode only (film.js), on the averaged frame in linear light:
 // glow round real lights, a gentle film curve, calmer colour with cooler shadows and warmer lights, softer corners, grain.
 //   FILM.finish  true, or any of these to change; a shot's own `finish` goes over the film's.
-const LOOK = { expose: 1, glow: 1, curve: 0.42, colour: 0.84, corners: 0.34, grain: 0.17 };
+const LOOK = { expose: 1, glow: 1, curve: 0.42, colour: 0.84, corners: 0.34, grain: 0.11 };
 const enc = l => l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055;
 const ENC = Float32Array.from({ length: 4097 }, (_, i) => enc(i / 4096)), TINT = [1, 0.6, 0.38], T = 512;
 

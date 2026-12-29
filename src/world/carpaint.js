@@ -8,7 +8,7 @@
 // the look; the height is the model's own water.
 import * as THREE from "three/webgpu";
 import { attribute, vec2, vec3, vec4, float, mix, step, abs, max, smoothstep, positionWorld, positionGeometry, positionViewDirection, normalView, normalWorldGeometry, frontFacing, uv, select, specularColor, specularColorBlended, specularF90, diffuseColor, metalness, roughness, mrt } from "three/tsl";
-import { quality, renderer } from "../render/engine.js";
+import { quality, renderer, params } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { reflectGlass } from "../render/probe.js";
 import { uRainWet } from "../water/field.js";
@@ -31,6 +31,12 @@ function silt(state) {
   const under = smoothstep(line.sub(0.015), line.add(0.006), y).oneMinus();
   const tide = smoothstep(line.sub(0.05), line.sub(0.012), y);                 // it dries thickest just under the line
   return under.mul(n.y.mul(0.1).add(m.x.mul(0.13)).add(0.72).add(tide.mul(0.2))).clamp(0, 0.95);
+}
+// Just above the water a body is wet where ripples slap it: a hand's width or two, ragged, darker and glossier than the dry paint. Drawn for the look,
+// and in films only (?film): the site's cars don't pay for it.
+function splashed(state) {
+  const p = positionGeometry, n = noise2(vec2(p.z.add(p.x).mul(6), p.y.mul(1.4).add(state.w.mul(0.31)))), up = positionWorld.y.sub(state.w);
+  return smoothstep(n.x.mul(0.05).add(0.05), n.x.mul(0.05).add(0.17), up).oneMinus().mul(step(-0.02, up));
 }
 // How much a surface mirrors, seen square on (`f0`): a car's lacquer and its glass, two surfaces each, a little more than the 4% every
 // plain material here has.
@@ -84,6 +90,7 @@ export function bodyMaterial() {
   const mud = silt(state).toVar();
   // Wet, the paint shines more; the silt takes the shine off.
   let rough = props.x.mul(mix(float(1), float(0.72), uRainWet)).add(film.mul(0.5)), metal = props.y;
+  if (!low && import.meta.env.DEV && params.has("film")) { const sp = splashed(state).toVar(); col = col.mul(sp.mul(0.42).oneMinus()); rough = mix(rough, rough.mul(0.45), sp); }
   col = mix(col, SILT, mud); rough = mix(rough, float(0.92), mud); metal = metal.mul(mud.oneMinus());
   if (!low) {
     // The backs of the panels, seen from inside through the glass: dark trim.
