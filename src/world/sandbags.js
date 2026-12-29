@@ -247,19 +247,19 @@ function lay(f) {
 }
 
 // ---- For whoever walks there ----
-// The bags' wall in front of which (x, z) stands less than `far` m out, or null.
+// The bags' wall in front of which (x, z) stands less than `far` m out, or null. planned: also where the bags aren't worked out yet.
 const FOOT = 0.72;                                       // m from the wall to the outer side of a bank
-function wallAt(x, z, far) {
-  if (!at) return null;
+function wallAt(x, z, far, planned = false) {
+  if (uPlay.value < 0 || (!at && !planned)) return null;
   for (const f of walls) {
-    if (!f.rows?.high || S.time < f.laid) continue;
+    if ((!f.rows && !planned) || (f.rows && !f.rows.high) || S.time < f.laid) continue;
     const o = f.nx * x + f.nz * z - f.c; if (o < -0.2 || o > far) continue;
-    const i = Math.floor((-f.nz * x + f.nx * z - f.u0) / 0.5); if (i >= 0 && i < f.rows.high.length && f.rows.high[i]) return f;
+    const i = Math.floor((-f.nz * x + f.nx * z - f.u0) / 0.5); if (f.rows ? i >= 0 && i < f.rows.high.length && f.rows.high[i] : i >= 0 && i < f.half * 4) return f;
   }
   return null;
 }
 bagged.keepOff = (p, r) => { const f = wallAt(p.x, p.z, FOOT + r - 0.01); if (!f) return false; const o = FOOT + r - (f.nx * p.x + f.nz * p.z - f.c); p.x += f.nx * o; p.z += f.nz * o; return true; };
-bagged.at = (x, z) => !!wallAt(x, z, 1);
+bagged.at = (x, z) => !!wallAt(x, z, 1, true);
 
 // ---- What is near ----
 function choose(p, spare) {

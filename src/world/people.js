@@ -1271,6 +1271,7 @@ function advance(p, dt, t) {
       if (p.stage === 2) {
         turnTo(p, st.h, 3, dt);
         if (st.kind === CHAT && (p.mate?.mate !== p || p.mate.seat?.kind !== CHAT || (p.mate.x - p.x) ** 2 + (p.mate.z - p.z) ** 2 > 4)) p.timer = Math.min(p.timer, 0.6);
+        if (st.kind === WALL && Math.random() < 0.05 && bags.at(st.x, st.z)) p.timer = -1;   // (sandbags have been laid there since)
         if (!(st.q && st.qi)) p.timer -= dt;                          // in a queue, the wait counts at the front
         if (st.q && st.qi && !st.q[st.qi - 1].taken) {                // the queue moves up a place
           const nx = st.q[st.qi - 1]; st.taken = null; p.seat = nx; nx.taken = p; p.stage = 0; p.timer = Math.max(p.timer, 6);
