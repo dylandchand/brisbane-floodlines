@@ -4,7 +4,8 @@
 // pagoda and the Piazza stay walls in the model on their OSM outlines, as before).
 //
 // Where things stand and their shapes, from data (tools/cbd/southbank.mjs writes public/data/cbd/southbank.json):
-//   - the Arbour follows OSM's "Grand Arbour" line (1 km, from the Wheel to the Goodwill Bridge end);
+//   - the Arbour follows OSM's "Grand Arbour" line (1 km, from the Wheel to the Goodwill Bridge end); its blades, ribbon and
+//     creeper stand where the 2019 point cloud has them (arbour.js);
 //   - the river wall is where the 2019 LiDAR DEM drops to the water beside OSM's Clem Jones Promenade;
 //   - Streets Beach's water is traced from the 2022 photo (OSM doesn't map the lagoon), its sand is OSM's beach
 //     areas; the ponds and the rainforest walk's woods are OSM's;
@@ -13,11 +14,11 @@
 //   - the Piazza stands on its OSM outline; its fabric's edge (about 11 m up), crown (about 18 m) and four masts
 //     (to about 26 m) are read off the point cloud.
 // Published (Wikipedia, South Bank Parklands, Wheel of Brisbane, Nepalese Peace Pagoda): the Arbour's 443 curling
-// steel columns under bougainvillea that flowers all year; the lagoon's 2,000 m² of concrete in 2,000 m³ of sand; the
+// steel columns (some 370 drawn, 4 m apart where the point cloud has a row) under bougainvillea that flowers all year;
+// the lagoon's 2,000 m² of concrete in 2,000 m³ of sand; the
 // Wheel's 60 m and 42 air-conditioned capsules, about four turns in a 12-minute ride; the Pagoda's three levels in
 // carved Nepalese timber, two side pavilions; the Piazza an open-air amphitheatre for 2,158.
-// A guess: the columns' curl, height (to 6.2 m) and steel
-// colour, the walk's 4.4 m width, the bougainvillea's spread and its share of flowers; the lagoon's colours and
+// A guess: the Arbour's walk (its concrete drawn from foot to foot) and what arbour.js lists; the lagoon's colours and
 // coping; the Wheel's rim, spokes, A-frame legs and capsule shape and colours; the Pagoda's plinth, storey heights
 // between the measured roofs, roof colour and gilded finial; the Piazza's stage (on its west side) and seating
 // tiers; the balustrade, lamps (every 24 m) and benches along the promenade; the rainforest's shrubs and tree ferns.
@@ -35,10 +36,10 @@ import { addRoof, city, plainRoof } from "./city.js";
 import { hideBeyond, forgetFar, onFar, SMALL } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { noise2 } from "../water/noise.js";
-import { buildArbour } from "./arbour.js";
+import { buildArbour, garlandGeometry, layArbour, walkSides } from "./arbour.js";
 import { uEye, shrubMesh } from "./leaves.js";
 import { releaseLater } from "../render/release.js";
-// Small parts (the columns, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
+// Small parts (the Arbour's blades, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
 const thin = m => { m.userData.far = "southbank"; hideBeyond(m, SMALL); };
 // The rainforest walk's planting close to (computers): blocks of 40 m, each drawn with leaves within LEAFY of its edge and as
 // plain lumps and strips beyond.
@@ -118,7 +119,6 @@ function materials() {
   const fabric = new THREE.MeshStandardNodeMaterial({ roughness: 0.75, side: THREE.DoubleSide });
   fabric.colorNode = pf;
   fabric.emissiveNode = pf.mul(glow).mul(uNight.mul(0.5));
-  const steel = new THREE.MeshStandardNodeMaterial({ color: 0x5d6461, roughness: 0.55, metalness: 0.45 });
   // Leaves (bougainvillea, rainforest): vertex colour × instance colour, a little rougher.
   const leaf = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide });
   // Foliage: mottled light and dark patches a hand to a metre across, the surface broken up in the normal.
@@ -146,22 +146,24 @@ function materials() {
   water.normalNode = transformNormalToView(normalize(vec3(dx, float(1), dz)));
   water.emissiveNode = poolCol.mul(0.08).mul(float(1).sub(uNight.mul(0.6)));
   water.userData.pool = { map: poolMap, box: poolBox };
-  // Bougainvillea: leaves and magenta bracts in patches a few centimetres to half a metre across, more of them on
-  // top and on the sunny outer faces, the surface broken up in the normal so a clump reads as foliage, not a ball.
-  const pw = positionWorld, nb = vec3(mx_noise_float(pw.mul(5.3)), mx_noise_float(pw.mul(5.3).add(17.1)), mx_noise_float(pw.mul(5.3).add(31.7)));
-  const fl = mx_noise_float(pw.mul(2.6)).add(mx_noise_float(pw.mul(9.3)).mul(0.6)).add(mx_noise_float(pw.mul(23)).mul(0.35)).add(normalWorld.y.mul(0.35));
-  const bract = mix(color(new THREE.Color("#a51e63")), color(new THREE.Color("#c93a86")), mx_noise_float(pw.mul(3.3)).mul(0.5).add(0.5));
-  const green = mix(color(new THREE.Color("#2f5223")), color(new THREE.Color("#4c7335")), mx_noise_float(pw.mul(4.4).add(9)).mul(0.5).add(0.5));
+  // The Arbour's bougainvillea: leaves and bracts in patches a hand to half a metre across, more bracts on top. An instance's `mid` holds
+  // its middle and, packed in one number, its bracts' colour (whole part, 0 magenta … 31 purple) and how much of it flowers (the rest).
+  const pw = positionWorld, mid = attribute("mid", "vec4"), hue = varying(mid.w.floor().div(31)), share = varying(mid.w.fract());
+  const nb = vec3(mx_noise_float(pw.mul(5.3)), mx_noise_float(pw.mul(5.3).add(17.1)), mx_noise_float(pw.mul(5.3).add(31.7))).toVar();
+  const fine = mx_noise_float(pw.mul(11)).toVar(), fl = mx_noise_float(pw.mul(2.6)).mul(0.8).add(fine.mul(0.7)).add(normalWorld.y.mul(0.16)), least = mix(float(0.42), float(-0.42), share);
+  const bract = mix(color(new THREE.Color("#c02a86")), color(new THREE.Color("#982d9a")), hue).mul(nb.x.mul(0.5).add(fine.mul(0.5)).add(1));
+  const green = mix(color(new THREE.Color("#2f5223")), color(new THREE.Color("#6a9445")), nb.y.mul(0.7).add(fine.mul(0.8)).add(0.4).clamp(0, 1));
   const bloom = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 });
-  // Near a viewer on a computer, sprays of leaves stand over these (arbour.js): there a clump is only the dark heart of them.
-  if (quality === "low") bloom.colorNode = mix(green, bract, smoothstep(-0.02, 0.14, fl));
+  // Near a viewer on a computer, sprays of leaves stand over these (arbour.js): there a garland is only the dark heart of them.
+  const leafy = mix(green, bract, smoothstep(least, least.add(0.16), fl)).mul(normalWorld.y.mul(0.18).add(0.92));   // (darker underneath)
+  if (quality === "low") bloom.colorNode = leafy;
   else {
-    const mid = attribute("mid", "vec3"), far = varying(smoothstep(34, 58, distance(uEye, mid)));
-    bloom.positionNode = Fn(() => mid.add(positionLocal.sub(mid).mul(mix(float(0.16), float(1), far))))();
-    bloom.colorNode = mix(green.mul(0.4), mix(green, bract, smoothstep(-0.02, 0.14, fl)), far);
+    const far = varying(smoothstep(34, 58, distance(uEye, mid.xyz)));
+    bloom.positionNode = Fn(() => mid.xyz.add(positionLocal.sub(mid.xyz).mul(mix(float(0.16), float(1), far))))();
+    bloom.colorNode = mix(green.mul(0.4), leafy, far);
   }
   bloom.normalNode = transformNormalToView(normalize(normalWorld.add(nb.mul(0.7))));
-  return (mats = { solid, fabric, steel, leaf, flat, water, bloom });
+  return (mats = { solid, fabric, leaf, flat, water, bloom });
 }
 
 // ---- a builder of non-indexed pieces with colour and glow ----
@@ -215,7 +217,6 @@ export function buildSouthBank(scene) {
   const wx = x => x - ox, wz = y => y - oz;
   const gy = (x, y) => standAt(x - ox, y - oz);          // world height of the ground at local (x, y)
   const V = (x, y, h, base) => new THREE.Vector3(x - ox, (base ?? gy(x, y)) + h, y - oz);
-  const R = mulberry(9241);
   group = new THREE.Group(); group.name = "southbank";
   const P = pieces(), roofsFrom = {};                    // solid pieces; roof runs for the wet paint
   // Buildings by 50 m square, so the many edge searches below don't test every outline on the tile.
@@ -234,54 +235,26 @@ export function buildSouthBank(scene) {
   for (const b of bs || []) if (!b.bb) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); y0 = Math.min(y0, r[i + 1]); y1 = Math.max(y1, r[i + 1]); } b.bb = [x0, y0, x1, y1]; }
 
   // ======== The Grand Arbour ========
-  // 443 curling columns over 1 km: one every 2.26 m, alternating sides of a 4.4 m walk, each rising 4.3 m and curling
-  // over the walk to about 6.2 m, under a roof of bougainvillea. The walk's concrete is drawn under it.
-  const HALF = 2.2, posts = [[], []], clumps = [[], [], []];
-  for (const line of data.arbour) {
-    const pts = along(line, 2.26);
-    pts.forEach(([x, y, tx, ty], k) => {
-      const side = k % 2 ? 1 : -1, nx = -ty * side, ny = tx * side;          // toward the post's side
-      const fx = x + nx * HALF, fy = y + ny * HALF;
-      if (inBuilding(fx, fy) || onRoad(fx, fy)) return;
-      posts[k % 2].push([wx(fx), gy(fx, fy), wz(fy), yawFor(-nx, -ny)]);   // the crook curls back over the walk
-    });
-    // bougainvillea: a roof of flat, overlapping clumps over the crooks (one every 0.9 m, two abreast now and then),
-    // thin in places, and falls of it down the sides between the columns
-    for (const [x, y, tx, ty] of along(line, low ? 1.5 : 0.9)) {
-      if (R() < 0.06) continue;                                              // gaps where it's thin
-      const n = R() < 0.75 ? 2 : 1;
-      for (let c = 0; c < n; c++) {
-        const off = (R() - 0.5) * (n > 1 ? 3.8 : 2.0), h = 5.7 + R() * 0.6, px = x - ty * off, py = y + tx * off;
-        if (inBuilding(px, py)) continue;
-        clumps[(R() * 3) | 0].push([wx(px), gy(x, y) + h, wz(py), 1.5 + R() * 0.8, 0.3 + R() * 0.14, R() * 6.28]);
-      }
-      if (R() < 0.3) {                                                       // a fall of it down a side
-        const side = R() < 0.5 ? -1 : 1, px = x - ty * side * (HALF + 0.2), py = y + tx * side * (HALF + 0.2);
-        if (!inBuilding(px, py)) clumps[(R() * 3) | 0].push([wx(px), gy(x, y) + 3.9 + R() * 1.3, wz(py), 0.7 + R() * 0.4, 1.4 + R() * 0.6, R() * 6.28]);
-      }
+  // Laid out in arbour.js: the steel blades (in four stretches of the kilometre), the yellow ribbon (with the solid pieces) and the
+  // creeper's garlands, in four stretches with as many each, so they share one shader (three writes the count into it).
+  const line = data.arbour[0], arb = layArbour({ line, gy, wx, wz, free: (x, y) => !inBuilding(x, y) && !onRoad(x, y), low });
+  for (const g of arb.blades) { const m = new THREE.Mesh(g, M.solid); m.castShadow = m.receiveShadow = true; m.name = "arbour-blades"; thin(m); group.add(m); releaseLater(g); }
+  for (const [k, tops, rest] of arb.ribbon) { P.push(tops, new THREE.Color("#e0b53a").multiplyScalar(k)); P.push(rest, new THREE.Color("#cf9a1c").multiplyScalar(k)); }
+  const many = Math.ceil(arb.garlands.length / 4), shapes = [91, 108].map(seed => garlandGeometry(seed, low ? 30 : 16));
+  for (let v = 0; v < 4; v++) {
+    const g = shapes[v % 2].clone(), m = new THREE.InstancedMesh(g, M.bloom, many), o = new THREE.Object3D(), mid = new Float32Array(many * 4);
+    for (let i = 0; i < many; i++) {
+      const [x, y, z, a, b, c, turn, hue, share] = arb.garlands[Math.min(arb.garlands.length - 1, v * many + i)];
+      o.position.set(x, y, z); o.rotation.set(0, turn + (i & 1) * Math.PI, 0); o.scale.set(a, b, c); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+      mid.set([x, y, z, Math.round(hue * 31) + share], i * 4);
     }
-  }
-  // Two column shapes, curling to either side: a tube up the post, over in a crook, ending turned down.
-  const crook = side => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0], [0, 3.2], [0.05, 4.3], [0.45, 5.4], [1.25, 6.05], [2.15, 6.2], [2.85, 5.85], [3.05, 5.3], [2.8, 4.95]].map(([v, h]) => new THREE.Vector3(v * side, h, 0))), 20, 0.085, 5, false);
-  // Instanced columns: local x is across the walk (toward the far side for side +1), rotated to the walk.
-  for (const [k, list] of posts.entries()) {
-    if (!list.length) continue;
-    const g = crook(1), m = new THREE.InstancedMesh(g, M.steel, list.length), o = new THREE.Object3D();
-    list.forEach(([x, y, z, yaw], i) => { o.position.set(x, y, z); o.rotation.set(0, yaw, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-    m.castShadow = true; m.receiveShadow = true; m.name = "arbour-columns-" + k; thin(m);
+    g.setAttribute("mid", new THREE.InstancedBufferAttribute(mid, 4));
+    m.castShadow = m.receiveShadow = true; m.name = "arbour-bougainvillea-" + v;
     group.add(m);
   }
-  // Bougainvillea clumps: three lumpy shapes, coloured in the shader (materials().bloom).
-  clumps.forEach((list, v) => {
-    if (!list.length) return;
-    const g = lumpy(1, 1, 91 + v * 17, 0.32);
-    const m = new THREE.InstancedMesh(g, M.bloom, list.length), o = new THREE.Object3D();
-    list.forEach(([x, y, z, s, sy, a], i) => { o.position.set(x, y, z); o.rotation.set(0, a, 0); o.scale.set(s, s * sy, s); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-    if (!low) g.setAttribute("mid", new THREE.InstancedBufferAttribute(new Float32Array(list.flatMap(c => c.slice(0, 3))), 3));
-    m.castShadow = true; m.receiveShadow = true; m.name = "arbour-bougainvillea-" + v;
-    group.add(m);
-  });
-  if (!low) buildArbour(group, clumps.flat());
+  if (!low) buildArbour(group, arb.garlands);
+  // (R's place in its stream, as the Arbour once left it: the benches and the rainforest below are drawn from it.)
+  const R = mulberry(9241 + (low ? 9232 : 15318) * 0x6d2b79f5);
 
   // ======== Flat things on the ground: the Arbour's walk, Streets Beach's sand ========
   const F = [];
@@ -299,13 +272,13 @@ export function buildSouthBank(scene) {
     g.setAttribute("color", new THREE.BufferAttribute(c, 3));
     F.push(faceUpKeep(g));
   };
-  // The Arbour's walk: one ribbon along the line, a sample every metre, its sides offset along the line's smoothed
+  // The Arbour's walk: one ribbon along the line, a sample every metre, its sides (walkSides) offset along the line's smoothed
   // normal (so bends don't open or fold), draped on the ground in four strips across. Where a building or a road
-  // comes within the walk's half width, that side stops at it (found to 5 cm along the normal), so the walk runs up
+  // comes within the walk, that side stops at it (found to 5 cm along the normal), so the walk runs up
   // to the wall instead of losing whole pieces; where the line itself enters one, the walk ends square across, the
   // end found to 2 cm. The line's own ends are square too.
-  for (const line of data.arbour) ribbon(line, HALF, 0.03, "#c9c3b6");
-  function ribbon(line, half, lift, col) {
+  ribbon(line, 0.03, "#c9c3b6");
+  function ribbon(line, lift, col) {
     const blocked = (x, y) => inBuilding(x, y) || onRoad(x, y);
     const pts = along(line, 1).map(([x, y]) => [x, y]);
     const n_ = line.length;
@@ -317,14 +290,14 @@ export function buildSouthBank(scene) {
       const a = pts[Math.max(0, k - 1)], b = pts[Math.min(pts.length - 1, k + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       return [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
     });
-    // how far each side reaches before a building or road: the full half width when its far edge and middle are
+    // how far each side reaches before a building or road: the full width when its far edge and middle are
     // clear (walls here are straight), else marched out from the line in 5 cm steps
-    const reach = (x, y, nx, ny) => {
+    const reach = (x, y, nx, ny, half) => {
       if (!blocked(x + nx * half, y + ny * half) && !blocked(x + nx * half / 2, y + ny * half / 2)) return half;
       let r = 0; while (r + 0.05 <= half && !blocked(x + nx * (r + 0.05), y + ny * (r + 0.05))) r += 0.05;
       return r;
     };
-    const sample = ([x, y], [tx, ty]) => { const nx = -ty, ny = tx; return { x, y, nx, ny, hp: reach(x, y, nx, ny), hm: reach(x, y, -nx, -ny) }; };
+    const sample = ([x, y], [tx, ty], k) => { const nx = -ty, ny = tx, [l, r] = walkSides(k); return { x, y, nx, ny, hp: reach(x, y, nx, ny, r), hm: reach(x, y, -nx, -ny, l) }; };
     // runs of samples whose middle is clear, each closed by an end found between the last clear sample and the next
     const runs = []; let run = null;
     for (let k = 0; k < pts.length; k++) {
@@ -332,10 +305,10 @@ export function buildSouthBank(scene) {
       if (clear) {
         if (!run) {
           run = [];
-          if (k > 0) { const e = edge(pts[k - 1], pts[k]); run.push(sample(e, tan[k])); }
+          if (k > 0) { const e = edge(pts[k - 1], pts[k]); run.push(sample(e, tan[k], k)); }
         }
-        run.push(sample(pts[k], tan[k]));
-      } else if (run) { const e = edge(pts[k], pts[k - 1]); run.push(sample(e, tan[k - 1])); runs.push(run); run = null; }
+        run.push(sample(pts[k], tan[k], k));
+      } else if (run) { const e = edge(pts[k], pts[k - 1]); run.push(sample(e, tan[k - 1], k)); runs.push(run); run = null; }
     }
     if (run) runs.push(run);
     // the clear end between a blocked point a and a clear point b, to 2 cm
