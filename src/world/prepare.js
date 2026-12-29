@@ -39,6 +39,9 @@ const known = ro => renderer._pipelines.get(ro).pipeline !== undefined;
 // aerial photo is switched on, rather than a city without its ground for the seconds that takes).
 const big = ro => ro.material === facadeMats.map || ro.material === facadeMats.full || ["ground", "water"].includes(ro.object?.name || ro.object?.parent?.name);
 const isWater = o => (o?.name || o?.parent?.name) === "water";
+// Never left out of the picture itself: the water, the ground and the walls, all drawn after the small near things. Those used up each frame's
+// share, and whoever walked in met shop frames and balconies hanging in the air for up to a second and a half. (A mirror or the probe may wait.)
+const must = (o, m, cam) => isWater(o) || cam === camera && (m === facadeMats.map || m === facadeMats.full || (o?.name || o?.parent?.name) === "ground");
 function hook() {
   if (hooked) return;
   hooked = true;
@@ -56,9 +59,9 @@ function hook() {
     // The sky's bake and the probe's blur (scenes of their own) are drawn once and kept, so they are drawn complete.
     if (ro.scene !== scene && !ro.object?.isQuadMesh) { P.getForRender(ro); return; }
     if (settledIn && big(ro)) { P.getForRender(ro); return; }
-    // Next frame, unless it is the water: walking in changes its material, whose pipeline is ready (streetPart), and a flooded street
-    // must not show dry while the queue is full.
-    if (inflight.size >= most && !known(ro) && !isWater(ro.object)) return;
+    // Next frame, unless it must be there (must): walking in changes the water's material and the walls', whose pipelines are ready
+    // (streetPart), and a flooded street must not show dry, or without its buildings, while the queue is full.
+    if (inflight.size >= most && !known(ro) && !must(ro.object, ro.material, ro.camera)) return;
     P.getForRender(ro, []);
   };
   // What a frame may spend on things it meets for the first time: BUILD ms' worth, the rest next frame (they are left out meanwhile).
@@ -76,9 +79,8 @@ function hook() {
       keys[0] = object; keys[1] = material; keys[2] = this._currentRenderContext; keys[3] = lights; if (src) keys[4] = src;
       const ro = this._objects.getChainMap(passId).get(keys);
       if (ro === undefined || !known(ro) || N.get(ro).nodeBuilderState === undefined) {
-        // (Not the water, drawn last and so the first to go over: walking in gives it a new material, and the street showed dry.)
-        const wet = !src && isWater(object), text = () => written(N, ro ?? this._objects.get(object, material, sc, cam, lights, this._currentRenderContext, clip, passId));
-        if (wet ? material === building && !text() : spent > (src ? BUILD / 2 : BUILD) || material === building) { left++; return; }      // (src: a shadow map; the picture itself comes first)
+        const sure = !src && must(object, material, cam), text = () => written(N, ro ?? this._objects.get(object, material, sc, cam, lights, this._currentRenderContext, clip, passId));
+        if (sure ? material === building && !text() : spent > (src ? BUILD / 2 : BUILD) || material === building) { left++; return; }      // (src: a shadow map; the picture itself comes first)
         const t0 = performance.now();
         // On the list below and not written yet: left out, and next in line, rather than written in this frame (50 ms for the kerb's).
         if (!src && queued.has(material) && !text()) { urgent.add(material); left++; spent += performance.now() - t0; return; }

@@ -44,6 +44,7 @@ const MAP_MODE = ["all", "ring", "spot", "both", "land"].indexOf(params.get("bdm
 const STRENGTH = params.has("bdmap") ? Math.max(0, Math.min(1, +params.get("bdmap") || 0)) : null;
 const RING_A = STRENGTH ?? 0.18, SPOT_A = STRENGTH ?? 0.7, ALL_A = STRENGTH ?? 0.3;
 const RING = +params.get("bdring") || 400, SPOT = +params.get("bdspot") || 450;
+const SHADED = LANDED && quality !== "low" && !params.has("noshade");
 const uShow = uniform(1);                          // 0 … 1, dithered
 const LAND = { grey: 0.38, dark: 0.86, lift: 0.03, len: 2100, most: 0.92 };   // lift: the photo's own shadows aren't left black; len: m past the edge by which about two thirds of it is haze
 const uMap = uniform(0);                           // 1: some of it shows from the map (desktop), by the mask below
@@ -88,8 +89,8 @@ function haze(c, water = false) {
   const edge = smoothstep(7000, 11500, max(abs(positionWorld.x), abs(positionWorld.z)));
   const out = max(abs(positionWorld.xz).sub(uHalf), vec2(0)).length();
   const a = max(mix(exp(d.div(-14000)).oneMinus().mul(0.85), exp(out.div(-LAND.len)).oneMinus().mul(LAND.most), map).oneMinus().mul(max(uShow, uMap)).oneMinus(), edge);   // from the map it keeps its colours and fades by opacity alone (fading into the haze's colour, the ring read as a pale band over the plinth's dark floor and vanished against the haze beyond)
-  // (It takes no shadows; the clouds' shade is put on by hand, or the patches would stop dead at the tile's rim.)
-  return { color: col.mul(a.oneMinus()).mul(mix(float(1), cloudShade(positionWorld), 0.75)), emissive: vec3(fogCol).mul(a) };
+  // (The clouds' shade is put on by hand, taking over from the sun's own as that ends past the rim, sky.js TwoMapShadow.)
+  return { color: col.mul(a.oneMinus()).mul(mix(float(1), cloudShade(positionWorld), SHADED ? smoothstep(0, 450, out).mul(0.75) : 0.75)), emissive: vec3(fogCol).mul(a) };
 }
 // Faded by blending, drawn before the tile's own see-through things (the water, rain, glass), writing depth.
 // Where nothing of it shows (from the map, outside the ring and the pointer's circle) its fragments are dropped, so
@@ -356,7 +357,9 @@ export function buildBackdrop(scn = scene) {
     ground = new THREE.Mesh(groundStandIn(), groundMaterial());
     houses = new THREE.Mesh(houseGeometry(1), houseMaterial());
     river = new THREE.Mesh(riverStandIn(), riverMaterial());
-    for (const o of [ground, houses, river]) { o.frustumCulled = false; o.castShadow = o.receiveShadow = false; }
+    // It casts no shadow but takes the city's: with the sun low the towers' shade crosses the river, and stopped dead at the tile's edge.
+    // (The light is parallel, so the sun's map of the tile holds for wherever its shadows fall.)
+    for (const o of [ground, houses, river]) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = SHADED; }
     ground.name = "backdrop ground"; houses.name = "backdrop buildings"; river.name = "backdrop river";
     // Blended (see fadeOut): the land first, then the buildings, both before every see-through thing of the tile's;
     // the river with the tile's water (renderOrder 2), over its own bed.
@@ -451,7 +454,7 @@ function putBlocks(mesh, geometries) {
   mesh.geometry.dispose(); mesh.geometry = geometries[0];
   mesh.userData.more = geometries.slice(1).map(g => {
     const m = new THREE.Mesh(g, mesh.material);
-    m.name = mesh.name; m.renderOrder = mesh.renderOrder; m.castShadow = m.receiveShadow = false;
+    m.name = mesh.name; m.renderOrder = mesh.renderOrder; m.castShadow = false; m.receiveShadow = mesh.receiveShadow;
     group.add(m); return m;
   });
   for (const m of [mesh, ...mesh.userData.more]) m.frustumCulled = true;
