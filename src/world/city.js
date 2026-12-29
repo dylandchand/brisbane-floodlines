@@ -16,6 +16,7 @@ import { quality, scene, params, WALLS_AT } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, steady, nightLightAt, lampRGB, lampWall } from "./nightlight.js";
 import { powerOff } from "./power.js";
+import { liveWindows } from "./livewindows.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
 import { surfaceDepthAt, uRainWet } from "../water/field.js";
@@ -172,8 +173,6 @@ function farWindows({ f, gU, winTop, winH, winW, gs }) {
 // own colour survives under the mark: the shaders take it back (wetDecode) and lay pink over the roof as it is drawn
 // (photo, rule texture, the landmark's colour), keeping its light and dark (wetPink), so a big roof reads as a pink
 // roof with its plant, pool and trees, not a flat magenta slab. Strong enough to read as pink from 2 km.
-const FILM = import.meta.env.DEV && params.has("film");
-export const filmParts = {};   // films only: what film/live.js adds to the windows after dark
 const SHEEN = +(params.get("sheen") ?? 0.5) || 0;   // the far glass's sky sheen, scaled (?sheen=1 to compare with the first, stronger try)
 const WET_SHIFT = 2;
 const PINK_EASE = 0.08, PINK_MIX = 0.8;          // how far toward pale rose, and how much of the roof stays under the pink
@@ -725,7 +724,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const paneOn = step(mix(float(0.955), float(0.12), floorOn), hash(id.mul(1.7).add(bid).add(3.1)));
   // A lobby is lit as one, all of a building's together (by bay, dark strips cut through one room).
   const gid = id.mul(ground.mul(shop.oneMinus()).mul(isGlass.add(isPunch).add(isFlats)).min(1).oneMinus());
-  const live = FILM && !plain ? filmParts.windows?.({ hash, id, bid, upper, homes: isFlats.max(isPunch).max(isBrick), powered, fy, wx }) : null, held = mix(paneOn, step(0.5, hash(gid.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).mul(powered);
+  const live = plain || params.has("nolive") ? null : liveWindows({ hash, id, bid, upper, isFlats, powered, fy, wx }), held = mix(paneOn, step(0.5, hash(gid.add(bid.mul(2.3)))), ground).mul(isPark.mul(0.7).oneMinus()).mul(powered);
   const litOn = (live ? held.mul(live.keep) : held).toVar();
   const cool = isGlass.mul(step(0.35, hash(bid.add(5.5))));
   const light = mix(mix(vec3(1, 0.78, 0.5), vec3(0.82, 0.9, 1), cool), vec3(1, 0.9, 0.76), ground.mul(shop).mul(0.6)).mul(hash(gid.mul(2.9).add(bid)).mul(0.5).add(0.75));

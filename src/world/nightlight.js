@@ -19,7 +19,7 @@ import { signalState, walkState, deadSignals } from "./streetlife.js";
 import { uNight } from "../render/sky.js";
 import { coverWindow } from "./cover.js";
 import { loading } from "../ui/loader.js";
-import { nightSum, MAX, LAMP_REACH, sstep, pool, poolR, deckPool, deckR, firePool } from "./nightsum.js";
+import { nightSum, shopSources, MAX, LAMP_REACH, sstep, pool, poolR, deckPool, deckR, firePool } from "./nightsum.js";
 export { hash11, litBay, awningLit } from "./nightsum.js";
 
 // Films of 2011 (?film&amber, dev server only): the street lamps were amber sodium ones, in every photograph of that night. The site keeps
@@ -82,6 +82,7 @@ export function buildNightLight({ lamps = [], frontage = [], awnings = null, ori
     data = tex.image.data = d; tex.needsUpdate = true;
     if (loading()) uploadEarly(tex);           // 17 MB: up to the GPU before the first frame (render/engine.js)
   };
+  shops = { frontage: input.frontage, awnings, origin }; sources = null; stale.clear();
   try {
     job = new Worker(new URL("./night-worker.js", import.meta.url), { type: "module" });
     job.onmessage = e => land(e.data);
@@ -133,13 +134,61 @@ export function blackOut(off, dead) {
   }
   tex.needsUpdate = true;
 }
+function makePatch() {
+  if (patch) return;
+  patchN = Math.ceil(2 * LAMP_REACH / res) + 2;
+  patch = new THREE.DataTexture(new Uint8Array(patchN * patchN * 4), patchN, patchN, THREE.RGBAFormat, THREE.UnsignedByteType);
+  patch.name = "lamp patch";
+}
+// ---- shops without power (world/power.js) ----
+// What a shop throws on the ground goes out with its building: the map is redone a square at a time, as for a lamp, from the shops and awnings
+// near it whose building still has its lights. Only after dark; the squares that changed by day wait for it.
+let shops = null, sources = null, squares = null, acc = null, firstMs = 0, sent = 0;
+export const shopsState = () => ({ sources: sources?.length ?? null, squares: squares?.size, waiting: stale.size, sent, firstMs });   // console checks
+const stale = new Set();
+export function shopsChanged(x, z) {                    // a building's power went or came back at a point (world metres)
+  if (!sources) return;                                 // (the first look goes over them all)
+  for (const [dx, dz] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) stale.add(squareAt(x + dx, z + dz));
+}
+const squareAt = (x, z) => Math.max(0, Math.min(Math.ceil(NX / patchN) - 1, Math.floor((x - uMap.value.x) / res / patchN))) + 1000 * Math.max(0, Math.min(Math.ceil(NZ / patchN) - 1, Math.floor((z - uMap.value.y) / res / patchN)));
+export function sendShops(deadAt, ms = 1) {
+  if (!landed || !shops || !renderer || (sources && !stale.size)) return;
+  const t0 = performance.now(), dead = q => deadAt(q.wx - q.nx, q.wz - q.nz) || deadAt(q.wx - 3 * q.nx, q.wz - 3 * q.nz);   // (asked where the facade's shader asks)
+  makePatch();
+  if (!sources) {
+    sources = shopSources(shops); squares = new Map();
+    for (const q of sources) {
+      const a = squareAt(q.x - q.rad, q.z - q.rad), b = squareAt(q.x + q.rad, q.z + q.rad), off = dead(q);
+      for (let j = Math.floor(a / 1000); j <= Math.floor(b / 1000); j++) for (let i = a % 1000; i <= b % 1000; i++) {
+        const k = i + 1000 * j; let l = squares.get(k); if (!l) squares.set(k, l = []); l.push(q); if (off) stale.add(k);
+      }
+    }
+    firstMs = performance.now() - t0; return;           // (that is enough for one frame)
+  }
+  const D = patch.image.data, x0 = uMap.value.x, z0 = uMap.value.y, at = new THREE.Vector2(); acc ||= new Float32Array(patchN * patchN);
+  for (const k of stale) {
+    stale.delete(k);
+    const near = squares.get(k); if (!near) continue;
+    const i0 = (k % 1000) * patchN, j0 = Math.floor(k / 1000) * patchN, iN = Math.min(patchN, NX - i0), jN = Math.min(patchN, NZ - j0);
+    acc.fill(0);
+    for (const q of near) {
+      if (dead(q)) continue;
+      const a0 = Math.max(0, Math.floor((q.x - q.rad - x0) / res) - i0), a1 = Math.min(iN - 1, Math.ceil((q.x + q.rad - x0) / res) - i0);
+      const b0 = Math.max(0, Math.floor((q.z - q.rad - z0) / res) - j0), b1 = Math.min(jN - 1, Math.ceil((q.z + q.rad - z0) / res) - j0);
+      for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) { const v = q.fn(x0 + (i0 + i + 0.5) * res, z0 + (j0 + j + 0.5) * res); if (v > 0) acc[j * patchN + i] += v; }
+    }
+    for (let j = 0; j < jN; j++) for (let i = 0; i < iN; i++) data[((j0 + j) * NX + i0 + i) * 4] = Math.min(255, Math.round(acc[j * patchN + i] / MAX * 255));
+    // (The square sent is always a whole one: at the map's far edges it starts further in.)
+    const i1 = Math.min(i0, NX - patchN), j1 = Math.min(j0, NZ - patchN);
+    for (let j = 0; j < patchN; j++) { const o = ((j1 + j) * NX + i1) * 4; D.set(data.subarray(o, o + patchN * 4), j * patchN * 4); }
+    patch.needsUpdate = true;
+    renderer.copyTextureToTexture(patch, tex, null, at.set(i1, j1)); sent++;
+    if (performance.now() - t0 > ms) break;
+  }
+}
 export function sendLamps(ms = 2) {
   if (!landed || !patches.size || !renderer) return;
-  if (!patch) {
-    patchN = Math.ceil(2 * LAMP_REACH / res) + 2;
-    patch = new THREE.DataTexture(new Uint8Array(patchN * patchN * 4), patchN, patchN, THREE.RGBAFormat, THREE.UnsignedByteType);
-    patch.name = "lamp patch";
-  }
+  makePatch();
   const x0 = uMap.value.x, z0 = uMap.value.y, near2 = (2 * LAMP_REACH + 2) ** 2, at = new THREE.Vector2(), D = patch.image.data;
   const t0 = performance.now(), by = [];
   for (const k of patches) {

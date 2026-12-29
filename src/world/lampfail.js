@@ -5,18 +5,42 @@
 // really failed isn't in any record used here, nor is the power being shut off by area.
 //
 // The lamp's light on the ground, its glint in water and its own head all come from the night light map (nightlight.js dimLamp).
+import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { camera } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { walker } from "../camera/walk.js";
-import { dimLamp, sendLamps } from "./nightlight.js";
+import { dimLamp, sendLamps, sendShops } from "./nightlight.js";
 import { deadSignals } from "./streetlife.js";
 import { loading } from "../ui/loader.js";
-import { cut } from "./power.js";
+import { cut, powerOffAt } from "./power.js";
+import { lively } from "./livewindows.js";
 
 const DEEP = 0.5, NEAR = 140;
 const DIE = [[0, 0.25], [0.09, 1], [0.5, 0.1], [0.58, 0.85], [0.7, 0], [1.05, 0.7], [1.12, 0.15], [1.2, 0.9], [1.75, 0], [2.3, 0.35], [2.36, 0]];   // s, share of its light
+// A few lamps (one in twenty, always the same ones) have a bad contact: now and then the nearest of them ahead of someone on foot stutters and
+// comes back. Never more than three times a second.
+const TIRED = 0.05, STUTTER = [[[0, 0.3], [0.1, 1], [0.42, 0.1], [0.56, 0.8], [0.9, 0.2], [1.02, 1]], [[0, 0.15], [0.22, 1]], [[0, 0.5], [0.12, 0.05], [0.7, 0.9], [1.1, 0.3], [1.2, 1]]];
+let bad = null, rest = 4, turn = 0;
+const looksAt = new THREE.Vector3();
+function stutter(dt) {
+  if (bad) {
+    if (out[bad.i]) { bad = null; return; }                                  // (the flood has put it out meanwhile)
+    bad.t += dt; while (bad.k < bad.beats.length && bad.beats[bad.k][0] <= bad.t) dimLamp(bad.i, bad.beats[bad.k++][1]);
+    if (bad.k >= bad.beats.length) { bad = null; rest = 4 + (turn * 0.618 % 1) * 9; }
+    return;
+  }
+  if (!walker.active || uNight.value < 0.3 || (rest -= dt) > 0 || !lively()) return;
+  camera.getWorldDirection(looksAt); let best = -1, near = 80;
+  for (let i = 0; i < feet.length; i++) {
+    if (feet[i] < 0 || out[i] || i * 0.7548776662 % 1 > TIRED) continue;
+    const l = where(i), dx = l[0] - camera.position.x, dz = l[1] - camera.position.z, d = Math.hypot(dx, dz);
+    if (d < near && dx * looksAt.x + dz * looksAt.z > d * 0.5) { near = d; best = i; }
+  }
+  rest = 3; turn++;
+  if (best >= 0) bad = { i: best, t: 0, k: 0, beats: STUTTER[turn % STUTTER.length] };
+}
 let feet = [], posts = new Map(), out = new Uint8Array(0), lastT = NaN, key = null, dying = [];
 
 const cellOf = (x, z) => { const i = Math.floor(x / S.DX + S.NX / 2), j = Math.floor(z / S.DX + S.NY / 2); return i < 1 || j < 1 || i >= S.NX - 1 || j >= S.NY - 1 ? -1 : j * S.NX + i; };
@@ -29,7 +53,7 @@ function deepAt(c, d) {
 // lamps: buildNightLight's list, of which the ones [from, to) stand on posts of their own; signals: footpath.json's.
 export function buildLampFail(lamps, own, signals, origin) {
   feet = lamps.map(([x, , z], k) => own(k) ? cellOf(x, z) : -1);
-  posts = new Map(); deadSignals.clear(); dying = []; out = new Uint8Array(lamps.length); lastT = NaN;
+  posts = new Map(); deadSignals.clear(); dying = []; bad = null; out = new Uint8Array(lamps.length); lastT = NaN;
   for (const s of signals || []) for (let k = 5; k < s.length; k += 5) {
     const g = s[k + 3], c = cellOf(s[0] - origin[0], s[1] - origin[1]); if (c < 0) continue;
     (posts.get(g) || posts.set(g, new Set()).get(g)).add(c);
@@ -59,6 +83,8 @@ const spot = c => [((c % S.NX) + 0.5 - S.NX / 2) * S.DX, (Math.floor(c / S.NX) +
 export function tickLamps(dt) {
   for (const d of dying) { d.t += dt; while (d.k < DIE.length && DIE[d.k][0] <= d.t) dimLamp(d.i, DIE[d.k++][1]); }
   if (dying.length) dying = dying.filter(d => d.k < DIE.length);
+  stutter(dt);
+  if (uNight.value > 0) sendShops(powerOffAt);
   if (uNight.value > 0 || !loading()) sendLamps();      // (by day it can wait until the map is open)
 }
 export const lampState = () => ({ lamps: feet.filter(c => c >= 0).length, out: out.reduce((a, b) => a + b, 0), junctions: posts.size, dark: deadSignals.size });   // console checks

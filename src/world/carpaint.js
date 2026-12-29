@@ -7,7 +7,7 @@
 // 2 both), w how high the water has stood on it (world y): below that line the paint is dulled by silt. The silt is drawn for
 // the look; the height is the model's own water.
 import * as THREE from "three/webgpu";
-import { attribute, vec2, vec3, vec4, float, mix, step, abs, max, smoothstep, positionWorld, positionGeometry, positionViewDirection, normalView, normalGeometry, normalWorldGeometry, frontFacing, uv, select, specularColor, specularColorBlended, specularF90, diffuseColor, metalness, roughness, mrt } from "three/tsl";
+import { attribute, length, vec2, vec3, vec4, float, mix, step, abs, max, smoothstep, positionWorld, positionGeometry, positionViewDirection, normalView, normalGeometry, normalWorldGeometry, frontFacing, uv, select, specularColor, specularColorBlended, specularF90, diffuseColor, metalness, roughness, mrt } from "three/tsl";
 import { quality, renderer, params } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { reflectGlass } from "../render/probe.js";
@@ -80,7 +80,7 @@ function lampLight(is, state, tint) {
   return vec3(1, 0.95, 0.86).mul(is(CODE.head).mul(run).mul(night.mul(3.4).add(0.45)))
     .add(vec3(1, 0.035, 0.02).mul(is(CODE.tail).mul(run).mul(night.mul(0.75).add(0.12))))
     .add(vec3(1, 0.045, 0.025).mul(is(CODE.brake).mul(max(brake.mul(night.mul(0.5).add(2)), run.mul(night).mul(0.16)))))
-    .add(vec3(1, 0.36, 0.03).mul(is(CODE.turn).mul(turn).mul(2.3)))
+    .add(vec3(1, 0.36, 0.03).mul(is(CODE.turn).mul(turn).mul(step(1.5, abs(state.z)).mul(night).mul(7).add(2.3))))
     .add(vec3(1, 0.97, 0.9).mul(is(CODE.reverse).mul(back).mul(1.5)))
     .add(vec3(1, 0.5, 0.08).mul(is(CODE.sign).mul(run).mul(night.mul(0.9).add(0.9))))
     .add(tint.xyz.mul(tint.xyz).mul(vec3(1, 0.95, 0.86)).mul(is(CODE.inside).mul(run).mul(night.mul(1.5).add(0.03))))
@@ -154,18 +154,21 @@ export function glassMaterial() {
 // side of the middle), each spreading at about 16° and falling off with distance (an inverse square softened over the first
 // metres): strongest 4–8 m ahead, one pool farther on, gone by about 24 m. Added to the scene, after dark only. Kept low, and lower still in the
 // wet, when a road throws the light on ahead instead of back: two and a half times as strong, one car at the lights washed the whole junction pale.
-export const BEAM_W = 9, BEAM_L = 24;
+export const BEAM_W = 9, BEAM_L = 24, GLOW = [8, 11];
 export function underMaterial() {
   const m = new THREE.MeshBasicNodeMaterial({ name: "vehicle shade", transparent: true, depthWrite: false, fog: false });
   Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation });
-  const mode = attribute("mode", "float"), on = attribute("state", "vec4").x;
+  const mode = attribute("mode", "float"), st = attribute("state", "vec4"), on = st.x, beams = mode.mul(step(mode, 1.5));
   const s = uv().y.oneMinus().mul(BEAM_L), a = uv().x.sub(0.5).mul(BEAM_W);   // m ahead of the bumper, m across
   const w = s.mul(0.28).add(0.35);
   const lobe = off => { const q = a.sub(off).div(w); return q.mul(q).oneMinus().max(0).pow(1.5); };
+  // 2: the glow of a parked car's hazard lights on the water or road round it, a pool at each corner.
+  const c = abs(uv().sub(0.5).mul(vec2(...GLOW))).sub(vec2(0.8, 2.15)), hazards = float(1).div(c.dot(c).mul(1.6).add(1)).pow(1.6).mul(smoothstep(0.55, 1, length(uv().sub(0.5).mul(2))).oneMinus());
   const fall = float(1).div(s.div(9).pow(2).add(1)).mul(smoothstep(0.3, 4, s)).mul(smoothstep(BEAM_L * 0.7, BEAM_L, s).oneMinus());
-  m.colorNode = vec3(1, 0.93, 0.8).mul(lobe(-0.6).add(lobe(0.6)).mul(fall)).mul(uNight).mul(on).mul(mode).mul(uRainWet.mul(-0.45).add(1)).mul(0.08);
+  m.colorNode = vec3(1, 0.93, 0.8).mul(lobe(-0.6).add(lobe(0.6)).mul(fall)).mul(uNight).mul(on).mul(beams).mul(uRainWet.mul(-0.45).add(1)).mul(0.08)
+    .add(vec3(1, 0.3, 0.02).mul(hazards).mul(step(1.5, mode)).mul(step(1.5, st.z)).mul(uNight.mul(0.85).add(0.15)).mul(0.16));
   const q = abs(uv().sub(0.5)).mul(2), edge = smoothstep(0.5, 1, q.x).oneMinus().mul(smoothstep(0.78, 1, q.y).oneMinus());
-  m.opacityNode = edge.mul(on).mul(mode.oneMinus()).mul(0.78);
+  m.opacityNode = edge.mul(on).mul(mode.oneMinus().max(0)).mul(0.78);
   m.polygonOffset = true; m.polygonOffsetFactor = -2; m.polygonOffsetUnits = -2;
   return m;
 }

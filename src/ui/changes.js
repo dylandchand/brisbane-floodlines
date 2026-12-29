@@ -5,6 +5,11 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "After dark the city has some life in it: televisions flicker in the flats that still have power, lights go off and on, and here and there a street lamp or an office tube stutters.",
+    "Cars caught by the water blink their hazard lights until it reaches the lamps.",
+    "Where the model has a street drain pushing water back up, you see it well up over the drain as you walk near.",
+    "Cars up close look like cars: creased sides, lamps with depth, windows and plates set in, and no two alike along a kerb. Mud shows on them only once the water has gone.",
+    "Street lamps and traffic lights the flood has put out look dead, where their lenses still glowed.",
     "The Kangaroo Point cliffs have the tan and pinkish rock of the real ones, with a rough stone wall and a steel rail along the top.",
     "On a computer, puddles mirror the buildings round them by day, where they had looked like frost on the paving.",
     "Muddy floodwater hides the road and its painted lines within a few centimetres, and after dark it is dark water with the street lamps drawn out across it, not a brown glow.",
