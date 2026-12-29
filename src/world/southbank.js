@@ -29,7 +29,7 @@ import { S } from "../sim/solver.js";
 import { W, groundAt, rng } from "./layout.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { uNight } from "../render/sky.js";
-import { beforeRender, quality } from "../render/engine.js";
+import { beforeRender, quality, MIRROR_SKIP } from "../render/engine.js";
 import { LANDMARKS } from "./landmarks.js";
 import { addRoof, city, plainRoof } from "./city.js";
 import { hideBeyond, forgetFar, onFar, SMALL } from "./farview.js";
@@ -374,7 +374,7 @@ export function buildSouthBank(scene) {
     }
     if (pos.length) flatGeom(pos, nor, col);
   }
-  if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; group.add(m); F.forEach(g => g.dispose()); releaseLater(m.geometry); }
+  if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; m.layers.set(MIRROR_SKIP); group.add(m); F.forEach(g => g.dispose()); releaseLater(m.geometry); }
 
   // ======== Water: the lagoon (traced from the photo) and the ponds ========
   {
@@ -436,7 +436,7 @@ export function buildSouthBank(scene) {
       // world x = local x − ox; the texture's u runs east from x0, v south from y0 (world z = local y − oz)
       pool.box.value.set(x0 - ox, y0 - oz, tw * st, th * st);
     }
-    if (W_.length) { const m = new THREE.Mesh(mergeGeometries(W_), M.water); m.receiveShadow = true; m.name = "southbank-water"; group.add(m); W_.forEach(g => g.dispose()); releaseLater(m.geometry); }
+    if (W_.length) { const m = new THREE.Mesh(mergeGeometries(W_), M.water); m.receiveShadow = true; m.name = "southbank-water"; m.layers.set(MIRROR_SKIP); group.add(m); W_.forEach(g => g.dispose()); releaseLater(m.geometry); }
     // A low concrete coping round the lagoon where it doesn't run onto the sand.
     const nearSand = (x, y) => (data.sand || data.beach).some(r => inRing(x, y, r) || lineDist(x, y, r) < 2.2);
     for (const o of [...outers.map(o => o.r)]) {

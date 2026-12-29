@@ -6,7 +6,7 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vogelDiskSample, vec2, texture, abs, If } from "three/tsl";
+import { cos, uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vec2, texture, abs, If } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER, SKY_AT } from "./engine.js";
 import { sunDirection } from "./solar.js";
@@ -265,14 +265,22 @@ THREE.ShadowNode.prototype.setupRenderTarget = function (shadow, builder) {
 // into a smudge under them, begun before their feet. Three sets of five looks at the map: a tight ring (A), the wide ring the sky asks for (B),
 // and the wide ring counting only what stands more than RISE m toward the sun (F). Where the wide ring's shade comes from such things it is
 // B, else A. ?oldshadows: B alone, as before.
-const RISE = 3, TIGHT = 1.3;                                        // m; texels (8 cm)
+const GOLDEN = 2.399963229728653, RISE = 3, TIGHT = 1.3;                                        // m; texels (8 cm)
 const contactFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
   const texel = vec2(1).div(reference("mapSize", "vec2", shadow)), wide = reference("radius", "float", shadow);
   const range = reference("far", "float", shadow.camera).sub(reference("near", "float", shadow.camera));
   const phi = interleavedGradientNoise(screenCoordinate.xy).mul(6.28318530718).toVar(), z = shadowCoord.z.toVar(), zUp = z.sub(float(RISE).div(range)).toVar();
-  const look1 = (r, k, d) => texture(depthTexture, shadowCoord.xy.add(vogelDiskSample(k, 5, phi).mul(texel).mul(r))).compare(d);
-  const five = (r, d) => { let a = look1(r, 0, d); for (let k = 1; k < 5; k++) a = a.add(look1(r, k, d)); return a.mul(0.2); };
-  const A = five(TIGHT, z).toVar(), B = five(wide, z).toVar(), F = five(wide, zUp).toVar();
+  // The five places are a Vogel disk's, fixed but for a turn that differs from pixel to pixel: the turn's sine and cosine are taken once and
+  // the disk's own numbers written in. (three's vogelDiskSample works each place out by itself: fifteen sines in every lit shader's text,
+  // 0.3 s of the opening.)
+  const c = cos(phi).toVar(), s = sin(phi).toVar(), A = float(0).toVar(), B = float(0).toVar(), F = float(0).toVar();
+  const lit = (uv, d) => texture(depthTexture, uv).compare(d);
+  for (let k = 0; k < 5; k++) {
+    const r = Math.sqrt((k + 0.5) / 5), x = r * Math.cos(k * GOLDEN), y = r * Math.sin(k * GOLDEN);
+    const off = vec2(c.mul(x).sub(s.mul(y)), s.mul(x).add(c.mul(y))).mul(texel).toVar(), uv = shadowCoord.xy.add(off.mul(wide)).toVar();
+    A.addAssign(lit(shadowCoord.xy.add(off.mul(TIGHT)), z)); B.addAssign(lit(uv, z)); F.addAssign(lit(uv, zUp));
+  }
+  A.mulAssign(0.2); B.mulAssign(0.2); F.mulAssign(0.2);
   return mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1));
 });
 

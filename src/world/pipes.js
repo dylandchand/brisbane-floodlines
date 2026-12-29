@@ -10,7 +10,7 @@ import * as THREE from "three/webgpu";
 import { LineSegments2 } from "three/addons/lines/webgpu/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import { S } from "../sim/solver.js";
-import { camera, renderer } from "../render/engine.js";
+import { camera, renderer, MIRROR_SKIP } from "../render/engine.js";
 import { W, sampleCells, groundCell } from "./layout.js";
 
 const LIFT = 0.35, RING = 0.009;   // ring radius per metre of camera distance
@@ -30,7 +30,7 @@ function ringMesh(count, hex) {
   const mesh = new THREE.InstancedMesh(g, new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false }), Math.max(1, count));
   const c = new THREE.Color(hex);
   for (let k = 0; k < Math.max(1, count); k++) mesh.setColorAt(k, c);
-  mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 4;
+  mesh.count = 0; mesh.frustumCulled = false; mesh.renderOrder = 4; mesh.layers.set(MIRROR_SKIP);
   return mesh;
 }
 
@@ -56,7 +56,7 @@ export function buildPipes(scene) {
   g.setColors(new Float32Array(owner.length * 6));
   const mat = new THREE.Line2NodeMaterial({ vertexColors: true, linewidth: 2, transparent: true, opacity: 0.92, depthWrite: false });
   lines = new LineSegments2(g, mat);
-  lines.frustumCulled = false; lines.renderOrder = 3;
+  lines.frustumCulled = false; lines.renderOrder = 3; lines.layers.set(MIRROR_SKIP);
   scene.add(lines);
 
   let nIn = 0, nV = 0;

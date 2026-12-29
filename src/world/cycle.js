@@ -7,6 +7,7 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
+import { MIRROR_SKIP } from "../render/engine.js";
 import { city } from "./city.js";
 import { hideBeyond, forgetFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
@@ -61,7 +62,7 @@ export function buildCycle(scene) {
   for (const b of blocks(pieces, e => [e.x, e.z], 250)) {
     const m = new THREE.Mesh(mergeGeometries(b.map(e => e.g)), mat);
     b.forEach(e => e.g.dispose());
-    m.receiveShadow = true; m.userData.far = "cycle";
+    m.receiveShadow = true; m.userData.far = "cycle"; m.layers.set(MIRROR_SKIP);
     group.add(m); hideBeyond(m, 260);
   }
   scene.add(group);

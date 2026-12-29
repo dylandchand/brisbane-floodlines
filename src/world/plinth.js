@@ -8,6 +8,7 @@ import { attribute, positionWorld, color, vec3, vec2, float, mix, smoothstep, fl
 import { S } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "./layout.js";
 import { uNight } from "../render/sky.js";
+import { MIRROR_SKIP } from "../render/engine.js";
 import { uSilt, pal } from "../water/surface.js";
 
 const LIP = 9, LIP_H = 7, DEPTH = 14;              // base: wider than the block by 9 m, 7 m deep; soil 14 m below the lowest edge ground
@@ -124,7 +125,7 @@ export function buildPlinth(scene) {
 
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), floorMaterial(scene.fog.color));
   fl.position.y = base - LIP_H;
-  fl.receiveShadow = true;
+  fl.receiveShadow = true; fl.layers.set(MIRROR_SKIP);
 
   group.add(sides.mesh, slab, fl);
   scene.add(group);
