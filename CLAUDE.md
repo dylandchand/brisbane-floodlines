@@ -115,7 +115,7 @@ What each module is for. Its own header says more.
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative |
 | `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond; phones: blobs, but leaves on the nearest 24 (`?leafy=0` none), drawn where in view (`treeMaker` → `add`, `meshes`, `update`, `state`) |
 | `src/world/leaves.js` | Leaves for trees and beds: sprays drawn in code into one atlas, their cards, the ragged cores (`leaves`, `coreMaterial`, `cardGeometry`, `shrubMesh`) |
-| `src/world/arbour.js` | The Grand Arbour's bougainvillea close to: sprays of leaves and bracts within 66 m, over the lumps southbank.js draws for the distance (`buildArbour`, `updateArbour`); computers only |
+| `src/world/arbour.js` | The Grand Arbour, laid out from LiDAR (`ROWS`, `RIBBON`, `layArbour`); its sprays of leaves within 66 m are computers only (`buildArbour`, `updateArbour`) |
 | `src/world/bark.js` | Bark by a tree's form, trunk and limb shapes (`barkMaterial`; `loadBark` fetches bark.avif near the first trees, computers only) |
 | `src/world/city.js` | CBD buildings: OSM footprints extruded into one merged mesh; TSL facade material by style (heritage stone and brick, flats, car parks, glass, brick, punched; shopfronts with signs, lobbies…) |
 | `src/world/facadeparts.js` | Facade relief as instanced boxes in 200 m blocks: fins, spandrel bands, louvred plant screens (`buildFacadeParts`, lists from city.js's `articulate` and `relief`) |

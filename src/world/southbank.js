@@ -238,6 +238,7 @@ export function buildSouthBank(scene) {
   // Laid out in arbour.js: the steel blades (in four stretches of the kilometre), the yellow ribbon (with the solid pieces) and the
   // creeper's garlands, in four stretches with as many each, so they share one shader (three writes the count into it).
   const line = data.arbour[0], arb = layArbour({ line, gy, wx, wz, free: (x, y) => !inBuilding(x, y) && !onRoad(x, y), low });
+  bladeFeet = arb.feet;
   for (const g of arb.blades) { const m = new THREE.Mesh(g, M.solid); m.castShadow = m.receiveShadow = true; m.name = "arbour-blades"; thin(m); group.add(m); releaseLater(g); }
   for (const [k, tops, rest] of arb.ribbon) { P.push(tops, new THREE.Color("#e0b53a").multiplyScalar(k)); P.push(rest, new THREE.Color("#cf9a1c").multiplyScalar(k)); }
   const many = Math.ceil(arb.garlands.length / 4), shapes = [91, 108].map(seed => garlandGeometry(seed, low ? 23 : 16));
@@ -732,6 +733,7 @@ function turnWheel() { turnFn?.(); }
 
 // Footprints walkers keep clear of (people.js), rings in local metres: the lagoon's water, the Wheel's legs and
 // platform, the Piazza's stage. The Arbour's columns are thin, and walkers walk under the Arbour.
+let bladeFeet = [];
 export function southbankSolids() {
   if (!data) return [];
   const out = [...data.lagoon.filter(r => area(r) > 100), ...data.ponds];
@@ -739,6 +741,7 @@ export function southbankSolids() {
   const rect = (u0, v0, u1, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].flatMap(([u, v]) => [WHEEL.x + tx * u + nx * v, WHEEL.y + ty * u + ny * v]);
   out.push(rect(-6.5, -4, 6.5, 4));
   for (const sn of [-1, 1]) for (const st of [-1, 1]) out.push(rect(9.5 * st - 0.8, 7.5 * sn - 0.8, 9.5 * st + 0.8, 7.5 * sn + 0.8));
+  out.push(...bladeFeet);
   return out;
 }
 

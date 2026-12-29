@@ -1,7 +1,7 @@
 // What stops the walker in a street besides building walls (city.js pushOut) and people (people.js keepOffPeople):
 // tree trunks and lamp poles (props.js), signal, sign and name-blade posts, bollards, benches, bins and bus shelters
 // (footpath.json), the malls' kiosks, planters and café tables (footpath.js plazaSolids), the street kit (kit.js),
-// fences, walls and stair handrails (edges.json), the Wheel's legs and the Piazza's stage (southbank.js), bridge piers
+// fences, walls and stair handrails (edges.json), the Wheel's legs, the Piazza's stage and the Arbour's blades (southbank.js), bridge piers
 // on land (bridges.js, and the named bridges' own: signature/piers.js), the posts and columns of the hand-made
 // buildings on the main walks (mainwalk/), parked and moving cars and buses (vehicles.js, their live poses), and high banks of
 // sandbags while they are there (sandbags.js, through bagged.js).
@@ -85,7 +85,7 @@ function build() {
     for (const r of plazaSolids(F)) poly(ring(r));
   }
   for (const r of kitSolids()) poly(ring(r));
-  // South Bank: only the Wheel's footings and the Piazza's stage (4-cornered); the lagoon and ponds are water you can
+  // South Bank: only the Wheel's footings, the Piazza's stage and the Arbour's blades (4-cornered); the lagoon and ponds are water you can
   // wade into.
   for (const r of southbankSolids()) if (r.length === 8) poly(ring(r));
   // Fences and walls along their lines; gates that stand open (kind 1) are a gap.

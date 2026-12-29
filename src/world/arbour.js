@@ -112,7 +112,7 @@ function between(s) {
 // line: flat [x, y, …] in local metres; gy(x, y) the ground's height; wx, wz local to world; free(x, y) whether a blade may stand there.
 // Gives the blades (one geometry a stretch: position, normal, color, glow, as southbank.js's solid pieces), the ribbon's plates in three
 // tones ([tone, tops, the rest], unindexed) and the creeper's garlands [x, y, z, half length, half height, half depth, turn, purple 0–1,
-// flowers 0–1], from the south to the Wheel.
+// flowers 0–1], from the south to the Wheel; feet: each blade's corners on the ground, for what stops the walker.
 export function layArbour({ line, gy, wx, wz, free, low }) {
   const seg = []; let len = 0;
   for (let i = 0; i + 3 < line.length; i += 2) { const dx = line[i + 2] - line[i], dy = line[i + 3] - line[i + 1], L = Math.hypot(dx, dy); if (L < 1e-6) continue; seg.push([len, line[i], line[i + 1], dx / L, dy / L, L]); len += L; }
@@ -122,7 +122,7 @@ export function layArbour({ line, gy, wx, wz, free, low }) {
   const r = rng(6203), smooth = (seed, step) => { const q = rng(seed), v = Array.from({ length: Math.ceil(len / step) + 3 }, () => q()); return s => { const u = s / step, k = Math.floor(u), t = u - k, e = t * t * (3 - 2 * t); return v[k] + (v[k + 1] - v[k]) * e; }; };
 
   // The blades. A ring of a box at every point of the curve, each side with corners of its own.
-  const STRETCH = 240, parts = [], steel = new THREE.Color("#a2a9ac");
+  const STRETCH = 240, parts = [], feet = [], steel = new THREE.Color("#a2a9ac");
   const part = s => (parts[Math.min(3, Math.floor(s / STRETCH))] ||= { pos: [], nor: [], col: [], idx: [] });
   const quad = (P, a, b, c, d, n, k) => { const at = P.pos.length / 3; for (const v of [a, b, c, d]) P.pos.push(...v), P.nor.push(...n), P.col.push(steel.r * k, steel.g * k, steel.b * k); P.idx.push(at, at + 2, at + 1, at, at + 3, at + 2); };
   const m1 = low ? 5 : 10, fine = low ? 42 : 24;
@@ -130,6 +130,7 @@ export function layArbour({ line, gy, wx, wz, free, low }) {
     const sec = at(run, s, 0.7); if (!sec) continue;
     const [x, y, tx, ty] = frame(s), nx = -ty, ny = tx, fx = x + nx * sec[1], fy = y + ny * sec[1];
     if (!free(fx, fy)) continue;
+    feet.push([[1, 1], [-1, 1], [-1, -1], [1, -1]].flatMap(([i, j]) => [fx + nx * 0.29 * i + tx * 0.1 * j, fy + ny * 0.29 * i + ty * 0.1 * j]));
     sec[3] *= 0.97 + r() * 0.06; sec[5] += (r() - 0.5) * 14;             // no two quite alike
     const base = gy(x, y), sink = Math.min(0, gy(fx, fy) - base) - 0.25, path = curve(sec, m1, fine), all = path[path.length - 1][2], P = part(s), tone = 0.94 + r() * 0.12;
     path[0][1] = sink;
@@ -211,7 +212,7 @@ export function layArbour({ line, gy, wx, wz, free, low }) {
       }
     }
   }));
-  return { blades, ribbon: TONES.map((k, i) => [k, sheet(tops[i]), sheet(rest[i])]), garlands: garlands.sort((a, b) => b[2] - a[2]) };
+  return { blades, feet, ribbon: TONES.map((k, i) => [k, sheet(tops[i]), sheet(rest[i])]), garlands: garlands.sort((a, b) => b[2] - a[2]) };
 }
 
 // A garland a metre from its middle to each end and to its rim: three bunches of leaves run together along it, each knocked out of shape,
