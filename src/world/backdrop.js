@@ -634,14 +634,14 @@ export function updateBackdrop(camera, dt = 0, near = true) {
   const t = Math.min(1, Math.max(0, (camera.position.y - NEAR) / (FAR - NEAR)));
   const v = 1 - t * t * (3 - 2 * t), map = quality !== "low" && !isLite() && STRENGTH !== 0;
   uShow.value = v;
-  came = !data ? 0 : LANDED ? Math.min(1, came + dt / 1.5) : 1; stood = LANDED && map && near && came === 1 ? Math.min(1, stood + dt / 1.5) : 0;
-  uMap.value = map ? came * came * (3 - 2 * came) : 0;
+  came = !data ? 0 : LANDED ? Math.max(0, Math.min(1, came + (map ? dt : -dt) / 1.5)) : 1; stood = LANDED && map && near && came === 1 ? Math.min(1, stood + dt / 1.5) : 0;
+  uMap.value = map || LANDED ? came * came * (3 - 2 * came) : 0;   // (and out as slowly, where the level steps down to one without it)
   uTrees.value = Math.max(v, stood);
   uHalf.value.set(S.NX * S.DX / 2, S.NY * S.DX / 2);
   if (bridge) bridge.visible = v > 0.002 || stood > 0;   // (where the tile stands alone, half a bridge off its side would hang in the air)
   if (trees) { trees.visible = v > 0.002 || stood > 0; pickNear(camera, trees.visible); }
   if (!spotOn) { spotOn = true; listenSpot(camera); }
-  group.visible = !OFF && !hold && S.scene === "cbd" && (map || v > 0.002);   // (there from the start, unseen, so the first view's shaders have it)
+  group.visible = !OFF && !hold && S.scene === "cbd" && (map || uMap.value > 0 || v > 0.002);   // (there from the start, unseen, so the first view's shaders have it)
 }
 let hold = false, spotOn = false;
 // The pointer's place on the ground (a level plane at 5 m), for the "spot" mode.
@@ -663,4 +663,4 @@ export function holdBackdrop(off) { hold = !!off; }
 // From the map: the land beyond is there to be pointed at (ui/explain.js).
 export const landShown = () => LANDED && !!group?.visible && uMap.value > 0.5;
 export const backdropShown = () => (group?.visible ? uShow.value : 0);
-export const backdropState = () => ({ loaded: !!data, triangles: data?.triangles, buildings: data?.buildings, show: uShow.value, levels: uLev.value.toArray?.() ?? [uLev.value.x, uLev.value.y, uLev.value.z, uLev.value.w] });
+export const backdropState = () => ({ loaded: !!data, triangles: data?.triangles, buildings: data?.buildings, show: uShow.value, map: uMap.value, on: !!group?.visible, levels: uLev.value.toArray?.() ?? [uLev.value.x, uLev.value.y, uLev.value.z, uLev.value.w] });
