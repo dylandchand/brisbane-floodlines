@@ -10,6 +10,7 @@ const CHANGES = [
     "Where the model has a street drain pushing water back up, you see it well up over the drain as you walk near.",
     "Cars up close look like cars: creased sides, lamps with depth, windows and plates set in, and no two alike along a kerb. Mud shows on them only once the water has gone.",
     "Street lamps and traffic lights the flood has put out look dead, where their lenses still glowed.",
+    "On a computer, walls of white sandbags stand along shopfronts and doors the flood reaches or comes close to, some with black plastic behind. Closed streets are strung with tape and cones instead of barriers.",
     "The Kangaroo Point cliffs have the tan and pinkish rock of the real ones, with a rough stone wall and a steel rail along the top.",
     "On a computer, puddles mirror the buildings round them by day, where they had looked like frost on the paving.",
     "Muddy floodwater hides the road and its painted lines within a few centimetres, and after dark it is dark water with the street lamps drawn out across it, not a brown glow.",

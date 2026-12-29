@@ -193,6 +193,8 @@ onFar((p, all) => {
   mesh.visible = nearest < REACH * REACH;
   if (mesh.visible) choose(p);
 });
+// The fronts themselves, for what stands before them (sandbags.js): [{ c (shopfronts.js's cell), x, y, z }].
+export const shopFronts = () => fronts;
 export const furnishForTest = import.meta.env?.DEV ? furnish : null;
 export const shopDetailState = () => ({ ...shown, visible: !!mesh?.visible });
 if (import.meta.env?.DEV) window.__shopdetail = { state: shopDetailState, get mesh() { return mesh; }, get fronts() { return fronts; } };
