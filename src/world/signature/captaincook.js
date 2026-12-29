@@ -13,7 +13,7 @@
 // carriageways do), the piers' shape (one tapered wall under each box, on a pile cap in the river), lamp posts every
 // 36.6 m on the outer edges, and every colour (weathered concrete). The tile's south edge cuts the bridge before its
 // fourth pier and the Kangaroo Point abutment: from there on it is scenery for the land beyond (`rest`, drawn with it by world/backdrop.js), a
-// plain deck on the same line, its heights past the survey run on by bridges.js. Scenery: the flood model never sees it.
+// plain deck on the same line, its heights (measured at the far end, filled in between) those bridges.js works out. Scenery: the flood model never sees it.
 import { C, HAT, tris, slab, beam, member, along } from "../bridgekit.js";
 import { feet } from "./piers.js";
 import { beyond } from "./story.js";
