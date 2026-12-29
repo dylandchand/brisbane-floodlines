@@ -4,7 +4,7 @@
 //     in the plane of the picture is a straight, even line on screen too, so a sample's texel and its direction are each one sum;
 //   it read the picture's depth out of the 4 × smoothed (multisampled) texture. Here one pass copies it out first, as metres from the camera.
 // It keeps GTAONode's settings and its pass; it does without its half resolution, its turning from frame to frame and flat (orthographic) cameras.
-// ?aores=1 draws three's own, to compare.
+// WebGPU only: on WebGL 2 it came out too light (why wasn't looked into), so three's own is drawn there. ?aores=1 draws three's own, to compare.
 import { FloatType, NearestFilter, RedFormat } from "three/webgpu";
 import GTAONode from "three/addons/tsl/display/GTAONode.js";
 import {
