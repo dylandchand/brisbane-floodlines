@@ -1162,3 +1162,8 @@ New entries go below, oldest first.
   - *Tried and dropped:* the five places in a shader loop (0.3 s slower to open than written out). One softness for the whole edge would save another 0.3 s and lose the crisp foot of a shadow.
   - *Checked:* seven views on the old and new version side by side (South Bank, the Mall, Edward Street, the flooded street and park, the river bank at night, the map at the peak): the same but for who walks past. No page errors.
   - *Taken out of "What changed":* "Water and glass get their reflections sooner after the page opens". By these timings they come no sooner than on `main` (the water's mirror about 18.5 s there, 19 here).
+- **The full gate on the joined version: passed** (29 Dec 2026, against `main` at ec24bce; timings on 43627b2, tests and pages on 15f1926, one line of "What changed" later).
+  - *Timings:* Edward Street 2.80 ms a frame by day (3.08 on `main`) and 2.94 on a wet night (3.45), Queen Street Mall 2.57 (2.84), the river bank at night 2.85 (2.98). The map ready 0.57 s later (limit 0.7), street level 0.71 s later (limit 1.5). The map is the figure nearest its limit.
+  - *Files and tests:* nothing private, no model file changed, 1.99 MB of data added (limit 3). Solver, replay, Try it yourself and flight tests pass; all 39 story stops work; no page errors on a computer, a phone or WebGL 2.
+  - *Twelve views:* six changed enough to look at, and all six were looked at: the Menu button, night water that is dark with the lamps drawn out across it, the back of South Bank's Piazza, trees and traffic.
+  - *Not checked:* a real phone and real Safari.
