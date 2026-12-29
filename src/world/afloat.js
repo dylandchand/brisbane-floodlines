@@ -34,6 +34,7 @@ onFar((p, all) => {
   const k = sim.recording || S.scene; if (k === key && Math.abs(S.time - lastT) < 60) return;
   key = k; lastT = S.time;
   const most = !sim.dry && sim.recording ? sim.recordedPeak() : null;
+  if (!most && sim.recording && !sim.dry) lastT = NaN;      // (its frames are still being read: again next frame)
   for (const b of benches) {
     const d = Math.max(0, drawnDepthAt(b.p.x, b.p.z) - (kerbAt(b.p.x, b.p.z) > 0 ? 0.15 : 0)), wet = d > LIFT, moved = wet || (most?.[b.c] ?? 0) > LIFT + 0.15;
     const up = wet ? d - SEAT + 0.06 : 0, now = moved ? 1 + Math.round(up * 50) : 0;        // (to 2 cm)

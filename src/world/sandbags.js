@@ -14,7 +14,7 @@
 // Bags are dropped one at a time on what lies there already (`pile`), so each tilts, sags and leans as the ones under it let it: a course
 // along the wall like bricks, the next on its joints and a little farther in, some missing, some thrown down in front. From a random stream
 // of its wall's own (nothing else in the city moves for them). A wall is worked out once, when the viewer first comes near; bags within
-// REACH are drawn, the near ones with more to them. The full tier only: phones, and computers without WebGPU, draw flat shopfronts.
+// REACH are drawn, the near ones with more to them, those along a wall far off as plain lumps. The full tier only: phones, and computers without WebGPU, draw flat shopfronts.
 import * as THREE from "three/webgpu";
 import { S, KIND } from "../sim/solver.js";
 import { quality, params } from "../render/engine.js";
@@ -33,21 +33,22 @@ import { bags as bagged } from "./bagged.js";
 import { F, dressMesh, bagGeometry, sheetGeometry } from "./dressing.js";
 
 const NEAR = 0.35, DEEP = 1.6;                           // m the flood's highest water may stand under and over the footpath at the wall
-const REACH = 90, FINE = 15, MOVE = 2;                   // m from the viewer: bags drawn, bags in full; how far to move before choosing again
+const REACH = 90, FINE = 15, PLAIN = 32, MOVE = 2;       // m from the viewer: bags drawn, bags in full, walls whose bags are plain lumps; how far to move before choosing again
 const PITCH = 0.5, COURSE = 0.094, OFF = 0.335;          // m: bag to bag, course to course, a bag's middle out from the wall (past the front's own frame, shopdetail.js)
-const MAX_FINE = 700, MAX_FAR = 5000, MAX_SHEET = 300;
+const MAX_FINE = 700, MAX_FAR = 3000, MAX_LUMPS = 5000, MAX_SHEET = 300;
 const lin = s => { const c = new THREE.Color(s); return [c.r, c.g, c.b]; };
 const WHITES = ["#f1efe9", "#ebe8e1", "#f4f3ef", "#e5e1d8", "#edebe5"].map(lin), HESSIAN = lin("#a99a7c");
 
 const FILM = params.has("film");                         // (a film's frame waits until all of it is there)
-let fine = null, far = null, sheets = null, base = null, walls = [], planned = "", job = null, at = null, laidThen = 0, drawnAt = 0, todo = false;
+let fine = null, far = null, lumps = null, sheets = null, base = null, walls = [], planned = "", job = null, at = null, laidThen = 0, drawnAt = 0, todo = false;
 
 export function buildSandbags(scene) {
-  for (const m of [fine, far, sheets]) m?.drop();
-  fine = far = sheets = null; base = job = null; walls = []; planned = ""; at = null;
+  for (const m of [fine, far, lumps, sheets]) m?.drop();
+  fine = far = lumps = sheets = null; base = job = null; walls = []; planned = ""; at = null;
   if (S.scene !== "cbd" || quality === "low" || params.has("nosandbags")) return;
   fine = dressMesh(scene, bagGeometry(16, 14), MAX_FINE, "sandbags");
   far = dressMesh(scene, bagGeometry(6, 8), MAX_FAR, "sandbags far", false);
+  lumps = dressMesh(scene, bagGeometry(3, 6), MAX_LUMPS, "sandbags distant", false);
   sheets = dressMesh(scene, sheetGeometry(), MAX_SHEET, "sandbags plastic");
 }
 
@@ -263,14 +264,15 @@ bagged.at = (x, z) => !!wallAt(x, z, 1);
 // ---- What is near ----
 function choose(p, spare) {
   const near = [];
-  let n = 0, m = 0, s = 0, t0 = performance.now();
+  let n = 0, m = 0, l = 0, s = 0, t0 = performance.now();
   todo = false;
   for (const f of walls) if (S.time >= f.laid) { const d = Math.hypot(Math.max(0, Math.abs(-f.nz * (p.x - f.x) + f.nx * (p.z - f.z)) - f.half), f.nx * (p.x - f.x) + f.nz * (p.z - f.z), p.y - f.y); if (d < REACH + MOVE) near.push([d, f]); }
   near.sort((a, b) => a[0] - b[0]);
   for (const [d, f] of near) {
     if (!f.rows) { if (performance.now() - t0 > spare) { todo = true; continue; } f.rows = lay(f); }   // (a few walls a frame)
     const B = f.rows.bags, L = f.rows.sheets, x1 = f.x + f.nx, z1 = f.z + f.nz, deep = Math.max(0, drawnDepthAt(x1, z1)), murk = deep > 0.35 ? groundAt(x1, z1) + deep - 0.36 : -1e9;   // bags lying lower than this can't be seen through the water
-    if (d > FINE && murk < f.y - 0.05) { const k = Math.min(B.length, (MAX_FAR - m) * F); far.array.set(k < B.length ? B.subarray(0, k) : B, m * F); m += k / F; }
+    if (d > PLAIN) { const k = Math.min(B.length, (MAX_LUMPS - l) * F); lumps.array.set(k < B.length ? B.subarray(0, k) : B, l * F); l += k / F; }
+    else if (d > FINE && murk < f.y - 0.05) { const k = Math.min(B.length, (MAX_FAR - m) * F); far.array.set(k < B.length ? B.subarray(0, k) : B, m * F); m += k / F; }
     else for (let i = 0; i < B.length; i += F) {
       const close = (B[i] - p.x) ** 2 + (B[i + 1] - p.y) ** 2 + (B[i + 2] - p.z) ** 2 < FINE * FINE && n < MAX_FINE;
       if (B[i + 1] < murk || (!close && m >= MAX_FAR)) continue;
@@ -279,11 +281,11 @@ function choose(p, spare) {
     }
     if (s + L.length / F <= MAX_SHEET) { sheets.array.set(L, s * F); s += L.length / F; }
   }
-  fine.show(n); far.show(m); sheets.show(s);
-  shown = { walls: near.length, fine: n, far: m, sheets: s };
+  fine.show(n); far.show(m); lumps.show(l); sheets.show(s);
+  shown = { walls: near.length, fine: n, far: m, distant: l, sheets: s };
 }
 let shown = {}, planMs = 0;
-const hide = () => { if (at) { fine.show(0); far.show(0); sheets.show(0); at = null; shown = {}; } };
+const hide = () => { if (at) { fine.show(0); far.show(0); lumps.show(0); sheets.show(0); at = null; shown = {}; } };
 onFar((p, all) => {
   if (!fine || all) return;
   const play = uPlay.value;
@@ -305,4 +307,4 @@ onFar((p, all) => {
   choose(p, FILM ? Infinity : jump ? 8 : 2.5);
 });
 export const sandbagState = () => ({ ...shown, all: walls.length, planMs });
-if (import.meta.env?.DEV) window.__sandbags = { state: sandbagState, get walls() { return walls; }, get meshes() { return [fine, far, sheets]; }, lay };
+if (import.meta.env?.DEV) window.__sandbags = { state: sandbagState, get walls() { return walls; }, get meshes() { return [fine, far, lumps, sheets]; }, lay };
