@@ -34,9 +34,9 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: the real-streets plan's round 1 (the street look and real shops everywhere, the split opening); the fifteen jobs of 22 Dec (building card, trees, weather, shopfronts, Try it yourself behind `?tryit`, the story's new shots, street water, cafés, traffic, the simpler interface); then weather that touches the ground, lamps the flood puts out, mud and debris, birds, more hand-made buildings and the Shrine, level footpaths (`npm run cbd:even`; the model's ground is untouched), the way in (a menu, pictures first on phones), sandbags and closure tape, life after dark, and a street frame 0.4 to 0.9 ms cheaper. Entries at the end of docs/history.md.
-- To do before going live, on Dylan's go-ahead: the loading still and film show the 2022 peak; render them for 2011.
-- The order of work now: the deep review of 22 Dec 2026 and the real-streets plan (both kept outside git in `ideas/`).
+- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: the real-streets plan's round 1; the fifteen jobs of 22 Dec (Try it yourself is behind `?tryit`); then weather that touches the ground, lamps the flood puts out, mud and debris, birds, more hand-made buildings and the Shrine, level footpaths (`npm run cbd:even`; the model's ground is untouched), the way in (a menu, pictures first on phones), sandbags and closure tape, life after dark. On branch `first-minutes` (30 Dec): calm street water, three new places, the map's own light, 2011's street dressing. Entries at the end of docs/history.md.
+- To do before going live, on Dylan's go-ahead: the loading still and film show the 2022 peak; render them for 2011, in the map's new light.
+- The order of work now: the first three minutes, from the menu to the end of the story, finished whole; then the real-streets plan (outside git, in `ideas/`).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
 ## The shape of the thing
