@@ -13,7 +13,7 @@ import { S } from "../sim/solver.js";
 import { standAt, KERB } from "./kerb.js";
 import { groundAt } from "./layout.js";
 import { city } from "./city.js";
-import { quality } from "../render/engine.js";
+import { quality, MIRROR_SKIP } from "../render/engine.js";
 import { uRainWet } from "../water/field.js";
 import { shelterAt, nightLightAt } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
@@ -77,7 +77,7 @@ export function buildPits(scene) {
     g.setAttribute("pk", new THREE.InstancedBufferAttribute(a, 3));
     const m = new THREE.InstancedMesh(g, mat, list.length);
     list.forEach((p, k) => m.setMatrixAt(k, p.m));
-    m.castShadow = false; m.receiveShadow = !low; m.userData.far = "pits";
+    m.castShadow = false; m.receiveShadow = !low; m.userData.far = "pits"; m.layers.set(MIRROR_SKIP);
     m.computeBoundingBox(); m.computeBoundingSphere();
     group.add(m); hideBeyond(m, low ? NEAR_LOW : NEAR);
   }

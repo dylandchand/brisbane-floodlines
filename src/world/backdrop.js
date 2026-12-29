@@ -27,7 +27,7 @@ import { W, groundCell } from "./layout.js";
 import { uNight, cloudShade } from "../render/sky.js";
 import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
 import { sendRange } from "../render/upload.js";
-import { quality, scene, params, isLite, renderer } from "../render/engine.js";
+import { quality, scene, params, isLite, renderer, MIRROR_SKIP } from "../render/engine.js";
 
 const NEAR = 150, FAR = 350;                       // camera heights (m) between which it fades out
 const OFF = params.has("noback");                  // ?noback: the plinth's edge as before, to compare
@@ -249,6 +249,7 @@ export function buildBackdrop(scn = scene) {
     // Blended (see fadeOut): the land first, then the buildings, both before every see-through thing of the tile's;
     // the river with the tile's water (renderOrder 2), over its own bed.
     ground.renderOrder = -2; houses.renderOrder = -1; river.renderOrder = 2;
+    river.layers.set(MIRROR_SKIP);
     group.add(ground, houses, river);
     scn.add(group);
   }

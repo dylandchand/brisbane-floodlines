@@ -9,6 +9,7 @@ import { S, KIND } from "../sim/solver.js";
 import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { city } from "./city.js";
+import { MIRROR_SKIP } from "../render/engine.js";
 import { vehicleMeshes } from "./vehicles.js";
 import { initTraffic } from "./traffic.js";
 import { bridgeRoads } from "./bridges.js";
@@ -234,7 +235,7 @@ export function buildStreets(scene) {
     g.computeVertexNormals();
     g.setAttribute("color", new THREE.BufferAttribute(col, 4, true)); g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
     const mesh = new THREE.Mesh(g, streetPaint());
-    mesh.receiveShadow = true; mesh.visible = paintOn; mesh.name = "street paint";
+    mesh.receiveShadow = true; mesh.visible = paintOn; mesh.name = "street paint"; mesh.layers.set(MIRROR_SKIP);
     paint.push(mesh); group.add(mesh);
     releaseLater(g);
   }
