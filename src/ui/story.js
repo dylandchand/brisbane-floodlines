@@ -418,13 +418,13 @@ export function storyStations() {
   // At the peak, or if that came in the dark, at first light after it (the live line says the moment).
   function endAt() { return daylight(hd.peak); }
   // What it meant for people, first: the one part of the story the model knows nothing about. Deaths as the Queensland Government gives them, each
-  // with its area: 2011, State Library of Queensland and Get Ready Queensland; 1974, Get Ready Queensland; 2022, its response to the
-  // Inspector-General's review. (Counts of 2011's volunteers run from 12,000 to 55,000 and more, so none is printed. How the 2011 floods compare with
+  // with its area: 2011, State Library of Queensland and Get Ready Queensland; 1974, Get Ready Queensland; 2022, its statement of
+  // 12 October 2022 on the Inspector-General's review. (2011's volunteers: the Museum of Brisbane says about 55,000, others from 12,000, so no count is printed. How the 2011 floods compare with
   // the others in buildings is said at "Beside the other floods".)
   const PEOPLE = {
-    2011: "Thirty-three people died in the floods across Queensland that summer. As the river fell, thousands came out with shovels and brooms to help strangers clean up.",
-    1974: "Sixteen people died in this flood, and more than 6,700 homes in Brisbane were flooded.",
-    2022: "Thirteen people died in this flood across South East Queensland.",
+    2011: "Thirty-three people died in the floods across Queensland that summer. As the river fell, thousands of volunteers came out to help clean up.",
+    1974: "Sixteen people died in the floods across Queensland that January, and more than 6,700 homes in Brisbane were flooded.",
+    2022: "Thirteen people died in South East Queensland's rain and floods that February and March, by the State government's count.",
   };
   const ending = {
     title: "What it came to",

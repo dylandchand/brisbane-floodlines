@@ -89,7 +89,7 @@ const FILM = import.meta.env.DEV && params.has("film");
 const uFull = uniform(1);               // 0 … 1: how much of the full walk water shows over the lite one's look, as it takes over
 // How lively standing street water is, as a share of what a strong wind makes it: in every photograph of 13 January 2011 looked
 // at (Edward, Eagle, Albert and Mary Streets) it lies nearly flat and mirrors the street cleanly. What a current adds is apart.
-const uChop = uniform(1).onRenderUpdate(() => { const t = Math.min(1, Math.max(0, (uWindStr.value - 0.35) / 0.65)); return CHOP + (1 - CHOP) * t * t * (3 - 2 * t); }), CHOP = +(params.get("chop") ?? 0.22);
+const uChop = uniform(1).onRenderUpdate(() => { const t = Math.min(1, Math.max(0, (uWindStr.value - 0.35) / 0.65)); return CHOP + (1 - CHOP) * t * t * (3 - 2 * t); }), CHOP = Math.min(1, Math.max(0, +(params.get("chop") ?? 0.22) || 0));
 const uPlane = uniform(-1e4);          // the walk mirror's plane (world y)
 const uVex = uniform(1);
 let mesh, drawn, vxN, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;   // mesh: the whole grid; drawn: its chunks

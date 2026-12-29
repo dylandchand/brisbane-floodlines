@@ -452,7 +452,7 @@ const MAP = {
   fog: [0.8, 0.885, 0.93], fogDown: [0.6, 0.75, 0.85], fogMix: 0.9, fogLow: [0.95, 0.86, 0.74], fogLowMix: 0.55, far: 3.2, air: 0.02,
   moon: 0xaecbfa, moonGain: 1.3, moonSky: 0.9, moonFog: [0.07, 0.13, 0.225], moonDown: [0.045, 0.09, 0.165], bloom: 1.5, moonSat: 1.12, moonCon: 0.1, land: 0.62,
 };
-const SHARE = +(params.get("maplook") ?? (FILM ? 0 : 1)) || 0;
+const SHARE = Math.min(1, Math.max(0, +(params.get("maplook") ?? (FILM ? 0 : 1)) || 0));
 export function setMapView(k) {
   k = Math.round(k * SHARE * 50) / 50;
   if (k !== uMapLook.value) { uMapLook.value = k; mapLight(); }

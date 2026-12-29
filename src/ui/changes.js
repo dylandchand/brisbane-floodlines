@@ -11,9 +11,9 @@ const CHANGES = [
     "The story ends with what each flood did to people.",
     "On phones, the trees near you have real leaves and branches, where they had been furry lumps.",
     "From above, the city has a warmer sun, deeper shadows and richer colour. On a computer the land around it carries on into the haze, and pointing at it says that no flood is worked out there.",
-    "In the floods, untidy banks of white sandbags line the shops and the Port Office Hotel's doors, police tape hangs across flooded junctions, traffic lights go dead sooner, and street benches tilt and float.",
+    "In the floods, police tape hangs across flooded junctions, traffic lights go dead sooner, and street benches tilt and float. On a computer, untidy banks of white sandbags line the shops and the Port Office Hotel's doors.",
     "South Bank's Grand Arbour looks like itself: tall curling blades of pale steel, its yellow canopy, and bougainvillea from magenta to purple with green between, where it had been dark poles under one flat pink. On phones its flowers are leaves and petals near you.",
-    "The Captain Cook Bridge has its deep curved beams, river piers and lamps, and reaches the far bank, where it had stopped in mid-river.",
+    "The Captain Cook Bridge has its deep curved beams, river piers and lamps again. On a computer it reaches the far bank, where it had stopped in mid-river.",
   ] },
   { date: "2026-12-29", items: [
     "Floodwater in the streets mirrors the buildings, trees and sky round it from the first moment, and on phones too, where it had looked like wet dirt.",
