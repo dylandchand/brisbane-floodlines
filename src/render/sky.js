@@ -310,7 +310,10 @@ class TwoMapShadow extends THREE.ShadowBaseNode {
       this.setupShadowPosition(b);
       const q = M.mul(vec4(shadowPositionWorld, 1)), uv = q.xy.div(q.w);
       const edge = min(min(uv.x, uv.x.oneMinus()), min(uv.y, uv.y.oneMinus()));
-      return mix(farS, nearS, smoothstep(0, 0.06, edge).mul(uNear)).mul(cloudShade(positionWorld));
+      // (The clouds' shade ends past the tile's rim: from the map there is only the plinth's plain floor there, going into the haze,
+      // and patches on it read as stains on the sky. The land beyond, at eye level, puts its own on: backdrop.js haze.)
+      const past = max(positionWorld.x.abs().sub(1000), positionWorld.z.abs().sub(1050));
+      return mix(farS, nearS, smoothstep(0, 0.06, edge).mul(uNear)).mul(mix(cloudShade(positionWorld), float(1), smoothstep(0, 450, past)));
     })();
   }
 }
