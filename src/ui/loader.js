@@ -15,6 +15,7 @@
 // desktop in Chrome, December 2026), and moves within itself by what it can measure (bytes as they stream in,
 // build steps done, shaders compiled). The time left is the time so far scaled by the share done.
 // Outside the first load, fetchTracked still reports progress to its caller (a year's recording, say).
+import { front } from "../front/state.js";
 import { bootFile, bootVideo, bootVideoEnd } from "../render/boot.js";
 import { pickQuality, FORCE_WEBGL, splitWanted, FIREFOX } from "../render/engine.js";
 import { FLIGHT, H264, decodeQuery, measureRate, pickFlight } from "./flightpick.js";
@@ -186,7 +187,7 @@ async function startFlight() {
   if (flightAsked || gone) return;
   flightAsked = true;
   const q = new URLSearchParams(location.search), c = navigator.connection;
-  const flags = { noVideo: q.has("novideo"), reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  const flags = { noVideo: q.has("novideo") || front.chose, reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
     force: q.get("video") || (q.has("sdvideo") ? "sd" : null) };
   const conn = c ? { saveData: c.saveData, effectiveType: c.effectiveType, downlink: c.downlink } : null;
   let pick = pickFlight({ view: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio || 1 }, conn, flags });

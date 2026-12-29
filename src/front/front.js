@@ -1,187 +1,248 @@
-// The way in: a menu over a picture of what each choice leads to, the short films, and their player. On a computer the 3D city gets ready behind
-// it, with its progress at the foot, so nobody waits at a loading screen to choose. On a phone or tablet the films come first and the city is
-// fetched only when somebody asks for it. The city's menu button brings this back over the map, where it was left.
-// Three pages, "menu", "films" and "film", each a step in the browser's own history, so the back button and the back swipe work.
+// The way in: a menu over a picture of what each choice opens, the short films, and their player. On a computer the 3D city gets ready behind it,
+// with its progress at the foot, so nobody waits at a loading screen to choose. On a phone or tablet a story of five films comes first, and the city
+// is fetched only when somebody asks for it, after a note on what it costs. The city's menu button brings this back over the map, where it was left.
+// Pages: "menu", "films", "film" and "city" (the phone's note). Each is a step in the browser's own history, so the back button and the back swipe
+// work; going from film to film isn't one. Until the films are made (films.js MADE) it says pictures, and they move slowly.
 import "./front.css";
-import { FILMS, lengthOf } from "./films.js";
+import { FILMS, MADE } from "./films.js";
 import { front } from "./state.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia("(max-aspect-ratio: 1/1)");
 const pic = (id, small) => `front/${id}-${small ? "small" : tall.matches ? "tall" : "wide"}.webp`;
-const icon = { play: '<path d="M7 4.5v15l12.5-7.5z"/>', pause: '<path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>' };
+const icon = { play: '<path d="M7 4.5v15l12.5-7.5z"/>', pause: '<path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/>', again: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M7 3v4h4"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>' };
 const svg = (k, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ""}>${icon[k]}</svg>`;
-const total = Math.round(FILMS.reduce((s, f) => s + f.secs, 0) / 60);
+const STORY = FILMS.map((f, k) => (f.story ? k : -1)).filter(k => k >= 0), ALL = FILMS.map((_, k) => k);
+const mins = l => { const s = l.reduce((t, k) => t + FILMS[k].secs, 0), m = Math.round(s / 30) / 2; return m === 1 ? "1 minute" : `${Math.floor(m) || ""}${m % 1 ? "½" : ""} minutes`; };
+const NUM = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"], Num = n => NUM[n][0].toUpperCase() + NUM[n].slice(1);
+const FILMY = MADE ? "short films" : "moving pictures";
 
-// The choices, in order: what each is called, one line on it, and the picture behind it. `phone`: its place on a phone, 0 for the big button.
-const WAYS = {
-  back: { t: "Back to where you were", d: "The city is as you left it", pic: "open" },
-  story: { t: "Follow the 2011 flood", d: "A three-minute story, from the first wet street to the peak", pic: "stand" },
-  films: { t: "Watch short films", d: `${FILMS.length} films, about ${total} minutes in all`, pic: "albert" },
-  walk: { t: "Walk the streets", d: "Stand in the city as the water comes up", pic: "mall" },
+// The choices, in order: what each is called, one line on it, and the picture of what it opens.
+const PC = {
+  back: { t: "Carry on", d: "", pic: "open" },
+  story: { t: "Follow the 2011 flood", d: "A guided story, about three minutes", pic: "stand" },
+  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${FILMY}, under half a minute each`, pic: "albert" },
+  walk: { t: "Walk the streets", d: "Stand in the city at eye height", pic: "mall" },
   map: { t: "Explore the map", d: "Pick a flood, press Play and look anywhere", pic: "peak" },
+  find: { t: "Find a street or building", d: "See how deep the water got there", pic: "open" },
 };
 const PHONE = {
-  back: WAYS.back,
-  play: { t: "Watch the flood", d: `${FILMS.length} short films, about ${total} minutes`, pic: "stand" },
-  films: { t: "Choose a film", d: "", pic: "stand" },
-  city: { t: "Open the 3D city", d: "Slower to start and uses more data. Best on a computer", pic: "stand" },
+  back: PC.back,
+  play: { t: MADE ? "Watch the 2011 flood" : "See the 2011 flood", d: `${Num(STORY.length)} ${FILMY}, ${mins(STORY)}`, pic: "stand" },
+  films: { t: MADE ? "All films" : "All pictures", pic: "stand" },
+  city: { t: "Explore in 3D", pic: "stand" },
 };
 
-let root = null, load = null, lazy = false, page = "menu", at = 0, doors = null, resume = null, from = null, ready = false;
-const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
-const byId = id => document.getElementById(id);
+let root = null, load = null, lazy = false, page = "menu", doors = null, resume = null, from = null;
+const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)], byId = id => document.getElementById(id);
 
 export function openFront(o) {
   ({ load, lazy } = o);
   root = document.createElement("section");
-  root.id = "front"; root.className = "fr"; root.setAttribute("aria-label", "Brisbane Floodlines");
+  root.id = "front"; root.className = lazy ? "fr phone" : "fr"; root.setAttribute("aria-label", "Brisbane Floodlines, where to start");
   document.body.append(root);
   document.body.classList.add("fronted");
   history.replaceState({ front: "menu" }, "");
-  addEventListener("popstate", e => { if (front.up) show(e.state?.front || "menu", e.state?.at || 0); });
+  addEventListener("popstate", e => { if (front.up) show(e.state?.front || "menu", e.state); });
   addEventListener("keydown", keys);
   build();
   show("menu");
   if (!lazy) begin();
 }
-// The 3D city's code and files, and what the foot of the menu says about them.
+
+// ---------- the 3D city, getting ready behind ----------
 let asked = null;
 function begin() {
-  if (import.meta.env.DEV && /[?&]nocity\b/.test(location.search)) return foot("Getting the 3D city ready, about 8 s left", 0.4);   // dev only: the menu by itself, to look at
-  return asked ||= (watch(), load().then(d => (doors = d)).catch(e => { ready = false; foot("The 3D city couldn't start in this browser. The films still play.", 0); throw e; }));
+  if (import.meta.env.DEV && /[?&]nocity\b/.test(location.search)) return foot("Getting the 3D city ready", 0.4);   // dev only: the menu by itself, to look at
+  return asked ||= (watch(), load().then(d => (doors = d)).catch(e => { foot(""); tell(`The 3D city couldn't start in this browser. The ${MADE ? "films" : "pictures"} still work.`); throw e; }));
 }
-function foot(words, share) { const f = $(".fr-load"); if (!f) return; f.hidden = !words; f.querySelector("span").textContent = words; f.querySelector("i").style.transform = `scaleX(${share})`; }
+const tell = t => { const e = $(".fr-say"); if (e) e.textContent = t; };                     // read out by screen readers, and shown: only what matters once
+function foot(words, share = 0) { const f = $(".fr-load"); f.hidden = !words; f.querySelector("span").textContent = words; f.querySelector("em").textContent = share > 0 && share < 1 ? `${Math.round(share * 100)}%` : ""; f.querySelector("i").style.transform = `scaleX(${share})`; }
 function watch() {
   const say = () => {
     if (!front.up) return;
-    if (!byId("ldStage") || byId("ldStage").classList.contains("ready")) { ready = true; foot("The 3D city is ready", 1); return; }
-    const pc = parseInt(byId("loadPct")?.textContent) || 0, left = byId("loadLeft")?.textContent;
-    foot(`Getting the 3D city ready${left ? `, ${left}` : ""}`, pc / 100);
+    const s = byId("ldStage");
+    if (!s || s.classList.contains("ready")) { foot(""); tell("The 3D city is ready"); return; }
+    foot("Getting the 3D city ready", Math.max(0.01, (parseInt(byId("loadPct")?.textContent) || 0) / 100));
     setTimeout(say, 250);
   };
   say();
 }
 
-// ---------- pages ----------
+// ---------- the pages ----------
 function build() {
-  root.innerHTML = `<div class="fr-back" aria-hidden="true"><img alt=""><img alt=""></div><video class="fr-video" muted playsinline disablepictureinpicture hidden></video><div class="fr-shade" aria-hidden="true"></div>
-  <div class="fr-page fr-menu" data-p="menu">
-    <header><h1>Brisbane Floodlines</h1><p>The 1974, 2011 and 2022 floods, replayed street by street on a 3D model of the city.</p></header>
+  const seg = "<b><i></i></b>";
+  root.innerHTML = `<div class="fr-back" aria-hidden="true"><img alt=""><img alt=""><video muted playsinline disablepictureinpicture hidden></video></div><div class="fr-shade" aria-hidden="true"></div>
+  <div class="fr-page fr-menu" data-p="menu"><div class="fr-in">
+    <header><h1>Brisbane Floodlines</h1><p>${lazy ? "How the 2011 flood came into the city, on a computer model of the real thing." : "Three real floods, replayed on a 3D model of the city."}</p></header>
     <nav aria-label="Where to start"></nav>
-    <footer><div class="fr-load" role="status" hidden><span></span><b><i></i></b></div>
-      <p class="fr-small"><button data-way="about">About and limits</button><button data-way="full">The full model</button></p></footer>
-    <p class="fr-cap"></p>
+    <footer><div class="fr-load" hidden><p><span></span><em></em></p><b><i></i></b></div><p class="fr-say" role="status"></p>
+      <p class="fr-small"><button data-way="about">About and limits</button>${lazy ? "" : '<button data-way="full">The full model</button>'}<span>A model, not a forecast or a property report.</span></p></footer>
+    </div><p class="fr-cap"><span></span><button data-do="still"></button></p>
   </div>
   <div class="fr-page fr-films" data-p="films" hidden>
-    <header><button class="fr-round" data-do="menu" aria-label="Back to the menu">${svg("back")}</button><div><h2 tabindex="-1">Short films</h2><p>Each is a moment from the model. Watch it, or go and stand there.</p></div></header>
+    <header><button class="fr-round" data-do="menu" aria-label="Back to the menu">${svg("back")}</button><div><h2 tabindex="-1">${MADE ? "Short films" : "The flood in pictures"}</h2><p>Each is a moment from the model. Watch it, then go and stand there.</p></div></header>
     <ul>${FILMS.map((f, k) => `<li><button data-film="${k}"><span class="fr-thumb"><img src="${pic(f.id, true)}" alt="" loading="lazy"><i>${svg("play", true)}</i><em>${f.secs} s</em></span><b>${f.title}</b><small>${f.when}</small></button></li>`).join("")}</ul>
   </div>
   <div class="fr-page fr-film" data-p="film" hidden>
-    <div class="fr-segs" aria-hidden="true">${FILMS.map(() => "<b><i></i></b>").join("")}</div>
-    <div class="fr-bar"><p><b></b><span></span></p><button class="fr-round" data-do="films" aria-label="Close the film">${svg("close")}</button></div>
-    <button class="fr-tap l" data-do="prev" tabindex="-1" aria-hidden="true"></button><button class="fr-tap r" data-do="next" tabindex="-1" aria-hidden="true"></button>
-    <div class="fr-words"><h2 tabindex="-1"></h2><p aria-live="polite"></p>
-      <div class="fr-ctl"><button class="fr-round" data-do="prev" aria-label="The film before">${svg("back")}</button><button class="fr-round big" data-do="pause" aria-label="Pause">${svg("pause", true)}</button><button class="fr-round" data-do="next" aria-label="The next film">${svg("next")}</button><button class="fr-go" data-do="there">${svg("cube")}<span>Go there in 3D</span></button></div></div>
+    <div class="fr-top"><div class="fr-segs" aria-hidden="true">${seg}</div><p><b></b><span></span></p><button class="fr-round" data-do="shut" aria-label="Close">${svg("close")}</button></div>
+    <button class="fr-tap" data-do="pause" tabindex="-1" aria-hidden="true"></button>
+    <div class="fr-in"><h2 tabindex="-1"></h2><p class="fr-line" aria-live="polite"></p>
+      <div class="fr-ctl"><button class="fr-round" data-do="prev" aria-label="Back">${svg("back")}</button><button class="fr-round big" data-do="pause"></button><button class="fr-round" data-do="next" aria-label="Next">${svg("next")}</button><button class="fr-go" data-do="there">${svg("cube")}<span>${lazy ? "See this in 3D" : "Go to this place"}</span></button></div></div>
+  </div>
+  <div class="fr-page fr-city" data-p="city" hidden><div class="fr-in" role="dialog" aria-label="Open the 3D city?">
+    <h2 tabindex="-1">Open the 3D city?</h2><p>You can move around the city yourself. It downloads about 10 MB, can take up to a minute to open on a phone, and uses more battery. It is easier on a computer.</p>
+    <nav><button class="fr-way main" data-do="open"><span><b>Open the 3D city</b></span></button><button class="fr-way" data-do="shut"><span><b>Not now</b></span></button><button class="fr-way" data-do="copy"><span><b>Copy a link for my computer</b></span></button></nav></div>
   </div>`;
   menu();
   root.addEventListener("click", click);
-  for (const e of ["pointerover", "focusin"]) root.addEventListener(e, v => { const b = v.target.closest("nav [data-way]"); if (b && !(e === "pointerover" && v.pointerType === "touch")) light(b.dataset.way); });
+  let t = 0;
+  for (const e of ["pointerover", "focusin"]) root.addEventListener(e, v => {
+    const b = v.target.closest(".fr-menu nav [data-way]"); clearTimeout(t);
+    if (b && v.pointerType !== "touch") t = setTimeout(() => light(b.dataset.way), e === "focusin" ? 0 : 120);
+  });
+  const fit = () => { const i = $(`[data-p="${page}"] .fr-in`); if (i) root.style.setProperty("--cut", `${Math.round(i.getBoundingClientRect().top)}px`); };   // phones: the picture ends where the words begin
+  new ResizeObserver(fit).observe(root); for (const i of $$(".fr-in")) new ResizeObserver(fit).observe(i);
   tall.addEventListener("change", () => { shown = ""; back(picture()); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && page === "film") hold(true); });
+  calm(still.matches);
 }
-const ways = () => { const w = { ...(lazy ? PHONE : WAYS) }; if (!front.used) delete w.back; return w; };
+const ways = () => { const w = { ...(lazy ? PHONE : PC) }; if (!front.used) delete w.back; return w; };
 let lit = "";
 function menu() {
   const w = ways(), first = Object.keys(w)[0];
+  if (w.back) w.back.d = doors?.where() || "The city is as you left it";
   $(".fr-menu nav").innerHTML = Object.entries(w).map(([k, { t, d }]) => `<button class="fr-way${k === first ? " main" : ""}" data-way="${k}">${lazy && k === "play" ? svg("play", true) : ""}<span><b>${t}</b>${d ? `<small>${d}</small>` : ""}</span></button>`).join("");
   lit = ""; light(first);
 }
 function light(k) {
-  if (k === lit) return; lit = k;
-  for (const b of $$("nav [data-way]")) b.classList.toggle("on", b.dataset.way === k);
-  back(ways()[k]?.pic);
+  if (k === lit || !ways()[k]) return; lit = k;
+  for (const b of $$(".fr-menu nav [data-way]")) b.classList.toggle("on", b.dataset.way === k);
+  if (page === "menu") back(picture());
 }
-const CAP = Object.fromEntries(FILMS.map(f => [f.id, f.when])); CAP.mall = "Queen Street Mall, 12 January 2011";
-const picture = () => (page === "film" ? FILMS[at].id : ways()[lit]?.pic);
+// The picture's slow drift, and the button that stops it.
+let calmed = false;
+function calm(on) { calmed = on; root.classList.toggle("calm", on); const b = $('[data-do="still"]'); b.textContent = on ? "Move the picture" : "Stop the picture"; b.hidden = still.matches; }
 
-// The picture behind, changed by a slow fade between two layers; the one showing drifts a little.
+// The picture behind: two layers, one fading in over the other.
+const CAP = { mall: "Queen Street Mall, 12:30 pm, 12 January 2011", ...Object.fromEntries(FILMS.map(f => [f.id, f.when])) };
+const picture = () => (page === "film" || page === "city" && film ? film.id : ways()[lit]?.pic);
 let layer = 0, shown = "";
 function back(id) {
   if (!id || id === shown) return; shown = id;
   const l = $$(".fr-back img"), a = l[layer ^= 1], b = l[layer ^ 1], put = () => { if (shown !== id) return; a.classList.remove("on"); void a.offsetWidth; a.classList.add("on"); b.classList.remove("on"); };
   a.onload = put; a.src = pic(id); if (a.complete && a.naturalWidth) put();
-  $(".fr-cap").textContent = CAP[id] ? `From the model: ${CAP[id]}` : "";
+  $(".fr-cap span").textContent = CAP[id] ? `From the model: ${CAP[id]}` : "";
 }
-
-function show(p, k = 0) {
+function show(p, s) {
   const was = page; page = p; root.dataset.page = p;
   for (const e of $$(".fr-page")) e.hidden = e.dataset.p !== p;
-  if (p === "film") play(k); else { stopFilm(); back(picture()); }
-  const to = p === "menu" ? $("nav .on") : p === "films" ? (was === "film" ? $(`[data-film="${at}"]`) : $(".fr-films h2")) : $(".fr-film h2");
+  if (p === "film") { if (was !== "city") play(s?.at ?? 0, s?.story); else hold(true); } else { stop(); if (p !== "city") { film = null; back(picture()); } }
+  const to = p === "menu" ? $(`[data-way="${was === "films" ? "films" : was === "city" ? "city" : lit}"]`) : p === "films" ? (was === "film" ? $(`[data-film="${at}"]`) : $(".fr-films h2")) : $(`[data-p="${p}"] h2`);
   to?.focus({ preventScroll: p !== "films" });
 }
-function go(p, k = 0) { if (p === page && k === at) return; history[p === "film" && page === "film" ? "replaceState" : "pushState"]({ front: p, at: k }, ""); show(p, k); }
+function go(p, s = {}) { history.pushState({ front: p, ...s }, ""); show(p, s); }
 
 // ---------- the player ----------
-let film = null, spent = 0, last = 0, held = false, raf = 0;
-function play(k) {
-  at = k; film = FILMS[k]; spent = 0; last = 0; held = false; root.classList.remove("held", "ended");
-  $(".fr-bar b").textContent = `${k + 1} of ${FILMS.length}`; $(".fr-bar span").textContent = film.when;
-  $(".fr-film h2").textContent = film.title; $(".fr-words p").textContent = film.lines[0];
-  $$(".fr-segs i").forEach((s, n) => { s.style.transform = `scaleX(${n < k ? 1 : 0})`; });
-  back(film.id); drawHold();
-  const v = $(".fr-video"); v.hidden = !film.video;
-  if (film.video) { v.poster = pic(film.id); v.src = film.video[tall.matches ? "tall" : "wide"]; v.play().catch(() => hold(true)); } else { v.pause(); v.removeAttribute("src"); }
-  if (FILMS[k + 1]) new Image().src = pic(FILMS[k + 1].id);
+// `list` is what is being played: the five of the story, one after another, or all of them, one at a time, from the gallery.
+let film = null, at = 0, list = ALL, spent = 0, last = 0, held = false, raf = 0, story = false;
+const clips = new Map();
+// A film is fetched whole and played from memory: the host doesn't serve parts of files, which an iPhone asks for. Two are kept at most.
+function clip(f) {
+  const u = f.video[tall.matches ? "tall" : "wide"];
+  if (!clips.has(u)) { clips.set(u, fetch(u).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(b => URL.createObjectURL(b))); if (clips.size > 2) { const [k, v] = clips.entries().next().value; clips.delete(k); v.then(URL.revokeObjectURL, () => {}); } }
+  return clips.get(u);
+}
+function play(k, asStory = story) {
+  at = k; story = !!asStory; list = story ? STORY : ALL; film = FILMS[k]; spent = 0; last = 0; held = false;
+  const n = list.indexOf(k), v = $("video"), me = film, segs = $(".fr-segs");
+  segs.innerHTML = (story ? list : [k]).map(() => "<b><i></i></b>").join("");
+  [...segs.querySelectorAll("i")].forEach((s, i) => { s.style.transform = `scaleX(${story && i < n ? 1 : 0})`; });
+  $(".fr-top p b").textContent = `${n + 1} of ${list.length}`; $(".fr-top p span").textContent = film.when;
+  $(".fr-film h2").textContent = film.title; line(0);
+  $('.fr-ctl [data-do="prev"]').disabled = n === 0;
+  $('.fr-ctl [data-do="next"]').disabled = !story && n === list.length - 1;
+  back(film.id); v.hidden = true; v.pause();
+  if (film.video) clip(film).then(u => { if (film !== me || page !== "film") return; v.src = u; v.hidden = false; if (!held) v.play().catch(() => hold(true)); if (!navigator.connection?.saveData) { const nx = FILMS[list[n + 1]]; if (nx?.video) clip(nx); } }, () => {});
+  const nx = FILMS[list[n + 1]]; if (nx) new Image().src = pic(nx.id);
+  hold(still.matches);
   cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
 }
+const line = f => { const t = film.lines[Math.min(film.lines.length - 1, Math.floor(f * film.lines.length))], p = $(".fr-line"); if (still.matches) p.textContent = film.lines.join(" "); else if (p.textContent !== t) p.textContent = t; };
 function tick(t) {
   if (page !== "film" || !front.up) return;
   raf = requestAnimationFrame(tick);
-  if (last && !held) spent += Math.min(0.1, (t - last) / 1000);
+  if (last && !held && (!film.video || $("video").hidden === false)) spent += Math.min(0.1, (t - last) / 1000);
   last = t;
-  const v = $(".fr-video"), d = film.video && v.duration ? v.duration : film.secs, s = film.video ? v.currentTime : spent, f = Math.min(1, s / d);
-  $$(".fr-segs i")[at].style.transform = `scaleX(${f.toFixed(4)})`;
-  const line = film.lines[Math.min(film.lines.length - 1, Math.floor(f * film.lines.length))], p = $(".fr-words p"); if (p.textContent !== line) p.textContent = line;
-  if (f >= 1 && !held) { if (at + 1 < FILMS.length) go("film", at + 1); else { root.classList.add("ended"); hold(true); } }
+  const v = $("video"), d = film.video && v.duration ? v.duration : film.secs, f = Math.min(1, (film.video ? v.currentTime : spent) / d);
+  $$(".fr-segs i")[story ? list.indexOf(at) : 0].style.transform = `scaleX(${f.toFixed(4)})`;
+  line(f);
+  if (f >= 1 && !held) { if (story && list.indexOf(at) + 1 < list.length) step(1); else hold(true, true); }
 }
-function hold(on) { held = on; const v = $(".fr-video"); if (film?.video) on ? v.pause() : v.play().catch(() => {}); if (!on && spent >= (film?.secs ?? 0) && !film?.video) { spent = 0; } root.classList.toggle("held", on); drawHold(); }
-function drawHold() { const b = $('[data-do="pause"]'); b.setAttribute("aria-label", held ? "Play" : "Pause"); b.innerHTML = svg(held ? "play" : "pause", true); }
-function stopFilm() { cancelAnimationFrame(raf); $(".fr-video").pause(); }
+function step(d) {
+  const n = list.indexOf(at) + d;
+  if (n < 0) return play(at);
+  if (n >= list.length) return story ? replace("films") : null;                               // after the last of the story: all of them
+  history.replaceState({ front: "film", at: list[n], story }, ""); play(list[n]);
+}
+const replace = p => { history.replaceState({ front: p }, ""); show(p); };
+let over = false;
+function hold(on, end = false) {
+  held = on; const v = $("video"), was = over; over = end;
+  if (!on && was) { spent = 0; v.currentTime = 0; }
+  if (film?.video && !v.hidden) on ? v.pause() : v.play().catch(() => hold(true));
+  root.classList.toggle("held", on);
+  const b = $(".fr-round.big"); b.setAttribute("aria-label", end ? "Play again" : on ? "Play" : "Pause"); b.innerHTML = svg(end ? "again" : on ? "play" : "pause", !end);
+}
+function stop() { cancelAnimationFrame(raf); $("video").pause(); }
 
 // ---------- choosing ----------
-function click(e) {
-  const b = e.target.closest("button"); if (!b) return;
-  const { way, film: k, do: act } = b.dataset;
-  if (k != null) return go("film", +k);
-  if (act === "menu") return page === "menu" || history.back();
-  if (act === "films") return go("films");
-  if (act === "pause") return hold(!held);
-  if (act === "next") return at + 1 < FILMS.length ? go("film", at + 1) : go("films");
-  if (act === "prev") return at > 0 ? go("film", at - 1) : play(0);
-  if (act === "there") return into("moment", film.go);
-  if (way === "films") return go("films");
-  if (way === "play") return go("film", 0);
-  if (way === "back") return close();
-  if (way === "city") return into("map");
-  if (way) into(way);
+function click(e) { const b = e.target.closest("button"); if (b && !b.disabled) act(b.dataset, b); }
+function act({ way, film: k, do: what }, b) {
+  if (k != null) return go("film", { at: +k, story: false });
+  switch (what) {
+    case "menu": case "shut": return history.back();
+    case "pause": return hold(!held);
+    case "next": return step(1);
+    case "prev": return step(-1);
+    case "still": return calm(!calmed);
+    case "there": return lazy && !doors ? (hold(true), go("city")) : into("moment", film.go);
+    case "open": return film ? into("moment", film.go) : into("map");
+    case "copy": return copy(b);
+  }
+  switch (way) {
+    case undefined: return;
+    case "films": return go("films");
+    case "play": return go("film", { at: STORY[0], story: true });
+    case "back": return close();
+    case "city": return doors ? into("map") : go("city");
+    default: return into(way);
+  }
+}
+async function copy(b) {
+  const g = film?.go, u = new URL(location.pathname, location.href);
+  if (g?.view) u.hash = `flood=${g.flood}&at=${g.at}&view=${g.view.join(",")}&council=0`;
+  let ok = true; try { await navigator.clipboard.writeText(u.href); } catch { ok = false; }
+  b.querySelector("b").textContent = ok ? "Link copied" : "Couldn't copy the link";
 }
 function keys(e) {
   if (!front.up || e.altKey || e.ctrlKey || e.metaKey) return;
   const k = e.key;
   if (page === "film") {
     if (k === " " && e.target.closest?.("button")) return;
-    if (k === " ") hold(!held); else if (k === "ArrowRight") click({ target: $('[data-do="next"]') }); else if (k === "ArrowLeft") click({ target: $('[data-do="prev"]') }); else if (k === "Escape") go("films"); else return;
-  } else if (k === "Escape") { if (page === "films") history.back(); else if (front.used) close(); else return; }
+    if (k === " ") hold(!held); else if (k === "ArrowRight") step(1); else if (k === "ArrowLeft") step(-1); else if (k === "Escape") history.back(); else return;
+  } else if (k === "Escape") { if (page !== "menu") history.back(); else if (front.used) close(); else return; }
   else if (/^Arrow(Down|Up|Left|Right)$/.test(k)) {
-    const l = $$(page === "menu" ? "nav .fr-way" : "[data-film]"), n = l.indexOf(document.activeElement), across = page === "films" ? Math.max(1, l.filter(x => x.offsetTop === l[0].offsetTop).length) : 1;
-    const step = k === "ArrowDown" ? across : k === "ArrowUp" ? -across : k === "ArrowRight" ? 1 : -1;
-    l[Math.max(0, Math.min(l.length - 1, n < 0 ? 0 : n + step))]?.focus();
+    const l = $$(page === "films" ? "[data-film]" : `[data-p="${page}"] .fr-way`), n = l.indexOf(document.activeElement);
+    if (!l.length) return;
+    const across = page === "films" ? Math.max(1, l.filter(x => x.getBoundingClientRect().top === l[0].getBoundingClientRect().top).length) : 1;
+    const to = n < 0 ? 0 : n + (k === "ArrowDown" ? across : k === "ArrowUp" ? -across : k === "ArrowRight" ? 1 : -1);
+    (page === "films" ? l[Math.max(0, Math.min(l.length - 1, to))] : l[(to + l.length) % l.length]).focus();   // the menu goes round, the gallery stops at its ends
   } else return;
   e.preventDefault(); e.stopImmediatePropagation();
 }
-// Into the city: what was picked is handed over once its code is here, and this page fades off it (or off its loading card).
+// Into the city: this page fades off it, or off its loading card, and what was picked is handed over once its code is here.
 async function into(way, spot) {
+  front.chose = lazy;
   begin();
   if (way === "about") { await asked; close(); byId("aboutLink")?.click(); return; }
   close(); front.used = true;
@@ -189,7 +250,7 @@ async function into(way, spot) {
 }
 function close() {
   if (!front.up) return;
-  front.up = false; stopFilm(); resume?.(); resume = null;
+  front.up = false; stop(); resume?.(); resume = null;
   document.body.classList.remove("fronted"); root.classList.add("gone");
   setTimeout(() => { if (!front.up) root.hidden = true; }, 500);
   from?.focus?.({ preventScroll: true });
@@ -197,8 +258,8 @@ function close() {
 // The city's own menu button (index.html #toMenu).
 export function reopen(btn) {
   if (front.up) return;
-  from = btn; front.up = front.used = true; resume = doors?.pause();
+  from = btn; front.up = front.used = true; resume = doors?.pause(); film = null;
   root.hidden = false; void root.offsetWidth; root.classList.remove("gone"); document.body.classList.add("fronted");
-  menu(); history.pushState({ front: "menu" }, ""); show("menu"); foot("", 0);
+  foot(""); tell(""); menu(); history.pushState({ front: "menu" }, ""); show("menu");
 }
 document.addEventListener("click", e => { const b = e.target.closest("#toMenu"); if (b) reopen(b); });
