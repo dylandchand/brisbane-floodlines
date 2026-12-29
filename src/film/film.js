@@ -14,11 +14,13 @@
 //   &blur=8                     motion blur: that many moments inside each frame, averaged in linear light over
 //                               the film's shutter (FILM.shutter, a share of the frame; default 0.5, a 180° shutter)
 //   &noblur                     no motion blur (quick drafts)
+//   &realnight                  the site's own dark night (sky.js), for films lit by lamps
+// A shot with a `lens` (films.js) spreads those same moments over a lens as well: true depth of field, and very smooth edges.
 //
 // window.__film reports progress ({ state, shot, frame, frames, file }); the page title shows it too.
 import * as THREE from "three/webgpu";
 import { Muxer, ArrayBufferTarget } from "mp4-muxer";
-import { camera, controls, view, renderer, params, setQuality, settings } from "../render/engine.js";
+import { camera, controls, view, renderer, params, setQuality, settings, beforeRender, afterRender } from "../render/engine.js";
 import { newFrame } from "../render/prof.js";
 import { S } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
@@ -34,8 +36,11 @@ import { loading } from "../ui/loader.js";
 import { toggleSound } from "../ui/settings.js";
 import { soundOn } from "../audio/sound.js";
 import { FILMS } from "./films.js";
+import { wantStreet, prepState } from "../world/prepare.js";
+import { streetReady } from "../world/warmup.js";
 import { setPipesShown } from "../world/pipes.js";   // the map's spilling-drain rings, off at street level
 import { clearance } from "./clearance.js";
+import { makeFinish } from "./finish.js";
 import { setCloseTrees } from "../world/trees.js";
 import { setFinePeople } from "../world/people.js";
 
@@ -46,7 +51,7 @@ let STILLS = params.has("stills");
 const CAPTIONS = !params.has("nocaptions");
 const ONLY = params.has("shot") ? +params.get("shot") : 0;
 const CHECK = params.has("check");                // check every shot against the city (clearance.js); render nothing
-const BLUR = params.has("noblur") ? 1 : Math.max(1, Math.min(32, +params.get("blur") || FILM?.blur || 1));
+const BLUR = params.has("noblur") ? 1 : Math.max(1, Math.min(256, +params.get("blur") || FILM?.blur || 1));
 const BNE = 10 * 3600e3;
 const status = window.__film = { state: "waiting", shot: 0, frame: 0, frames: 0, file: "", checks: [] };
 
@@ -247,12 +252,14 @@ function step(overlay) {
 // ---------- motion blur and grade ----------
 // Each moment is read back and added up in linear light, then averaged, with a vignette and a little grain (which
 // also breaks up banding in the sky), back into the output canvas. sRGB averaging would darken the streaks.
+let finish = null, own = null;                       // FILM.finish: finish.js's look, and the shot's own changes to it
 let grab = null, gctx = null, acc = null, LIN = null, SRGB = null, VIG = null, img = null, accN = 0, seed = 1;
 function initAcc() {
   const w = W(), h = H();
   grab = new OffscreenCanvas(w, h); gctx = grab.getContext("2d", { willReadFrequently: true, alpha: false });
   gctx.imageSmoothingEnabled = true; gctx.imageSmoothingQuality = "high";
   acc = new Float32Array(w * h * 3); img = new ImageData(w, h);
+  if (FILM.finish) finish = makeFinish(w, h);
   LIN = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
   SRGB = new Float32Array(4096).map((_, i) => { const l = i / 4095; return 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055); });
   const v = FILM.vignette ?? 0;
@@ -270,6 +277,7 @@ function accumulate() {
   accN++;
 }
 function resolve() {
+  if (finish) { finish(acc, accN, img, { ...(FILM.finish === true ? null : FILM.finish), ...own }); ctx.putImageData(img, 0, 0); accN = 0; return; }
   const o = img.data, inv = 1 / accN, g = FILM.grain ?? 0;
   for (let p = 0, i = 0, j = 0; p < VIG.length; p++, i += 4, j += 3) {
     const k = inv * VIG[p] * 4095;
@@ -283,6 +291,26 @@ function resolve() {
   ctx.putImageData(img, 0, 0);
   accN = 0;
 }
+
+// ---------- the lens ----------
+// Each moment is seen from its own point on a lens `size` m across, the picture shifted so that what is `focus` m away stays put:
+// averaged, everything nearer and farther goes soft, as through a real lens. A shift within the pixel smooths the edges.
+let lens = null, held = null;
+const spread = (k, b) => { let f = 1, r = 0; while (k) { f /= b; r += f * (k % b); k = Math.floor(k / b); } return r; };   // evenly scattered, in no order
+beforeRender.push(() => {
+  if (!lens) return;
+  camera.updateMatrixWorld(true);
+  const e = camera.matrixWorld.elements, P = camera.projectionMatrix.elements, r = Math.sqrt(spread(lens.s + 1, 2)) * lens.size / 2, a = lens.s * 2.399963, dx = r * Math.cos(a), dy = r * Math.sin(a);
+  held = { p: camera.position.clone(), m: camera.projectionMatrix.clone(), i: camera.projectionMatrixInverse.clone() };
+  camera.position.x += e[0] * dx + e[4] * dy; camera.position.y += e[1] * dx + e[5] * dy; camera.position.z += e[2] * dx + e[6] * dy;
+  camera.updateMatrixWorld(true);
+  P[8] -= P[0] * dx / lens.focus + (spread(lens.s + 1, 3) - 0.5) * 2 / W(); P[9] -= P[5] * dy / lens.focus + (spread(lens.s + 1, 5) - 0.5) * 2 / H();
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+});
+afterRender.push(() => {
+  if (!held) return;
+  camera.position.copy(held.p); camera.projectionMatrix.copy(held.m); camera.projectionMatrixInverse.copy(held.i); camera.updateMatrixWorld(true); held = null;
+});
 
 // ---------- titles ----------
 // Short-form titles: big, centred in the upper part of the frame (clear of the platform's own buttons at the
@@ -501,6 +529,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
       walker.pitch = lerp(shot.pitch ?? -0.05, shot.pitchTo ?? shot.pitch ?? -0.05, k);
     }
   };
+  own = shot.finish; const F = shot.lens?.focus, focusAt = u => Array.isArray(F) ? F[0] * (F[1] / F[0]) ** smoother(Math.max(0, Math.min(1, (u - (shot.lens.from ?? 0)) / ((shot.lens.to ?? 1) - (shot.lens.from ?? 0))))) : F;
   for (let f = 0; ; f++) {
     if (swoop ? !swooping() && f > 1 : f >= frames) break;
     const frameMs = 1000 / fps, keep = STILLS ? record && f === Math.floor(frames / 2) : record;
@@ -508,8 +537,9 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     if (swoop) await showTime(sim.playTime + rate / fps);
     for (let s = 0; s < subs; s++) {
       await place(frames > 1 ? (f + (subs > 1 ? s / subs * shutter : 0)) / (frames - 1) : 0);
-      render(s === 0 ? frameMs - (subs - 1) * subMs : subMs);
-      if (keep && (subs > 1 || FILM.grain || FILM.vignette)) accumulate();
+      if (shot.lens && subs > 1) lens = { s, size: shot.lens.size, focus: focusAt(frames > 1 ? f / (frames - 1) : 0) };
+      render(s === 0 ? frameMs - (subs - 1) * subMs : subMs); lens = null;
+      if (keep && (subs > 1 || finish || FILM.grain || FILM.vignette)) accumulate();
     }
     if (accN) resolve(); else ctx.drawImage(renderer.domElement, 0, 0, W(), H());
     if (CAPTIONS) {
@@ -553,6 +583,15 @@ export async function startFilm(tick) {
   clock = performance.now();
   for (let i = 0; i < 3; i++) step();               // the new size reaches the renderer
   status.frames = Math.round(FILM.shots.reduce((s, x) => s + (x.dur || 3), 0) * FILM.fps);
+  // Street level is made in spare frames after the map opens (world/prepare.js); until it is all in, water draws like sand with no
+  // reflections. So a film with shots down there stands in its first one until everything is.
+  const down = FILM.shots.find(x => (x.kind === "fly" && !x.map) || x.kind === "walk");
+  if (down && !CHECK) for (let i = 0; i < 60; i++) {
+    say("waiting for the street"); wantStreet();
+    await runShot({ ...down, dur: 0.1, pre: 1, cut: true }, 1, false);
+    const st = prepState(); if (streetReady() && st.near && st.phase !== "street") break;
+    await wait(500);
+  }
   const t0 = performance.now();
   try {
     for (let i = 0; i < FILM.shots.length; i++) {
