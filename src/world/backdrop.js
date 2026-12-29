@@ -312,6 +312,33 @@ const ROOFS = {
 };
 const pick = (list, r) => list[Math.min(list.length - 1, Math.floor(r * list.length))];
 
+// On computers the land and its buildings are cut into blocks by the grid's own lines (CUT each way, so the small ones lie by the tile),
+// and the view, the water's mirror and the glass's cube each leave out those they can't see: whole, 600,000 triangles were worked out
+// in every one of those pictures, about half of them behind one's back. Phones keep the two whole meshes.
+const CUT = 3;
+const blockAt = (u, v, n) => Math.min(n - 1, Math.floor(u * n)) * n + Math.min(n - 1, Math.floor(v * n));
+// The things 0 … count - 1 by block (of: thing → block), in their own order within one: [ids, where each block starts], empty blocks left out.
+function byBlock(count, of) {
+  const b = Uint16Array.from({ length: count }, (_, k) => of(k)), n = b.reduce((a, v) => Math.max(a, v + 1), 0), start = new Uint32Array(n + 1), ids = new Uint32Array(count);
+  for (const v of b) start[v + 1]++;
+  for (let k = 0; k < n; k++) start[k + 1] += start[k];
+  const at = start.slice(); for (let k = 0; k < count; k++) ids[at[b[k]]++] = k;
+  return [ids, [...new Set(start)]];
+}
+// The mesh takes the first block's geometry, and meshes like it the others.
+function putBlocks(mesh, geometries) {
+  for (const m of mesh.userData.more || []) { group.remove(m); m.geometry.dispose(); }
+  mesh.geometry.dispose(); mesh.geometry = geometries[0];
+  mesh.userData.more = geometries.slice(1).map(g => {
+    const m = new THREE.Mesh(g, mesh.material);
+    m.name = mesh.name; m.renderOrder = mesh.renderOrder; m.castShadow = m.receiveShadow = false;
+    group.add(m); return m;
+  });
+  for (const m of [mesh, ...mesh.userData.more]) m.frustumCulled = true;
+}
+const box = new THREE.Box3(), corner = new THREE.Vector3();
+const reach = (x0, y0, z0, x1, y1, z1) => { box.expandByPoint(corner.set(x0, y0, z0)); box.expandByPoint(corner.set(x1, y1, z1)); };
+
 function fill() {
   const { header: H, ground: G, water: Wt, b } = data, { nx, nz, xs, zs } = H, vex = W.vex;
   uVex.value = vex;
@@ -376,26 +403,38 @@ function fill() {
   geo.computeVertexNormals();
   const n = geo.attributes.normal;
   for (let v = 0; v < wet.length; v++) if (wet[v] === 9) n.setXYZ(v, 0, 1, 0);   // ponds lie level
-  ground.geometry.dispose(); ground.geometry = geo;
+  const cut = quality === "low" ? 1 : CUT, [tri, from] = byBlock(idx.length / 3, t => blockAt(uvs[idx[t * 3] * 2], uvs[idx[t * 3] * 2 + 1], cut));
+  const index = new Uint32Array(idx.length); tri.forEach((t, k) => { index[k * 3] = idx[t * 3]; index[k * 3 + 1] = idx[t * 3 + 1]; index[k * 3 + 2] = idx[t * 3 + 2]; });
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  putBlocks(ground, from.slice(1).map((end, k) => {
+    const g = new THREE.BufferGeometry(), a = from[k] * 3, b = end * 3;
+    for (const name in geo.attributes) g.setAttribute(name, geo.attributes[name]);
+    g.setIndex(geo.index); g.setDrawRange(a, b - a);
+    box.makeEmpty(); for (let q = a; q < b; q++) { const v = index[q] * 3; box.expandByPoint(corner.set(pos[v], pos[v + 1], pos[v + 2])); }
+    g.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    return g;
+  }));
   data.triangles = idx.length / 3;
   river.geometry.dispose(); river.geometry = riverGeometry(geo, idx, wet, edgeCells);
 
   // the buildings
   const nb = b.x.length;
-  const hg = houseGeometry(nb, (ipos, isize, iwall, iroof, ivar) => {
-    for (let k = 0; k < nb; k++) {
+  const [ids, first] = byBlock(nb, k => blockAt(lineFrac(xs, b.x[k] / 2), lineFrac(zs, b.z[k] / 2), cut));
+  putBlocks(houses, first.slice(1).map((end, q) => { box.makeEmpty(); const hg = houseGeometry(end - first[q], (ipos, isize, iwall, iroof, ivar) => {
+    for (let i = 0; i < end - first[q]; i++) {
+      const k = ids[first[q] + i];
       const type = b.kind[k] & 15, pitched = b.kind[k] & 16, L = b.L[k] / 10, Wd = b.W[k] / 10, h = b.h[k] / 10;
       const r1 = fract1(k * 0.6180339 + 0.13), r2 = fract1(k * 0.7548776 + 0.57), r3 = fract1(k * 0.5698403 + 0.29);
       const rise = pitched ? Math.min(0.3 * Wd, 0.35 * h) : 0;
-      ipos.set([b.x[k] / 2, b.base[k] / 10, b.z[k] / 2, b.t[k] / 256 * Math.PI], k * 4);
-      isize.set([L, h - rise, Wd, rise], k * 4);
+      ipos.set([b.x[k] / 2, b.base[k] / 10, b.z[k] / 2, b.t[k] / 256 * Math.PI], i * 4);
+      isize.set([L, h - rise, Wd, rise], i * 4);
+      const r = (L + Wd) / 2, y = b.base[k] / 10 * vex; reach(b.x[k] / 2 - r, y - 2, b.z[k] / 2 - r, b.x[k] / 2 + r, y + h, b.z[k] / 2 + r);
       const wl = type === 0 ? WALLS.house : type === 2 ? WALLS.flats : type === 3 || type === 5 ? WALLS.shed : type >= 6 ? WALLS.tower : WALLS.work;
-      iwall.set(pick(wl, r1), k * 3);
-      iroof.set(pick(pitched ? ROOFS.pitched : ROOFS.flat, r2), k * 3);
-      ivar.set([type, r3], k * 2);
+      iwall.set(pick(wl, r1), i * 3);
+      iroof.set(pick(pitched ? ROOFS.pitched : ROOFS.flat, r2), i * 3);
+      ivar.set([type, r3], i * 2);
     }
-  });
-  houses.geometry.dispose(); houses.geometry = hg;
+  }); hg.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); return hg; }));
   data.buildings = nb;
   updateBackdropWater();
 }
