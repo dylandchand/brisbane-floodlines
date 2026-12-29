@@ -43,7 +43,15 @@ import { setPipesShown } from "../world/pipes.js";   // the map's spilling-drain
 import { clearance } from "./clearance.js";
 import { makeFinish } from "./finish.js";
 import { setCloseTrees } from "../world/trees.js";
-import { setFinePeople } from "../world/people.js";
+import { setFinePeople, showPeople } from "../world/people.js";
+import { cutPower, updatePower, powerOffAt } from "../world/power.js";
+import { dimLamp, lampSpots, sendLamps, blackOut, lampWall } from "../world/nightlight.js";
+import { setFilmShare } from "../world/traffic.js";
+import { uDullLeaf } from "../world/leaves.js";
+import { vehicles } from "../world/vehicles.js";
+import { MOON_DIR, moonShare, cityDark, uPale } from "../render/sky.js";
+import { hideClosures, showClosures } from "../world/closures.js";
+import { uMuddy, uStill, uRough, uLampGlow, uLampShine } from "../water/surface.js";
 
 const NAME = params.get("film") || "showcase";
 const FILM = FILMS[NAME];
@@ -68,6 +76,33 @@ export const film = { driving: false };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const smoother = u => u * u * u * (u * (u * 6 - 15) + 10);
 const lerp = (a, b, f) => a + (b - a) * f;
+// What a shot says about the night itself, as the record has it (films.js): `dark`, the ground whose power was cut by area (rings of
+// [x, z], world metres), whatever the water has reached, and `lit`, places in it that kept theirs; `traffic`, a share of the usual cars; `moon`, the real one's place in the sky
+// instead of the site's own fixed night light; `muddy`, the river's mirror given up to its brown.
+const inside = (ring, x, z) => { let on = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [a, b] = ring[i], [c, d] = ring[j]; if ((b > z) !== (d > z) && x < (c - a) * (z - b) / (d - b) + a) on = !on; } return on; };
+const siteMoon = MOON_DIR.clone(); let offNow = null, blacked = null;
+function setNight(shot) {
+  const rings = shot.dark, lit = shot.lit || [], off = rings ? (x, z, signal) => rings.some(r => inside(r, x, z)) && (signal || !lit.some(l => Math.hypot(x - l.at[0], z - l.at[1]) < l.r)) : null;
+  setParked(shot); offNow = off; cutPower(off); setFilmShare(shot.traffic ?? 1); uMuddy.value = shot.muddy ?? 0; uStill.value = shot.still ?? 0; uRough.value = shot.rough ?? 0; cityDark.v = shot.unlit ?? 0; cityDark.glow = shot.lamps?.glow ?? 1; uPale.value = shot.pale ?? 0; uDullLeaf.value = shot.dullLeaves ?? 0; uLampGlow.value = shot.lamps?.water ?? 0.3; uLampShine.value = shot.lamps?.shine ?? 16; lampWall.value = shot.lamps?.walls ?? 0.4; hideClosures(shot.barriers === false); showClosures(true); showPeople(shot.people !== false);
+  (lampSpots() || []).forEach(([x, , z], k) => dimLamp(k, off?.(x, z) ? 0 : 1));   // (lampfail.js then puts out those the water has reached)
+}
+// `parked`: which of the parked cars stay, counted from the camera out (0 the nearest), the others within 200 m taken away. No photograph of the
+// flooded centre shows a row of them. (updateVehicles hides a car marked as off the road.)
+const away = new Set();
+function setParked(shot) {
+  for (const c of away) { c.parked = true; c.move = undefined; } away.clear();
+  if (!shot.parked || !shot.path) return;
+  const [x, z] = shot.path[shot.path.length >> 1], near = vehicles().filter(c => c.parked).map(c => [Math.hypot(c.x0 - x, c.z0 - z), c]).filter(q => q[0] < 200).sort((a, b) => a[0] - b[0]);
+  near.forEach(([d, c], k) => { if (k < 14) status.parked = (k ? status.parked : "") + ` ${k}: ${d.toFixed(0)} m at ${c.x0.toFixed(0)}, ${c.z0.toFixed(0)}, ${c.shape};`; if (!shot.parked.includes(k)) { c.parked = false; c.move = { off: true }; away.add(c); } });
+}
+// The moon over Brisbane at a moment (ms), to about half a degree: x east, y up, z south. Below the horizon it is kept level with it.
+function moonAt(ms) {
+  const r = Math.PI / 180, d = ms / 864e5 + 2440587.5 - 2451545, lat = -27.47 * r, s = Math.sin, c = Math.cos;
+  const M = (134.963 + 13.064993 * d) * r, F = (93.272 + 13.22935 * d) * r, D = (297.85 + 12.190749 * d) * r, Ms = (357.529 + 0.98560028 * d) * r, e = 23.439 * r;
+  const l = (218.316 + 13.176396 * d + 6.289 * s(M) + 1.274 * s(2 * D - M) + 0.658 * s(2 * D) + 0.214 * s(2 * M) - 0.186 * s(Ms)) * r, b = (5.128 * s(F) + 0.28 * s(M + F) + 0.277 * s(M - F)) * r;
+  const ra = Math.atan2(s(l) * c(e) - Math.tan(b) * s(e), c(l)), dc = Math.asin(s(b) * c(e) + c(b) * s(e) * s(l)), H = ((18.697374558 + 24.06570982441908 * d) % 24 * 15 + 153.03) * r - ra;
+  return [-s(H) * c(dc), Math.max(0.01, s(lat) * s(dc) + c(lat) * c(dc) * c(H)), -(s(dc) * c(lat) - c(dc) * s(lat) * c(H))];
+}
 const say = (state, more = {}) => { Object.assign(status, { state }, more); document.title = `Film ${NAME}: ${state}${status.frames ? ` ${status.frame}/${status.frames}` : ""}`; };
 
 // ---------- the frame ----------
@@ -474,6 +509,10 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
   let frames = Math.max(1, Math.round((shot.dur || 0) * fps));
   const timeAt = u => t0 !== null ? (t1 !== null ? lerp(t0, t1, u) : t0) : startT + rate * u * (shot.dur || 0);
 
+  setNight(shot);
+  const moonlit = t => { if (shot.moon) { const [x, y, z] = moonAt(r().header.clock0 + t * 1000); MOON_DIR.set(x, y, z).normalize(); moonShare.v = y > 0.012 ? 1 : 0; } else { MOON_DIR.copy(siteMoon); moonShare.v = 1; } };
+  moonlit(timeAt(0));
+
   // Into position.
   const cut = shot.cut ?? n === 1;
   if (shot.kind === "orbit" || shot.kind === "card" || (shot.kind === "fly" && shot.map)) {
@@ -496,7 +535,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     if (!walker.active) walkAt(x, z, shot.yaw ?? 0, false);
     walker.yaw = shot.yaw ?? walker.yaw; walker.pitch = shot.pitch ?? -0.05;
   }
-  await showTime(timeAt(0));
+  await showTime(timeAt(0)); sendLamps(1e9); if (offNow && offNow !== blacked) { updatePower(); blackOut(blacked = offNow, powerOffAt); }
   if (shot.kind === "fly" || shot.kind === "orbit") {
     const rep = checkShot(shot, fly, from, to);
     if (rep) { status.checks.push({ shot: n, ...rep }); if (rep.bad.length) console.warn(`Film ${NAME} shot ${n}: within the clearance at u ${JSON.stringify(rep.bad)}, worst ${rep.min} m at ${rep.where}`); }
@@ -521,6 +560,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
   const place = async uf => {
     const u = Math.min(1, uf), k = shot.ease === "linear" ? u : smoother(u);
     world.showStand(null); world.showPin(false);
+    if (shot.moon) moonlit(timeAt(u));
     await showTime(swoop ? sim.playTime : timeAt(u));
     if (from) placeOrbit(mixPose(from, to, k));
     if (fly) { if (!shot.map) { walker.flying = true; view.orbit = false; setPipesShown(false); } placeFly(shot, fly, u); }   // nothing in the page may land the drone mid-shot

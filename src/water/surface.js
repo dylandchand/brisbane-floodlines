@@ -25,7 +25,7 @@ import { noise1, noise2, waves } from "./noise.js";
 import { streetPart } from "../world/prepare.js";
 import { onProbeDraw, reflectGlass } from "../render/probe.js";
 import { riseNode } from "../world/kerb.js";
-import { nightLightAt, signalGlowAt, shelterAt, lampStreaks } from "../world/nightlight.js";
+import { nightLightAt, signalGlowAt, shelterAt, lampStreaks, lampRGB } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver } from "./river.js";
 import { showDebris } from "./flotsam.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "../world/gridlod.js";
@@ -71,6 +71,18 @@ export function setSiltView(target, dt) {
 
 export const uRain = uniform(0);       // 0 dry … 1 heavy rain, set by rain.js
 export const uWalk = uniform(0);       // 1 in walk mode: at eye level the grazing sky reflection would wash the water out
+// Films only (film.js, a shot's `muddy`): how far big brown water gives up its mirror to its own colour. A river in flood is rough and thick with
+// silt, so even seen low across it stays brown in photographs, where the level sheet drawn here turns to sky.
+export const uMuddy = uniform(0);
+// … and `still`: street water as the photographs have it, without the slow swells, its small waves drawn one by one so that light on it
+// breaks into short bright dashes instead of a soft column (a film averages 64 moments a frame, so they don't crawl).
+export const uStill = uniform(0);
+// … and `rough`, 0 to 1: a river in flood seen from close to it, restless: short steep waves on top of its own, more boils, more foam. (In
+// the photographs towers never stand in it as clean columns.)
+export const uRough = uniform(0);
+// … and how strongly street lamps light the silt in it, and shine back off it.
+export const uLampGlow = uniform(0.3), uLampShine = uniform(16);
+const FILM = import.meta.env.DEV && params.has("film");
 const uFull = uniform(1);               // 0 … 1: how much of the full walk water shows over the lite one's look, as it takes over
 const uPlane = uniform(-1e4);          // the walk mirror's plane (world y)
 const uVex = uniform(1);
@@ -155,9 +167,10 @@ function riverLook(p, lite, map = true) {
   // pier wakes: broken foam trailing the pier (from afar softer, so a wake isn't a bright white smear)
   const wakeN = flowing(6, false, (sq, sd) => noise1(vec2(sq.mul(0.06).add(sd), rv.n.mul(0.5))));
   foam = max(foam, smoothstep(-0.1, 0.45, wakeN).mul(rv.wake).mul(smoothstep(0.2, 1.2, v)).mul(map ? mix(float(0.6), float(0.15), smoothstep(0.1, 0.6, fwN)) : float(0.6)));
+  if (FILM) foam = foam.mul(uRough.mul(1.6).add(1)).min(0.85);
   let pert = vec2(0), boil = float(0);
   if (!lite) {
-    const density = clamp(smoothstep(1.2, 3.2, v).mul(0.18).add(rv.wake.mul(0.9)).add(rv.lee.mul(0.35)), 0, 0.85);
+    const density = clamp(smoothstep(1.2, 3.2, v).mul(0.18).add(rv.wake.mul(0.9)).add(rv.lee.mul(0.35)).add(FILM ? uRough.mul(0.3) : 0), 0, 0.85);
     const TB = 16, cB = time.div(TB), b0 = fract(cB), b1 = fract(cB.add(0.5)), wB = abs(b0.mul(2).sub(1)).oneMinus(), C = 28;
     const boilAt = (ph, cyc, seed) => {
       const q = vec2(rv.s.sub(v.mul(ph.mul(TB))), rv.n).div(C), id = floor(q), fq = fract(q);
@@ -292,7 +305,7 @@ function realistic(tex) {
   // signals' coloured light (round the viewer).
   // (No shop light over floodwater deep enough to be in the shop: its power is off, power.js.)
   const nlw = nightLightAt(p);
-  const lampsW = vec3(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus()));
+  const lampsW = lampRGB(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus()));
   m.emissiveNode = mix(col, color("#ece6d4"), foam).mul(mix(float(0.11), float(0.1), foam))
     .add(col.mul(lampsW.add(signalGlowAt(p).mul(1.5))).mul(0.3)).mul(uNight).mul(fade);
   if (NATURAL) m.emissiveNode = m.emissiveNode.add(pal.sky.mul(mix(pal.skyNear.mul(far.oneMinus()), pal.skyDusk, uNight)).mul(uSilt.oneMinus()).mul(fade));
@@ -334,8 +347,16 @@ function walkWater(tex, refl = null, plain = false) {
     const go = (q, L, a, v) => { const c = Math.cos(a), s = Math.sin(a), g = waves(vec2(q.x.mul(c).add(q.y.mul(s)), q.y.mul(c).sub(q.x.mul(s))).div(L).add(vec2(time.mul(-v / L), 0))); return vec2(g.x.mul(c).sub(g.y.mul(s)), g.x.mul(s).add(g.y.mul(c))); };
     const wA = clamp(speed.mul(0.16), 0, 0.14).add(0.06).mul(smoothstep(0.01, 0.2, h)).toVar();
     const drift = (L, a, v) => two((q, n) => go(q.add(n.mul(1.7)), L, a, v)).mul(flow.even);
-    const chop = drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(wA);
+    let chop = drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(wA);
     lost = smoothstep(0.03, 0.5, fwP).mul(wA).mul(0.5);
+    if (FILM) {
+      const px = fwP.max(1e-4), fine = [[0.9, 0.4, 0.3, 0.06], [0.42, 1.1, 0.2, 0.09], [0.21, 2.7, 0.14, 0.08], [0.1, 5.0, 0.1, 0.05]].map(([L, a, v, k]) => drift(L, a, v).mul(k).mul(smoothstep(L / 2, L * 4, px).oneMinus())).reduce((a, b) => a.add(b));
+      pert = pert.mul(uStill.mul(0.75).oneMinus()).add(fine.mul(uStill)); chop = chop.mul(uStill.mul(0.7).oneMinus()); lost = lost.mul(uStill.mul(0.8).oneMinus());
+    }
+    if (FILM) {
+      const px = fwP.max(1e-4), short = [[7, 0.3, 0.5, 1], [2.6, 1.9, 0.4, 0.8], [1.05, 3.6, 0.3, 0.7], [0.42, 5.2, 0.22, 0.55]].map(([L, a, v, k]) => drift(L, a, v).mul(k).mul(smoothstep(L / 2, L * 4, px).oneMinus())).reduce((a, b) => a.add(b));
+      pert = pert.add(short.mul(uRough).mul(rv.on).mul(0.4)); lost = lost.add(uRough.mul(rv.on).mul(smoothstep(0.4, 5, px)).mul(0.07));
+    }
     pert = pert.add(chop.mul(uFull));
   }
   const wk = wakeNode(p);
@@ -425,7 +446,8 @@ function walkWater(tex, refl = null, plain = false) {
   // Fresnel: water mirrors the street at a glancing look and lets you see into it looking down, from the rippled normal, so
   // the chop at your feet catches the sky in glints and the mirror comes in unevenly rather than along a line; a little more
   // than Schlick's 2% straight down (3%), as a rippled surface shows a little more sky that way.
-  const fres = pow(abs(dot(toEye, nWorld)).oneMinus().max(0), 5).mul(0.97).add(0.03).toVar();
+  let fres = pow(abs(dot(toEye, nWorld)).oneMinus().max(0), 5).mul(0.97).add(0.03).toVar();
+  if (FILM) fres = fres.mul(uMuddy.mul(0.7).oneMinus()).toVar();
   // The mirror is one level plane, at the water round where the walker looks; where the surface stands off it (a
   // pool at another level, a street falling toward the river) the street seen in it slides off what it mirrors,
   // by twice the difference. There the mirror gives way, from 6 to 22 cm off, to the reflection probe's view of
@@ -434,7 +456,7 @@ function walkWater(tex, refl = null, plain = false) {
   const mirrorK = refl ? fres.mul(foam.max(speck).oneMinus()).mul(onPlane).mul(touch).toVar() : float(0);
   // After dark the silt gives back next to nothing: at night street water is dark, and what it shows is the lamps and lit
   // windows in it. (Lit as by day it read as a smooth sheet of tan mud, brighter than the road beside it.)
-  m.colorNode = surf.mul(mix(float(1), fres.mul(foam.oneMinus()).mul(0.75).oneMinus(), onPlane)).mul(uNight.mul(phone ? -0.6 : NIGHT_DARK).add(1));
+  m.colorNode = surf.mul(mix(float(1), fres.mul(foam.oneMinus()).mul(0.75).oneMinus(), onPlane)).mul(uNight.mul(phone ? -0.6 : NIGHT_DARK).add(1)).mul(FILM ? uMuddy.mul(0.9).add(1) : 1);
   m.roughnessNode = mix(float(0.07).add(rv.rough).add(lost), float(0.55), foam);
   const plainSpec = phone ? float(0.7) : mix(float(0.5), float(0.45), uSilt).mul(uNight.mul(-0.45).add(1));
   m.specularIntensityNode = refl ? mix(plainSpec, mix(float(0.35), float(0.6), onPlane.oneMinus()), uFull) : plainSpec;
@@ -451,9 +473,9 @@ function walkWater(tex, refl = null, plain = false) {
   // Light of its own after dark, linear: a little of its silty colour, as if lit by the city; lamps, shopfronts and signals
   // on the silt (little of it comes back) and caught on the slopes of the waves that lean their way.
   const nlw = nightLightAt(p);
-  const lampsW = vec3(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus())).add(signalGlowAt(p).mul(1.5));
+  const lampsW = lampRGB(1, 0.76, 0.5).mul(nlw.lamp).add(vec3(1, 0.86, 0.68).mul(nlw.shop).mul(smoothstep(0.08, 0.25, h).oneMinus())).add(signalGlowAt(p).mul(1.5));
   const glint = lite ? float(0) : smoothstep(0.05, 0.16, length(pert)).mul(0.035);
-  let glow = surf.mul(lite ? 0.045 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.1 : 0.06))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
+  let glow = surf.mul(lite ? 0.045 : 0.02).add(surf.mul(lampsW).mul(fres.oneMinus().mul(lite ? 0.1 : FILM ? uLampGlow : 0.06))).add(lampsW.mul(glint)).mul(uNight).mul(fade);
   if (refl) {
     // The mirror, bent by the waves as a level sheet of water bends it. A slope toward or away from you tilts the ray by
     // twice as much, up and down; a slope to the side turns it only by that times the sine of the angle you look at, so
@@ -462,7 +484,7 @@ function walkWater(tex, refl = null, plain = false) {
     const a = away, b = pert.y.mul(fwd.x).sub(pert.x.mul(fwd.y)), s = abs(toEye.y);
     const lift2 = k => abs(s.sub(a.mul(2 * k))).sub(s).add(lost.mul(k)).mul(MIRROR_BEND);
     const at = k => refl.sample(refl.uvNode.add(vec2(b.mul(s).mul(MIRROR_BEND * 1.2 * k), lift2(k)))).rgb;
-    const seen = at(0.45).mul(0.35).add(at(1).mul(0.4)).add(at(1.7).mul(0.25));
+    const seen = FILM ? mix(at(0.45).mul(0.35).add(at(1).mul(0.4)).add(at(1.7).mul(0.25)), at(1), uStill) : at(0.45).mul(0.35).add(at(1).mul(0.4)).add(at(1.7).mul(0.25));
     // Blending scales everything by the opacity, but a reflection doesn't fade where the water is clear: divide it
     // back out, so shallow water at your feet mirrors the sky as strongly as deep water does.
     glow = glow.add(seen.mul(mirrorK).mul(uNight.mul(look ? 0.35 : 0.4).add(look ? 0.8 : 0.55)).mul(fade).div(alpha.max(0.08)));
@@ -470,7 +492,7 @@ function walkWater(tex, refl = null, plain = false) {
     // added by rule, as where there is no mirror.
     glow = glow.add(Fn(() => {
       const s = vec3(0).toVar();
-      If(uNight.greaterThan(0.01), () => { s.assign(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
+      If(uNight.greaterThan(0.01), () => { s.assign(lampRGB(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(FILM ? uLampShine : 5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
       return s;
     })());
   }

@@ -18,7 +18,11 @@ import * as THREE from "three/webgpu";
 import { positionGeometry, positionLocal, vec2, vec3, vec4, float, varying, texture, uniform, uv, smoothstep, mix, distance, mrt,
   cameraPosition, positionWorld, normalize, attribute, floor, mod, length, dot, sin, cos, Fn, select, fwidth, dFdx, dFdy, cross, max, transformNormalToView, normalGeometry } from "three/tsl";
 import { rng } from "./layout.js";
-import { quality, renderer } from "../render/engine.js";
+import { quality, renderer, params } from "../render/engine.js";
+// Film mode, 0 to 1: duller, darker leaves, as a camera sees them in low light (in the morning photographs of the flood they are near black-green).
+const FILM = import.meta.env.DEV && params.has("film");
+export const uDullLeaf = uniform(0);
+const dull = c => FILM ? mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.62, 0.72, 0.58)), uDullLeaf.mul(0.75)) : c;
 import { uSun } from "../render/sky.js";
 import { leafSway } from "./wind.js";
 
@@ -331,7 +335,7 @@ export function leafMaterial(std, sway) {
   // sky, as a ball's would: turned a little to the viewer, or crown edges wash out against a bright sky.
   const N = normalize(nW.add(tilt.mul(1.1)).add(uSun.mul(0.2)).add(normalize(cameraPosition.sub(positionWorld)).mul(0.3)));
   m.normalNode = transformNormalToView(N);
-  m.colorNode = vec3(tint.mul(tc.r.mul(1.45).add(0.2)).mul(vec3(tc.r.mul(0.3).add(0.86), 1, float(1.08).sub(tc.r.mul(0.24)))));
+  m.colorNode = dull(vec3(tint.mul(tc.r.mul(1.45).add(0.2)).mul(vec3(tc.r.mul(0.3).add(0.86), 1, float(1.08).sub(tc.r.mul(0.24))))));
   soften(m, tc.a);
   m.userData.blockSoft = true;             // the street look's bounced light (look/bounce.js)
   return m;
@@ -377,7 +381,7 @@ export function coreMaterial(std, sway, lumps, fixed = 0) {
   // (Ragged only toward its rim: gaps in the middle of a core let the bright sky through as a lattice of white dots.)
   const facing = smoothstep(0.3, 0.55, dot(normalize(cross(dFdx(positionWorld), dFdy(positionWorld))), normalize(cameraPosition.sub(positionWorld))).abs());
   if (!phone) cover(m, max(tc.a.sub(CUT).div(max(fwidth(tc.a), 0.02)).add(0.5).clamp(0, 1), max(far, facing)), positionWorld.y.greaterThan(-1e4));   // its shadow stays whole
-  m.colorNode = vec3(varying(col.mul(cr.shade).mul(fixed ? float(1) : mix(float(0.55), float(1), smoothstep(40, 200, d)))).mul(tone).mul(leafy));
+  m.colorNode = dull(vec3(varying(col.mul(cr.shade).mul(fixed ? float(1) : mix(float(0.55), float(1), smoothstep(40, 200, d)))).mul(tone).mul(leafy)));
   m.userData.blockSoft = true;
   return m;
 }

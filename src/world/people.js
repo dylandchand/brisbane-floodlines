@@ -81,6 +81,8 @@ const SHOW = 450;                            // m: the map camera farther than t
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
 let FINE = 25; const FINE_CAP = 160, CLOSE_CAP = 24;   // m from the camera: drawn with the finer figure (desktop), at most this many; the finest within a third of that
 const LITE = 0.35;                           // the lite render level keeps this share of the cap
+let shown = true;
+export function showPeople(on) { shown = on; }   // film mode: a shot with nobody in it
 export function setFinePeople(m) { FINE = m; }   // film mode: the finer figure farther out
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
@@ -1766,7 +1768,7 @@ const Q = {};                                                         // one per
 export function updatePeople(dt, walking) {
   if (!LV.length) return;
   if (holdOut && fakeT == null) return;                              // measurePeople is driving
-  const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = walking || camD < SHOW;
+  const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = shown && (walking || camD < SHOW);
   for (const L of LV) L.m.visible = on;
   if (!on) { wasOn = false; stats.drawn = 0; meOn = false; ents.length = 0; speech.p = null; return; }
   dt = Math.min(dt, 0.1);

@@ -14,7 +14,7 @@ import { cutPassages } from "./passages.js";
 import { hourNow, uNight } from "../render/sky.js";
 import { quality, scene, params, WALLS_AT } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
-import { bidOf, steady, nightLightAt } from "./nightlight.js";
+import { bidOf, steady, nightLightAt, lampRGB, lampWall } from "./nightlight.js";
 import { powerOff } from "./power.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, materialsOn, LAYER } from "../look/materials.js";
@@ -711,7 +711,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const nl = nightLightAt(p.xz.add(n.xz.mul(0.8)));
   const laid = step(0.7, n.y).mul(smoothstep(0.3, 1, ys).oneMinus());
   const wallLit = col.mul(win.oneMinus()).mul(max(side, laid)).mul(step(street.sub(0.2), p.y)).mul(
-    vec3(1, 0.76, 0.5).mul(nl.lamp).mul(smoothstep(2, 13, ys).oneMinus()).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(smoothstep(0.5, 4.5, ys).oneMinus()).mul(0.6))).mul(0.4);
+    lampRGB(1, 0.76, 0.5).mul(nl.lamp).mul(smoothstep(2, 13, ys).oneMinus()).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(smoothstep(0.5, 4.5, ys).oneMinus()).mul(0.6))).mul(lampWall);
   // Floodlit heritage: about three heritage buildings in five (and every landmark drawn in the heritage style) are
   // washed with warm light from fittings at their feet after dark, brightest low down and between the bays, fading
   // up the wall. A rule: which buildings Council floodlights isn't published.
