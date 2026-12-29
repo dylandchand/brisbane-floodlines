@@ -100,7 +100,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   col = col.mul(fine.mul(0.09).add(1));
   const lawn = col;
   // Weights of each surface for the detail near the viewer (grounddetail.js), kept alongside the colour.
-  let wGrass = float(1), wPave = float(0), wTar = float(0), wUnder = float(0), wRock = float(0), wMud = float(0);
+  let wGrass = float(1), wPave = float(0), wTar = float(0), wUnder = float(0), wRock = float(0), wMud = float(0), cliff = null;
   const lay = (k, g, pv, t, u, r = 0, md = 0) => {   // the colour so far gives way to a new surface by k
     const keep = float(1).sub(k);
     wGrass = wGrass.mul(keep).add(k.mul(g)); wPave = wPave.mul(keep).add(k.mul(pv));
@@ -170,13 +170,21 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     // Pinkish grey, as the tuff of the Kangaroo Point cliffs and the porphyry of the seawalls, with dark weathering
     // streaks running down the face (noise stretched along height) and paler ledges.
     const sx = p.x.add(p.z), sz = p.x.sub(p.z);
-    const face = LOW ? null : noise2(vec2(sx.mul(0.3), p.y.mul(0.42).add(sz.mul(0.1)))), run = LOW ? null : noise2(vec2(sx.mul(0.45), p.y.mul(0.05).add(sz.mul(0.16))));
+    const face = LOW ? null : noise2(vec2(sx.mul(0.3), p.y.mul(0.42).add(sz.mul(0.1)))), run = LOW ? null : noise2(vec2(sx.mul(0.45), p.y.mul(0.05).add(sz.mul(0.16)))).toVar();
     const rn = LOW ? fine.mul(0.5).add(0.5) : face.x.mul(0.5).add(0.5), rn2 = LOW ? fine : n1.x;
     const streak = LOW ? patch : run.x.mul(0.5).add(0.5);
-    const ledge = LOW ? float(0) : smoothstep(0.55, 0.8, noise2(vec2(sx.mul(0.05), p.y.mul(0.9))).x.mul(0.5).add(0.5));
+    const lvl = LOW ? null : noise2(vec2(sx.mul(0.05), p.y.mul(0.9))).toVar();
+    const ledge = LOW ? float(0) : smoothstep(0.55, 0.8, lvl.x.mul(0.5).add(0.5));
     const rockCol = mix(color("#776a62"), color("#9d8d80"), rn).mul(rn2.mul(0.1).add(1))
       .mul(mix(float(1), smoothstep(0.35, 0.75, streak).mul(0.4).add(0.6), steep)).mul(ledge.mul(steep).mul(0.18).add(1));
-    col = mix(col, rockCol, rockW);
+    // A river cliff or cutting (steep, and above the banks) is Brisbane tuff as photographed at Kangaroo Point: tan and
+    // pinkish grey with ochre patches, in broad blocks of slightly different shade, with dark weathering running down it.
+    // (All from the readings above. The broken faces themselves are grounddetail.js's, near the viewer.)
+    cliff = steep.mul(smoothstep(4.4, 6, p.y)).toVar();
+    const block = LOW ? float(1) : smoothstep(-0.25, 0.25, run.y).mul(0.2).add(smoothstep(-0.3, 0.3, lvl.y).mul(0.12)).add(0.84);
+    const tuff = mix(mix(color("#8d7466"), color("#b8966e"), rn), color("#c99d60"), smoothstep(0.5, 0.85, rn2.mul(0.5).add(0.5)).mul(0.55))
+      .mul(block).mul(mix(vec3(1), vec3(0.5, 0.46, 0.47), smoothstep(0.52, 0.85, streak)));
+    col = mix(col, mix(rockCol, tuff, cliff), rockW);
     lay(rockW, 0, 0, 0, 0, 1, 0);
   }
   // Street layout (CBD): R kerb distance (−4 … 12 m), G footpath-edge distance (−4 … 4 m), B asphalt tone
@@ -287,7 +295,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     p, up: cover ? normalWorldGeometry : null, d: kerbD, ang, calm, noise: { n9, n3, n1, n04, n01, n17 }, fw: fwM, low: LOW, lawn: lawnD, fp: footD,
     // The places' paving (malls, squares, parks) from the land cover map's G off the lawn: no new texture.
     place: cover ? { tex: coverT, span: [S.NX * S.DX, S.NY * S.DX], size: [cover.image?.width || S.NX * S.DX, cover.image?.height || S.NY * S.DX] } : null,
-    w: { grass: wGrass.mul(wk), pave: (slabK ? wPave.mul(slabK) : wPave).mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, mud: cover ? wMud.mul(wk) : null },
+    w: { grass: wGrass.mul(wk), pave: (slabK ? wPave.mul(slabK) : wPave).mul(wk), tar: wTar.mul(wk), under: wUnder.mul(wk), rock: cover ? wRock.mul(wk) : null, cliff, mud: cover ? wMud.mul(wk) : null },
   }));
   // The street look: asphalt and concrete from photographs (look/materials.js), the road in a neutral grey (the
   // drawn one is blue-grey, and under a blue sky read as navy).
