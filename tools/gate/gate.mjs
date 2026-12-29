@@ -34,8 +34,11 @@ async function serve(G, port) {
   const s = await createServer({ root: G, configFile: path.join(G, "vite.config.js"), cacheDir: path.join(G, ".vite-gate"), logLevel: "error", server: { port, strictPort: true, hmr: false, watch: null, fs: { allow: [G, main] } } });
   await s.listen(); return s;
 }
+// Starting a dev server sets NODE_ENV to development for this whole program, and a build started from it would come out half a
+// development one, which doesn't even open. So what is started here gets the setting as it was before.
+const clean = () => { const e = { ...process.env }; delete e.NODE_ENV; return e; };
 const run = (name, cmd, cwd) => new Promise(done => {
-  let o = ""; const t = Date.now(), p = spawn(cmd, { shell: true, cwd });
+  let o = ""; const t = Date.now(), p = spawn(cmd, { shell: true, cwd, env: clean() });
   p.stdout.on("data", d => o += d); p.stderr.on("data", d => o += d);
   p.on("close", s => { say(name, Math.round((Date.now() - t) / 1000) + " s", "", !s, s ? o.trim().split("\n").slice(-12).join("\n      ") : ""); done(o); });
 });
@@ -115,13 +118,15 @@ const added = (k, u, a, b, lim) => { if (!a || !b) say(k, "no figure", "", false
 // over every file by itself, which says little about a visitor's wait. A round to warm up, then the middle of five, in turn: a single visit
 // varies by up to a second with whatever else the computer is doing.
 async function opening(H, G) {
-  await Promise.all([H, G].map(d => new Promise((done, no) => spawn("npx vite build", { shell: true, cwd: d, stdio: "ignore" }).on("close", c => c ? no(new Error("no build in " + d)) : done()))));
+  await Promise.all([H, G].map(d => new Promise((done, no) => spawn("npx vite build", { shell: true, cwd: d, stdio: "ignore", env: clean() }).on("close", c => c ? no(new Error("no build in " + d)) : done()))));
   const S = await Promise.all([H, G].map((root, k) => preview({ root, configFile: false, logLevel: "error", build: { outDir: "dist" }, preview: { port: 5392 + k, strictPort: true } }))), got = { [base]: [], [id]: [] }, turn = [[base, 5392], [id, 5393]];
+  const wrong = new Set();
   for (let r = 0; r < 6; r++) for (const [c, port] of r % 2 ? turn : [...turn].reverse()) {
     const p = await open({ url: `http://localhost:${port}/?novideo&quality=high#flood=2011&at=2011-01-12T14:30&council=0`, quiet: true, limit: 100 });
     try { if (!await p.ready(60)) throw new Error("never got ready"); await street(p); const s = JSON.parse(await p.ev("JSON.stringify(window.__boot.steps)")), when = q => s.find(x => q.test(x[0]))?.[1] / 1000; if (r) got[c].push([when(/^ready$/), when(/street ready/)]); }
-    catch (e) { say(`opening ${c}`, "failed", "", false, e.message); } finally { await p.close(); }
+    catch (e) { say(`opening ${c}`, "failed", "", false, [e.message, ...p.errors().slice(0, 3)].join("\n      ")); } finally { if (c === id) p.errors().forEach(e => wrong.add(e)); await p.close(); }
   }
+  say("the site as built: page errors", wrong.size, LIM.pageErrors, wrong.size <= LIM.pageErrors, [...wrong].slice(0, 3).join("\n      "));
   const mid = (c, i) => got[c].map(v => v[i]).sort((a, b) => a - b)[got[c].length >> 1];
   added("map ready", "s", mid(base, 0), mid(id, 0), LIM.openS); added("street ready", "s", mid(base, 1), mid(id, 1), LIM.streetS);
   await Promise.all(S.map(s => s.close()));
