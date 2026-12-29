@@ -1,6 +1,7 @@
 // Explaining the map where it is looked at, in a few words, rather than in the panel or the legend:
 //  - a tag that follows the mouse and says what is under it ("Water at the door · 0.42 m", "Knee deep · 0.31 m",
-//    "Brisbane River"), so a pink roof or a patch of blue answers for itself; a click still opens the full card;
+//    "Brisbane River"), so a pink roof or a patch of blue answers for itself; a click still opens the full card. Over the grey land past
+//    the tile it says that no flood is worked out there: dry land at a flood's peak would otherwise read as land that stayed dry;
 //  - once per browser, a note pinned to the first pink roof in view: what the colour means.
 // Mouse only for the tag (touch has the tap and its card). Off while walking, placing a walker or with the
 // levee tool.
@@ -17,6 +18,7 @@ import { unsureAt } from "../world/doubt.js";
 import { inReach, reachKey } from "../world/reach.js";
 import { esc } from "./esc.js";
 import { underCard } from "./clear.js";
+import { landShown } from "../world/backdrop.js";
 
 const NOTE_KEY = "flood-a-street:roofNote", NOTE_SECS = 10;
 const v = new THREE.Vector3();
@@ -78,12 +80,22 @@ function describe(hit) {
   return t;
 }
 
+// Under the pointer, the land past the tile's edge (world/backdrop.js), or null: nothing there, or the sky.
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), flat = new THREE.Plane(new THREE.Vector3(0, 1, 0), -5);
+function beyond(e) {
+  if (!landShown()) return null;
+  const r = renderer.domElement.getBoundingClientRect();
+  ray.setFromCamera(ndc.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camera);
+  const p = ray.ray.intersectPlane(flat, v);
+  return p && p.distanceTo(camera.position) < 9000 ? { title: "Outside the model", line: "Drawn for the view: no flood is worked out here", out: true } : null;
+}
+
 function drawTip() {
   const b = document.body.classList;
   if (!ev || b.contains("walking") || b.contains("placing") || app.tool === "levee") { tip.hidden = true; return; }
-  const hit = world.aimAt(ev), t = hit && describe(hit);
+  const hit = world.aimAt(ev), t = hit ? describe(hit) : beyond(ev);
   if (!t) { tip.hidden = true; return; }
-  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.mean ? `<span class="mean">${t.mean}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}<small>Click to see more</small>`;
+  tip.innerHTML = `<b>${esc(t.title)}</b>${t.line ? `<span>${t.line}</span>` : ""}${t.mean ? `<span class="mean">${t.mean}</span>` : ""}${t.extra ? `<span>${t.extra}</span>` : ""}${t.out ? "" : "<small>Click to see more</small>"}`;
   tip.hidden = false;
   const w = tip.offsetWidth, h = tip.offsetHeight;
   let x = ev.clientX + 16, y = ev.clientY + 18;
