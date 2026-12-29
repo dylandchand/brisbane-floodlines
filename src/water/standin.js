@@ -6,7 +6,7 @@
 //   RGB  √ of the colour, linear light: a building's wall, a crown's leaves, a deck's concrete, else the ground
 //   A    √ of the top's height over LOW, as a share of SPAN (steps of 30 cm at a shopfront, 2 m on a tall tower)
 import * as THREE from "three/webgpu";
-import { Fn, vec2, vec3, float, uniform, texture, dot, smoothstep, mix, fract, If, select } from "three/tsl";
+import { Fn, vec2, vec3, float, uniform, texture, dot, smoothstep, mix, fract, step, If, select } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { city, topAt, wallColour } from "../world/city.js";
@@ -68,6 +68,17 @@ export function behindRoof([x, y, z], cam) {
   for (let t = 5; t < Math.min(L, 420); t += t < 80 ? 4 : 8) { const h = y + up * t; if (h > 270) return false; if (topOver(x + dx / L * t, z + dz / L * t, roofs) > h + 1) return true; }
   return false;
 }
+
+// TSL: how much of a light h m over the water at xz `to` can be seen from p (world xz, height y): none with a building between. Crowns,
+// which are open underneath and between their leaves, let it through (told by their green); so does the last of the way, as lamps stand near walls.
+export const clearTo = (p, y) => (to, h) => {
+  const left = float(1).toVar();
+  for (const f of [0.18, 0.34, 0.5, 0.66, 0.82]) {
+    const s = texture(tex, mix(p, to, f).div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).toVar();
+    left.mulAssign(smoothstep(1, 3.5, s.a.mul(s.a).mul(SPAN).add(LOW).sub(y).sub(h * f)).mul(step(s.g, s.r.mul(1.12))).oneMinus());
+  }
+  return left;
+};
 
 // The light on a wall that faces the sun, and on one that doesn't; the sky low down and overhead.
 const V = () => new THREE.Vector3(), uLit = uniform(V()), uShade = uniform(V()), uToSun = uniform(new THREE.Vector2(0, 1)), uHaze = uniform(V()), uTop = uniform(V());

@@ -25,6 +25,7 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
 import { W, groundCell } from "./layout.js";
+import { city } from "./city.js";
 import { uNight, cloudShade, uLandDark } from "../render/sky.js";
 import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
 import { skyIn } from "../water/standin.js";
@@ -44,7 +45,7 @@ const MAP_MODE = ["all", "ring", "spot", "both", "land"].indexOf(params.get("bdm
 const STRENGTH = params.has("bdmap") ? Math.max(0, Math.min(1, +params.get("bdmap") || 0)) : null;
 const RING_A = STRENGTH ?? 0.18, SPOT_A = STRENGTH ?? 0.7, ALL_A = STRENGTH ?? 0.3;
 const RING = +params.get("bdring") || 400, SPOT = +params.get("bdspot") || 450;
-const SHADED = LANDED && quality !== "low" && !params.has("noshade");
+const SHADED = LANDED && quality !== "low" && !params.has("nofarshade");
 const uShow = uniform(1);                          // 0 … 1, dithered
 const LAND = { grey: 0.38, dark: 0.86, lift: 0.03, len: 2100, most: 0.92 };   // lift: the photo's own shadows aren't left black; len: m past the edge by which about two thirds of it is haze
 const uMap = uniform(0);                           // 1: some of it shows from the map (desktop), by the mask below
@@ -210,7 +211,9 @@ function houseMaterial() {
   const fadeW = smoothstep(0.3, 1.0, fwidth(along).div(1.6));
   const lit = mix(mix(winHouse, step(kind.y, 0.33).mul(0.12), fadeW), mix(floorLit.mul(winTower), float(0.1), fadeW), tower).mul(roof.oneMinus());
   m.emissiveNode = h.emissive.add(vec3(1.0, 0.78, 0.5).mul(lit).mul(uNight).mul(0.4));
-  fadeOut(m);
+  // One the tile's edge cuts through is drawn only past the edge: the tile draws its own part (astride, below, marks them).
+  const over = positionWorld.xz.abs().sub(uHalf);
+  fadeOut(m, showNode.mul(varying(step(-0.004, rise)).add(step(0, max(over.x, over.y))).min(1)));
   return m;
 }
 
@@ -544,17 +547,17 @@ function fill() {
   river.geometry.dispose(); river.geometry = riverGeometry(geo, idx, wet, edgeCells);
 
   // the buildings
-  const nb = b.x.length;
+  const nb = b.x.length, own = astride(b); data.astride = own.size;
   const [ids, first] = byBlock(nb, k => blockAt(lineFrac(xs, b.x[k] / 2), lineFrac(zs, b.z[k] / 2), cut));
   putBlocks(houses, first.slice(1).map((end, q) => { box.makeEmpty(); const hg = houseGeometry(end - first[q], (ipos, isize, iwall, iroof, ivar) => {
     for (let i = 0; i < end - first[q]; i++) {
       const k = ids[first[q] + i];
-      const type = b.kind[k] & 15, pitched = b.kind[k] & 16, L = b.L[k] / 10, Wd = b.W[k] / 10, h = b.h[k] / 10;
+      const type = b.kind[k] & 15, cutBy = own.get(k), pitched = !cutBy && b.kind[k] & 16, L = b.L[k] / 10, Wd = b.W[k] / 10, h = cutBy ? cutBy.h : b.h[k] / 10, base = cutBy ? cutBy.base : b.base[k] / 10;
       const r1 = fract1(k * 0.6180339 + 0.13), r2 = fract1(k * 0.7548776 + 0.57), r3 = fract1(k * 0.5698403 + 0.29);
-      const rise = pitched ? Math.min(0.3 * Wd, 0.35 * h) : 0;
-      ipos.set([b.x[k] / 2, b.base[k] / 10, b.z[k] / 2, b.t[k] / 256 * Math.PI], i * 4);
+      const rise = pitched ? Math.min(0.3 * Wd, 0.35 * h) : cutBy ? -0.008 : 0;
+      ipos.set([b.x[k] / 2, base, b.z[k] / 2, b.t[k] / 256 * Math.PI], i * 4);
       isize.set([L, h - rise, Wd, rise], i * 4);
-      const r = (L + Wd) / 2, y = b.base[k] / 10 * vex; reach(b.x[k] / 2 - r, y - 2, b.z[k] / 2 - r, b.x[k] / 2 + r, y + h, b.z[k] / 2 + r);
+      const r = (L + Wd) / 2, y = base * vex; reach(b.x[k] / 2 - r, y - 2, b.z[k] / 2 - r, b.x[k] / 2 + r, y + h, b.z[k] / 2 + r);
       const wl = type === 0 ? WALLS.house : type === 2 ? WALLS.flats : type === 3 || type === 5 ? WALLS.shed : type >= 6 ? WALLS.tower : WALLS.work;
       iwall.set(pick(wl, r1), i * 3);
       iroof.set(pick(pitched ? ROOFS.pitched : ROOFS.flat, r2), i * 3);
@@ -566,6 +569,33 @@ function fill() {
   updateBackdropWater();
 }
 const fract1 = v => v - Math.floor(v);
+
+// Buildings the tile's edge cuts through are in both sets: the tile's own part, and here the whole of it as a box, whose height came
+// from OpenStreetMap's tags or a guess, not the survey. Laid over each other they made half-finished towers with a second roof showing
+// through (10 m against 96, 150 against 11). So a box takes the height and foot of the tile's building it runs into, and is drawn only
+// past the edge. (The same building: the box covers most of the tile's piece. One that only clips a neighbour's corner stays as it is.)
+// Box index → that building.
+function astride(b) {
+  const list = city.data?.buildings, out = new Map(), X = uHalf.value.x, Z = uHalf.value.y, N = 14;
+  if (!list) return out;
+  const near = list.map(o => { const r = o.rings[0]; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { a += r[j] * r[i + 1] - r[i] * r[j + 1]; x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); } return { o, r, area: Math.abs(a) / 2, x0: x0 - X, x1: x1 - X, z0: z0 - Z, z1: z1 - Z }; })
+    .filter(e => e.x0 < 3 - X || e.x1 > X - 3 || e.z0 < 3 - Z || e.z1 > Z - 3);
+  const inside = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > z) !== (r[j + 1] > z) && x < (r[j] - r[i]) * (z - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+  for (let k = 0; k < b.x.length; k++) {
+    const x = b.x[k] / 2, z = b.z[k] / 2, L = b.L[k] / 10, w = b.W[k] / 10, far = (L + w) / 2;
+    if (Math.abs(x) > X + far || Math.abs(z) > Z + far) continue;
+    const c = Math.cos(b.t[k] / 256 * Math.PI), s = Math.sin(b.t[k] / 256 * Math.PI), hit = new Map();
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const u = ((i + 0.5) / N - 0.5) * L, v = ((j + 0.5) / N - 0.5) * w, px = x + u * c - v * s, pz = z + u * s + v * c;
+      if (Math.abs(px) >= X || Math.abs(pz) >= Z) continue;
+      const e = near.find(e => px > e.x0 && px < e.x1 && pz > e.z0 && pz < e.z1 && inside(e.r, px + X, pz + Z));
+      if (e) hit.set(e, (hit.get(e) || 0) + 1);
+    }
+    const most = [...hit].sort((p, q) => q[1] - p[1])[0];
+    if (most && most[1] * L * w / (N * N) > 0.5 * most[0].area) out.set(k, most[0].o);
+  }
+  return out;
+}
 
 // The river's own mesh: every triangle of the ground's with a river vertex (so the shoreline is where its level
 // meets the ground), sharing the ground's positions. Per vertex: lk, the crossing it belongs to (a bank vertex

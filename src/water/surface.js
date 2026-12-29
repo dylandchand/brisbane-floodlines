@@ -24,8 +24,8 @@ import { pushNode } from "./obstacles.js";
 import { noise1, noise2, waves } from "./noise.js";
 import { uWindStr } from "../world/wind.js";
 import { streetPart } from "../world/prepare.js";
-import { onProbeDraw } from "../render/probe.js";
-import { openStandin, standin } from "./standin.js";
+import { onProbeDraw, skyLightOnly } from "../render/probe.js";
+import { openStandin, standin, clearTo } from "./standin.js";
 import { openLast } from "./lastview.js";
 import { riseNode } from "../world/kerb.js";
 import { nightLightAt, signalGlowAt, shelterAt, lampStreaks, lampRGB } from "../world/nightlight.js";
@@ -483,7 +483,7 @@ function walkWater(tex, refl = null, plain = false) {
   const body = exp(path.mul(abs(toEye.y).add(1)).mul(mix(float(7), float(24), uSilt).negate())).mul(uNight.mul(-0.5).add(1)).oneMinus().mul(touch);
   const alpha = max(max(body, foam.max(speck)), shows.mul(0.95)).mul(fade).toVar();
   m.opacityNode = alpha;
-  m.envMapIntensity = 0.2;                   // (the mirror and its stand-in hold the sky)
+  m.envMapIntensity = 0.2; skyLightOnly(m);  // (the mirror and its stand-in hold the sky)
 
   // Light of its own after dark, linear: a little of its silty colour, as if lit by the city; lamps, shopfronts and signals
   // on the silt (little of it comes back) and caught on the slopes of the waves that lean their way.
@@ -513,7 +513,7 @@ function walkWater(tex, refl = null, plain = false) {
     // added by rule, as where there is no mirror.
     glow = glow.add(Fn(() => {
       const s = vec3(0).toVar();
-      If(uNight.greaterThan(0.01), () => { s.assign(lampRGB(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(FILM ? uLampShine : 5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
+      If(uNight.greaterThan(0.01), () => { s.assign(lampRGB(1, 0.8, 0.56).mul(lampStreaks(nWorld, clearTo(p, positionWorld.y))).mul(uNight).mul(FILM ? uLampShine : 5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
       return s;
     })());
   }
@@ -522,7 +522,7 @@ function walkWater(tex, refl = null, plain = false) {
   if (!refl) glow = glow.add(standin(p, positionWorld.y, bounced, !phone, true).mul(shows).mul(gain).mul(fade).div(alpha.max(0.08))).add(Fn(() => {
     const seen = vec3(0).toVar();
     If(uNight.add(uLowSun).greaterThan(0.01), () => {
-      seen.assign(surf.mul(uLowSun).mul(0.15).mul(fade).add(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))));
+      seen.assign(surf.mul(uLowSun).mul(0.15).mul(fade).add(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld, clearTo(p, positionWorld.y))).mul(uNight).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))));
     });
     return seen;
   })());
