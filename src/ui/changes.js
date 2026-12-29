@@ -5,6 +5,9 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-30", items: [
+    "Walk the streets always starts at 6 am on 13 January 2011, with every building there from the first moment.",
+    "In flooded streets the sun and the street lamps no longer shine in the water through buildings that hide them, and soft shadows on grass and paths are smooth.",
+    "Buildings at the edge of the map are whole, where some had a second roof showing through. The name of a bridge or park hides when a building stands in front of it.",
     "Water in the streets lies calm where nothing moves it, as it does in photographs from January 2011.",
     "On phones, floodwater mirrors the real buildings, trees and signals in view, where it had shown plain grey blocks.",
     "Three new places in the opening pictures: the old hotel on Melbourne Street, the Port Office Hotel at the water's edge, and South Bank. Walk the streets now starts at the water's edge.",
