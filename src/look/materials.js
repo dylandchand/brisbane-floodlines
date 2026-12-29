@@ -17,13 +17,15 @@ const tex = () => (node ||= texture(blank())), uOn = uniform(0);
 export const materialsOn = uOn;
 
 // Loaded after the first view, decoded off the main thread (materials-worker.js).
+// A worker now and then fails to start (once in the gate's visits, 29 Dec 2026, no reason given), which left the walls and roads plain
+// for the whole visit: so it gets a second try.
 let loading = false;
-export function loadMaterials() {
-  if (!LOOK || loading) return;
+export function loadMaterials(again) {
+  if (!LOOK || (loading && !again)) return;
   loading = true;
   const w = new Worker(new URL("./materials-worker.js", import.meta.url), { type: "module" });
   const done = why => { if (why) console.warn("street materials not loaded:", why); w.terminate(); };
-  w.onerror = e => done(e.message || "worker");
+  w.onerror = e => { if (again) return done(e.message || "worker"); done(); setTimeout(loadMaterials, 2000, true); };
   w.onmessage = ({ data }) => { if (data.error) return done(data.error); tex().value = make(data.out, SIZE); uOn.value = 1; done(); };
   w.postMessage({ files: FILES.map(f => new URL(`${import.meta.env.BASE_URL}data/look/${f}`, document.baseURI).href), size: SIZE });
 }
