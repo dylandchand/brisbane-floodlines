@@ -3,7 +3,8 @@
 // (footpath.json), the malls' kiosks, planters and café tables (footpath.js plazaSolids), the street kit (kit.js),
 // fences, walls and stair handrails (edges.json), the Wheel's legs and the Piazza's stage (southbank.js), bridge piers
 // on land (bridges.js, and the named bridges' own: signature/piers.js), the posts and columns of the hand-made
-// buildings on the main walks (mainwalk/), and parked and moving cars and buses (vehicles.js, their live poses).
+// buildings on the main walks (mainwalk/), parked and moving cars and buses (vehicles.js, their live poses), and high banks of
+// sandbags while they are there (sandbags.js, through bagged.js).
 //
 // All read-only from those modules. Things are discs [x, z, r], line segments with a half thickness (fences, walls,
 // rails) or closed polygons (kiosks, planters, kit), in world metres, put into 10 m buckets once per city (as pushOut
@@ -22,6 +23,7 @@ import { handPosts } from "../world/mainwalk/index.js";
 import { anzacSolids } from "../world/mainwalk/anzac.js";
 import { vehicles } from "../world/vehicles.js";
 import { SHAPES } from "../world/carbody.js";
+import { bags } from "../world/bagged.js";
 
 const B = 10;
 let built = null;                 // the key it was built for
@@ -198,6 +200,7 @@ export function pushOffSolids(p, r, feet = null, raised = false) {
       }
     }
     if (outOfCars(p, r, feet)) { hits++; moved = true; }
+    if (bags.keepOff(p, r)) { hits++; moved = true; }
     if (!moved) break;
   }
   return hits;

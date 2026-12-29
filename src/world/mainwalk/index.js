@@ -52,6 +52,8 @@ const SPECS = [
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
 export const handPosts = [];
+// Their street doors, for sandbags.js: [{ k (the building), x, z, nx, nz, w }]. (Only of those drawn whole here: the others' shopfronts are the city's.)
+export const handDoors = [];
 
 // For footpath.js: an awning (its wall line, world metres) that one of these buildings draws as its own.
 export const handAwning = (x0, z0, x1, z1) => found.some(L => (L.awnings || []).some(([x, z]) => Math.hypot((x0 + x1) / 2 - x, (z0 + z1) / 2 - z) < 3));
@@ -64,7 +66,7 @@ const inside = (x, y, r) => { let c = false; for (let i = 0, j = r.length - 2; i
 
 // Which outlines are which, for setLandmarkData: [{ key, main, ks, skip, build }].
 export function findWalk(d) {
-  hand.clear(); cuts.clear(); found = []; handPosts.length = 0;
+  hand.clear(); cuts.clear(); found = []; handPosts.length = handDoors.length = 0;
   const bs = d?.buildings, ox = d.meta.width / 2, oz = d.meta.height / 2, out = [];
   const off = new URLSearchParams(location.search).get("nomainwalk");   // "" leaves them all out, "gpo,fox" just those
   if (off === "") return out;
@@ -90,7 +92,7 @@ export function buildHand(L, b, W, meta) {
   let far = 0, ang = 0.01; ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]); if (l > far) { far = l; ang = Math.atan2(q[1] - p[1], q[0] - p[0]) || 0.01; } });
   const K = kit(b.base * W.vex, L.seed || 0, ang, quality === "low");
   L.build(K, { ring, b, shops: (b.sn || []).map(s => s[2]) });
-  if (L.posts && !L.stood) { handPosts.push(...L.posts); L.stood = true; }   // once, however often it is built
+  if (!L.stood) { handPosts.push(...(L.posts || [])); if (L.cut == null) for (const [x, z, nx, nz, w] of K.doors) handDoors.push({ k: L.main, x, z, nx, nz, w }); L.stood = true; }   // once, however often it is built
   if (K.fine.count) fine.push({ key: L.key, g: K.fine.geometry() });
   return { roof: K.roof.count ? [K.roof.geometry()] : [], rest: K.rest.count ? [K.rest.geometry(quality === "low" ? null : ring)] : [] };
 }

@@ -391,7 +391,8 @@ function updateClosures() {
       rows.push([cx, cz, Math.atan2(-sg * pt.dx, -sg * pt.dy), wide ? r + l : (w.rd.k ?? w.wc + 1) - 0.4]);
     }
   }));
-  drawClosures(rows);
+  const shut = new Set(); for (const w of R.ways) for (const x of w.sec) if (x.closed) for (const c of x.cells) shut.add(c);
+  drawClosures(rows, shut);
   return true;
 }
 
