@@ -26,21 +26,26 @@ const MAT = {
   trim: [0x202224, 0.66, 0, 0, 1, 0],          // unpainted plastic: bumper undersides, cladding
   gap: [0x070808, 0.9, 0, 0, 1, 0],            // shut lines, wheel arches, the underside
   black: [0x08090a, 0.42, 0, 0, 1, 0],         // gloss black: pillars, screen edges
+  seal: [0x0a0b0c, 0.78, 0, 0, 1, 0],          // rubber round the glass, wipers: takes no shine
   grille: [0x0e0f10, 0.45, 0, 0, 1, 0],
   metal: [0xa4a8ac, 0.25, 0.85, 0, 1, 0],
   tray: [0x15171a, 0.8, 0, 0, 1, 0],
   box: [0xe4e4df, 0.42, 0, 0, 1, 0],
   frame: [0x8f9496, 0.4, 0.5, 0, 1, 0],
   plate: [0xe9e8e0, 0.45, 0, 0, 1, 0],
+  mark: [0x4a2028, 0.6, 0, 0, 1, 0],           // a plate's row of marks: blocks, not letters
+  reflector: [0x8c100c, 0.18, 0, 0, 1, 0],
   glass: [0x202a30, 0.05, 0.55, 0, 1, CODE.glass],     // opaque glass, where nothing is drawn behind it
   bowl: [0x3a3d40, 0.3, 0.6, 0, 1, 0],         // a headlamp's housing
-  beam: [0xdfe3e6, 0.12, 0.6, 0, 1, CODE.head],
+  beam: [0x9aa0a3, 0.25, 0.3, 0, 1, CODE.head],
+  ball: [0x2b3135, 0.07, 0.2, 0, 1, CODE.head],      // a projector's lens: dark until it is lit
   headFlat: [0x8d9498, 0.12, 0.35, 0, 1, CODE.head],
   tailBowl: [0x3a0706, 0.4, 0, 0, 1, 0],
   tail: [0x8c1410, 0.3, 0, 0, 1, CODE.tail],
-  brake: [0x5e0b09, 0.3, 0, 0, 1, CODE.brake],
-  turn: [0x9a5a16, 0.3, 0, 0, 1, CODE.turn],
-  reverse: [0xb9bcba, 0.3, 0, 0, 1, CODE.reverse],
+  tailBar: [0x9c150e, 0.3, 0, 0, 1, CODE.tail],      // behind the lens
+  brake: [0x7c0e0a, 0.3, 0, 0, 1, CODE.brake],
+  turn: [0x8a4a12, 0.3, 0, 0, 1, CODE.turn],
+  reverse: [0xa4a8a8, 0.3, 0, 0, 1, CODE.reverse],
   sign: [0x120d06, 0.5, 0, 0, 1, CODE.sign],
   taxi: [0xf2e6b0, 0.35, 0, 0, 1, CODE.taxi],
   seat: [0x34373b, 0.85, 0, 0, 1, CODE.cabin],
@@ -60,7 +65,8 @@ const MAT = {
   pane: [0x0a1012, 0.04, 0, 0, 0.46, CODE.glass],
   dark: [0x05080a, 0.04, 0, 0, 0.8, CODE.glass],      // privacy glass behind the front doors
   lens: [0x14181a, 0.05, 0, 0, 0.16, CODE.lens],
-  redLens: [0x5a0806, 0.08, 0, 0, 0.62, CODE.redLens],
+  smoke: [0x181a1c, 0.05, 0, 0, 0.36, CODE.lens],     // the reversing light's
+  redLens: [0x860a06, 0.07, 0, 0, 0.6, CODE.redLens],
 };
 
 // The measurements (metres; z from the tail). Per shape:
@@ -75,34 +81,51 @@ const MAT = {
 //   side    [share along the side, what follows]: s glass, d dark glass, p black pillar, c painted
 //   screen, back  degrees up to which the front and rear glass run (back 0: a panel)
 //   seams   z of the doors' shut lines; handles: z of the handles
-const SILL = [0.21, 0.28, 0.37, 0.53], SIDE_IN = [0.1, 0.02, 0.003, 0.02, 0.012, 0, 0.022, 0.08];
+//   Rows run 0 (the sill) to 7 (the shoulder). Beside the viewer there are rows between them too (LOD's `cars`), named by where they
+//   fall: 2.5 the crease low on the doors, 3.3 to 3.55 the step where the tail's panel is set in over the bumper (`Rx`, and `Fx` at the nose:
+//   their heights and setbacks), 4.8 and 5 either side of the shoulder's crease, 6.5 the turn on to the ledge. A row with no figures of
+//   its own is on the straight line between its neighbours.
+//   pocket  the tail rows the plate is set in between; bar: the strip over it, [material, half width, heights]; lid: where the lid's edge runs (°)
+//   spoiler (m past the roof's edge), wiper (a rear one), bright (a chrome line under the side windows), darkEnd (black last pillars)
+const SILL = [0.21, 0.28, 0.37, 0.53];
+// How far each row of the side stands in from the widest: tucked under at the sill, out at the low crease, hollow over it (it catches the sky),
+// out again to the shoulder's crease, then leaning in to the glass.
+const SIDE_IN = { 0: 0.105, 1: 0.045, 2: 0.02, 2.5: 0.004, 3: 0.027, 3.3: 0.031, 3.45: 0.031, 3.55: 0.03, 4: 0.018, 4.8: 0.001, 5: 0.002, 6: 0.026, 6.5: 0.047, 7: 0.08 };
 const T = {
   hatch: { kind: 0, L: 4.1, W: 1.76, r: 0.31, axles: [0.74, 3.3], floor: 0.3, hip: 0.5, seats: [2.0, 1.12], seams: [2.92, 1.86, 1.06], handles: [2.02, 1.24],
-    belt: [[0, 0.97], [0.34, 0.975], [1.2, 0.945], [2.7, 0.9], [3.1, 0.885], [3.68, 0.81], [4.1, 0.755]], jr: 0.36, jf: 3.68, n: [3.4, 2.7],
+    belt: [[0, 0.97], [0.34, 0.975], [1.2, 0.945], [2.7, 0.9], [3.1, 0.885], [3.68, 0.81], [4.1, 0.755]], jr: 0.36, jf: 3.68, n: [2.8, 2.6],
     F: [[0.22, 0.26, 0.38, 0.5, 0.605, 0.71, 0.742, 0.765], [0.14, 0.05, 0.01, 0, 0.03, 0.07, 0.11, 0.19]], lampF: [4, 5, 30, 80], grille: [4, 5, 28],
-    R: [[0.28, 0.33, 0.45, 0.6, 0.74, 0.89, 0.945, 0.975], [0.15, 0.06, 0.02, 0, 0.03, 0.045, 0.07, 0.12]], lampR: [4, 5, 50, 90], wrap: 0.14, plate: 0.62,
+    R: [[0.28, 0.33, 0.45, 0.6, 0.74, 0.88, 0.945, 0.975], [0.16, 0.07, 0.02, 0.002, 0.064, 0.05, 0.078, 0.125]], lampR: [3.55, 5, 56, 90], wrap: 0.13, plate: 0.62,
+    Fx: { 2.5: [0.45, 0], 3.3: [0.542, 0.003], 3.45: [0.552, 0.022], 3.55: [0.561, 0.028], 4.8: [0.692, 0.052], 5: [0.71, 0.062], 6.5: [0.756, 0.145] },
+    Rx: { 2.5: [0.53, 0], 3.3: [0.626, 0.012], 3.45: [0.637, 0.052], 3.55: [0.646, 0.064], 4.8: [0.866, 0.049], 6.5: [0.966, 0.096] }, pocket: [3.55, 4.8], bar: ["paint", 0.3, 0.818, 0.862], spoiler: 0.1, wiper: true,
     house: { base: { w: 0.8, zr: 0.17, jr: 0.5, jf: 2.62, zf: 3.14 }, top: { w: 0.6, zr: 0.36, jr: 0.62, jf: 1.98, zf: 2.32 }, rail: [[0.3, 1.39], [1.5, 1.44], [2.35, 1.4]], crown: 0.055 },
-    side: [[0, "c"], [0.06, "d"], [0.5, "p"], [0.55, "s"]], screen: 77, back: 62, fin: true },
+    side: [[0, "c"], [0.15, "d"], [0.5, "p"], [0.545, "s"]], screen: 78, back: 60, fin: true },
   sedan: { kind: 0, L: 4.7, W: 1.82, r: 0.325, axles: [0.98, 3.78], floor: 0.3, hip: 0.49, seats: [2.5, 1.62], seams: [3.38, 2.36, 1.52], handles: [2.52, 1.7],
-    belt: [[0, 0.985], [0.6, 0.985], [1.6, 0.95], [3.2, 0.9], [3.6, 0.885], [4.25, 0.82], [4.7, 0.76]], jr: 0.42, jf: 4.24, n: [3.2, 2.7],
+    belt: [[0, 0.985], [0.6, 0.985], [1.6, 0.95], [3.2, 0.9], [3.6, 0.885], [4.25, 0.82], [4.7, 0.76]], jr: 0.42, jf: 4.24, n: [2.8, 2.6],
     F: [[0.21, 0.25, 0.38, 0.5, 0.605, 0.705, 0.74, 0.765], [0.15, 0.05, 0.01, 0, 0.03, 0.08, 0.12, 0.2]], lampF: [4, 5, 32, 82], grille: [4, 5, 30],
-    R: [[0.27, 0.32, 0.45, 0.6, 0.75, 0.88, 0.95, 0.985], [0.16, 0.06, 0.02, 0, 0.03, 0.03, 0.04, 0.09]], lampR: [4, 5, 40, 90], wrap: 0.16, plate: 0.62,
+    R: [[0.27, 0.32, 0.45, 0.6, 0.755, 0.885, 0.955, 0.988], [0.17, 0.07, 0.02, 0.002, 0.058, 0.036, 0.042, 0.085]], lampR: [4, 5, 36, 90], wrap: 0.2, plate: 0.62, lid: 46,
+    Fx: { 2.5: [0.45, 0], 3.3: [0.54, 0.003], 3.45: [0.55, 0.022], 3.55: [0.559, 0.028], 4.8: [0.688, 0.058], 5: [0.705, 0.068], 6.5: [0.754, 0.155] },
+    Rx: { 2.5: [0.53, 0], 3.3: [0.63, 0.012], 3.45: [0.641, 0.048], 3.55: [0.65, 0.058], 4.8: [0.872, 0.036], 6.5: [0.978, 0.055] }, pocket: [3.55, 4.8], bar: ["metal", 0.4, 0.838, 0.866], bright: true,
     house: { base: { w: 0.83, zr: 0.92, jr: 1.42, jf: 3.14, zf: 3.68 }, top: { w: 0.6, zr: 1.56, jr: 1.84, jf: 2.48, zf: 2.84 }, rail: [[1.5, 1.36], [2.2, 1.4], [2.9, 1.365]], crown: 0.05 },
-    side: [[0, "c"], [0.05, "s"], [0.49, "p"], [0.545, "s"]], screen: 77, back: 66 },
+    side: [[0, "c"], [0.05, "s"], [0.49, "p"], [0.535, "s"]], screen: 78, back: 64 },
   suv: { kind: 0, L: 4.6, W: 1.86, r: 0.36, axles: [0.86, 3.6], floor: 0.42, hip: 0.68, seats: [2.25, 1.32], seams: [3.14, 2.12, 1.24], handles: [2.28, 1.4], clad: true, rails: true,
-    belt: [[0, 1.09], [0.4, 1.1], [1.4, 1.075], [3, 1.035], [3.5, 1.02], [4.06, 0.965], [4.6, 0.9]], jr: 0.42, jf: 4.06, n: [3.8, 3],
+    belt: [[0, 1.09], [0.4, 1.1], [1.4, 1.075], [3, 1.035], [3.5, 1.02], [4.06, 0.965], [4.6, 0.9]], jr: 0.42, jf: 4.06, n: [3, 2.8],
     sill: [0.3, 0.37, 0.47, 0.64],
     F: [[0.31, 0.36, 0.5, 0.63, 0.75, 0.86, 0.895, 0.925], [0.12, 0.04, 0.01, 0, 0.02, 0.05, 0.08, 0.15]], lampF: [4, 5, 36, 82], grille: [3, 5, 32],
-    R: [[0.36, 0.41, 0.54, 0.68, 0.84, 1.02, 1.065, 1.095], [0.12, 0.04, 0.01, 0, 0.04, 0.05, 0.075, 0.12]], lampR: [4, 5, 48, 90], wrap: 0.16, plate: 0.72,
+    R: [[0.36, 0.41, 0.54, 0.68, 0.895, 1.0, 1.062, 1.095], [0.14, 0.05, 0.012, 0.002, 0.066, 0.046, 0.076, 0.12]], lampR: [4, 5, 26, 90], wrap: 0.2, plate: 0.72, lid: 54,
+    Fx: { 2.5: [0.57, 0], 4.8: [0.843, 0.04], 6.5: [0.914, 0.112] },
+    Rx: { 2.5: [0.6, -0.004], 3.3: [0.706, 0.012], 3.45: [0.717, 0.052], 3.55: [0.727, 0.064], 4.8: [0.986, 0.045], 6.5: [1.084, 0.092] }, pocket: [3.55, 4], bar: ["black", 0.47, 0.902, 0.994], spoiler: 0.13, wiper: true, bright: true,
     house: { base: { w: 0.85, zr: 0.17, jr: 0.5, jf: 2.96, zf: 3.5 }, top: { w: 0.665, zr: 0.34, jr: 0.66, jf: 2.32, zf: 2.7 }, rail: [[0.3, 1.575], [1.6, 1.62], [2.7, 1.58]], crown: 0.055 },
-    side: [[0, "c"], [0.05, "d"], [0.5, "p"], [0.55, "s"]], screen: 78, back: 62, fin: true },
+    side: [[0, "p"], [0.05, "d"], [0.5, "p"], [0.545, "s"]], screen: 78, back: 60, darkEnd: true, fin: true },
   // An estate: the roof runs on to the tailgate, three side windows.
   wagon: { kind: 0, L: 4.75, W: 1.82, r: 0.325, axles: [0.95, 3.75], floor: 0.3, hip: 0.5, seats: [2.48, 1.6], seams: [3.36, 2.32, 1.46], handles: [2.48, 1.64], rails: true,
-    belt: [[0, 0.99], [0.5, 0.99], [1.6, 0.955], [3.2, 0.905], [3.6, 0.89], [4.22, 0.82], [4.75, 0.76]], jr: 0.4, jf: 4.22, n: [3.4, 2.7],
+    belt: [[0, 0.99], [0.5, 0.99], [1.6, 0.955], [3.2, 0.905], [3.6, 0.89], [4.22, 0.82], [4.75, 0.76]], jr: 0.4, jf: 4.22, n: [2.9, 2.6],
     F: [[0.21, 0.25, 0.38, 0.5, 0.605, 0.705, 0.74, 0.765], [0.15, 0.05, 0.01, 0, 0.03, 0.08, 0.12, 0.2]], lampF: [4, 5, 32, 82], grille: [4, 5, 30],
-    R: [[0.27, 0.32, 0.45, 0.6, 0.75, 0.9, 0.955, 0.99], [0.15, 0.06, 0.02, 0, 0.03, 0.045, 0.07, 0.12]], lampR: [4, 5, 50, 90], wrap: 0.16, plate: 0.62,
+    R: [[0.27, 0.32, 0.45, 0.58, 0.74, 0.895, 0.957, 0.99], [0.16, 0.07, 0.02, 0.002, 0.06, 0.044, 0.074, 0.12]], lampR: [4, 6, 48, 90], wrap: 0.16, plate: 0.62,
+    Fx: { 2.5: [0.45, 0], 3.3: [0.54, 0.003], 3.45: [0.55, 0.022], 3.55: [0.559, 0.028], 4.8: [0.688, 0.058], 5: [0.705, 0.068], 6.5: [0.754, 0.155] },
+    Rx: { 2.5: [0.51, 0], 3.3: [0.606, 0.012], 3.45: [0.617, 0.05], 3.55: [0.626, 0.06], 4.8: [0.882, 0.043], 6.5: [0.98, 0.092] }, pocket: [3.55, 4.8], bar: ["metal", 0.36, 0.846, 0.872], spoiler: 0.07, wiper: true, bright: true,
     house: { base: { w: 0.83, zr: 0.17, jr: 0.48, jf: 3.12, zf: 3.66 }, top: { w: 0.62, zr: 0.46, jr: 0.74, jf: 2.46, zf: 2.82 }, rail: [[0.4, 1.4], [1.9, 1.44], [2.85, 1.405]], crown: 0.05 },
-    side: [[0, "c"], [0.06, "d"], [0.33, "p"], [0.36, "d"], [0.655, "p"], [0.69, "s"]], screen: 77, back: 62 },
+    side: [[0, "c"], [0.06, "d"], [0.33, "p"], [0.355, "d"], [0.655, "p"], [0.685, "s"]], screen: 78, back: 60 },
   // A dual-cab ute with a hard cover over the tray.
   ute: { kind: 1, L: 5.3, W: 1.88, r: 0.385, axles: [1.1, 4.16], floor: 0.55, hip: 0.8, seats: [3.0, 2.18], seams: [3.84, 2.94, 2.1], handles: [3.1, 2.26], clad: true, tray: 1.66, gate: true,
     belt: [[0, 1.12], [1.62, 1.12], [1.74, 1.125], [3.6, 1.1], [4.1, 1.09], [4.72, 1.045], [5.3, 0.985]], jr: 0.13, jf: 4.7, n: [6, 3.2],
@@ -144,18 +167,20 @@ export const FAR = { car: SHAPES.sedan, tall: SHAPES.suv, truck: SHAPES.truck, b
 export const FAR_OF = { hatch: "car", sedan: "car", taxi: "car", wagon: "car", suv: "tall", ute: "tall", van: "tall", truck: "truck", bus: "bus" };
 
 const LOD = [
-  { rows: [0, 1, 2, 3, 4, 5, 6, 7], R: [0, 10, 20, 32, 44, 55, 64, 73, 82, 90], F: [0, 9, 18, 28, 38, 48, 57, 66, 74, 82, 90], step: 0.32, arch: 12, v: [0, 0.075, 0.28, 0.5, 0.72, 0.9], deck: [0, 0.3, 0.6, 0.8, 0.9, 0.912, 0.96, 1], roof: [0, 0.35, 0.65, 0.88, 1], round: true },
-  { rows: [0, 1, 3, 4, 5, 7], R: [0, 26, 50, 70, 90], F: [0, 26, 50, 72, 90], step: 0.8, arch: 7, v: [0, 0.075, 0.5, 0.9], deck: [0, 0.6, 0.92, 1], roof: [0, 0.6, 1], round: true },
-  { rows: [1, 4, 7], R: [0, 55, 90], F: [0, 55, 90], step: 9, arch: 0, v: [0, 1], deck: [0, 1], roof: [0, 1], round: false },
+  { rows: [0, 1, 2, 3, 4, 5, 6, 7], cars: [0, 1, 2, 2.5, 3, 3.3, 3.45, 3.55, 4, 4.8, 5, 6, 6.5, 7], vans: [0, 1, 2, 2.5, 3, 4, 4.8, 5, 6, 6.5, 7], R: [0, 18, 34, 47, 56, 63, 69, 75, 82, 90], H: [0, 16, 31, 46, 72, 81, 90], F: [0, 9, 18, 28, 38, 48, 57, 66, 74, 82, 90], step: 0.32, arch: 14, v: [0, 0.075, 0.28, 0.5, 0.72, 0.9], deck: [0, 0.35, 0.62, 0.69, 0.9, 0.912, 0.96, 1], roof: [0, 0.35, 0.65, 0.88, 1], round: true },
+  { rows: [0, 1, 3, 4, 5, 7], cars: [0, 1, 2.5, 4, 5, 7], vans: [0, 1, 2.5, 4, 5, 7], R: [0, 26, 50, 70, 90], F: [0, 26, 50, 72, 90], step: 0.8, arch: 7, v: [0, 0.075, 0.5, 0.9], deck: [0, 0.6, 0.92, 1], roof: [0, 0.6, 1], round: true },
+  { rows: [1, 4, 7], cars: [1, 4, 7], vans: [1, 4, 7], R: [0, 55, 90], F: [0, 55, 90], step: 9, arch: 0, v: [0, 1], deck: [0, 1], roof: [0, 1], round: false },
 ];
 
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const along = (list, z) => { if (z <= list[0][0]) return list[0][1]; for (let i = 1; i < list.length; i++) if (z <= list[i][0]) { const [a, y] = list[i - 1], [b, w] = list[i], t = (z - a) / (b - a); return lerp(y, w, t * t * (3 - 2 * t) * 0.6 + t * 0.4); } return list[list.length - 1][1]; };
+// Row k's figure in a table by row, or what falls on the straight line between its neighbours'.
+const rowOf = (t, k) => { if (t[k] !== undefined) return t[k]; let a = 0, b = 7; for (const j in t) { const n = +j; if (n < k && n > a) a = n; if (n > k && n < b) b = n; } return lerp(t[a], t[b], (k - a) / (b - a)); };
 const uniq = (a, eps = 0.004) => a.sort((x, y) => x - y).filter((x, i, l) => !i || x - l[i - 1] > eps);
 
 // ---- triangles with their materials ----
 class Skin {
-  constructor() { this.pos = []; this.mat = []; }
+  constructor() { this.pos = []; this.mat = []; this.up = null; }
   tri(a, b, c, m) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -185,8 +210,8 @@ class Skin {
     this.quad(p(-1, 0, -1), p(1, 0, -1), p(1, 0, 1), p(-1, 0, 1), m, [0, -1, 0]);
   }
   // A rounded blob: rows of a sphere, scaled.
-  blob(c, s, m, nu = 8, nv = 5) {
-    const at = (i, j) => { const a = i / nu * 2 * Math.PI, b = j / nv * Math.PI; return [c[0] + s[0] * Math.sin(b) * Math.cos(a), c[1] - s[1] * Math.cos(b), c[2] + s[2] * Math.sin(b) * Math.sin(a)]; };
+  blob(c, s, m, nu = 8, nv = 5, cut = Infinity) {      // (cut: flat behind that far back)
+    const at = (i, j) => { const a = i / nu * 2 * Math.PI, b = j / nv * Math.PI; return [c[0] + s[0] * Math.sin(b) * Math.cos(a), c[1] - s[1] * Math.cos(b), c[2] + Math.max(-cut, s[2] * Math.sin(b) * Math.sin(a))]; };
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)], o = [0, 1, 2].map(k => q.reduce((t, p) => t + p[k], 0) / 4 - c[k]); this.quad(...q, m, o); }
   }
   // A flat ring or disc facing along `d` (1 or −1 along z).
@@ -215,7 +240,7 @@ class Skin {
     }
     const col = new THREE.Color();
     const pack = {}; for (const [k, [hex, rough, metal, paint, alpha, code]] of Object.entries(MAT)) { col.set(hex); pack[k] = [col.r, col.g, col.b].map(v => Math.round(Math.sqrt(v) * 255)).concat(Math.round(paint * 255), Math.round(rough * 255), Math.round(metal * 255), Math.round(alpha * 255), code * 16); }
-    for (let i = 0; i < n; i++) { const p = pack[this.mat[(i / 3) | 0]]; for (let k = 0; k < 4; k++) { tint[i * 4 + k] = p[k]; props[i * 4 + k] = p[k + 4]; } }
+    for (let i = 0; i < n; i++) { const p = pack[this.mat[(i / 3) | 0]]; for (let k = 0; k < 4; k++) { tint[i * 4 + k] = p[k]; props[i * 4 + k] = p[k + 4]; } if (this.up?.[i]) props[i * 4 + 1] = Math.round(this.up[i] * 255); }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(P, 3)); g.setAttribute("normal", new THREE.BufferAttribute(out, 3));
     g.setAttribute("tint", new THREE.BufferAttribute(tint, 4, true)); g.setAttribute("props", new THREE.BufferAttribute(props, 4, true));
@@ -235,34 +260,42 @@ function outline(o, c, n) {
 export function buildShape(name, lod = 0) {
   const s = SHAPES[name], D = LOD[lod], B = new Skin(), G = lod === 0 ? new Skin() : null, L = s.L, hw = s.W / 2, z0 = s.z0 || 0;
   const sillY = s.sill || SILL, sideIn = s.sideIn || SIDE_IN, R = s.r + 0.055, [H0, H1] = [s.house.base, s.house.top];
-  const belt = z => along(s.belt, z);
+  const belt = z => along(s.belt, z), rows = D[s.truck || s.kind === 2 ? "rows" : s.kind === 1 ? "vans" : "cars"].map(k => (lod === 1 && k === 4 && s.lampR?.[0] === 3.55 ? 3.55 : k));
 
   const N2 = s.n2 || [2.6, 2.4];
   const houseCols = [];
-  for (const f of uniq([...D.R, ...(s.back ? [s.back] : [])], 3)) houseCols.push({ k: "R", f });
+  for (const f of uniq([...(D.H || D.R), ...(s.back ? [s.back, s.back + 4] : [])], 3)) houseCols.push({ k: "R", f });
   const tags = s.side, us = lod < 2 ? uniq([...tags.map(t => t[0]), 1, ...(lod ? [] : [0.25, 0.75, 0.9])], 0.004) : [0, 1];
   for (const u of us) if (u > 0 && u < 1) houseCols.push({ k: "S", u });
-  for (const f of uniq([...D.F, s.screen, Math.min(88, s.screen + 5)], 3).reverse()) houseCols.push({ k: "F", f });
+  for (const f of uniq([...D.F, s.screen, Math.min(88, s.screen + 4)], 3).reverse()) houseCols.push({ k: "F", f });
 
   // ---- the ring ----
-  const sideY = (k, z) => k < 4 ? sillY[k] : k === 7 ? belt(z) : k === 6 ? belt(z) - 0.035 : k === 5 ? belt(z) - 0.11 : Math.max(sillY[3] + 0.03, belt(z) - 0.235);
+  const DROP = { 4: 0.235, 4.8: 0.138, 5: 0.125, 6: 0.045, 6.5: 0.012, 7: 0 };
+  const sideY = (k, z) => { if (k <= 3) return k === 2.5 ? sillY[2] + 0.045 : sillY[k]; if (k > 3.4 && k < 3.6) return lerp(sideY(3, z), sideY(4, z), 0.5) + (k - 3.5) * 0.08; const b = belt(z), y4 = Math.max(sillY[3] + 0.03, b - DROP[4]); return k < 4 ? lerp(sillY[3], y4, k - 3) : k === 4 ? y4 : b - DROP[k]; };
   const taper = z => 1 - 0.035 * smooth((z - L * 0.72) / (L * 0.28)) - 0.025 * smooth((L * 0.2 - z) / (L * 0.2));
+  const table = (T, X) => { const y = { ...T[0] }, d = { ...T[1] }; for (const k in X || {}) [y[k], d[k]] = X[k]; return { y, d }; }, tail = table(s.R, s.Rx), nose = table(s.F, s.Fx);
+  // How far in the side stands at height y; and how far the wings swell out round the wheels.
+  const profile = lod < 2 ? rows : D.rows, inAt = (y, z) => { let k0 = profile[0]; for (const k of profile) { if (sideY(k, z) >= y) return lerp(rowOf(sideIn, k0), rowOf(sideIn, k), clamp((y - sideY(k0, z)) / (sideY(k, z) - sideY(k0, z) || 1), 0, 1)); k0 = k; } return rowOf(sideIn, 7); };
+  const swells = lod < 2 && s.kind !== 2 ? s.axles.filter(a => a > z0) : [], wing = (y, z) => { let w = 0; for (const a of swells) w = Math.max(w, 0.013 * (1 - smooth((Math.hypot(z - a, Math.max(0, y - s.r)) - R) / 0.2))); return w; };
   // Point of the ring at row k, column c.
   const at = (k, c) => {
-    const o = { w: hw - sideIn[k], zr: z0 + s.R[1][k], jr: s.jr, jf: s.jf, zf: L - s.F[1][k] }, [x, z] = outline(o, c, s.n);
-    let y = sideY(k, z);
-    if (c.k !== "S") { const b = smooth((90 - c.f) / 42); y = lerp(y, (c.k === "R" ? s.R : s.F)[0][k], b); }
-    if (c.arch != null) { const d = z - c.arch; y = Math.max(y, s.r + Math.sqrt(Math.max(0, R * R - d * d))); }
-    return [x * (s.kind === 2 ? 1 : taper(z)), y, z];
+    const o = { w: hw - rowOf(sideIn, k), zr: z0 + rowOf(tail.d, k), jr: s.jr, jf: s.jf, zf: L - rowOf(nose.d, k) }, [x0, z] = outline(o, c, s.n);
+    let x = x0, y = sideY(k, z);
+    if (c.k !== "S") { const b = smooth((90 - c.f) / 42); y = lerp(y, rowOf((c.k === "R" ? tail : nose).y, k), b); }
+    if (c.arch != null) { const d = z - c.arch, edge = s.r + Math.sqrt(Math.max(0, R * R - d * d)); if (y < edge) { y = edge; x = hw - inAt(y, z); } }
+    // (the end of a lamp that runs on along the side leans back)
+    const lean = c.tip ? 0.05 * clamp(k - 4.5, -0.5, 0.5) * (k > 3 && k < 6.5 ? 1 : 0) : 0;
+    return [x * (s.kind === 2 ? 1 : taper(z)) + wing(y, z) * (x / hw) ** 4, y, z + lean];
   };
   const cols = [];
   const lampAngles = (l, from) => (l && lod < 2 ? [l[2], l[3]].filter(f => f < 90) : []).concat(from);
   // Where the house's base comes over a corner of the plan: the ring's column at the same z, so the two share their points.
   const cornerAt = z => { const back = z < s.jr, e = 2 / s.n[back ? 0 : 1], end = back ? z0 + s.R[1][7] : L - s.F[1][7], t = back ? (s.jr - z) / (s.jr - end) : (z - s.jf) / (end - s.jf); return { k: back ? "R" : "F", f: Math.acos(clamp(t, 0, 1) ** (1 / e)) * 180 / Math.PI }; };
   const over = lod < 2 ? houseCols.map(c => outline(H0, c, N2)[1]) : [], corner = (list, k) => { const own = uniq(list, 3); for (const z of over) if (k === "R" ? z < s.jr : z > s.jf) { const { f } = cornerAt(z); if (own.every(g => Math.abs(g - f) > 0.05)) own.push(f); } return own.sort((a, b) => a - b); };
-  for (const f of corner(lampAngles(s.lampR, D.R), "R")) cols.push({ k: "R", f });
+  const pocketF = s.pocket && lod === 0 ? Math.asin(clamp(0.262 / hw, 0, 1) ** (s.n[0] / 2)) * 180 / Math.PI : 0;      // the plate's pocket: 52 cm wide
+  for (const f of corner(lampAngles(s.lampR, pocketF ? [pocketF, ...D.R.filter(f => !f || Math.abs(f - pocketF) > 4)] : D.R), "R")) cols.push({ k: "R", f });
   const sideZ = []; for (let z = s.jr + D.step; z < s.jf - D.step * 0.4; z += D.step) sideZ.push(z);
-  if (s.wrap && lod < 2) sideZ.push(s.jr + s.wrap);
+  const tipZ = s.wrap && lod < 2 ? s.jr + s.wrap : 0; if (tipZ) sideZ.push(tipZ);
   // The ring and the deck share their stations along the side (else their edges meet between points, and it shows in the shading):
   // so these take in the house's too, and each wheel arch's.
   const axles = lod < 2 ? s.axles.filter(a => a > z0) : [], must = [s.tray, s.tray && s.tray - 0.02, ...(lod < 2 ? [H0.zf, H0.zr, H0.jf, H0.jr] : [])].filter(z => z && z > s.jr && z < s.jf);
@@ -276,51 +309,60 @@ export function buildShape(name, lod = 0) {
   for (const z of uniq(must, 0.004)) if (clearOf(z, own, 0.002)) { side.push({ k: "S", z, arch: archAt(z) }); own.push(z); }
   for (const z of uniq(sideZ, 0.03)) if (clearOf(z, own, 0.03)) side.push({ k: "S", z, arch: archAt(z) });
   side.sort((a, b) => a.z - b.z); cols.push(...side);
+  if (tipZ && s.kind === 0) { const c = side.reduce((a, b) => (Math.abs(b.z - tipZ) < Math.abs(a.z - tipZ) ? b : a)); if (Math.abs(c.z - tipZ) < 0.02) c.tip = true; }
   for (const f of corner(lampAngles(s.lampF, [...D.F, ...(s.grille && lod < 2 && s.grille[2] ? [s.grille[2]] : [])]), "F").reverse()) cols.push({ k: "F", f });
   const midF = (a, b) => (a.f + b.f) / 2;
   const cellMat = (k0, k1, a, b) => {
     const k = k1 - k0 > 1 && lod ? k1 - 1 : k0, c = a.k === "S" ? b : a, end = a.k === b.k && a.k !== "S" ? a.k : a.k === "S" && b.k === "S" ? "S" : c.k;
     if (end === "S" || a.k !== b.k) {
       if (s.wrap && s.lampR && lod < 2 && k >= s.lampR[0] && k < s.lampR[1] && (a.k === "R" || a.z < s.jr + s.wrap - 0.01)) return "lampR";
+      if (k === 3.45 && Math.max(a.z ?? 0, b.z ?? 0) <= axles[0] - R + 0.01 || k === 3.45 && Math.min(a.z ?? L, b.z ?? L) >= axles[1] + R - 0.01) return "gap";
       return k === 0 ? "trim" : s.clad && k <= (s.kind === 2 ? 0 : 1) ? "trim" : "paint";
     }
     const f = midF(a, b);
     if (end === "R") {
       if (s.lampR && lod < 2 && k >= s.lampR[0] && k < s.lampR[1] && f > s.lampR[2]) return "lampR";
       if (s.truck) return "paint";
-      return k <= 1 ? "trim" : s.clad && k === 2 && s.kind === 1 ? "trim" : "paint";
+      return k <= 1 ? (k === 0 || f < 62 || s.clad ? "trim" : "paint") : k === 3.45 && s.Rx ? "gap" : s.clad && (k === 2 || k === 1.5) && s.kind === 1 ? "trim" : "paint";
     }
     if (s.lampF && lod < 2 && k >= s.lampF[0] && k < s.lampF[1] && f > s.lampF[2] && f < s.lampF[3]) return "lampF";
     if (s.grille && lod < 2 && k >= s.grille[0] && k < s.grille[1] && f < s.grille[2]) return "grille";
-    return k === 0 ? "trim" : k === 1 ? (f < 52 && s.kind !== 2 ? "grille" : s.clad ? "trim" : "paint") : "paint";
+    return k === 0 ? "trim" : k === 1 ? (f < 52 && s.kind !== 2 ? "grille" : s.clad ? "trim" : "paint") : k === 2 && f < 41 && s.Fx && !s.clad && lod === 0 ? "grille" : "paint";
   };
   const outOf = p => [p[0], 0, p[2] - clamp(p[2], z0 + (L - z0) * 0.3, z0 + (L - z0) * 0.7)];
-  const lampCells = { lampF: [], lampR: [] };
-  for (let r = 0; r + 1 < D.rows.length; r++) for (let i = 0; i + 1 < cols.length; i++) {
-    const k0 = D.rows[r], k1 = D.rows[r + 1], q = [at(k0, cols[i]), at(k0, cols[i + 1]), at(k1, cols[i + 1]), at(k1, cols[i])];
+  const lampCells = { lampF: [], lampR: [] }, pocketCells = [];
+  for (let i = 0; i + 1 < cols.length; i++) { const col = { lampF: [], lampR: [] }; for (let r = 0; r + 1 < rows.length; r++) {
+    const k0 = rows[r], k1 = rows[r + 1], q = [at(k0, cols[i]), at(k0, cols[i + 1]), at(k1, cols[i + 1]), at(k1, cols[i])];
     const m = cellMat(k0, k1, cols[i], cols[i + 1]), out = outOf(q[0].map((v, j) => (v + q[2][j]) / 2));
-    if (m === "lampF" || m === "lampR") { lampCells[m].push(q); if (lod === 1) B.pair(...q, m === "lampF" ? "headFlat" : "tail", out); else G.pair(...q, m === "lampF" ? "lens" : "redLens", out); }
+    if (pocketF && cols[i + 1].k === "R" && cols[i + 1].f <= pocketF + 0.01 && k0 >= s.pocket[0] && k1 <= s.pocket[1]) pocketCells.push(q);
+    else if (m === "lampF" || m === "lampR") { if (lod === 1) B.pair(...q, m === "lampF" ? "headFlat" : "tail", out); else col[m].push(Object.assign(q, { out })); }
+    else if (lod === 0 && (k0 === 1 || k0 === 2) && (m === "trim" || m === "grille") && s.kind === 0 && cols[i].k === cols[i + 1].k && cols[i].k !== "S") {
+      const R1 = cols[i].k === "R", n = cols[i + (R1 ? 2 : -1)], next = n && cellMat(k0, k1, R1 ? cols[i + 1] : n, R1 ? n : cols[i]);
+      if (next === "paint") for (const [t, tm] of R1 ? [[[0, 1, 3], m], [[1, 2, 3], next]] : [[[0, 1, 2], m], [[0, 2, 3], next]]) B.pair(q[t[0]], q[t[1]], q[t[2]], q[t[2]], tm, out); else B.pair(...q, m, out);
+    }
     else B.pair(...q, m, out);
-  }
+  } for (const m of ["lampF", "lampR"]) if (col[m].length) lampCells[m].push(col[m]); }
   // The underside, from sill to sill.
-  for (let i = 0; i + 1 < cols.length; i++) { const a = at(D.rows[0], cols[i]), b = at(D.rows[0], cols[i + 1]); B.quad(a, b, [-b[0], b[1], b[2]], [-a[0], a[1], a[2]], "gap", [0, -1, 0]); }
+  for (let i = 0; i + 1 < cols.length; i++) { const a = at(rows[0], cols[i]), b = at(rows[0], cols[i + 1]); B.quad(a, b, [-b[0], b[1], b[2]], [-a[0], a[1], a[2]], "gap", [0, -1, 0]); }
   // x of the side at a place on it, for what is put on the doors.
-  const sideX = (z, y) => { const c = { k: "S", z }; let a = at(0, c); for (let k = 1; k < 8; k++) { const b = at(k, c); if (b[1] >= y) return lerp(a[0], b[0], clamp((y - a[1]) / (b[1] - a[1] || 1), 0, 1)); a = b; } return a[0]; };
+  const sideX = (z, y) => { const c = { k: "S", z }; let a = at(profile[0], c); for (const k of profile.slice(1)) { const b = at(k, c); if (b[1] >= y) return lerp(a[0], b[0], clamp((y - a[1]) / (b[1] - a[1] || 1), 0, 1)); a = b; } return a[0]; };
 
   // ---- wheel arches: a dark return into the well, and a lip ----
   for (const a of axles) {
     const edge = [[a - R, sideY(0, a - R)]];
     for (let i = 0; i <= D.arch; i++) { const t = i / D.arch * Math.PI; edge.push([a - R * Math.cos(t), s.r + R * Math.sin(t)]); }
     edge.push([a + R, sideY(0, a + R)]);
-    const lip = s.clad ? 0.055 : 0.018, h = 0.012;
+    const lip = s.clad ? 0.05 : 0.014, proud = s.clad ? 0.016 : 0.011, fall = lip + (s.clad ? 0.012 : 0.036), lipM = s.clad ? "trim" : "paint";
     for (let i = 0; i + 1 < edge.length; i++) {
-      const [p, q] = [edge[i], edge[i + 1]].map(([z, y]) => [sideX(z, y) * taper(z) / taper(z), y, z]), inn = v => [v[0] - 0.3, v[1], v[2]];
+      const [p, q] = [edge[i], edge[i + 1]].map(([z, y]) => [sideX(z, y), y, z]), inn = v => [v[0] - 0.3, v[1], v[2]];
       B.pair(p, q, inn(q), inn(p), "gap", [0, s.r - (p[1] + q[1]) / 2, a - (p[2] + q[2]) / 2]);
       if (lod || s.kind === 2) continue;
-      const grow = v => { const dz = v[2] - a, dy = Math.max(0, v[1] - s.r), l = Math.hypot(dz, dy) || 1, z = v[2] + dz / l * lip, y = v[1] + dy / l * lip; return [sideX(z, y) + 0.003, y, z]; };
-      const P = [p[0] + h, p[1], p[2]], Q = [q[0] + h, q[1], q[2]];
-      B.pair(P, Q, grow(q), grow(p), s.clad ? "trim" : "paint", [1, 0, 0]);
-      B.pair(p, q, Q, P, s.clad ? "trim" : "paint", [0, s.r - (p[1] + q[1]) / 2, a - (p[2] + q[2]) / 2]);
+      const grow = (v, by, up) => { const dz = v[2] - a, dy = Math.max(0, v[1] - s.r), l = Math.hypot(dz, dy) || 1, z = v[2] + dz / l * by, y = v[1] + dy / l * by; return [sideX(z, y) + up, y, z]; };
+      const low = v => clamp((v[1] - sideY(0, v[2])) / 0.12, s.clad ? 0.5 : 0.12, 1), hp = proud * low(p), hq = proud * low(q);
+      const P = [p[0] + hp, p[1], p[2]], Q = [q[0] + hq, q[1], q[2]], P1 = grow(p, lip * low(p), hp), Q1 = grow(q, lip * low(q), hq);
+      B.pair(P, Q, Q1, P1, lipM, [1, 0, 0]);
+      B.pair(P1, Q1, grow(q, fall * low(q), 0.0005), grow(p, fall * low(p), 0.0005), lipM, [1, 0, 0]);
+      B.pair(p, q, Q, P, lipM, [0, s.r - (p[1] + q[1]) / 2, a - (p[2] + q[2]) / 2]);
     }
   }
 
@@ -329,7 +371,8 @@ export function buildShape(name, lod = 0) {
   const inner = z => { if (z <= H0.zr || z >= H0.zf) return 0; if (z >= H0.jr && z <= H0.jf) return H0.w; const f = z < H0.jr, n = s.n2 || [2.6, 2.4], N = n[f ? 0 : 1], t = f ? (H0.jr - z) / (H0.jr - H0.zr) : (z - H0.jf) / (H0.zf - H0.jf); return H0.w * (1 - Math.min(1, t) ** N) ** (1 / N); };
   const zF = at(7, { k: "F", f: 0 })[2], zR = at(7, { k: "R", f: 0 })[2];
   const swell = z => (z > H0.jf ? 0.075 : z < H0.jr ? (s.tray ? 0.0 : 0.045) : 0.05) * smooth(Math.min(zF - z, z - zR) / 0.5);
-  const deckY = (x, z, xb, yb) => yb + swell(z) * (1 - Math.min(1, x / (xb || 1)) ** 2.4);
+  const ridge = z => (s.kind === 0 && lod === 0 && z > H0.jf ? 0.013 * smooth((z - H0.jf) / 0.3) * smooth((zF - 0.05 - z) / 0.5) : 0);
+  const deckY = (x, z, xb, yb) => { const f = Math.min(1, x / (xb || 1)); return yb + swell(z) * (1 - f ** 2.4) + ridge(z) * (1 - smooth((f - 0.62) / 0.07)); };
   const edgeAt = z => (z >= s.jr && z <= s.jf ? shoulder(z) : at(7, cornerAt(z)));
   const baseAt = c => { const [x, z] = outline(H0, c, N2), e = edgeAt(z); return [x, deckY(x, z, e[0], e[1]), z]; };
   const railY = z => along(s.house.rail, z), roofY = (x, z) => railY(z) + s.house.crown * (1 - Math.min(1, x / H1.w) ** 2.2);
@@ -353,29 +396,37 @@ export function buildShape(name, lod = 0) {
   // ---- the house ----
   const gv = s.rowTop || 0.9, vs = lod < 2 ? D.v.map(v => v * gv / 0.9) : [0, 1];
   const bulge = 0.022;
-  const wall = (c, v) => { const a = baseAt(c), b = topAt(c), low = b[1] - 0.05, t = v; const out = bulge * Math.sin(Math.PI * t); const dx = c.k === "S" ? 1 : Math.sin(c.f * Math.PI / 180), dz = c.k === "S" ? 0 : (c.k === "F" ? 1 : -1) * Math.cos(c.f * Math.PI / 180); return [lerp(a[0], b[0], t) + out * dx, lerp(a[1], low, t), lerp(a[2], b[2], t) + out * dz]; };
+  const wall = (c, v, o = 0) => { const a = baseAt(c), b = topAt(c), low = b[1] - 0.05, t = v; const out = bulge * Math.sin(Math.PI * t) + o; const dx = c.k === "S" ? 1 : Math.sin(c.f * Math.PI / 180), dz = c.k === "S" ? 0 : (c.k === "F" ? 1 : -1) * Math.cos(c.f * Math.PI / 180); return [lerp(a[0], b[0], t) + out * dx, lerp(a[1], low, t) - (v || lod === 2 ? 0 : 0.012), lerp(a[2], b[2], t) + out * dz]; };
   // The roof's edge, rounded over: from the wall's top to a little in from the edge.
   const edgeRows = D.round ? [[0.018, 0.016], [0.06, 0.0]] : [];
   const edgePt = (c, [inset, drop]) => { const [x, z] = outline(H1, c, N2), b = topAt(c), dx = c.k === "S" ? 1 : Math.sin(c.f * Math.PI / 180), dz = c.k === "S" ? 0 : (c.k === "F" ? -1 : 1) * Math.cos(c.f * Math.PI / 180); const X = Math.max(0, x - inset * dx), Z = z + inset * dz; return [X, roofY(X, Z) - drop - (drop ? 0 : 0.004), Z]; };
   const tagOf = (a, b) => {
     if (a.k === "F" && b.k === "F") { const f = midF(a, b); return f < s.screen ? "W" : f < s.screen + 5 ? "p" : "c"; }
-    if (a.k === "R" && b.k === "R") return midF(a, b) < s.back ? "R" : "c";
+    if (a.k === "R" && b.k === "R") { const f = midF(a, b); return f < s.back ? "R" : s.back && (f < s.back + 4 || s.darkEnd && lod === 0) ? "p" : "c"; }
     const u = a.k === "S" ? (b.k === "S" ? (a.u + b.u) / 2 : (a.u + 1) / 2) : (b.k === "S" ? b.u / 2 : 0.5);
     let t = tags[0][1]; for (const [x, g] of tags) if (u >= x) t = g; return t;
   };
   const GLASS = { W: "pane", R: "dark", s: "pane", d: "dark" };
+  const SET = -0.011, glassAt = i => i >= 0 && i + 1 < houseCols.length && !!GLASS[tagOf(houseCols[i], houseCols[i + 1])];
   for (let i = 0; i + 1 < houseCols.length; i++) {
     const a = houseCols[i], b = houseCols[i + 1], tag = tagOf(a, b), glass = GLASS[tag];
     for (let j = 0; j + 1 < vs.length; j++) {
-      const q = [wall(a, vs[j]), wall(b, vs[j]), wall(b, vs[j + 1]), wall(a, vs[j + 1])], out = outOf(q[0].map((v, n) => (v + q[2][n]) / 2));
-      const seal = lod < 2 && j === 0;
-      if (glass && !seal) { if (G) G.pair(...q, glass, out); else B.pair(...q, "glass", out); }
-      else B.pair(...q, glass || tag === "p" ? "black" : "paint", out);
+      const seal = lod < 2 && j === 0, o = G && glass && !seal ? SET : 0;
+      const q = [wall(a, vs[j], o), wall(b, vs[j], o), wall(b, vs[j + 1], o), wall(a, vs[j + 1], o)], out = outOf(q[0].map((v, n) => (v + q[2][n]) / 2));
+      if (glass && !seal && G) {
+        const from = G.pos.length / 3, mid = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4, h = v => (v - vs[1]) / (vs[vs.length - 1] - vs[1]); G.up ||= []; G.pair(...q, glass, out);
+        for (let n = from; n < G.pos.length / 3; n++) G.up[n] = h(vs[G.pos[n * 3 + 1] > mid ? j + 1 : j]);
+      } else if (glass && !seal) B.pair(...q, "glass", out);
+      else B.pair(...q, glass || tag === "p" && a.k === "S" ? "seal" : tag === "p" ? "black" : "paint", out);
+      if (!o) continue;
+      const mid = [0, 1, 2].map(n => (q[0][n] + q[2][n]) / 2), rim = (c0, v0, c1, v1) => { const [e, f] = [wall(c0, v0), wall(c1, v1)]; B.pair(e, f, wall(c1, v1, SET), wall(c0, v0, SET), "seal", [0, 1, 2].map(n => mid[n] - (e[n] + f[n]) / 2)); };
+      if (j === 1) rim(a, vs[1], b, vs[1]); if (j + 2 === vs.length) rim(a, vs[j + 1], b, vs[j + 1]);
+      if (i && !glassAt(i - 1)) rim(a, vs[j], a, vs[j + 1]); if (i + 2 < houseCols.length && !glassAt(i + 1)) rim(b, vs[j], b, vs[j + 1]);
     }
     if (lod < 2) {
       const top = vs[vs.length - 1], v1 = Math.min(1, top + 0.035);
       const q = [wall(a, top), wall(b, top), wall(b, v1), wall(a, v1)], out = outOf(q[0]);
-      B.pair(...q, glass || tag === "p" ? "black" : "paint", out);
+      B.pair(...q, glass || tag === "p" ? "seal" : "paint", out);
       const r = [wall(a, v1), wall(b, v1), wall(b, 1), wall(a, 1)]; B.pair(...r, s.kind === 2 && tag !== "c" && tag !== "R" ? "paint" : "paint", out);
       let P = [wall(a, 1), wall(b, 1)];
       for (const e of edgeRows) { const Q = [edgePt(a, e), edgePt(b, e)]; B.pair(P[0], P[1], Q[1], Q[0], "paint", [out[0], 1, out[2]]); P = Q; }
@@ -397,16 +448,17 @@ export function buildShape(name, lod = 0) {
     for (const x of [1, -1]) { face(x * hw * 0.8 - 0.14, x * hw * 0.8 + 0.14, fy - 0.06, fy + 0.06, fz - 0.05, 1, "headFlat"); face(x * hw * 0.82 - 0.13, x * hw * 0.82 + 0.13, ry - 0.07, ry + 0.07, s.truck ? -0.01 : s.R[1][4] - 0.0, -1, "tail"); }
   }
   if (lod < 2) {
-    if (lod === 0) lamps(s, B, lampCells);
+    if (lod === 0) lamps(s, B, G, lampCells);
     // Plates: blank, on a dark holder.
-    { const y = s.F[0][2] - 0.02; face(-0.2, 0.2, y - 0.012, y + 0.122, zf + 0.006, 1, "gap"); face(-0.186, 0.186, y, y + 0.11, zf + 0.01, 1, "plate"); }
-    const ry = s.plate, rz = s.truck ? -0.012 : Math.min(...s.R[1].slice(2, 5)) - 0.004; face(-0.2, 0.2, ry - 0.012, ry + 0.122, rz, -1, "gap"); face(-0.186, 0.186, ry, ry + 0.11, rz - 0.004, -1, "plate");
+    { const y = s.F[0][2] - 0.02; face(-0.2, 0.2, y - 0.012, y + 0.122, zf + 0.006, 1, "gap"); face(-0.186, 0.186, y, y + 0.11, zf + 0.01, 1, "plate"); if (!lod) marks(B, y + 0.055, zf + 0.0125, 1); }
+    if (pocketCells.length) pocket(s, B, pocketCells);
+    else { const ry = s.plate, rz = s.truck ? -0.012 : Math.min(...s.R[1].slice(2, 5)) - 0.004; face(-0.2, 0.2, ry - 0.012, ry + 0.122, rz, -1, "gap"); face(-0.186, 0.186, ry, ry + 0.11, rz - 0.004, -1, "plate"); if (!lod) marks(B, ry + 0.055, rz - 0.0065, -1); }
     // Shut lines down the sides, handles, mirrors, the bonnet's and tailgate's edges.
     const line = (pts, w, out) => { for (let i = 0; i + 1 < pts.length; i++) { const [a, b] = [pts[i], pts[i + 1]]; B.pair([a[0], a[1], a[2] - w], [b[0], b[1], b[2] - w], [b[0], b[1], b[2] + w], [a[0], a[1], a[2] + w], "gap", out); } };
     for (const z of s.seams) {
       let lo = sideY(1, z) + 0.02; for (const a of axles) { const d = Math.abs(z - a); if (d < R + 0.02) lo = Math.max(lo, s.r + Math.sqrt(Math.max(0, (R + 0.03) ** 2 - d * d))); }
-      const ys = [lo, sideY(2, z), sideY(3, z), sideY(4, z), sideY(5, z), sideY(6, z), belt(z)].filter(y => y >= lo).sort((a, b) => a - b);
-      line(ys.map(y => [sideX(z, y) + (lod ? 0.005 : 0.0025), y, z]), lod ? 0.009 : 0.0045, [1, 0, 0]);      // (wider in the plainer body: a thin line breaks into dashes without smoothing)
+      const ys = [lo, ...profile.filter(k => k > 1).map(k => sideY(k, z))].filter(y => y >= lo).sort((a, b) => a - b);
+      line(ys.map(y => [sideX(z, y) + (lod ? 0.005 : 0.0025), y, z]), lod ? 0.009 : 0.0038, [1, 0, 0]);      // (wider in the plainer body: a thin line breaks into dashes without smoothing)
     }
     for (const z of s.handles) { const y = belt(z) - 0.15, x = sideX(z, y); B.pair([sideX(z - 0.13, y - 0.02) + 0.003, y - 0.02, z - 0.13], [sideX(z + 0.07, y - 0.02) + 0.003, y - 0.02, z + 0.07], [sideX(z + 0.07, y + 0.035) + 0.003, y + 0.035, z + 0.07], [sideX(z - 0.13, y + 0.035) + 0.003, y + 0.035, z - 0.13], "gap", [1, 0, 0]); for (const sx of [1, -1]) B.box(sx * (x + 0.024), y, z - 0.03, 0.03, 0.03, 0.18, "paint", [0.8, 0.94, 0]); }
     if (s.gate) {                                              // a tailgate or barn doors: a line round the panel, a handle
@@ -415,14 +467,36 @@ export function buildShape(name, lod = 0) {
       face(-x, x, y0 - 0.005, y0 + 0.005, z, -1, "gap");
       if (s.split) face(-0.005, 0.005, y0, 1.86, z, -1, "gap"); else { face(-0.13, 0.13, y1 - 0.13, y1 - 0.06, z, -1, "trim"); }
     } else if (s.kind === 0 && lod === 0) {
-      const edge = (s.lampR[2] || 50) - 5, back = (k, f) => { const p = at(k, { k: "R", f }); return [p[0], p[1], p[2] - 0.004]; };
+      const edge = s.lid || (s.lampR[2] || 50) - 5, back = (k, f) => { const p = at(k, { k: "R", f }); return [p[0], p[1], p[2] - 0.003]; };
       const strip = (P, dx, dy) => { for (let i = 0; i + 1 < P.length; i++) { const [a, b] = [P[i], P[i + 1]]; B.pair([a[0] - dx, a[1] - dy, a[2]], [a[0] + dx, a[1] + dy, a[2]], [b[0] + dx, b[1] + dy, b[2]], [b[0] - dx, b[1] - dy, b[2]], "gap", [0.2, 0, -1]); } };
-      strip([3, 4, 5, 6, 7].map(k => back(k, edge)), 0.004, 0);
-      strip([0, 12, 22, 32, 40, edge].filter((f, i, l) => !i || f > l[i - 1]).map(f => { const a = back(3, f), b = back(4, f), t = 0.08; return a.map((v, i) => lerp(v, b[i], t)); }), 0, 0.004);
+      strip(rows.filter(k => k >= 3.55).map(k => back(k, edge)), 0.0035, 0);
+      tailParts(s, B, at, rows, cols);
     }
     if (lod === 0) grille(s, B, at);
+    if (s.kind === 0 && lod === 0) {
+      // Along the sill under the doors, where the bumpers meet the wings, the filler flap (on the right), a chrome line under the windows.
+      const flat = (z0, z1, y0, y1, m, o, one) => { const n = Math.max(1, Math.round((z1 - z0) / 0.45)), on = (z, y) => { const p = y(z); return [sideX(z, p) + o, p, z]; }; for (let i = 0; i < n; i++) { const a = lerp(z0, z1, i / n), b = lerp(z0, z1, (i + 1) / n), q = [on(a, y0), on(b, y0), on(b, y1), on(a, y1)]; one ? B.quad(...q.map(v => [-v[0], v[1], v[2]]), m, [-1, 0, 0]) : B.pair(...q, m, [1, 0, 0]); } };
+      const [aR, aF] = s.axles, ys = z => sideY(1, z) + 0.024;
+      flat(aR + R + 0.03, s.seams[0], z => ys(z) - 0.003, z => ys(z) + 0.004, "gap", 0.003);
+      const fz = aR + 0.1, fy = belt(fz) - 0.17, f = 0.056; for (const [a, b, c, d] of [[fz - f, fz + f, fy - f, fy - f + 0.006], [fz - f, fz + f, fy + f - 0.006, fy + f], [fz - f, fz - f + 0.006, fy - f, fy + f], [fz + f - 0.006, fz + f, fy - f, fy + f]]) if (fy - f > s.r + R + 0.02) flat(a, b, () => c, () => d, "gap", 0.006, true);
+      if (s.bright) for (let i = 0; i + 1 < houseCols.length; i++) { const a = houseCols[i], b = houseCols[i + 1]; if (a.k === b.k && a.k !== "S" || !"sdp".includes(tagOf(a, b))) continue; const p = [wall(a, 0.012, 0.004), wall(b, 0.012, 0.004), wall(b, 0.045, 0.004), wall(a, 0.045, 0.004)]; B.pair(...p, "metal", outOf(p[0])); }
+    }
     mirrors(s, B, belt, sideX, lod);
-    if (s.back && s.kind !== 2) { const y = wall({ k: "R", f: 0 }, Math.min(1, gv + 0.05)); face(-0.17, 0.17, y[1] - 0.012, y[1] + 0.012, y[2] - 0.012, -1, "brake"); }
+    if (s.spoiler) {
+      const cs = houseCols.filter(c => c.k === "R" && c.f <= s.back + 0.01), reach = f => s.spoiler * (1 - 0.75 * (f / s.back) ** 4), tip = (c, dy) => { const [x, y, z] = edgePt(c, edgeRows[0]); return [x * 0.985, y - 0.012 + dy, z - reach(c.f)]; };
+      const at4 = c => [edgePt(c, edgeRows[1]), tip(c, 0), tip(c, -0.024 + 0.014 * (c.f / s.back) ** 4), wall(c, 0.95, 0.002)];
+      for (let i = 0; i + 1 < cs.length; i++) { const a = at4(cs[i]), b = at4(cs[i + 1]); B.pair(a[0], b[0], b[1], a[1], "paint", [0, 1, -0.2]); B.pair(a[1], b[1], b[2], a[2], "paint", [0, 0, -1]); B.pair(a[2], b[2], b[3], a[3], "seal", [0, -1, 0]); }
+      const e = at4(cs[cs.length - 1]); B.pair(...e, "paint", [1, 0, 0]);
+      const m = tip({ k: "R", f: 0 }, -0.012); face(-0.15, 0.15, m[1] - 0.007, m[1] + 0.007, m[2] - 0.003, -1, "brake");
+    } else if (s.back && s.kind !== 2) { const y = wall({ k: "R", f: 0 }, Math.min(1, gv + 0.05)); face(-0.17, 0.17, y[1] - 0.012, y[1] + 0.012, y[2] - 0.012, -1, "brake"); }
+    if (lod === 0 && s.kind !== 2) {
+      // Wipers: an arm and a blade along the glass (k: which glass; f, v: places on it, f to either side of the middle). And the black well they park in.
+      const on = (k, f, v, o) => { const p = wall({ k, f: Math.abs(f) }, v, o); return [Math.sign(f) * p[0], p[1], p[2]]; };
+      const rod = (k, f0, v0, f1, v1, w, o) => { const a = on(k, f0, v0, o), b = on(k, f1, v1, o), d = k === "F" ? 1 : -1, up = p => [p[0], p[1] + w, p[2] - d * w * 0.4], dn = p => [p[0], p[1] - w * 0.3, p[2] - d * 0.02]; B.quad(a, b, up(b), up(a), "seal", [0, 0.5, d]); B.quad(dn(a), dn(b), b, a, "seal", [0, -1, d * 0.3]); };
+      if (s.wiper) { rod("R", 0, 0.09, 13, 0.19, 0.014, 0.018); rod("R", 3, 0.17, 33, 0.2, 0.009, 0.012); }
+      if (!s.truck) { for (const [f0, f1] of [[-38, 4], [9, 46]]) { rod("F", f0, 0.1, f1, 0.1, 0.009, 0.014); rod("F", (f0 + f1) / 2, 0.1, f0 < 0 ? f1 + 8 : f1 - 3, 0.012, 0.015, 0.02); }
+        for (let i = 0; i + 1 < houseCols.length; i++) { const a = houseCols[i], b = houseCols[i + 1]; if (a.k !== "F" || b.k !== "F" || a.f > s.screen + 1) continue; const u = wall(a, 0), v = wall(b, 0), o = p => { const e = edgeAt(p[2] + 0.05); return [p[0] * 1.02, deckY(p[0], p[2] + 0.05, e[0], e[1]) + 0.004, p[2] + 0.05]; }; B.pair([u[0], u[1] + 0.024, u[2]], [v[0], v[1] + 0.024, v[2]], o(v), o(u), "seal", [0, 1, 0.3]); } }
+    }
     if (s.rails) for (const sx of [1, -1]) { const a = lerp(H1.jr, H1.jf, 0.02), b = lerp(H1.jr, H1.jf, 1), x = H1.w - 0.05; B.box(sx * x, roofY(x, (a + b) / 2) - 0.005, (a + b) / 2, 0.03, 0.042, b - a, "trim", [0.8, 0.96, 0]); }
     if (s.fin && lod === 0) { const z = H1.jr + 0.1; B.box(0, roofY(0, z) - 0.005, z, 0.045, 0.055, 0.16, "paint", [0.4, 0.35, -0.04]); }
     if (s.taxi) { const z = (H1.jr + H1.jf) / 2, y = roofY(0, z); B.box(0, y - 0.01, z, 0.84, 0.04, 0.3, "trim"); B.box(0, y + 0.03, z, 0.76, 0.15, 0.24, "taxi", [0.94, 0.7, 0]); }
@@ -433,32 +507,72 @@ export function buildShape(name, lod = 0) {
   return { body: B.geometry(-L / 2), glass: G ? G.geometry(-L / 2) : null };
 }
 
-// Lamps set back behind their lenses: a housing, and in it a strip and two projectors (front), or a glowing strip with a brake
-// light, an indicator and a reversing light (rear).
-function lamps(s, B, cells) {
-  const set = (qs, depth, wallM, d) => {
-    if (!qs.length) return null;
-    const back = p => { const nx = p[0] / (s.W / 2), k = Math.abs(nx) ** 6; return [p[0] - depth * k, p[1], p[2] - d * depth * (1 - k * 0.6)]; };
-    const edges = new Map(), key = (a, b) => [a, b].map(p => p.map(v => Math.round(v * 2000)).join()).sort().join("|");
-    for (const q of qs) for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], k = key(a, b); edges.has(k) ? edges.set(k, null) : edges.set(k, [a, b]); }
-    const c = [0, 1, 2].map(k => qs.reduce((t, q) => t + (q[0][k] + q[2][k]) / 2, 0) / qs.length);
-    for (const e of edges.values()) if (e) { const [a, b] = e; B.pair(a, b, back(b), back(a), wallM, [c[0] - (a[0] + b[0]) / 2, c[1] - (a[1] + b[1]) / 2, 0]); }
-    for (const q of qs) B.pair(...q.map(back), wallM, [0.3, 0, d]);
-    return { back, c };
+// The edges round a patch of cells: those that only one of them has.
+function edgesOf(qs) {
+  const edges = new Map(), key = (a, b) => [a, b].map(p => p.map(v => Math.round(v * 2000)).join()).sort().join("|");
+  for (const q of qs) for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], k = key(a, b); edges.has(k) ? edges.set(k, null) : edges.set(k, [a, b]); }
+  return [...edges.values()].filter(Boolean);
+}
+
+// Lamps set back behind their lenses: a housing, and in it a strip and two projectors (front), or glowing strips with a brake
+// light, an indicator and a reversing light (rear). `cells`: columns of the ring's cells, bottom to top. The lens sits a little in from the paint,
+// a dark line round it.
+function lamps(s, B, G, cells) {
+  const set = (cs, depth, wallM, d, lens) => {
+    if (!cs.length) return null;
+    const back = p => { const nx = p[0] / (s.W / 2), k = Math.min(1, Math.abs(nx) ** 6); return [p[0] - depth * k, p[1], p[2] - d * depth * (1 - k * 0.6)]; }, sunk = p => { const b = back(p); return p.map((v, i) => lerp(v, b[i], 0.1)); };
+    const all = cs.flat(), c = [0, 1, 2].map(k => all.reduce((t, q) => t + (q[0][k] + q[2][k]) / 2, 0) / all.length);
+    for (const [a, b] of edgesOf(all)) { const o = [c[0] - (a[0] + b[0]) / 2, c[1] - (a[1] + b[1]) / 2, 0], a1 = sunk(a), b1 = sunk(b); B.pair(a, b, b1, a1, "gap", o); B.pair(a1, b1, back(b), back(a), wallM, o); }
+    const whole = cs.map(c => [c[0][0], c[0][1], c[c.length - 1][2], c[c.length - 1][3]]);
+    cs.forEach((c, i) => c.forEach((q, r) => G.pair(...q.map(sunk), lens(i, r, cs.length), q.out)));
+    for (const q of whole) B.pair(...q.map(back), wallM, [0.3, 0, d]);
+    return { back, whole };
   };
   const strip = (q, back, v0, v1, out, m, d) => { const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), f = (a, b, t) => { const p = mix(a, b, t), r = back(p); return mix(r, p, out); }; B.pair(f(q[0], q[3], v0), f(q[1], q[2], v0), f(q[1], q[2], v1), f(q[0], q[3], v1), m, [0.3, 0, d]); };
-  const F = set(cells.lampF, 0.055, "bowl", 1);
+  const F = set(cells.lampF, 0.055, "bowl", 1, () => "lens");
   if (F) {
-    const qs = cells.lampF.slice().sort((a, b) => b[0][0] - a[0][0]);                                  // outermost first
+    const qs = F.whole.sort((a, b) => b[0][0] - a[0][0]);                                              // outermost first
     qs.forEach((q, i) => strip(q, F.back, 0.06, 0.24, 0.55, i === 0 ? "turn" : "beam", 1));
     const xs = qs.flatMap(q => q.map(p => p[0])), y0 = Math.min(...qs.flatMap(q => q.map(p => p[1]))), y1 = Math.max(...qs.flatMap(q => q.map(p => p[1]))), x0 = Math.min(...xs), x1 = Math.max(...xs), r = Math.min(0.036, (y1 - y0) * 0.27);
-    for (const t of [0.3, 0.62]) { const x = x0 + (x1 - x0) * t, near = qs.reduce((a, q) => (Math.abs((q[0][0] + q[1][0]) / 2 - x) < Math.abs((a[0][0] + a[1][0]) / 2 - x) ? q : a)), z = (near[0][2] + near[1][2]) / 2 - 0.035, y = y0 + (y1 - y0) * 0.62; for (const sx of [1, -1]) { B.disc([sx * x, y, z], r * 1.25, "metal", 1, 12); B.disc([sx * x, y, z + 0.006], r, "beam", 1, 12); } }
+    for (const t of [0.3, 0.62]) { const x = x0 + (x1 - x0) * t, near = qs.reduce((a, q) => (Math.abs((q[0][0] + q[1][0]) / 2 - x) < Math.abs((a[0][0] + a[1][0]) / 2 - x) ? q : a)), z = (near[0][2] + near[1][2]) / 2 - 0.035, y = y0 + (y1 - y0) * 0.62; for (const sx of [1, -1]) { B.disc([sx * x, y, z], r * 1.25, "metal", 1, 12); B.disc([sx * x, y, z + 0.006], r, "ball", 1, 12); } }
   }
-  const Rr = set(cells.lampR, 0.045, "tailBowl", -1);
+  // Innermost first. A tall lamp has the reversing light and the indicator along its foot; a wide one, at its inner end.
+  const tall = s.lampR?.[0] === 3.55, inner = cells.lampR.sort((a, b) => a[0][0][0] - b[0][0][0] || b[0][0][2] * -1 + a[0][0][2]);
+  const Rr = set(inner, 0.045, "tailBowl", -1, (i, r, n) => ((tall ? r === 0 && i < n * 0.5 : i < n * 0.2) ? "smoke" : "redLens"));
   if (Rr) {
-    const qs = cells.lampR.slice().sort((a, b) => a[0][0] - b[0][0] || a[0][2] - b[0][2]), n = qs.length;    // innermost first
-    qs.forEach((q, i) => { const u = n > 1 ? i / (n - 1) : 1; strip(q, Rr.back, 0.1, 0.34, 0.45, "tail", -1); strip(q, Rr.back, 0.48, 0.9, 0.35, u < 0.2 ? "reverse" : u < 0.45 ? "turn" : "brake", -1); });
+    const qs = Rr.whole, n = qs.length, put = (q, v0, v1, m, out = 0.5) => strip(q, Rr.back, v0, v1, out, m, -1);
+    qs.forEach((q, i) => {
+      const u = (i + 0.5) / n;
+      if (tall) { put(q, 0.05, 0.34, u < 0.5 ? "reverse" : "turn", 0.35); put(q, 0.44, 0.53, "tailBar", 0.7); put(q, 0.58, 0.8, "brake", 0.35); put(q, 0.85, 0.94, "tailBar", 0.7); }
+      else { put(q, 0.08, 0.24, "tailBar", 0.7); put(q, 0.34, 0.72, u < 0.2 ? "reverse" : u < 0.38 ? "turn" : "brake", 0.35); put(q, 0.8, 0.92, u < 0.2 ? "reverse" : "tailBar", 0.7); }
+    });
   }
+}
+
+// A plate's marks: two rows of blocks in place of letters, so it looks like a plate and says nothing.
+function marks(B, y, z, d) {
+  const M = [[1, 0.6, 0.5], [0.7, 1, 0.34], [1, 1, 0.66], [0.55, 0.95, 0.42], [1, 0.75, 0.3], [0.8, 0.8, 0.6]];      // widths of the lower and upper block, and where they part
+  M.forEach(([lo, hi, at], i) => { const x = (i - 2.5) * 0.047 + (i < 3 ? -0.012 : 0.012), y0 = y - 0.032, ym = y0 + 0.064 * at, b = (a, c, w) => B.quad([x - w, a, z], [x + w, a, z], [x + w, c, z], [x - w, c, z], "mark", [0, 0, d]); b(y0, ym - 0.002, 0.015 * lo); b(ym + 0.002, y0 + 0.064, 0.015 * hi); });
+}
+// The plate in its pocket: the paint folded in round it, the plate on the back of it.
+function pocket(s, B, qs) {
+  const all = qs.flat(), z1 = Math.max(...all.map(p => p[2])) + 0.032, y0 = Math.min(...all.map(p => p[1])), y1 = Math.max(...all.map(p => p[1])), my = (y0 + y1) / 2, back = p => [p[0] * 0.93, my + (p[1] - my) * 0.9, z1];
+  for (const [a, b] of edgesOf(qs)) if (a[0] > 1e-5 || b[0] > 1e-5) B.pair(a, b, back(b), back(a), "paint", [-(a[0] + b[0]) / 2 * (Math.abs(a[0] - b[0]) < 0.02 ? 1 : 0), my - (a[1] + b[1]) / 2, 0]);
+  for (const q of qs) B.pair(...q.map(back), "paint", [0, 0, -1]);
+  const y = y0 + 0.024, h = 0.118, f = (x, a, b, z, m) => B.quad([-x, a, z], [x, a, z], [x, b, z], [-x, b, z], m, [0, 0, -1]);
+  f(0.194, y - 0.008, y + h + 0.008, z1 - 0.006, "gap"); f(0.186, y, y + h, z1 - 0.01, "plate"); marks(B, y + h / 2, z1 - 0.0125, -1);
+}
+// What else is on a car's tail: the strip over the plate, and the reflectors low in the bumper.
+function tailParts(s, B, at, rows) {
+  const on = (y, f, o) => { let a = at(rows[0], { k: "R", f }); for (const k of rows.slice(1)) { const b = at(k, { k: "R", f }); if (b[1] >= y) return [lerp(a[0], b[0], (y - a[1]) / (b[1] - a[1] || 1)) + o * Math.min(0.3, a[0]), y, lerp(a[2], b[2], (y - a[1]) / (b[1] - a[1] || 1)) - o]; a = b; } return a; };
+  const fAt = x => Math.asin(clamp(x / (s.W / 2 - 0.02), 0, 1) ** (s.n[0] / 2)) * 180 / Math.PI;
+  const [m, w, y0, y1] = s.bar, n = 4;
+  for (let i = 0; i < n; i++) {
+    const [f, g] = [fAt(w * i / n), fAt(w * (i + 1) / n)], o = 0.014, q = [on(y0, f, o), on(y0, g, o), on(y1, g, o), on(y1, f, o)], r = [on(y0, f, -0.03), on(y0, g, -0.03), on(y1, g, -0.002), on(y1, f, -0.002)];
+    B.pair(...q, m, [0, 0, -1]); B.pair(q[3], q[2], r[2], r[3], m, [0, 1, 0]); B.pair(q[0], q[1], r[1], r[0], "gap", [0, -1, 0]);
+    if (i === n - 1) B.pair(q[1], q[2], r[2], r[1], m, [1, 0, 0]);
+  }
+  const y = s.R[0][2] + 0.03; for (const [f, g] of [[48, 52], [52, 56]]) B.pair(on(y, f, 0.012), on(y, g, 0.012), on(y + 0.02, g, 0.012), on(y + 0.02, f, 0.012), "reflector", [0.3, 0, -1]);
 }
 
 // The grille's bars, and the plate's holder in the air intake under it.
@@ -481,8 +595,9 @@ function mirrors(s, B, belt, sideX, lod) {
   for (const sx of [1, -1]) {
     if (lod || s.kind === 2) B.box(sx * x, y - 0.06 * big, z, 0.2 * big, s.kind === 2 ? 0.4 : 0.13 * big, 0.09, s.kind ? "trim" : "paint", [0.92, 0.8, 0]);
     else {
-      B.blob([sx * x, y, z], [0.112 * big, 0.074 * big, 0.062], s.kind === 1 ? "trim" : "paint", 14, 9);
-      const w = 0.088 * big, h = 0.054 * big; B.quad([sx * x - w, y - h, z - 0.056], [sx * x + w, y - h, z - 0.056], [sx * x + w, y + h, z - 0.056], [sx * x - w, y + h, z - 0.056], "glass", [0, 0, -1]);
+      B.blob([sx * x, y, z], [0.112 * big, 0.074 * big, 0.066], s.kind === 1 ? "trim" : "paint", 12, 7, 0.022);
+      const w = 0.092 * big, h = 0.057 * big, e = i => { const a = i / 10 * 2 * Math.PI, r = (Math.abs(Math.cos(a)) ** 3 + Math.abs(Math.sin(a)) ** 3) ** (-1 / 3); return [sx * x + w * r * Math.cos(a), y + h * r * Math.sin(a), z - 0.026]; };
+      for (let i = 0; i < 10; i++) B.tri([sx * x, y, z - 0.026], e(i + 1), e(i), "glass");
     }
     if (s.kind !== 2) B.box(sx * (s.W / 2 - 0.02), y - 0.09 * big, z + 0.005, 0.13, 0.035, 0.05, "black");
   }
