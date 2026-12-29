@@ -4,6 +4,12 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
+  { date: "2026-12-30", items: [
+    "Water in the streets lies calm where nothing moves it, as it does in photographs from January 2011.",
+    "On phones, floodwater mirrors the real buildings, trees and signals in view, where it had shown plain grey blocks.",
+    "Three new places in the opening pictures: the old hotel on Melbourne Street, the Port Office Hotel at the water's edge, and South Bank. Walk the streets now starts at the water's edge.",
+    "The story ends with what each flood did to people.",
+  ] },
   { date: "2026-12-29", items: [
     "Floodwater in the streets mirrors the buildings, trees and sky round it from the first moment, and on phones too, where it had looked like wet dirt.",
     "Walk the streets and Stand here put you in the open, looking down the street, not against a window, and the camera no longer comes down through walls or awnings.",

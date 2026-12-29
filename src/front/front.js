@@ -23,7 +23,7 @@ const PC = {
   back: { t: "Carry on", d: "", pic: "peak" },
   story: { t: "Follow the 2011 flood", d: "Start here. A guided story, about three minutes", pic: "stand" },
   films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${MADE ? "films" : "moments"}, 20 seconds each. Nothing to steer`, pic: "albert" },
-  walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "road" },
+  walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "port" },
   map: { t: "Replay 1974, 2011 or 2022", d: "From above. Pick a flood and press Play", pic: "open" },
   find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "y1974" },
 };

@@ -40,7 +40,7 @@ const BY = {
   },
   2011: {
     miss: { az: 150 },
-    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, secs: 14 },
+    stand: { mark: [-852, 246], eye: [-867, 274, 1.8], look: [-844, 220, 5], to: { eye: [-862, 266, 1.8], look: [-842, 218, 5.5] }, secs: 14 },   // the old hotel on Melbourne Street, over its own reflection
     dark: { mark: [262.5, 17.5], eye: [287, -18, 2.2], look: [240, 45, 1], to: { eye: [282, -11, 2.2], look: [240, 45, 1.1] }, phone: { at: [262, 17], az: -30, el: 50, dist: 210, to: { az: -24, dist: 195 }, secs: 14 }, secs: 14 },
   },
   1974: {

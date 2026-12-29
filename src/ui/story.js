@@ -153,7 +153,7 @@ export function storyStations() {
   // comes back from, not counted in the story's progress (tour.js).
   const out = { stations: null, year, sep: SEP, when, spot, figuresAt, seen: null };
   const side = s => ({ ...s, isSide: true, live });
-  const LONGMON = { 2022: "February", 2011: "January", 1974: "January" }, MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
+  const MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
   const others = EVENTS.filter(e => e.year !== +year);
   // The published peak where the record replayed here differs (1974: hourly Port Office readings top out at 5.43 m;
   // the published City peak is 5.45 m).
@@ -417,18 +417,25 @@ export function storyStations() {
   };
   // At the peak, or if that came in the dark, at first light after it (the live line says the moment).
   function endAt() { return daylight(hd.peak); }
+  // What it meant for people, first: the one part of the story the model knows nothing about. Deaths as the Queensland Government gives them, each
+  // with its area: 2011, State Library of Queensland and Get Ready Queensland; 1974, Get Ready Queensland; 2022, its response to the
+  // Inspector-General's review. (Counts of 2011's volunteers run from 12,000 to 55,000 and more, so none is printed. How the 2011 floods compare with
+  // the others in buildings is said at "Beside the other floods".)
+  const PEOPLE = {
+    2011: "Thirty-three people died in the floods across Queensland that summer. As the river fell, thousands came out with shovels and brooms to help strangers clean up.",
+    1974: "Sixteen people died in this flood, and more than 6,700 homes in Brisbane were flooded.",
+    2022: "Thirteen people died in this flood across South East Queensland.",
+  };
   const ending = {
     title: "What it came to",
     last: true,
     body: () => {
       const w = most(m?.wet);
       const sum = w != null
-        ? `At its worst this flood put water at the door of ${w} buildings in this part of the city.`
-        : `The ${month} flood peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
-      const rest = others.filter(e => worst(e.year) != null);
-      const cmp = rest.length ? ` ${rest.map((e, k) => `${k ? "in" : "In"} ${LONGMON[e.year]} ${e.year}${k ? "," : " it was"} ${worst(e.year)}`).join("; ")}.` : "";
+        ? ` In this part of the city, the model has water at the door of ${w} buildings at the worst.`
+        : ` The river peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
       const guess = peakStop.guess != null ? ` You guessed ${peakStop.guess.toFixed(2)} m for the peak; it reached ${hd.peakLevel.toFixed(2)} m.` : "";
-      return sum + cmp + seenLine() + guess;
+      return (PEOPLE[year] || `The ${month} flood is over.`) + sum + seenLine() + guess;
     },
     pose: () => aerial("end", endAt(), { min: 0.3 }),   // the first card's view, with the water in it
     at: endAt(),
