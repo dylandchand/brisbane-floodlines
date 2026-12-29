@@ -5,8 +5,8 @@
 // the flood's speed. Only while the streets are close enough to see; cars over 400 m from the eye aren't redrawn.
 //
 // The flood and the hour:
-//   closures  where the model puts water on a road, the stretch from junction to junction is closed, with barriers
-//             at its dry ends (closures.js). Cars don't turn into it; one that meets a barrier stops with room
+//   closures  where the model puts water on a road, the stretch from junction to junction is closed, with tape, cones and a board
+//             at its dry ends (closures.js). Cars don't turn into it; one that meets a closure stops with room
 //             to turn, waits, then turns back if the road is two-way (else it waits, and leaves once out of
 //             sight). Reopens once dry.
 //   how many  at most 60% of the lane cars streets.js places are on the road (all of them made queues at every
@@ -303,7 +303,7 @@ function pickLane(m, out) {
   if (best >= 0) { lc.asked++; m.want = best; m.wantOn = m.ri * 2 + (m.dir > 0); }
 }
 
-// The next closure ahead of a car: progress (in its direction) of the barrier it must stop short of, or Infinity.
+// The next closure ahead of a car: progress (in its direction) of the closure it must stop short of, or Infinity.
 function closureAhead(m) {
   const w = R.ways[m.ri], sec = w.sec, n = sec.length;
   for (let k = 0; k < n; k++) {
@@ -356,7 +356,7 @@ function endHalf(w, dir) {
   return c && (dir > 0 ? c.s + c.h >= w.len - 0.5 : c.s - c.h <= 0.5) ? c.h : 1;
 }
 
-// Check every stretch of road against the water; when any closes or opens, place the barriers again and let cars
+// Check every stretch of road against the water; when any closes or opens, place the closures again and let cars
 // choose their way on again.
 function updateClosures() {
   const h = S.h; if (!h) return false;
@@ -593,6 +593,10 @@ function someoneAhead(a, D, bend) {
   return best;
 }
 
+// Films only (film.js, a shot's `traffic`): a share of the cars there would be; 0 is an empty city, as that night was.
+let filmShare = 1;
+export const setFilmShare = v => { filmShare = v; };
+
 // How many cars should be on the road now (0–1): by the hour of the flood's clock and the river's height.
 function targetShare() {
   let f = 0.85;
@@ -622,7 +626,7 @@ export function moveTraffic(dt, t) {
   if (checkWet) {
     if (updateClosures() || jump) for (const car of movers) if (!car.move.off) { const m = car.move; if (jump) m.r = openLane(R.ways[m.ri], m.dir, m.r); route(m); }
     // Fewer or more cars: leave out of sight (or at once on a jump), and come back out of sight.
-    share = targetShare();
+    share = targetShare() * filmShare;
     let back = 0;                                         // at most 60 come back a check (each tries up to 40 spots), but all on a jump
     for (const car of movers) {
       const m = car.move, want = m.rank < share;
@@ -685,7 +689,7 @@ export function moveTraffic(dt, t) {
     if (lead) mind(gapLead, lead.move.v);
     const tb = turning.get(LK(m.ri, m.dir, m.r));
     if (tb) { if (t > tb[1]) turning.delete(LK(m.ri, m.dir, m.r)); else if (tb[0] > m.q) { gapLead = Math.min(gapLead, tb[0] - m.q - half - 3.5); mind(gapLead); } }
-    // A closed road ahead: stop short of the barrier (and its board), with room to turn; at the end of a way with every way on closed,
+    // A closed road ahead: stop short of the tape (and its board), with room to turn; at the end of a way with every way on closed,
     // short of the end.
     const bar = Math.min(closureAhead(m) - 5.5, m.stuck ? w.len - endHalf(w, m.dir) - 4.5 : Infinity);
     const toBar = bar - half - m.q;
@@ -769,7 +773,7 @@ export function moveTraffic(dt, t) {
         route(m);
       }
     }
-    // Water on the road ahead with no barrier first (it rose round the car): turn back where it can, else leave.
+    // Water on the road ahead with no closure first (it rose round the car): turn back where it can, else leave.
     if (!m.off && checkWet && S.h && !R.ways[m.ri].rd.y) {
       const W2 = R.ways[m.ri], qa = Math.min(W2.len, m.q + AHEAD);
       if (depth(car.x, car.z) > WET) respawn(car, lanes);

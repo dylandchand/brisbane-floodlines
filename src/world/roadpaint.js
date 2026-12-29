@@ -7,7 +7,7 @@ import { wetAt, depthAt } from "../water/field.js";
 import { uSilt, uWalk } from "../water/surface.js";
 import { noise2 } from "../water/noise.js";
 import { uNight } from "../render/sky.js";
-import { nightLightAt } from "./nightlight.js";
+import { nightLightAt, lampRGB } from "./nightlight.js";
 
 const turned = (q, perM, a) => { const c = Math.cos(a) * perM, s = Math.sin(a) * perM; return noise2(vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c)))).toVar(); };
 
@@ -28,7 +28,7 @@ function weathered(col, dry, lump) {
 // thing on a lamplit road.
 function lamplit(col, share = 1) {
   const nl = nightLightAt(positionWorld.xz), soft = x => x.div(x.mul(0.7).add(1));
-  return col.div(col.mul(1.6).add(1)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop).mul(0.5)).add(vec3(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(uNight).mul(share);
+  return col.div(col.mul(1.6).add(1)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop).mul(0.5)).add(lampRGB(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(uNight).mul(share);
 }
 
 // Lines, arrows and tactile pads. The geometry carries `color` (rgb, and in the fourth 1 on a tactile pad) and `uv` (metres on

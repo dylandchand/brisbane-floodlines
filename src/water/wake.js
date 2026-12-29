@@ -6,11 +6,16 @@
 //           water and the depth; nothing on dry ground, nothing swimming still.
 //   spray   specks of water thrown up at the foot on each stride (a stroke when swimming), more running and
 //           deeper, an instanced mesh moved on the CPU.
+//   drains  where the pipes' model has a street drain pushing water back up near the walker (its pit stands above the street's water),
+//           the water boils up over it: a low dome half a metre across, paler with silt, ripples and scum rolling off it, stronger
+//           the harder it pushes. Where and when is the model's; the boil is drawn (computers only).
 // The rings are drawn by the walk-mode water material (surface.js `wakeNode`), from one uniform per ring.
 import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { uniform, uniformArray, vec2, float, length, exp, sin, cos, max, smoothstep, time, mrt, vec4, Fn, If, Loop } from "three/tsl";
+import { S } from "../sim/solver.js";
 import { W, groundAt } from "../world/layout.js";
+import { lively } from "../world/livewindows.js";
 import { quality, MIRROR_SKIP } from "../render/engine.js";
 import { noise1 } from "./noise.js";
 import { updateObstacles, standing } from "./obstacles.js";
@@ -20,6 +25,7 @@ const TAU = Math.PI * 2;
 let rings = null, ringNode = null, every = 0.25, clock = 0, lastX = null, lastZ = 0, stride = 0, foot = 1;
 const uFlow = uniform(new THREE.Vector2());    // the modelled current at the walker, m/s (x, z)
 const uLeg = uniform(new THREE.Vector4());     // walker x, z, churn strength
+const uBoil = [0, 1].map(() => uniform(new THREE.Vector4()));   // a drain pushing up: x, z, strength
 let spray = null;
 
 function makeRings() {
@@ -53,7 +59,23 @@ export function wakeNode(p) {
   const dl = length(p.sub(uLeg.xy));
   const churn = smoothstep(0.16, 0.45, dl).oneMinus().mul(smoothstep(0.1, 0.25, dl)).mul(uLeg.z)
     .mul(smoothstep(0.55, 0.85, noise1(p.mul(9).add(vec2(time.mul(1.7), time.mul(-1.1)))).mul(0.5).add(0.5)));
-  return { pert: pert.mul(0.2), shade: shade.clamp(-1, 1), churn };
+  if (quality === "low") return { pert: pert.mul(0.2), shade: shade.clamp(-1, 1), churn };
+  // (Rings let go one by one over a drain began as a black oval, the steep middle of a new ring, and read as a hole.)
+  const boil = Fn(() => {
+    const s = vec4(0).toVar();
+    for (const u of uBoil) If(u.z.greaterThan(0.01), () => {
+      const dv = p.sub(u.xy).toVar(), d = length(dv).toVar();
+      If(d.lessThan(4), () => {
+        const out = dv.div(d.max(0.05)).toVar(), r = d.div(0.55).toVar(), dome = exp(r.mul(r).negate()).toVar();
+        const q = d.mul(1.6).sub(time.mul(0.9)), roll = noise1(out.mul(1.1).add(vec2(q, q.mul(0.61)))).toVar();   // (one shift for every pixel: no shear)
+        const far = d.negate().div(1.1), rip = sin(d.div(0.32).sub(time.mul(1.1)).mul(TAU)).mul(exp(far)).mul(smoothstep(0.3, 0.8, d)).toVar();
+        const rim = r.sub(1.35).div(0.5), scum = smoothstep(0.1, 0.45, roll).mul(exp(rim.mul(rim).negate())).mul(0.55);
+        s.addAssign(vec4(out.mul(dome.mul(r).mul(roll.mul(0.8).add(1)).mul(0.42).add(rip.mul(0.13))), dome.mul(roll.mul(0.5).add(0.95)).add(rip.mul(0.3)), scum).mul(u.z));
+      });
+    });
+    return s;
+  })().toVar();
+  return { pert: pert.mul(0.2).add(boil.xy), shade: shade.add(boil.z).clamp(-1, 1), churn: max(churn, boil.w) };
 }
 
 // ---------- spray ----------
@@ -72,6 +94,35 @@ function buildSpray(scene) {
 }
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3();
+// The drains within 24 m that push water up now: looked for every half second, the two nearest shown. A boil swells and dies away over a
+// second or so, and only moves to another drain once it has died away.
+let welling = [], lookIn = 0;
+const boils = [0, 1].map(() => ({ n: -1, amp: 0 }));
+function upwell(dt, w) {
+  const D = S.drains, on = D && D.on !== false && lively();
+  if (!on) welling = [];
+  else if ((lookIn -= dt) < 0) {
+    lookIn = 0.5; welling = [];
+    for (let n = 0; n < D.nn; n++) {
+      const c = D.inCell[n]; if (c < 0) continue;
+      const x = D.x[n] - S.NX * S.DX / 2, z = D.y[n] - S.NY * S.DX / 2, d = Math.hypot(x - w.x, z - w.z);
+      if (d > 24) continue;
+      const deep = S.h[c], push = D.H[n] - S.z[c] - deep;
+      if (deep > 0.03 && deep < 1.6 && push > 0.01) welling.push({ n, x, z, d, push });
+    }
+    welling.sort((a, b) => a.d - b.d).splice(2);
+  }
+  boils.forEach((b, k) => {
+    const q = welling.find(o => o.n === b.n), want = q ? 0.4 + 0.6 * smoothstep01(0.01, 0.4, q.push) : 0;
+    b.amp += (want - b.amp) * Math.min(1, dt * 1.6);
+    if (!q && b.amp < 0.02) {
+      const next = welling.find(o => boils.every(a => a.n !== o.n));
+      b.amp = 0; b.n = next ? next.n : -1; if (next) uBoil[k].value.set(next.x, next.z, 0, 0);
+    }
+    uBoil[k].value.z = b.amp;
+  });
+}
+export const wellingUp = () => welling;                 // console checks
 let seed = 7;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 
@@ -108,7 +159,7 @@ export function updateWake(dt, w, on, scene) {
   if (!spray) buildSpray(scene);
   updateObstacles(on ? w : null, dt);
   if (!on || dt <= 0) {
-    if (lastX !== null) { for (const r of rings) { r.age = LIFE; r.u.value.w = 0; } uLeg.value.z = 0; spray.mesh.count = 0; spray.mesh.visible = false; for (const s of spray.p) s.live = false; }
+    if (lastX !== null) { for (const r of rings) { r.age = LIFE; r.u.value.w = 0; } uLeg.value.z = 0; for (const [k, b] of boils.entries()) { b.amp = 0; b.n = -1; uBoil[k].value.z = 0; } spray.mesh.count = 0; spray.mesh.visible = false; for (const s of spray.p) s.live = false; }
     lastX = null;
     return;
   }
@@ -137,6 +188,7 @@ export function updateWake(dt, w, on, scene) {
     Object.assign(o, { x, z, age: 0, a0: a });
     o.u.value.set(x, z, 0, a);
   };
+  upwell(dt, w);
   clock += dt;
   if (clock >= every) { clock %= every; if (amp > 0.02) emit(w.x, w.z, amp); }
 

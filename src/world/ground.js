@@ -26,7 +26,7 @@ import { extentOverlay } from "./extent.js";
 import { LOOK, uLook } from "../look/block.js";
 import { photoSurface, LAYER } from "../look/materials.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
-import { nightLightAt, nightReflect, signalGlowAt, shelterAt } from "./nightlight.js";
+import { nightLightAt, lampRGB, nightReflect, signalGlowAt, shelterAt } from "./nightlight.js";
 import { uNight, uHaze } from "../render/sky.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
@@ -431,7 +431,7 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // angle it is seen from (Fresnel): bright ahead of you, dark at your feet. Laid over the probe's picture it read as frost.
   const mirror = LOW ? vec3(0) : color(uHaze).mul(cameraPosition.sub(p).normalize().y.abs().oneMinus().pow(5).mul(0.98).add(0.02)).mul(pud).mul(shelterAt(p.xz, fine).oneMinus()).mul(0.46).mul(uNight.oneMinus()).mul(uOn.oneMinus());
   m.emissiveNode = take(0.06).mul(vec3(1, 0.86, 0.68)).mul(soft(nl.shop).mul(SHOP_GAIN))
-    .add(take(0.11).mul(vec3(1, 0.76, 0.5)).mul(soft(nl.lamp).mul(LAMP_GAIN)))
+    .add(take(0.11).mul(lampRGB(1, 0.76, 0.5)).mul(soft(nl.lamp).mul(LAMP_GAIN)))
     .add(take(0.11).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
     .add(refl).mul(uNight).add(mirror);
   m.roughnessNode = rough;

@@ -281,7 +281,7 @@ export function storyStations() {
   const darkS = dark !== null && side({
     at: dark,
     title: "The city empties overnight",
-    body: () => `Where water crosses a road, the road is closed, and the streets empty. The barriers, cars and people are drawn for the look; the model only knows the water.`,
+    body: () => `Where water crosses a road, the road is closed, and the streets empty. The signs, tape, sandbags, cars and people are drawn for the look; the model only knows the water.`,
     pin: darkPin,
     pose: () => street("dark", dark),
     act: (el, c) => {

@@ -13,6 +13,7 @@ import { textureLoad, ivec2, vec2, clamp, floor, max } from "three/tsl";
 import { S, houseWet } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { city } from "./city.js";
+import { shopsChanged } from "./nightlight.js";
 
 const DOOR = 0.15;
 let tex = null, off = new Uint8Array(0), lastT = NaN, key = null, cells = [], cellsFor = null;
@@ -59,21 +60,30 @@ function wallCells(hs) {
   return out;
 }
 
+// Films only (film.js, a shot's `dark`): the power cut by area, as it was in 2011, whatever the water has reached. fn(x, z) in world
+// metres says whether it is off there; null for the site's own rule.
+export let cut = null;
+export function cutPower(fn) { cut = fn; lastT = NaN; }
+
+// What the shops at a cell throw on the ground goes with it (nightlight.js).
+const changedAt = c => shopsChanged((c % S.NX + 0.5 - S.NX / 2) * S.DX, (Math.floor(c / S.NX) + 0.5 - S.NY / 2) * S.DX);
+function allOn(d) { d.forEach((v, c) => { if (v) changedAt(c); }); d.fill(0); tex.needsUpdate = true; }
+
 // After each water update (world/index.js).
 export function updatePower() {
   const hs = S.houses, d = powerTexture().image.data, t = S.time;
   const back = !(t >= lastT - 1), k = sim.recording || S.scene;
-  if (off.length !== hs.length) { off = new Uint8Array(hs.length); d.fill(0); tex.needsUpdate = true; }
-  if (cellsFor !== hs) { cells = wallCells(hs); cellsFor = hs; off.fill(0); d.fill(0); tex.needsUpdate = true; }
+  if (off.length !== hs.length) { off = new Uint8Array(hs.length); allOn(d); }
+  if (cellsFor !== hs) { cells = wallCells(hs); cellsFor = hs; off.fill(0); allOn(d); }
   const fresh = back || k !== key; lastT = t; key = k;
   const pk = !sim.dry && sim.recording ? sim.recordedPeak() : null, usePk = pk && pk.length === S.h.length;
   let changed = false;
   for (let i = 0; i < hs.length; i++) {
     const h = hs[i];
-    const on = sim.dry ? 0 : (usePk ? h.ring.some(c => pk[c] > DOOR) : (!fresh && off[i])) || houseWet(h) ? 1 : 0;
+    const on = sim.dry ? 0 : cut?.((h.i + 0.5 - S.NX / 2) * S.DX, (h.j + 0.5 - S.NY / 2) * S.DX) ? 1 : (usePk ? h.ring.some(c => pk[c] > DOOR) : (!fresh && off[i])) || houseWet(h) ? 1 : 0;
     if (on === off[i]) continue;
     off[i] = on; changed = true;
-    for (const c of cells[i]) d[c] = on ? 255 : 0;
+    for (const c of cells[i]) { d[c] = on ? 255 : 0; changedAt(c); }
   }
   if (changed) tex.needsUpdate = true;
 }

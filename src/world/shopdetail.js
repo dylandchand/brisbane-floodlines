@@ -16,7 +16,7 @@ import { quality, params, MIRROR_SKIP } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { sendFirst } from "../render/upload.js";
 import { onFar } from "./farview.js";
-import { nightLightAt } from "./nightlight.js";
+import { nightLightAt, lampRGB } from "./nightlight.js";
 import { powerOff } from "./power.js";
 import { surfaceAt } from "../water/field.js";
 import { floodLinePaint, paintColour, mudColour, NIGHT_GLOW } from "./highwater.js";
@@ -193,6 +193,8 @@ onFar((p, all) => {
   mesh.visible = nearest < REACH * REACH;
   if (mesh.visible) choose(p);
 });
+// The fronts themselves, for what stands before them (sandbags.js): [{ c (shopfronts.js's cell), x, y, z }].
+export const shopFronts = () => fronts;
 export const furnishForTest = import.meta.env?.DEV ? furnish : null;
 export const shopDetailState = () => ({ ...shown, visible: !!mesh?.visible });
 if (import.meta.env?.DEV) window.__shopdetail = { state: shopDetailState, get mesh() { return mesh; }, get fronts() { return fronts; } };
@@ -263,7 +265,7 @@ function material() {
   const base = mix(mix(mix(surf.xyz, mudColour(), lines.z), surf.xyz.mul(0.35), lines.y), paintColour(), lines.x).toVar();
   m.colorNode = base.mul(wet.mul(0.45).oneMinus());
   const nl = nightLightAt(p.xz.add(wallN.xz.mul(0.8)));
-  const spill = base.mul(vec3(1, 0.76, 0.5).mul(nl.lamp).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(0.6))).mul(0.4).mul(side.mul(0.6).add(0.4)).min(0.3);   // (no more than that: a pale sign beside a lamp lost its letters in the glare)
+  const spill = base.mul(lampRGB(1, 0.76, 0.5).mul(nl.lamp).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(0.6))).mul(0.4).mul(side.mul(0.6).add(0.4)).min(0.3);   // (no more than that: a pale sign beside a lamp lost its letters in the glare)
   // Signs glow a little and their letters more, while the building has power; a lamp's glow (over 1) is its own light.
   const letter = surf.w.mul(mode.equal(NAME).select(float(1), float(0)));   // (each at its own strength: a soft edge between the two would glow over a pale sign)
   const shine = mix(base.mul(col.w).mul(letter.oneMinus()).add(ink.mul(letter).mul(0.7)), base.mul(col.w), step(letter, 0));

@@ -37,6 +37,43 @@ export function firePool(l, px, pz) {
   return 2.6 * Math.pow(1 + (r / H) ** 2, -1.1) * (1 - sstep(0.55 * l[4], l[4], r));
 }
 
+// What throws light on the ground from the shops: each one's middle and reach, its light at a point, and the wall it belongs to (a point on it
+// and the way it looks), so that a building without power can be left out (nightlight.js).
+export function shopSources({ frontage, awnings, origin }) {
+  const out = [];
+  // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
+  // sideways as it goes. Shops 1, lobbies 0.6.
+  for (const { ax, az, bx, bz, nx, nz, cellW, bid, power, whole } of frontage) {
+    const uOf = (x, z) => -nz * x + nx * z, ua = uOf(ax, az), ub = uOf(bx, bz), lo = Math.min(ua, ub), hi = Math.max(ua, ub);
+    const L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, dir = Math.sign(ub - ua) || 1;
+    for (let c = Math.floor(lo / cellW); c * cellW < hi; c++) {
+      if (!litBay(whole ? 0 : c, bid)) continue;
+      const u0 = Math.max(lo, c * cellW), u1 = Math.min(hi, (c + 1) * cellW);
+      if (u1 - u0 < 0.3) continue;
+      // The cell's middle on the wall, and a kernel in wall coordinates (d out, s along).
+      const um = (u0 + u1) / 2, sm = (um - ua) * dir, mx = ax + tx * sm, mz = az + tz * sm;
+      out.push({ x: mx + nx * 2.5, z: mz + nz * 2.5, rad: (u1 - u0) / 2 + 5, wx: mx, wz: mz, nx, nz, fn: (px, pz) => {
+        const d = (px - ax) * nx + (pz - az) * nz;
+        if (d < -0.3) return 0;
+        const s = uOf(px, pz), sw = 0.5 + 0.7 * Math.max(0, d);
+        const lat = sat((s - u0 + sw / 2) / sw) * sat((u1 - s + sw / 2) / sw);
+        return power * lat / (1 + (Math.max(0, d) / 1.3) ** 2) * (1 - sstep(3, 5.5, d));
+      } });
+    }
+  }
+  // Awning downlights: every 2.4 m, over the middle of the awning, at its height.
+  if (awnings) awnings.forEach(([hh, x0, y0, x1, y1, nx, ny, depth], k) => {
+    if (!awningLit(k)) return;
+    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 2.4)), H = Math.max(2.5, hh);
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t + nx * depth * 0.5 - origin[0], z = y0 + (y1 - y0) * t + ny * depth * 0.5 - origin[1];
+      out.push({ x, z, rad: 2.2 * H, wx: x - nx * depth * 0.5, wz: z - ny * depth * 0.5, nx, nz: ny,
+        fn: (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -1.5) * (1 - sstep(1.6 * H, 2.2 * H, Math.sqrt(r2) * H)) * 0.55; } });
+    }
+  });
+  return out;
+}
+
 // The whole map: NX × NZ texels of res metres from (x0, z0), as RGBA bytes. The lists are buildNightLight's (nightlight.js).
 export function nightSum({ res, NX, NZ, x0, z0, lamps, deckLights, fires, frontage, awnings, origin }) {
   const acc = [new Float32Array(NX * NZ), new Float32Array(NX * NZ)], data = new Uint8Array(NX * NZ * 4);
@@ -52,35 +89,7 @@ export function nightSum({ res, NX, NZ, x0, z0, lamps, deckLights, fires, fronta
   for (const l of lamps) splat(1, l[0], l[2], poolR(l), (px, pz) => pool(l, px, pz));
   for (const l of deckLights) splat(1, l[0], l[2], deckR(l), (px, pz) => deckPool(l, px, pz));
   for (const l of fires) splat(1, l[0], l[2], l[4], (px, pz) => firePool(l, px, pz));
-  // Lit ground-storey windows: light falling out over the pavement, strongest at the glass and gone by 5.5 m, spreading
-  // sideways as it goes. Shops 1, lobbies 0.6.
-  for (const { ax, az, bx, bz, nx, nz, cellW, bid, power, whole } of frontage) {
-    const uOf = (x, z) => -nz * x + nx * z, ua = uOf(ax, az), ub = uOf(bx, bz), lo = Math.min(ua, ub), hi = Math.max(ua, ub);
-    const L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L, dir = Math.sign(ub - ua) || 1;
-    for (let c = Math.floor(lo / cellW); c * cellW < hi; c++) {
-      if (!litBay(whole ? 0 : c, bid)) continue;
-      const u0 = Math.max(lo, c * cellW), u1 = Math.min(hi, (c + 1) * cellW);
-      if (u1 - u0 < 0.3) continue;
-      // The cell's middle on the wall, and a kernel in wall coordinates (d out, s along).
-      const um = (u0 + u1) / 2, sm = (um - ua) * dir, mx = ax + tx * sm, mz = az + tz * sm;
-      splat(0, mx + nx * 2.5, mz + nz * 2.5, (u1 - u0) / 2 + 5, (px, pz) => {
-        const d = (px - ax) * nx + (pz - az) * nz;
-        if (d < -0.3) return 0;
-        const s = uOf(px, pz), sw = 0.5 + 0.7 * Math.max(0, d);
-        const lat = sat((s - u0 + sw / 2) / sw) * sat((u1 - s + sw / 2) / sw);
-        return power * lat / (1 + (Math.max(0, d) / 1.3) ** 2) * (1 - sstep(3, 5.5, d));
-      });
-    }
-  }
-  // Awning downlights: every 2.4 m, over the middle of the awning, at its height.
-  if (awnings) awnings.forEach(([hh, x0, y0, x1, y1, nx, ny, depth], k) => {
-    if (!awningLit(k)) return;
-    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 2.4)), H = Math.max(2.5, hh);
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n, x = x0 + (x1 - x0) * t + nx * depth * 0.5 - origin[0], z = y0 + (y1 - y0) * t + ny * depth * 0.5 - origin[1];
-      splat(0, x, z, 2.2 * H, (px, pz) => { const r2 = ((px - x) ** 2 + (pz - z) ** 2) / (H * H); return Math.pow(1 + r2, -1.5) * (1 - sstep(1.6 * H, 2.2 * H, Math.sqrt(r2) * H)) * 0.55; });
-    }
-  });
+  for (const q of shopSources({ frontage, awnings, origin })) splat(0, q.x, q.z, q.rad, q.fn);
   for (let k = 0; k < NX * NZ; k++) {
     data[k * 4] = Math.min(255, Math.round(acc[0][k] / MAX * 255));
     data[k * 4 + 1] = Math.min(255, Math.round(acc[1][k] / MAX * 255));
