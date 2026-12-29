@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "On a computer, walls of white sandbags stand along shopfronts and doors the flood reaches or comes close to, some with black plastic behind. Closed streets are strung with tape and cones instead of barriers.",
     "The Kangaroo Point cliffs have the tan and pinkish rock of the real ones, with a rough stone wall and a steel rail along the top.",
     "On a computer, puddles mirror the buildings round them by day, where they had looked like frost on the paving.",
     "Muddy floodwater hides the road and its painted lines within a few centimetres, and after dark it is dark water with the street lamps drawn out across it, not a brown glow.",

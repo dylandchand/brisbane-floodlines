@@ -139,7 +139,8 @@ What each module is for. Its own header says more.
 | `src/world/birds.js` | Ibis on lawns and by bins, gulls over the river, flying foxes at dusk: three shapes, one material, records worked out on the CPU (`buildBirds`, `updateBirds`, `birdState`; `?nobirds`); computers only |
 | `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |
 | `src/world/looks.js`, `cafelife.js` | Who people are and what they wear for the hour's weather (`makeLook`, `worn`); which café tables are in use, opening hours, who serves (`tableWant`, `doorOpen`) |
-| `src/world/closures.js` | Road closures drawn at the dry ends of flooded stretches: barriers, a "ROAD CLOSED" board, a flashing lamp (`buildClosures`, `drawClosures`) |
+| `src/world/closures.js` | Closures at flooded streets' dry ends: tape, cones, board, lamps |
+| `src/world/sandbags.js`, `dressing.js` | Sandbags by a rule; the bags', tape's and cones' material, shapes |
 | `src/world/nightlight.js`, `nightsum.js` | The night light map: lamp pools, lit shopfronts and lobbies, awning downlights (`buildNightLight`, `nightLightAt(xz)`); its sums, done in `night-worker.js` |
 | `src/world/shopfronts.js`, `shopwalls.js` | Shops on their own shopfronts: walls cut at the shops' edges, names, the sign atlas (`placeShops`, `shopAttrs`, `nameAtlas`, `shopFrontage`, `wallRuns`) |
 | `src/world/twinwalls.js` | Walls two buildings share: one is set back 4 cm, or not drawn where the other covers it (`findTwins`, `setBack`) |
