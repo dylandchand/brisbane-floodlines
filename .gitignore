@@ -12,6 +12,8 @@ data-raw/
 
 # Tooling and OS
 node_modules/
+.vite-*/
+.claude/.vite-*/
 .wrangler/
 .DS_Store
 Thumbs.db

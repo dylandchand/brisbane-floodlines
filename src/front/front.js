@@ -106,7 +106,7 @@ function build() {
       <div class="fr-ctl"><button class="fr-round" data-do="prev" aria-label="Back">${svg("back")}</button><button class="fr-round big" data-do="pause"></button><button class="fr-round" data-do="next" aria-label="Next">${svg("next")}</button><button class="fr-go" data-do="there">${svg("cube")}<span>${lazy ? "See this in 3D" : "Go there in 3D"}</span></button></div></div>
   </div>
   <div class="fr-page fr-city" data-p="city" hidden><div class="fr-in" role="dialog" aria-label="Open the 3D city?">
-    <h2 tabindex="-1">Open the 3D city?</h2><p>You can move around the city yourself. It downloads about 10 MB, can take up to a minute to open on a phone, and uses more battery. It is easier on a computer.</p>
+    <h2 tabindex="-1">Open the 3D city?</h2><p>You can move around the city yourself. It downloads about 10 MB, may take a minute or more to open on a phone, and uses more battery. It is easier on a computer.</p>
     <nav><button class="fr-way main" data-do="open"><span><b>Open the 3D city</b></span></button><button class="fr-way" data-do="shut"><span><b>Not now</b></span></button><button class="fr-way" data-do="copy"><span><b>Copy a link for my computer</b></span></button></nav></div>
   </div>`;
   menu();

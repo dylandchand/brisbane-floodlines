@@ -13,6 +13,7 @@ import { wantStreet } from "../world/prepare.js";
 import { groundAt } from "../world/layout.js";
 import { compareWith } from "../ui/scorecard.js";
 import { openPlaces } from "../ui/places.js";
+import { followStory } from "../ui/tour.js";
 import { WALK } from "./films.js";
 import { front } from "./state.js";
 import * as THREE from "three/webgpu";
@@ -50,7 +51,7 @@ export async function enter(way, go) {
   await until(landed); if (me !== turn) return;
   const spot = go || (way === "walk" ? WALK : null);
   await leave(!!spot?.eye);
-  if (way === "story") $("sStory").click();
+  if (way === "story") followStory(2011);                // (the flood the menu names; the map's own button tells the one on screen)
   else if (way === "full") $("sFull").click();
   else { if (!isSimple()) $("toSimple").click(); await on(way, go); }
 }

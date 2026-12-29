@@ -95,7 +95,7 @@ function loaderLoop(home, width, height) {
 // the Floods Commission it was off along Elizabeth, Edward, Albert and Alice Streets and in the "Golden Triangle"; the ring round them is this
 // project's reading of that. It went by block: Albert Street between Mary and Charlotte Streets had its street lamps and awnings lit at 2:23 am
 // on the 13th, in a photograph, with the traffic lights dead; and Festival Towers (108 Albert Street) kept its supply. Dark lamps elsewhere
-// follow from the cut. (Sources: that-night.md and real-photos.md in ideas/launch/film/one-night.)
+// follow from the cut.
 const POWER_CUT = [
   [[-35, -190], [150, -345], [85, -425], [423, -745], [480, -700], [545, -400], [520, -30], [455, 25], [300, 165], [262, 150]],
 ];
@@ -105,7 +105,7 @@ const ALBERT = { at: [108, -75], r: 62 };
 const NIGHT = { dark: POWER_CUT, lit: [ALBERT], traffic: 0, people: false };
 
 export const FILMS = {
-  // One night of the 2011 flood in four shots, 24 s (ideas/launch/film/one-night/prompt.md). Render with &realnight&amber.
+  // One night of the 2011 flood in four shots, 24 s. Render with &realnight&amber.
   onenight: {
     width: 1920, height: 1080, fps: 24, year: 2011, clock: false, label: "Simulation. 2011 flood levels in today's city.", qp: 18, blur: 64, shutter: 0.5, finish: true, council: 0,
     shots: [

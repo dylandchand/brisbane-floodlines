@@ -356,6 +356,7 @@ const until = (ok, ms = 20000) => new Promise(res => {
   const t0 = performance.now(), tick = () => (ok() ? res(true) : performance.now() - t0 > ms ? res(false) : requestAnimationFrame(tick));
   tick();
 });
+export const followStory = year => startStory(year);   // the menu's way in: that flood's story, whichever one is on screen
 async function startStory(pick) {
   const year = pick || app.replayYear || comparingYear() || FIRST;
   if (!active) saved = { folded: $("panel").classList.contains("folded"), speed: app.speed, mode: waterMode(), compare: comparingYear(), probe: app.probe };
