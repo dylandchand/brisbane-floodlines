@@ -68,7 +68,9 @@ export function buildClosures(scene) {
   scene.add(group);
 }
 
-export const showClosures = on => { if (group) group.visible = on; };
+let hidden = false;
+export const showClosures = on => { if (group) group.visible = on && !hidden; };
+export const hideClosures = on => { hidden = on; };   // film mode: a shot without them
 
 const Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), S3 = new THREE.Vector3(), X = new THREE.Matrix4();
 const RED = new THREE.Color(0xc8102e), WHITE = new THREE.Color(0xf2f2ee);

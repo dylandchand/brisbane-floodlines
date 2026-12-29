@@ -13,6 +13,7 @@ import { walker } from "../camera/walk.js";
 import { dimLamp, sendLamps } from "./nightlight.js";
 import { deadSignals } from "./streetlife.js";
 import { loading } from "../ui/loader.js";
+import { cut } from "./power.js";
 
 const DEEP = 0.5, NEAR = 140;
 const DIE = [[0, 0.25], [0.09, 1], [0.5, 0.1], [0.58, 0.85], [0.7, 0], [1.05, 0.7], [1.12, 0.15], [1.2, 0.9], [1.75, 0], [2.3, 0.35], [2.36, 0]];   // s, share of its light
@@ -41,7 +42,7 @@ export function updateLampFail() {
   const pk = !sim.dry && sim.recording ? sim.recordedPeak() : null, use = pk && pk.length === S.h.length ? pk : S.h, keeps = use === S.h && !fresh && !sim.dry;
   for (let i = 0; i < feet.length; i++) {
     const c = feet[i]; if (c < 0) continue;
-    const on = !sim.dry && (deepAt(c, use) > DEEP || (keeps && out[i])) ? 1 : 0;
+    const on = !sim.dry && (cut?.(...where(i)) || deepAt(c, use) > DEEP || (keeps && out[i])) ? 1 : 0;
     if (on === out[i]) continue;
     out[i] = on;
     const l = where(i), near = on && !fresh && walker.active && uNight.value > 0.3 && dying.length < 3 && Math.hypot(l[0] - camera.position.x, l[1] - camera.position.z) < NEAR;
@@ -49,11 +50,11 @@ export function updateLampFail() {
     if (near) dying.push({ i, t: 0, k: 0 }); else dimLamp(i, on ? 0 : 1);
   }
   for (const [g, cells] of posts) {
-    let deep = false; for (const c of cells) if (deepAt(c, use) > DEEP) { deep = true; break; }
+    let deep = false; for (const c of cells) if (cut?.(...spot(c), true) || deepAt(c, use) > DEEP) { deep = true; break; }
     if (sim.dry) deadSignals.delete(g); else if (deep) deadSignals.add(g); else if (!keeps) deadSignals.delete(g);
   }
 }
-const where = i => { const c = feet[i]; return [((c % S.NX) + 0.5 - S.NX / 2) * S.DX, (Math.floor(c / S.NX) + 0.5 - S.NY / 2) * S.DX]; };
+const spot = c => [((c % S.NX) + 0.5 - S.NX / 2) * S.DX, (Math.floor(c / S.NX) + 0.5 - S.NY / 2) * S.DX], where = i => spot(feet[i]);
 // Each frame: the ones stuttering out, and what changed sent to the map.
 export function tickLamps(dt) {
   for (const d of dying) { d.t += dt; while (d.k < DIE.length && DIE[d.k][0] <= d.t) dimLamp(d.i, DIE[d.k++][1]); }

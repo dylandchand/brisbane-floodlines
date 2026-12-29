@@ -593,6 +593,10 @@ function someoneAhead(a, D, bend) {
   return best;
 }
 
+// Films only (film.js, a shot's `traffic`): a share of the cars there would be; 0 is an empty city, as that night was.
+let filmShare = 1;
+export const setFilmShare = v => { filmShare = v; };
+
 // How many cars should be on the road now (0–1): by the hour of the flood's clock and the river's height.
 function targetShare() {
   let f = 0.85;
@@ -622,7 +626,7 @@ export function moveTraffic(dt, t) {
   if (checkWet) {
     if (updateClosures() || jump) for (const car of movers) if (!car.move.off) { const m = car.move; if (jump) m.r = openLane(R.ways[m.ri], m.dir, m.r); route(m); }
     // Fewer or more cars: leave out of sight (or at once on a jump), and come back out of sight.
-    share = targetShare();
+    share = targetShare() * filmShare;
     let back = 0;                                         // at most 60 come back a check (each tries up to 40 spots), but all on a jump
     for (const car of movers) {
       const m = car.move, want = m.rank < share;

@@ -15,7 +15,7 @@ import { groundAt } from "./layout.js";
 import { city } from "./city.js";
 import { quality, MIRROR_SKIP } from "../render/engine.js";
 import { uRainWet } from "../water/field.js";
-import { shelterAt, nightLightAt } from "./nightlight.js";
+import { shelterAt, nightLightAt, lampRGB } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
 import { hideBeyond, forgetFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
@@ -133,7 +133,7 @@ function pitMaterial() {
   })().toVar();
   // Lamps and lit shops fall on them as on the ground (ground.js), or they lie there cold blue in a warm pool.
   const nl = nightLightAt(positionWorld.xz), soft = x => x.div(x.mul(0.7).add(1));
-  m.emissiveNode = max(tone, vec3(0.06)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop)).add(vec3(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(0.5).mul(uNight);
+  m.emissiveNode = max(tone, vec3(0.06)).mul(vec3(1, 0.86, 0.68).mul(soft(nl.shop)).add(lampRGB(1, 0.76, 0.5).mul(soft(nl.lamp)))).mul(0.5).mul(uNight);
   // Mud lies over them once the flood has gone, thickest on the slabs (a bare one was a pale patch with square corners in it).
   const mud = siltOver(noise2(positionWorld.xz.mul(0.9)).x), k = mud.k.mul(kind.greaterThan(3.5).and(kind.lessThan(5.5)).select(float(1.3), float(0.7))).min(0.92);
   m.colorNode = mix(tone, mud.silt.mul(uNight.mul(-0.35).add(1)), k);

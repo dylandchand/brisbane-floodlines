@@ -81,7 +81,28 @@ const SHOW = 450;                            // m: the map camera farther than t
 const DRAW = 320;                            // m from the camera: people farther off aren't drawn
 let FINE = 25; const FINE_CAP = 160, CLOSE_CAP = 24;   // m from the camera: drawn with the finer figure (desktop), at most this many; the finest within a third of that
 const LITE = 0.35;                           // the lite render level keeps this share of the cap
+let shown = true;
+export function showPeople(on) { shown = on; }   // film mode: a shot with nobody in it
 export function setFinePeople(m) { FINE = m; }   // film mode: the finer figure farther out
+// Film mode: the only people in a shot, standing where it puts them ([{ at: [x, z], h: heading (0 south, 90 east), does, seed, look }]), shifting their weight
+// and looking about; null for the street's own.
+let cast = null, castT = 0;
+export function setCast(list) {
+  cast = list && list.map((c, k) => {
+    const p = newPerson(), r = mulberry((c.seed ?? k) * 7919 + 13), was = Math.random;
+    Math.random = r; try { setUp(p, 0); } finally { Math.random = was; }              // (the same people every time the film is made)
+    if (c.role || c.look) p.look = Object.assign(makeLook(r, { night: true, role: c.role || null }), c.look);
+    putAt(p, ...c.at); p.h = p.h0 = c.h * Math.PI / 180; p.amp = 0; p.phase = 0; p.g = GEST[(c.does || "").toUpperCase()] || 0; p.gb = p.g ? 1 : 0; p.umbA = 0; p.seed = 3 + k * 2.7;
+    return p;
+  });
+}
+function castIdle(dt) {
+  castT += Math.min(dt, 0.1); raining = false;
+  for (const p of cast) {
+    const w = f => Math.sin(castT * f + p.seed * 9), slow = w(0.43) * 0.6 + w(0.17) * 0.4;
+    p.hy = 0.32 * slow; p.hp = 0.05 * w(0.31); p.h = p.h0 + 0.05 * w(0.23); p.gph += dt;
+  }
+}
 const FOOT = 1 / 10;                         // people per m² of footpath at the busiest hour, before the cap
 const BK = 25;                               // m: spawn buckets
 const WALK = 0, APPROACH = 1, WAIT = 2, CROSS = 3, LOOK = 4, EXIT = 5, ENTER = 6, BROWSE = 7, FOLLOW = 8, SIT = 9, WATCH = 10, ESCAPE = 11, DECK = 12, STAFF = 13, MODES = 14;
@@ -1766,7 +1787,8 @@ const Q = {};                                                         // one per
 export function updatePeople(dt, walking) {
   if (!LV.length) return;
   if (holdOut && fakeT == null) return;                              // measurePeople is driving
-  const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = walking || camD < SHOW;
+  if (cast) { for (const L of LV) L.m.visible = true; wasOn = false; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); castIdle(dt); draw(cast); return; }
+  const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = shown && (walking || camD < SHOW);
   for (const L of LV) L.m.visible = on;
   if (!on) { wasOn = false; stats.drawn = 0; meOn = false; ents.length = 0; speech.p = null; return; }
   dt = Math.min(dt, 0.1);
@@ -1865,7 +1887,11 @@ export function updatePeople(dt, walking) {
     mind(p, step_, close);
   }
   chooseSpeech();
-  // ---------- draw ----------
+  draw(people);
+  stats.walkers = people.length;
+  stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05; stats.glancing = glancing;
+}
+function draw(people) {
   const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z, last = LV.length - 1;
   LV.forEach((L, k) => { L.n = 0; L.r2 = k === last ? Infinity : (k ? FINE : Math.max(8, FINE * 0.32)) ** 2; });
   const put = (p, sit) => {
@@ -1889,8 +1915,7 @@ export function updatePeople(dt, walking) {
     put(p, p.sitAmt);
   }
   for (const L of LV) { L.g.instanceCount = L.n; sendFirst(L.d, L.n); }
-  stats.walkers = people.length; stats.drawn = LV.reduce((a, L) => a + L.n, 0); stats.near = stats.drawn - LV[last].n; stats.close = last ? LV[0].n : 0;
-  stats.ms = stats.ms * 0.95 + (performance.now() - t0) * 0.05; stats.glancing = glancing;
+  stats.drawn = LV.reduce((a, L) => a + L.n, 0); stats.near = stats.drawn - LV[last].n; stats.close = last ? LV[0].n : 0;
 }
 
 // For checks from the console: walkers, how many wanted, drawn, and the update's cost (ms a frame, smoothed).

@@ -59,6 +59,11 @@ function wallCells(hs) {
   return out;
 }
 
+// Films only (film.js, a shot's `dark`): the power cut by area, as it was in 2011, whatever the water has reached. fn(x, z) in world
+// metres says whether it is off there; null for the site's own rule.
+export let cut = null;
+export function cutPower(fn) { cut = fn; lastT = NaN; }
+
 // After each water update (world/index.js).
 export function updatePower() {
   const hs = S.houses, d = powerTexture().image.data, t = S.time;
@@ -70,7 +75,7 @@ export function updatePower() {
   let changed = false;
   for (let i = 0; i < hs.length; i++) {
     const h = hs[i];
-    const on = sim.dry ? 0 : (usePk ? h.ring.some(c => pk[c] > DOOR) : (!fresh && off[i])) || houseWet(h) ? 1 : 0;
+    const on = sim.dry ? 0 : cut?.((h.i + 0.5 - S.NX / 2) * S.DX, (h.j + 0.5 - S.NY / 2) * S.DX) ? 1 : (usePk ? h.ring.some(c => pk[c] > DOOR) : (!fresh && off[i])) || houseWet(h) ? 1 : 0;
     if (on === off[i]) continue;
     off[i] = on; changed = true;
     for (const c of cells[i]) d[c] = on ? 255 : 0;

@@ -14,13 +14,20 @@
 import * as THREE from "three/webgpu";
 import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, step, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
-import { quality, uploadEarly, renderer } from "../render/engine.js";
+import { quality, uploadEarly, renderer, params } from "../render/engine.js";
 import { signalState, walkState, deadSignals } from "./streetlife.js";
 import { uNight } from "../render/sky.js";
 import { coverWindow } from "./cover.js";
 import { loading } from "../ui/loader.js";
 import { nightSum, MAX, LAMP_REACH, sstep, pool, poolR, deckPool, deckR, firePool } from "./nightsum.js";
 export { hash11, litBay, awningLit } from "./nightsum.js";
+
+// Films of 2011 (?film&amber, dev server only): the street lamps were amber sodium ones, in every photograph of that night. The site keeps
+// its own warm white.
+const FILM = import.meta.env.DEV && params.has("film"), AMBER = FILM && params.has("amber");
+// How strongly lamps light the walls beside them (a film sets it: its lens sees more than the eye).
+export const lampWall = FILM ? uniform(0.4) : 0.4;
+export const lampRGB = (r, g, b) => AMBER ? vec3(1, 0.49, 0.1) : vec3(r, g, b);
 
 // One texture for every tile, sized for the CBD (2,000 × 2,100 m); smaller tiles use its top-left corner.
 const SPAN_X = 2000, SPAN_Z = 2100;
@@ -41,7 +48,7 @@ function ensure() {
 export function nightLightAt(xz) {
   ensure();
   const t = texture(tex, xz.sub(uMap.xy).mul(uMap.zw));
-  return { shop: t.r.mul(MAX), lamp: t.g.mul(MAX), col: vec3(1, 0.86, 0.68).mul(t.r.mul(MAX)).add(vec3(1, 0.76, 0.5).mul(t.g.mul(MAX))) };
+  return { shop: t.r.mul(MAX), lamp: t.g.mul(MAX), col: vec3(1, 0.86, 0.68).mul(t.r.mul(MAX)).add(lampRGB(1, 0.76, 0.5).mul(t.g.mul(MAX))) };
 }
 
 // 1 where a street lamp is lit, for the lamp's own head: it stands over the brightest spot of its pool, so once the pool is taken out of the
@@ -111,6 +118,21 @@ const patches = new Set();
 let patch = null, patchN = 0;
 export function dimLamp(k, v) { if (LAMPS[k] && level[k] !== v) { level[k] = v; patches.add(k); } }
 export const lampLevel = k => level[k];
+// Films only (film.js, a shot's `dark`): each lamp's [x, height, z, …], and the light of shops, awnings and lamps taken off the ground
+// wherever off(x, z) says so, until the page is loaded again.
+export const lampSpots = () => LAMPS;
+// `dead`(x, z): a building without power stands there, so what its shops and awnings throw on the ground beside it goes too.
+export function blackOut(off, dead) {
+  if (!data || !landed) return;
+  const by = [2.5, 4.5].flatMap(r => [0, 1, 2, 3, 4, 5, 6, 7].map(a => [r * Math.cos(a * Math.PI / 4), r * Math.sin(a * Math.PI / 4)]));
+  for (let j = 0, k = 0; j < NZ; j++) for (let i = 0; i < NX; i++, k += 4) {
+    if (!data[k] && !data[k + 1]) continue;
+    const x = uMap.value.x + (i + 0.5) * res, z = uMap.value.y + (j + 0.5) * res;
+    if (off(x, z)) data[k] = data[k + 1] = 0;
+    else if (data[k] && dead && by.some(([dx, dz]) => dead(x + dx, z + dz))) data[k] = 0;
+  }
+  tex.needsUpdate = true;
+}
 export function sendLamps(ms = 2) {
   if (!landed || !patches.size || !renderer) return;
   if (!patch) {
@@ -200,7 +222,7 @@ export function nightReflect(a, n = normalWorld, grit = float(1)) {   // grit: h
   const shop = smoothstep(0.35, 1.1, spill).mul(spill.min(1.2));
   const fres = float(1).sub(nv.max(0)).pow(5).mul(0.98).add(0.02);
   const near = smoothstep(8, 30, e).oneMinus().mul(smoothstep(120, 220, d.length()).oneMinus()).mul(seen);
-  return vec3(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.25).mul(fres)).mul(grit.mul(0.2).add(0.8)))   // (a wide glow: broken up as much it read as camouflage)
+  return lampRGB(1, 0.8, 0.56).mul(lamp).add(vec3(1, 0.88, 0.72).mul(shop.mul(0.25).mul(fres)).mul(grit.mul(0.2).add(0.8)))   // (a wide glow: broken up as much it read as camouflage)
     .add(signalReflect(p, n, v, r, d, a).mul(grit.mul(0.7).add(0.3))).mul(near);
 }
 
@@ -215,12 +237,14 @@ export function lampStreaks(n) {
     const cellI = floor(t.add(dh.mul(k)).sub(uMap.xy).div(res)).add(0.5), lt = texture(tex, cellI.mul(res).mul(uMap.zw));
     const lxz = cellI.mul(res).add(uMap.xy).add(lt.ba.mul(255).sub(128).div(127).mul(LAMP_REACH)), o = t.sub(lxz), D = lxz.sub(cameraPosition.xz).length();
     // As long as the waves draw it out (a share of how far off the lamp is) and about as wide as its head.
-    const qa = dot(o, dh).div(D.mul(0.4).clamp(5, 24)), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(D.mul(0.012).add(0.4));
+    // (A film draws every small wave, so there the lamp is near its own size and the waves break its light into dashes.)
+    const qa = dot(o, dh).div(FILM ? D.mul(0.05).clamp(0.8, 3) : D.mul(0.4).clamp(5, 24)), qc = o.x.mul(dh.y).sub(o.y.mul(dh.x)).div(FILM ? D.mul(0.006).add(0.3) : D.mul(0.012).add(0.4));
     // By the light under it (the lamps' channel at its foot): small lamps over doors, lower than this takes them to be, don't count.
     const foot = smoothstep(0.5, 1, texture(tex, lxz.sub(uMap.xy).mul(uMap.zw)).g.mul(MAX));
-    return smoothstep(0, 1, qa.mul(qa).add(qc.mul(qc))).oneMinus().pow(2).mul(foot).mul(step(0.002, lt.b)).mul(smoothstep(50, 120, D).oneMinus());
+    const q = qa.mul(qa).add(qc.mul(qc));
+    return (FILM ? smoothstep(0.45, 1, q).oneMinus() : smoothstep(0, 1, q).oneMinus().pow(2)).mul(foot).mul(step(0.002, lt.b)).mul(smoothstep(...(FILM ? [150, 260] : [50, 120]), D).oneMinus());
   };
-  return max(lampAt(-7), lampAt(7));
+  return FILM ? max(lampAt(0), max(lampAt(-7), lampAt(7))) : max(lampAt(-7), lampAt(7));   // (a film's lamps are small: where two stand close, both looks found the other one)
 }
 
 // ---- traffic signals: coloured light round the viewer ----

@@ -51,7 +51,7 @@ class ProbeEnv extends THREE.Node {
     // The irradiance lookup (level 1, along the normal) keeps the sky: the probe is for what the glass mirrors,
     // and its diffuse light stays as it was.
     if (level.isConstNode) { const s0 = pmremTexture(skyNode.value, dir0, level); skyNodes.push(s0); return s0; }
-    const { bend, city, seed, ground, grey } = this.opts;
+    const { bend, city, seed, ground, grey, open } = this.opts;
     const dir = bend ? dir0.add(bend).normalize() : dir0;
     let sky = pmremTexture(skyNode.value, dir, level);
     skyNodes.push(sky);
@@ -64,7 +64,8 @@ class ProbeEnv extends THREE.Node {
     let probe = pmremTexture(rt.texture, o.add(dir.mul(t)), level.mul(0.5)).mul(uGain).mul(uNight.mul(0.8).add(1)).toVar();   // after dark, unlit glass mirrors the lit street more
     if (grey) probe = mix(probe, vec3(dot(probe, vec3(0.2126, 0.7152, 0.0722))), grey);
     const w = this.weight.mul(uOn).mul(smoothstep(R * 0.95, R * 0.6, length(o)));
-    return mix(sky, probe, w);
+    const seen = mix(sky, probe, w);
+    return open ? mix(seen, sky.mul(uGain), open) : seen;
   }
 }
 const skyNodes = [];   // every material's copy of the sky lookup, pointed at the new texture when the sky re-bakes
@@ -77,7 +78,8 @@ const skyNodes = [];   // every material's copy of the sky lookup, pointed at th
 // building. Where the probe isn't used (phones, ?noprobe) the material keeps the plain sky environment.
 // opts (the city's facades): `bend`, a small vec3 added to the reflected direction (each pane tilted its own way);
 // `city`, a weight (0 … 1) for the skyline drawn by rule where the probe doesn't reach (neighbours), with `seed`
-// (the building's) and `ground` (its street level, world y); `grey`, how much of the street's colour is left out (0 … 1).
+// (the building's) and `ground` (its street level, world y); `grey`, how much of the street's colour is left out (0 … 1); `open`, how much of all
+// that gives way to open sky at its real strength, with the probe or without it (cars' windscreens, in films).
 export function reflectGlass(material, share, opts = {}) {
   if (!(PROBE() || (SKYLINE() && opts.city)) || !scene.environment) return material;
   if (PROBE() && !rt) init();

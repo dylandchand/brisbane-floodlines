@@ -40,6 +40,7 @@ export function walkState(g, ph, t) {
 const LIT = [new THREE.Color(0.25, 2.6, 1.6), new THREE.Color(3.0, 1.35, 0.05), new THREE.Color(3.0, 0.12, 0.06)];
 const DARK = [new THREE.Color(0.02, 0.06, 0.05), new THREE.Color(0.08, 0.05, 0.01), new THREE.Color(0.08, 0.015, 0.01)];
 const PED_LIT = [new THREE.Color(0.25, 2.6, 1.4), new THREE.Color(3.0, 0.15, 0.08)];    // green walking man, red standing man
+const DEAD = new THREE.Color();
 const PED_DARK = [new THREE.Color(0.02, 0.05, 0.04), new THREE.Color(0.07, 0.015, 0.01)];
 
 // ---- lettering atlases ----
@@ -424,7 +425,7 @@ export function updateStreetLife(camera, target, walking) {
   const blink = Math.floor(t * 2) % 2 === 0;
   for (const hd of heads) {
     let c;
-    if (deadSignals.has(hd.g)) c = hd.ped ? PED_DARK[hd.k] : DARK[hd.k];
+    if (deadSignals.has(hd.g)) c = DEAD.copy(hd.ped ? PED_DARK[hd.k] : DARK[hd.k]).multiplyScalar(0.35 - 0.33 * uNight.value);   // (these colours aren't shaded: a dead lens at dusk glowed)
     else if (hd.ped) {
       const w = walkState(hd.g, hd.ph, t);
       const on = hd.k === 0 ? w === 0 : w === 2 || (w === 1 && blink);
