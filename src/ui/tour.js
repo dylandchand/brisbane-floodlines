@@ -543,7 +543,7 @@ async function storyCheck(years = [2022, 2011, 1974]) {
 if (import.meta.env.DEV) {
   window.__storyCheck = storyCheck;
   // __shot({ eye: [x, z, h], look: [x, z, h] }), on foot, or __shot({ at: [x, z], az, el, dist }), from the air: try a shot from the
-  // console (h: metres over the ground), at the stop showing.
+  // console (h: metres over the ground), at the stop showing (with no story open nothing drives a street shot past its landing: use walkAt).
   window.__shot = ({ street = true, eye, look, at, az, el, dist }) => { if (at) { playShot(orbitPose(new THREE.Vector3(at[0], groundAt(...at), at[1]), az, el, dist)); return true; } const v = ([x, z, h]) => new THREE.Vector3(x, groundAt(x, z) + h, z); playShot({ street, pos: v(eye), target: v(look) }); return true; };
   // __storyGo(k) shows main stop k (0-based), __storyGo(k, n) its side trip n; returns the card's title.
   window.__storyGo = (k, n) => { go(k); if (n != null) openTrip(STATIONS[idx].more[n]); return cur().title; };

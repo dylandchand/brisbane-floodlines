@@ -4,6 +4,7 @@ import * as THREE from "three/webgpu";
 import { pass, mrt, output, normalView, vec4, vec3, vec2, screenUV, screenSize, mix, float, uniform, smoothstep, step, abs, max, dot, convertToTexture, renderOutput, getViewPosition } from "three/tsl";
 import { bloom } from "three/addons/tsl/display/BloomNode.js";
 import { ao } from "three/addons/tsl/display/GTAONode.js";
+import { occlusion } from "./gtao.js";
 import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -220,7 +221,8 @@ function buildPipeline() {
   const color = scenePass.getTextureNode("output");
   // Bloom from the linear scene colour: lamps, lit windows and glints on the water glow at night.
   const glow = bloom(color, look.bloom, 0.55, look.threshold);
-  const aoPass = ao(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
+  // (gtao.js: the same picture for less, on WebGPU. On WebGL 2 it came out too light, so three's own stays there.)
+  const aoPass = (params.has("aores") || !renderer.backend.isWebGPUBackend ? ao : occlusion)(scenePass.getTextureNode("depth"), scenePass.getTextureNode("normal"), camera);
   // Full resolution: at half (0.5) three r187's GTAO came out grainy over the lower half of a tilted view, with a hard
   // edge across the middle of the screen; denoising softened the grain but kept the edge. ?aores=0.5 to compare.
   aoPass.resolutionScale = Math.min(1, Math.max(0.25, +params.get("aores") || 1));

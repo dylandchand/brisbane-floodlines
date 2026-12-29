@@ -123,8 +123,8 @@ function rootGeometry() {
 // Bands by distance from the camera: within CLOSE every card, the finer limbs and trunks; within NEAR two fifths of
 // the cards; within FAR1 a fifth, on the same clumps; past it one or two blobs a tree with a few big cards each, and a
 // four-sided trunk, on FAR_LAYER, which the sun's sharp near map leaves out while its square lies within FAR1 of the
-// camera (sky.js). Phones: plain blobs, coarser past FAR1. Rebuilt when the camera moves MOVE.
-const MOVE = 12;
+// camera (sky.js). Phones: plain blobs, coarser past FAR1. Rebuilt when the camera moves MOVE, or stands still TURN round from before.
+const MOVE = 12, BINS = 36, TURN = 0.9;
 let CLOSE = 90, NEAR = 230;
 export function setCloseTrees(m) { uReach.value = m / 90; CLOSE = m; NEAR = 230 * uReach.value; }   // film mode: every card farther out (no frame budget)
 export const FAR1 = 600, FAR2 = 1200;
@@ -319,6 +319,12 @@ export function treeMaker(low) {
       for (let k = t.c0; k < clumps.length; k++) hi = Math.max(hi, clumps[k][0].y + clumps[k][2].y);
       for (let k = t.f0; k < fronds.length; k++) hi = Math.max(hi, fronds[k][0].y);
       t.H = Math.max(1, hi - y);
+      // How far any of it reaches from its middle, seen from above, leaves and sway included (inView).
+      t.rad = 0; const wide = (px, pz, r) => { t.rad = Math.max(t.rad, Math.hypot(px - t.x, pz - t.z) + r); };
+      wide(x, z, 5);
+      for (let k = t.b0; k < blobs.length; k++) wide(blobs[k][0].x, blobs[k][0].z, 2 * Math.max(blobs[k][2].x, blobs[k][2].z) + 1.5);
+      for (let k = t.c0; k < clumps.length; k++) wide(clumps[k][0].x, clumps[k][0].z, 2 * clumps[k][2].x + 1.5);
+      for (let k = t.f0; k < fronds.length; k++) wide(fronds[k][0].x, fronds[k][0].z, 1.6 * fronds[k][2].x + 1.5);
       t.flex = { fig: 0.4, conifer: 0.75, umbrella: 0.8, palm: 1.3, eucalypt: 1.1 }[form] ?? 1;
     };
 
@@ -556,7 +562,28 @@ export function treeMaker(low) {
       lod.frond = frond;
     }
     lod.parts = [...new Set(lod.bands.flat().map(b => b[0]))];
+    for (const q of lod.parts) {
+      q.upTo = new Uint32Array(BINS); q.n = 0;
+      if (low) continue;
+      const put = n => { if (q.src.D) q.mesh.geometry.instanceCount = n; else q.mesh.count = n; };
+      q.mesh.onBeforeRender = (r, s, cam) => { const b = cam.isPerspectiveCamera ? inView(cam) : BINS; if (b < BINS) put(q.upTo[b]); };
+      q.mesh.onAfterRender = () => put(q.n);
+    }
     return lod.parts.map(p => p.mesh);
+  }
+
+  // The trees are kept in the order of how far each stands off the way the camera faced when the lists were filled (in BINS steps of 5
+  // degrees either side, less its own width and MOVE of walking), so a view that sees a sixth of the way round draws the front of each
+  // list and stops: three quarters of the leaves were worked out behind one's back, in the view and again in the water's mirror.
+  // inView: the last step a camera can see. All of them for the sun's maps, for the probe's faces up and down, after a jump, and as the
+  // view turns away from that way, until the lists are next filled.
+  const turnTo = (x, z) => { const d = Math.abs(Math.atan2(x, z) - lod.way) % (2 * Math.PI); return d > Math.PI ? 2 * Math.PI - d : d; };
+  function inView(cam) {
+    const e = cam.matrixWorld.elements, P = cam.projectionMatrix.elements;
+    if (!lod.at || Math.hypot(e[12] - lod.at.x, e[14] - lod.at.z) > lod.slack) return BINS;
+    const a = Math.atan(Math.hypot((1 + Math.abs(P[8])) / P[0], (1 + Math.abs(P[9])) / P[5])), level = Math.hypot(e[8], e[10]);   // the view's half angle, corner to middle
+    if (Math.sin(a) >= level) return BINS;                              // it sees straight down or up
+    return Math.min(BINS, Math.floor((turnTo(-e[8], -e[10]) + Math.asin(Math.sin(a) / level)) / Math.PI * BINS));
   }
 
   // Each frame, with the camera's position: which band each tree is in, and each part's instances to suit.
@@ -568,7 +595,15 @@ export function treeMaker(low) {
     if (renderer) uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, renderer.domElement.height);
     const move = Math.max(MOVE, Math.min(80, (p.y - 30) * 0.05)), lite = isLite();
     if (lod && lod.lite !== lite) { lod.lite = lite; lod.last = null; }   // the lite level: band 4 drawn as 3
-    if (!lod || (lod.last && lod.last.distanceToSquared(p) < (settled ? move * move : 1e4))) return;
+    if (!lod) return;
+    // The way the camera faces, and whether it has come to rest facing well off the way the lists are ordered by (inView). Only once it has
+    // been still a while: filling them takes the script about 10 ms, a frame nobody misses then, but would halfway round a turn.
+    camera.getWorldDirection(dir);
+    const way = Math.atan2(dir.x, dir.z), now = performance.now();
+    if (!(Math.abs(way - lod.seen) < 0.002)) lod.since = now;
+    lod.seen = way;
+    const turned = !low && settled && now - lod.since > 700 && lod.at === lod.last && dir.y ** 2 < 0.8 && turnTo(dir.x, dir.z) > TURN;
+    if (!turned && lod.last && lod.last.distanceToSquared(p) < (settled ? move * move : 1e4)) return;
     const t0 = performance.now();
     lod.last = p.clone();
     let changed = lod.first;
@@ -580,13 +615,27 @@ export function treeMaker(low) {
       if (nr !== lod.near[i]) { lod.near[i] = nr; changed = true; }
       if (nr === 4) lod.close = true;
     }
-    if (!changed) return;
+    if (!changed && (low || p.y > 200)) return;         // (phones, and high over the map: the whole lists serve until a tree changes)
     lod.first = false;
     if (lod.close) loadBark();
     for (const q of lod.parts) q.n = 0;
     const span = { t: ["t0", "tn"], b: ["b0", "bn"], c: ["c0", "cn"], l: ["l0", "ln"], r: ["r0", "rn"], f: ["f0", "fn"] };
     const jobs = lod.bands.map(b => b.map(([q, k]) => [q, ...span[k]]));
-    trees.forEach((t, i) => {
+    // In the order inView wants, and nearest first among those that lie the same way, so leaves behind leaves are mostly not worked out.
+    lod.way = way; lod.at = lod.last; lod.slack = move + 2;
+    const N = trees.length, bin = lod.bin ||= new Uint8Array(N), step = lod.step ||= new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      const t = trees[i], dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz), own = t.rad + lod.slack;
+      if (low) continue;
+      step[i] = Math.min(255, d / 5);
+      bin[i] = d <= own ? 0 : Math.min(BINS - 1, Math.max(0, Math.floor((turnTo(dx, dz) - Math.asin(own / d)) / Math.PI * BINS)));
+    }
+    const sorted = (from, key, keys) => { const at = new Uint32Array(keys + 1), to = new Uint32Array(N); for (let i = 0; i < N; i++) at[key[i] + 1]++; for (let b = 0; b < keys; b++) at[b + 1] += at[b]; for (let k = 0; k < N; k++) { const i = from ? from[k] : k; to[at[key[i]]++] = i; } return [to, at]; };
+    const [order, ends] = sorted(sorted(null, step, 256)[0], bin, BINS);     // ends[b]: where step b ends
+    let b = 0; const mark = k => { for (; b < BINS && ends[b] <= k; b++) for (const q of lod.parts) q.upTo[b] = q.n; };
+    mark(0);
+    for (let k = 0; k < N; k++) {
+      const i = order[k], t = trees[i];
       for (const [q, from, count] of jobs[lod.near[i]]) {
         const a = t[from], n = t[count], s = q.src; if (!n) continue;
         if (s.D) q.mesh.userData.records.array.set(s.D.subarray(a * STRIDE, (a + n) * STRIDE), q.n * STRIDE);
@@ -597,7 +646,8 @@ export function treeMaker(low) {
         }
         q.n += n;
       }
-    });
+      mark(k + 1);
+    }
     // Send only the instances in use: the buffers are sized for every tree (44k clumps), and sending them whole
     // put about 19 MB on the GPU in one frame, a 100 ms stall during flights.
     for (const q of lod.parts) {

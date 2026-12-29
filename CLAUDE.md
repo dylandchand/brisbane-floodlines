@@ -34,8 +34,8 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: round 1 of the real-streets plan (the street look on every street, real shops on their own shopfronts, the split opening), and from the fifteen jobs of 22 Dec: the building card, trees, light and weather, shopfronts, Try it yourself (`?tryit`), the flood story's new shots, street water, the smoother first minute, buildings on the main walks, people and cafés, cars and traffic, the ground underfoot, the simpler interface. The loading still and film show the 2022 peak; render them for 2011 before going live, on Dylan's go-ahead.
-- The `overnight` branch (22 and 23 Dec 2026), to be merged into `main` once it passes the gate: weather that touches the ground, lamps the flood puts out, mud, debris and foam, birds, cloud shade, six more hand-made buildings and the Shrine; then more cars, clocks that tell the flood's time, footpaths drawn level (`npm run cbd:even`; the model's ground is untouched), puddles and floodwater that mirror the street, and fixes for other browsers and phones held sideways. Entries at the end of docs/history.md.
+- Live: everything up to "One block in a closer look" (22 Dec 2026). Built since, not live: the real-streets plan's round 1 (the street look and real shops everywhere, the split opening); the fifteen jobs of 22 Dec (building card, trees, weather, shopfronts, Try it yourself behind `?tryit`, the story's new shots, street water, cafés, traffic, the simpler interface); then, on `overnight` and `front-door`: weather that touches the ground, lamps the flood puts out, mud and debris, birds, more hand-made buildings and the Shrine, level footpaths (`npm run cbd:even`; the model's ground is untouched), the way in (a menu, pictures first on phones), sandbags and closure tape, life after dark, and a street frame 0.4 to 0.9 ms cheaper. Entries at the end of docs/history.md.
+- To do before going live, on Dylan's go-ahead: the loading still and film show the 2022 peak; render them for 2011.
 - The order of work now: the deep review of 22 Dec 2026 and the real-streets plan (both kept outside git in `ideas/`).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
@@ -98,7 +98,7 @@ What each module is for. Its own header says more.
 | `src/sim/wetstep.js` | The CPU step worked only where there is water, bit for bit the solver's (`wetStepper`); held river, no rain |
 | `src/sim/flood-worker.js`, `tryrun.js` | Such a run's own worker; its frames gathered into a recording that grows while it plays (`startRun`, `without`) |
 | `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain. `flow.vel` holds the drawing-only velocities |
-| `src/render/engine.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, tilt-shift, device tier + render level (auto step-down), picking |
+| `src/render/engine.js`, `gtao.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, tilt-shift, device tier + render level (auto step-down), picking |
 | `src/render/sky.js` | `SkyMesh`, sun with two shadow maps (the whole tile, and a fine one round the walker or a close map view: `setShadowFocus`, `mapShadowHalf`), hemisphere light, PMREM sky environment, fog |
 | `src/render/probe.js` | Reflection probe for the glass at street level: a cube drawn at the walker a face a frame, blurred into a PMREM; `reflectGlass(material, share)` (a material's reflections…) |
 | `src/render/solar.js` | `sunPosition(ms)`, `sunDirection(ms)`: the sun over Brisbane |
@@ -113,7 +113,7 @@ What each module is for. Its own header says more.
 | `src/world/lawnedge.js` | Grass tufts along lawn edges and the plants in garden beds near the viewer (shrubs from leaves.js, strappy plants along the front), rebuilt a few ms a frame (`buildLawnEdge`, `updateLawnEdge`); decorative |
 | `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced |
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative |
-| `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond and on phones (lumpy ones within 90 m) (`treeMaker` → `add`, `meshes`, `update`, `state`) |
+| `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond and on phones (lumpy ones within 90 m), drawn where in view (`treeMaker` → `add`, `meshes`, `update`, `state`) |
 | `src/world/leaves.js` | Leaves for trees and beds: sprays drawn in code into one atlas, their cards, the ragged cores (`leaves`, `coreMaterial`, `cardGeometry`, `shrubMesh`) |
 | `src/world/arbour.js` | The Grand Arbour's bougainvillea close to: sprays of leaves and bracts within 66 m, over the lumps southbank.js draws for the distance (`buildArbour`, `updateArbour`); computers only |
 | `src/world/bark.js` | Bark by a tree's form, trunk and limb shapes (`barkMaterial`; `loadBark` fetches bark.avif near the first trees, computers only) |
