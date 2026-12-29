@@ -126,7 +126,11 @@ function drawList() {
     b.addEventListener("click", () => go(p));
     li.append(b); ul.append(li);
   }
-  if (!shown.length) { const li = document.createElement("li"); li.className = "none"; li.textContent = S.scene === "cbd" ? "Nothing by that name or address in this part of the city." : "Places are listed for the Brisbane CBD."; ul.append(li); }
+  if (!shown.length) {
+    const li = document.createElement("li"); li.className = "none";
+    li.innerHTML = S.scene === "cbd" ? `Nothing by that name here. This map covers the city centre and South Brisbane. <a href="https://fam.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's Flood Awareness Map</a> covers all of Brisbane.` : "Places are listed for the Brisbane CBD.";
+    ul.append(li);
+  }
 }
 
 // Fly there, keeping the way the camera faces now, and open the inspect card on the spot.

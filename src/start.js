@@ -11,7 +11,6 @@ import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/400-italic.css";
 import "@fontsource/source-serif-4/600.css";
 import { openFront } from "./front/front.js";
-import { front } from "./front/state.js";
 
 const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
 // Links to a moment, films, measuring runs and the old question (?front=old) go past the menu.
@@ -20,5 +19,4 @@ const touch = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-point
 let city = null;
 const load = () => (city ||= import("./main.js").then(() => import("./front/doors.js")));
 document.documentElement.classList.add("started");
-if (direct) load();
-else { front.up = true; openFront({ load, lazy: q.has("lazy") || touch || matchMedia("(max-width: 720px)").matches }); }
+openFront({ load, direct, lazy: q.has("lazy") || touch || matchMedia("(max-width: 720px)").matches });

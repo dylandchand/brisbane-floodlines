@@ -13,7 +13,7 @@ import { wantStreet } from "../world/prepare.js";
 import { groundAt } from "../world/layout.js";
 import { compareWith } from "../ui/scorecard.js";
 import { openPlaces } from "../ui/places.js";
-import { MALL } from "./films.js";
+import { WALK } from "./films.js";
 import * as THREE from "three/webgpu";
 
 const $ = id => document.getElementById(id), body = document.body.classList, BNE = 10 * 3600e3;
@@ -44,13 +44,13 @@ export async function enter(way, go) {
     return;
   }
   await until(landed); if (me !== turn) return;
-  const spot = go || (way === "walk" ? MALL : null);
+  const spot = go || (way === "walk" ? WALK : null);
   await leave(!!spot?.eye);
   if (way === "story") $("sStory").click();
   else if (way === "full") $("sFull").click();
   else { if (!isSimple()) $("toSimple").click(); await on(way, go); }
 }
-const on = (way, go) => (way === "find" ? openPlaces(true) : way === "map" ? null : goTo(go || MALL));
+const on = (way, go) => (way === "find" ? openPlaces(true) : way === "map" ? null : goTo(go || WALK));
 export const pause = () => { const was = app.playing; setPlaying(false); return () => setPlaying(was); };
 // What "Carry on" goes back to: "2011 flood, 13 January, 4 am".
 export function where() {

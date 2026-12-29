@@ -6,26 +6,10 @@ import * as world from "../world/index.js";
 import { loadFile, showSample } from "./panels.js";
 import { flyHome } from "./arrival.js";
 import { more as moreCard } from "./mode.js";
-import { drawChanges } from "./changes.js";
+import { openDrawer, closeDrawer, wireDrawer } from "./drawer.js";
 
 const $ = id => document.getElementById(id);
 const narrow = matchMedia("(max-width: 1180px)"), phone = matchMedia("(max-width: 720px)");
-
-// ---------- drawer ----------
-let lastFocus = null;
-function openDrawer(hash) {
-  lastFocus = document.activeElement;
-  $("drawer").hidden = $("scrim").hidden = false;
-  $("menuBtn").setAttribute("aria-expanded", "true");
-  $("drawerClose").focus({ preventScroll: true });   // focusing the close button had scrolled the drawer back to the top
-  if (hash) document.querySelector(hash)?.scrollIntoView({ block: "start" });
-}
-function closeDrawer() {
-  if ($("drawer").hidden) return;
-  $("drawer").hidden = $("scrim").hidden = true;
-  $("menuBtn").setAttribute("aria-expanded", "false");
-  lastFocus?.focus();
-}
 
 // ---------- panel fold ----------
 export function setFold(folded) {
@@ -48,6 +32,18 @@ function zoom(factor) {
   const step = now => {
     const k = Math.min(1, (now - start) / 260), e = 1 - (1 - k) ** 3;
     camera.position.copy(t).addScaledVector(off, d0 + (d1 - d0) * e);
+    if (k < 1) zoomAnim = requestAnimationFrame(step);
+  };
+  zoomAnim = requestAnimationFrame(step);
+}
+
+// Turn the view round what it looks at, for anyone who can't drag (degrees; WCAG 2.5.7).
+function turn(deg) {
+  cancelAnimationFrame(zoomAnim);
+  const t = controls.target, off = camera.position.clone().sub(t), r = Math.hypot(off.x, off.z), a0 = Math.atan2(off.x, off.z), start = performance.now();
+  const step = now => {
+    const k = Math.min(1, (now - start) / 320), a = a0 + deg * Math.PI / 180 * (1 - (1 - k) ** 3);
+    camera.position.set(t.x + Math.sin(a) * r, t.y + off.y, t.z + Math.cos(a) * r);
     if (k < 1) zoomAnim = requestAnimationFrame(step);
   };
   zoomAnim = requestAnimationFrame(step);
@@ -78,18 +74,10 @@ function wireDrop() {
 }
 
 export function initHud() {
-  drawChanges();
+  wireDrawer();
   $("menuBtn").addEventListener("click", () => openDrawer());
   $("aboutLink").addEventListener("click", () => openDrawer("#lim"));
   $("creditLink").addEventListener("click", () => openDrawer("#data"));
-  $("drawerClose").addEventListener("click", closeDrawer);
-  $("scrim").addEventListener("click", closeDrawer);
-  addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
-  for (const a of document.querySelectorAll(".drawer-nav a")) a.addEventListener("click", e => {
-    e.preventDefault();
-    document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
-
   $("foldBtn").addEventListener("click", () => setFold(!$("panel").classList.contains("folded")));
   setFold(phone.matches);                       // phones start with the map in view
   phone.addEventListener("change", e => setFold(e.matches));
@@ -111,6 +99,8 @@ export function initHud() {
 
   $("zoomIn").addEventListener("click", () => zoom(0.7));
   $("zoomOut").addEventListener("click", () => zoom(1 / 0.7));
+  $("turnL").addEventListener("click", () => turn(-30));
+  $("turnR").addEventListener("click", () => turn(30));
   $("compass").addEventListener("click", flyHome);
   // Phones keep only walking and the compass on the map; the rest of the column opens from "more".
   const more = open => { $("moreBtn").setAttribute("aria-expanded", String(open)); document.querySelector(".mapctl").classList.toggle("open", open); };

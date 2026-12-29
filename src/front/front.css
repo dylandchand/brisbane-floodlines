@@ -10,6 +10,7 @@
 .fr svg{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .fr svg.solid{fill:currentColor;stroke:none}
 .fr [hidden]{display:none!important}
+body.fronted .scrim{z-index:30}body.fronted .drawer{z-index:31}
 body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronted .ldstage{visibility:hidden}
 .fr-back,.fr-back img,.fr-back video,.fr-shade{position:absolute;inset:0;width:100%;height:100%}
 .fr-back{overflow:hidden}
@@ -23,10 +24,11 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 .fr-shade{background:linear-gradient(90deg,rgb(var(--deep)/.92),rgb(var(--deep)/.8) 30%,rgb(var(--deep)/.14) 62%,transparent)}
 .fr[data-page=films] .fr-shade{background:rgb(var(--deep)/.9)}
 .fr[data-page=film] .fr-shade{background:linear-gradient(0deg,rgb(var(--deep)/.95),rgb(var(--deep)/.8) 26%,transparent 54%),linear-gradient(180deg,rgb(var(--deep)/.75),transparent 18%)}
+.fr-menu{overflow:auto}
 .fr-page{position:absolute;inset:0;padding:clamp(24px,6.5vh,64px) var(--pad) clamp(18px,4vh,36px)}
 
 /* ---------- the menu ---------- */
-.fr-menu .fr-in{display:grid;grid-template-rows:auto 1fr auto;gap:22px;height:100%;width:min(500px,100%)}
+.fr-menu .fr-in{display:grid;grid-template-rows:auto 1fr auto;gap:22px;min-height:100%;width:min(500px,100%)}
 .fr h1{font:600 clamp(38px,4.2vw,60px)/1.02 var(--serif);letter-spacing:-.02em}
 .fr-menu header p{margin-top:14px;font:400 18px/1.45 var(--serif);color:#d8e3e6;text-wrap:pretty}
 .fr nav{display:grid;gap:2px}
@@ -99,7 +101,8 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 .fr.phone .fr-way small{font-size:15px}
 .fr.phone .fr-menu nav{grid-template-columns:1fr 1fr}
 .fr.phone .fr-menu nav .main,.fr.phone .fr-menu nav [data-way=play]{grid-column:1/-1}
-.fr.phone .fr-menu nav [data-way=films],.fr.phone .fr-menu nav [data-way=city]{justify-content:center}
+.fr.phone .fr-menu nav [data-way=find]{grid-column:1/-1}
+.fr.phone .fr-menu nav :is([data-way=films],[data-way=city],[data-way=find]){justify-content:center;text-align:center;padding-inline:10px}
 .fr.phone .fr-cap{display:none}
 .fr-city{display:grid;align-items:end;background:rgb(var(--deep)/.6)}
 .fr-city .fr-in{display:grid;gap:14px;max-width:520px}
@@ -126,7 +129,7 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
   .fr-shade,.fr[data-page=film] .fr-shade{background:linear-gradient(180deg,transparent calc(var(--cut,55vh) - 84px),rgb(var(--deep)) calc(var(--cut,55vh) - 4px))}
   .fr[data-page=film] .fr-shade{background:linear-gradient(180deg,rgb(var(--deep)/.82),rgb(var(--deep)/.5) 72px,transparent 130px,transparent calc(var(--cut,65vh) - 84px),rgb(var(--deep)) calc(var(--cut,65vh) - 4px))}
   .fr-menu{display:grid;align-items:end}
-  .fr-menu .fr-in{width:auto;height:auto;grid-template-rows:none;gap:18px}
+  .fr-menu .fr-in{width:auto;min-height:0;grid-template-rows:none;gap:18px}
   .fr h1{font-size:clamp(32px,9vw,46px)}
   .fr-menu header p{margin-top:8px;font-size:17px;line-height:1.4}
   .fr-menu nav{margin-left:0;align-self:auto}

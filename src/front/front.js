@@ -1,10 +1,11 @@
 // The way in: a menu over a picture of what each choice opens, the short films, and their player. On a computer the 3D city gets ready behind it,
 // with its progress at the foot, so nobody waits at a loading screen to choose. On a phone or tablet a story of five films comes first, and the city
 // is fetched only when somebody asks for it, after a note on what it costs. The city's menu button brings this back over the map, where it was left.
-// Pages: "menu", "films", "film" and "city" (the phone's note). Each is a step in the browser's own history, so the back button and the back swipe
-// work; going from film to film isn't one. Until the films are made (films.js MADE) it says pictures, and they move slowly.
+// Pages: "menu", "films", "film" and "city" (the phone's note). Each is a step in the browser's own history, and so is going into the city
+// ({ city: true }), so the back button and the back swipe undo the last thing that looked like a new page; going from film to film isn't one. Until the films are made (films.js MADE) it says pictures, and they move slowly.
 import "./front.css";
 import { FILMS, MADE } from "./films.js";
+import { openDrawer, drawerOpen } from "../ui/drawer.js";
 import { front } from "./state.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia("(max-aspect-ratio: 1/1)");
@@ -14,45 +15,56 @@ const svg = (k, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? 
 const STORY = FILMS.map((f, k) => (f.story ? k : -1)).filter(k => k >= 0), ALL = FILMS.map((_, k) => k);
 const mins = l => { const s = l.reduce((t, k) => t + FILMS[k].secs, 0), m = Math.round(s / 30) / 2; return m === 1 ? "1 minute" : `${Math.floor(m) || ""}${m % 1 ? "½" : ""} minutes`; };
 const NUM = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"], Num = n => NUM[n][0].toUpperCase() + NUM[n].slice(1);
-const FILMY = MADE ? "short films" : "moving pictures";
+const FILMY = MADE ? "short films" : "moments with captions", YEARS = "The 1974, 2011 and 2022 floods, replayed on a 3D model of the city centre.";
 
 // The choices, in order: what each is called, one line on it, and the picture of what it opens.
 const PC = {
   back: { t: "Carry on", d: "", pic: "open" },
-  story: { t: "Follow the 2011 flood", d: "A guided story, about three minutes", pic: "stand" },
-  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${FILMY}, under half a minute each`, pic: "albert" },
-  walk: { t: "Walk the streets", d: "Stand in the city at eye height", pic: "mall" },
-  map: { t: "Explore the map", d: "Pick a flood, press Play and look anywhere", pic: "peak" },
-  find: { t: "Find a street or building", d: "See how deep the water got there", pic: "open" },
+  story: { t: "Follow the 2011 flood", d: "Start here. A guided story, about three minutes", pic: "stand" },
+  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${FILMY}, 20 seconds each. Nothing to steer`, pic: "albert" },
+  walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "road" },
+  map: { t: "Replay 1974, 2011 or 2022", d: "From above. Pick a flood and press Play", pic: "peak" },
+  find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "open" },
 };
 const PHONE = {
   back: PC.back,
   play: { t: MADE ? "Watch the 2011 flood" : "See the 2011 flood", d: `${Num(STORY.length)} ${FILMY}, ${mins(STORY)}`, pic: "stand" },
   films: { t: MADE ? "All films" : "All pictures", pic: "stand" },
-  city: { t: "Explore in 3D", pic: "stand" },
+  city: { t: "Open the 3D city", pic: "stand" },
+  find: { t: PC.find.t, pic: "stand" },
 };
 
-let root = null, load = null, lazy = false, page = "menu", doors = null, resume = null, from = null;
+let root = null, load = null, lazy = false, want = null, page = "menu", doors = null, resume = null, from = null, asked = null;
 const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)], byId = id => document.getElementById(id);
 
 export function openFront(o) {
   ({ load, lazy } = o);
+  addEventListener("popstate", e => {
+    const s = e.state;
+    if (s?.city) return close();
+    if (!s?.front) return;                                     // somebody else's step (an address typed in)
+    if (!front.up) raise();
+    show(s.front, s);
+  });
+  if (o.direct) { history.replaceState({ city: true }, ""); front.used = true; asked = load().then(d => (doors = d)); return; }   // a link to a moment: the menu waits behind its button
+  make();
+  front.up = true;
+  history.replaceState({ front: "menu" }, "");
+  show("menu");
+  if (!lazy) begin();
+}
+function make() {
   root = document.createElement("section");
   root.id = "front"; root.className = lazy ? "fr phone" : "fr"; root.setAttribute("aria-label", "Brisbane Floodlines, where to start");
   document.body.append(root);
   document.body.classList.add("fronted");
-  history.replaceState({ front: "menu" }, "");
-  addEventListener("popstate", e => { if (front.up) show(e.state?.front || "menu", e.state); });
   addEventListener("keydown", keys);
   build();
-  show("menu");
-  if (!lazy) begin();
 }
 
 // ---------- the 3D city, getting ready behind ----------
-let asked = null;
 function begin() {
-  if (import.meta.env.DEV && /[?&]nocity\b/.test(location.search)) return foot("Getting the 3D city ready", 0.4);   // dev only: the menu by itself, to look at
+  if (import.meta.env.DEV && /[?&]nocity\b/.test(location.search)) { foot("Getting the 3D city ready", 0.4); return asked ||= Promise.resolve(doors = { enter: (...a) => (window.__entered = a), pause: () => () => {}, where: () => "2011 flood, 13 January, 4:00 am" }); }   // dev only: the menu by itself, to look at and test
   return asked ||= (watch(), load().then(d => (doors = d)).catch(e => { foot(""); tell(`The 3D city couldn't start in this browser. The ${MADE ? "films" : "pictures"} still work.`); throw e; }));
 }
 const tell = t => { const e = $(".fr-say"); if (e) e.textContent = t; };                     // read out by screen readers, and shown: only what matters once
@@ -73,10 +85,10 @@ function build() {
   const seg = "<b><i></i></b>";
   root.innerHTML = `<div class="fr-back" aria-hidden="true"><img alt=""><img alt=""><video muted playsinline disablepictureinpicture hidden></video></div><div class="fr-shade" aria-hidden="true"></div>
   <div class="fr-page fr-menu" data-p="menu"><div class="fr-in">
-    <header><h1>Brisbane Floodlines</h1><p>${lazy ? "How the 2011 flood came into the city, on a computer model of the real thing." : "Three real floods, replayed on a 3D model of the city."}</p></header>
+    <header><h1>Brisbane Floodlines</h1><p>${YEARS}</p></header>
     <nav aria-label="Where to start"></nav>
     <footer><div class="fr-load" hidden><p><span></span><em></em></p><b><i></i></b></div><p class="fr-say" role="status"></p>
-      <p class="fr-small"><button data-way="about">About and limits</button>${lazy ? "" : '<button data-way="full">The full model</button>'}<span>A model, not a forecast or a property report.</span></p></footer>
+      <p class="fr-small"><button data-way="about">About and limits</button>${lazy ? "" : '<button data-way="full">Full controls</button>'}<span>A model, not a forecast or a property report.</span></p></footer>
     </div><p class="fr-cap"><span></span><button data-do="still"></button></p>
   </div>
   <div class="fr-page fr-films" data-p="films" hidden>
@@ -87,7 +99,7 @@ function build() {
     <div class="fr-top"><div class="fr-segs" aria-hidden="true">${seg}</div><p><b></b><span></span></p><button class="fr-round" data-do="shut" aria-label="Close">${svg("close")}</button></div>
     <button class="fr-tap" data-do="pause" tabindex="-1" aria-hidden="true"></button>
     <div class="fr-in"><h2 tabindex="-1"></h2><p class="fr-line" aria-live="polite"></p>
-      <div class="fr-ctl"><button class="fr-round" data-do="prev" aria-label="Back">${svg("back")}</button><button class="fr-round big" data-do="pause"></button><button class="fr-round" data-do="next" aria-label="Next">${svg("next")}</button><button class="fr-go" data-do="there">${svg("cube")}<span>${lazy ? "See this in 3D" : "Go to this place"}</span></button></div></div>
+      <div class="fr-ctl"><button class="fr-round" data-do="prev" aria-label="Back">${svg("back")}</button><button class="fr-round big" data-do="pause"></button><button class="fr-round" data-do="next" aria-label="Next">${svg("next")}</button><button class="fr-go" data-do="there">${svg("cube")}<span>${lazy ? "See this in 3D" : "Go there in 3D"}</span></button></div></div>
   </div>
   <div class="fr-page fr-city" data-p="city" hidden><div class="fr-in" role="dialog" aria-label="Open the 3D city?">
     <h2 tabindex="-1">Open the 3D city?</h2><p>You can move around the city yourself. It downloads about 10 MB, can take up to a minute to open on a phone, and uses more battery. It is easier on a computer.</p>
@@ -205,17 +217,17 @@ function act({ way, film: k, do: what }, b) {
     case "next": return step(1);
     case "prev": return step(-1);
     case "still": return calm(!calmed);
-    case "there": return lazy && !doors ? (hold(true), go("city")) : into("moment", film.go);
-    case "open": return film ? into("moment", film.go) : into("map");
+    case "there": want = ["moment", film.go]; return lazy && !doors ? (hold(true), go("city")) : into(...want);
+    case "open": return into(...(want || ["map"]));
     case "copy": return copy(b);
   }
   switch (way) {
     case undefined: return;
     case "films": return go("films");
     case "play": return go("film", { at: STORY[0], story: true });
-    case "back": return close();
-    case "city": return doors ? into("map") : go("city");
-    default: return into(way);
+    case "back": return carry();
+    case "about": return openDrawer("#lim");
+    default: want = [way === "city" ? "map" : way]; return lazy && !doors ? go("city") : into(...want);
   }
 }
 async function copy(b) {
@@ -225,12 +237,12 @@ async function copy(b) {
   b.querySelector("b").textContent = ok ? "Link copied" : "Couldn't copy the link";
 }
 function keys(e) {
-  if (!front.up || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (!front.up || drawerOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
   const k = e.key;
   if (page === "film") {
     if (k === " " && e.target.closest?.("button")) return;
     if (k === " ") hold(!held); else if (k === "ArrowRight") step(1); else if (k === "ArrowLeft") step(-1); else if (k === "Escape") history.back(); else return;
-  } else if (k === "Escape") { if (page !== "menu") history.back(); else if (front.used) close(); else return; }
+  } else if (k === "Escape") { if (page !== "menu") history.back(); else if (front.used) carry(); else return; }
   else if (/^Arrow(Down|Up|Left|Right)$/.test(k)) {
     const l = $$(page === "films" ? "[data-film]" : `[data-p="${page}"] .fr-way`), n = l.indexOf(document.activeElement);
     if (!l.length) return;
@@ -244,7 +256,7 @@ function keys(e) {
 async function into(way, spot) {
   front.chose = lazy;
   begin();
-  if (way === "about") { await asked; close(); byId("aboutLink")?.click(); return; }
+  history[page === "city" ? "replaceState" : "pushState"]({ city: true }, "");
   close(); front.used = true;
   (await asked).enter(way, spot);
 }
@@ -255,11 +267,14 @@ function close() {
   setTimeout(() => { if (!front.up) root.hidden = true; }, 500);
   from?.focus?.({ preventScroll: true });
 }
-// The city's own menu button (index.html #toMenu).
-export function reopen(btn) {
-  if (front.up) return;
-  from = btn; front.up = front.used = true; resume = doors?.pause(); film = null;
+// Back to the city as it was left.
+function carry() { history.pushState({ city: true }, ""); close(); }
+// The menu over the city again: its own Menu buttons (.to-menu in index.html), or the browser's Back.
+function raise() {
+  if (!root) make();
+  front.up = front.used = true; resume = doors?.pause(); film = null;
   root.hidden = false; void root.offsetWidth; root.classList.remove("gone"); document.body.classList.add("fronted");
-  foot(""); tell(""); menu(); history.pushState({ front: "menu" }, ""); show("menu");
+  if (byId("ldStage")) watch(); else { foot(""); tell(""); }
+  menu();
 }
-document.addEventListener("click", e => { const b = e.target.closest("#toMenu"); if (b) reopen(b); });
+document.addEventListener("click", e => { const b = e.target.closest(".to-menu"); if (!b || front.up) return; from = b; raise(); history.pushState({ front: "menu" }, ""); show("menu"); });

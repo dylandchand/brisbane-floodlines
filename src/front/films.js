@@ -31,5 +31,5 @@ export const FILMS = [
     go: { flood: 1974, at: "1974-01-29T07:00", view: HERO } },
 ];
 export const MADE = FILMS.every(f => f.video);
-// Where "Walk the streets" puts you: Queen Street Mall, which stayed dry in 2011, looking up the mall.
-export const MALL = { flood: 2011, at: "2011-01-12T12:30", eye: [-70, -280, 1.7], look: [-20, -323, 2.4] };
+// Where "Walk the streets" puts you: Merivale Street as the water comes along it.
+export const WALK = FILMS.find(f => f.id === "road").go;

@@ -59,7 +59,7 @@
     </button>
     <div class="brand-t">
       <h1>Brisbane Floodlines</h1>
-      <p><span>Full controls. </span><button class="linkbtn" id="toSimple" title="The simple view, at this moment">Back to the simple view</button></p>
+      <p><span>Full controls. </span><button class="linkbtn to-menu">Menu</button> <button class="linkbtn" id="toSimple" title="The simple view, at this moment">Back to the simple view</button></p>
     </div>
     <button class="btn tourbtn" id="tourBtn" aria-label="Take the guided tour">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Tour
@@ -165,7 +165,7 @@
        two ways in (the story, a walk); along the bottom, time. Everything else waits under one button, "More to see",
        here and on foot. On a phone the ways in and More are the bottom card's own row, under the thumb. -->
   <section class="card desk-top simple-only" id="deskTop" aria-label="The flood on screen">
-    <div class="dt-top"><h1 class="dt-brand">Brisbane Floodlines</h1><button class="linkbtn dt-menu" id="toMenu">Menu</button></div>
+    <div class="dt-top"><h1 class="dt-brand">Brisbane Floodlines</h1><button class="linkbtn dt-menu to-menu">Menu</button></div>
     <p class="dt-head" id="sHead" aria-live="off"></p>
     <div class="dt-key" id="sKey"></div>
     <div class="s-years" id="sYears" role="group" aria-label="Pick a flood"><button data-y="2022" aria-label="February 2022"><b>2022</b><span>February</span></button><button data-y="2011" aria-label="January 2011"><b>2011</b><span>January</span></button><button data-y="1974" aria-label="January 1974"><b>1974</b><span>January</span></button></div>
@@ -287,6 +287,8 @@
     <div class="card zoom">
       <button class="icon" id="zoomIn" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button class="icon" id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button class="icon" id="turnL" title="Turn left" aria-label="Turn left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10.5a7.5 7.5 0 1 1 0 4.5M4.5 5.5v5h5"/></svg></button>
+      <button class="icon" id="turnR" title="Turn right" aria-label="Turn right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10.5a7.5 7.5 0 1 0 0 4.5M19.5 5.5v5h-5"/></svg></button>
     </div>
   </div>
 
@@ -372,6 +374,9 @@
       <p><span class="sw cream"></span><span>Cream line on a wall: how high a past flood reached there, once you turn it on</span></p>
     </div>
   </section>
+
+  <!-- The way back to the menu (front/front.js) in the story and on foot, top left as on the map. -->
+  <button class="card menu-pill to-menu">Menu</button>
 
   <div class="walkui" id="walkUi" hidden>
     <div class="card gauge" id="gauge" aria-label="The water at your feet">
