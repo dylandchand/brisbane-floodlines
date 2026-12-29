@@ -166,7 +166,7 @@ const inSight = (x, y, z, r = 0.6) => { ball.center.set(x, y, z); ball.radius = 
 // ---------- ibis ----------
 const STAND = 0, WALK = 1, PECK = 2, HURRY = 3, FLY = 4;
 function binsNear(x, z) {
-  bins ||= (city.data?.footpath?.furniture || []).filter(f => f[4] !== 1 && f[4] != null).map(f => [f[0] - city.data.meta.width / 2, f[1] - city.data.meta.height / 2]);
+  bins ||= (city.data?.footpath?.furniture || []).filter(f => f[4] === 2).map(f => [f[0] - city.data.meta.width / 2, f[1] - city.data.meta.height / 2]);
   return bins.filter(b => (b[0] - x) ** 2 + (b[1] - z) ** 2 < 45 * 45);
 }
 const good = (x, z) => { const l = lawnAt(x, z); return l !== null && l < -0.3 && depth(x, z) < 0.12 && deckOver(x, z) === Infinity; };

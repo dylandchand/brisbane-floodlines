@@ -6,7 +6,8 @@
 //   (X axis, out)         world vectors its own x, y and z are laid along, with their lengths as scale;
 //   (Y axis, bend)          out: 1 where rain reaches it, 0 under an awning; bend: a bag's shape bent by up to this many metres
 //   (Z axis, hang)          hang: 0 for a thing that stands still, a tape's sag in metres, or -1 for a loose end
-//   (r, g, b, finish)     its colour, times the shape's own; finish: over 0 a tape's stripes along its length, else minus the roughness
+//   (r, g, b, finish)     its colour, times the shape's own; finish: over 0 a tape's stripes along its length (CHECKS and over: two rows of
+//                         squares, that many less CHECKS), else minus the roughness
 // A tape's shape runs from 0 to 1 along x and -0.5 to 0.5 up it: X is the whole way to its other end, Y its width, Z the way it faces.
 import * as THREE from "three/webgpu";
 import { attribute, positionGeometry, normalGeometry, normalLocal, positionWorld, normalWorld, varying, vec2, vec3, float, step, mix, abs, max, dot, sin, cos, fract, fwidth, smoothstep, Fn } from "three/tsl";
@@ -21,7 +22,7 @@ import { mudAt, mudColour, uMudAge } from "./highwater.js";
 import { uWindDir, uWindFlut, uWindStr, uWindTime, gustAt } from "./wind.js";
 import { W } from "./layout.js";
 
-export const F = 20;
+export const F = 20, CHECKS = 1000;
 
 let mat = null, matFor = "";
 function material() {
@@ -54,7 +55,9 @@ function material() {
 
   const tone = varying(E, "vDsTone"), stripes = step(0.001, tone.w);
   // Tape: slanting bands of its colour on white, an even mix where they are finer than the pixels.
-  const along = varying(vec2(positionGeometry.x.mul(E.w.max(0)), positionGeometry.y), "vDsAlong"), u = along.x.add(along.y.mul(0.4)), aa = fwidth(u).toVar();
+  // Or squares in two rows, each a half step on from the other.
+  const squares = step(CHECKS - 0.5, tone.w), along = varying(vec2(positionGeometry.x.mul(E.w.max(0).sub(step(CHECKS - 0.5, E.w).mul(CHECKS))), positionGeometry.y), "vDsAlong");
+  const u = along.x.add(mix(along.y.mul(0.4), step(0, along.y).mul(0.5), squares)), aa = fwidth(along.x).add(fwidth(along.y).mul(0.4)).toVar();
   const band = mix(smoothstep(float(0.5).sub(aa.min(0.45)), float(0.5).add(aa.min(0.45)), abs(fract(u).sub(0.5)).mul(2)), float(0.5), smoothstep(0.35, 0.8, aa));
   const base = mix(attribute("color", "vec3").mul(tone.xyz), mix(tone.xyz, vec3(0.78), band), stripes).toVar();
   const rough = mix(tone.w.negate().max(0.05), float(0.45), stripes);
@@ -69,10 +72,10 @@ function material() {
   const cloth = weave.add(crease.x.mul(end.mul(0.17).add(0.05))).add(crease.y.mul(0.05)).add(scuff.mul(0.07)).add(1);
   const dry = base.mul(mix(float(1), cloth.mul(smoothstep(-0.75, 0.05, normalWorld.y).mul(0.82).add(0.18)), bag)).toVar();
 
-  // Wet by rain where no awning keeps it off, and by the flood to a hand's breadth over its water; muddy once it has gone.
+  // (The bags are white plastic weave, which darkens little.) Wet by rain where no awning keeps it off, and by the flood to a hand's breadth over its water; muddy once it has gone.
   const p = positionWorld, over = p.y.sub(surfaceAt(p).mul(W.vex)), soak = smoothstep(0.02, 0.11, over).oneMinus().mul(step(-1.4, over));
   const wet = max(soak, varying(B.w, "vDsOut").mul(uRainWet).mul(0.85)).toVar(), mud = mudAt(p).toVar();
-  const col = mix(dry.mul(wet.mul(0.42).oneMinus()), mudColour(), mud).toVar();
+  const col = mix(dry.mul(wet.mul(mix(float(0.42), float(0.2), bag)).oneMinus()), mudColour(), mud).toVar();
   m.colorNode = col;
   m.roughnessNode = mix(mix(rough, rough.min(0.5), wet), mix(float(0.5), float(0.95), uMudAge), mud);
   // After dark the lamps and shops light it as they do the wall behind (city.js), and its top a little more.

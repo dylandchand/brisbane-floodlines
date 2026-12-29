@@ -1,6 +1,7 @@
 // Street lamps and traffic lights the flood puts out. Once water has stood half a metre up a lamp post (where the little door to its
 // wiring is) the lamp is dead for the rest of the flood; near someone on foot it stutters for a couple of seconds first. A junction's
-// signals all go when any of its posts stands that deep. In a recording the running peak says how deep it has been, so a scrub or
+// signals all go when water stands over the ankles at any of its posts: photographs of the morning of 13 January 2011 have them dark where
+// it is no deeper than that and the lamps beside them still lit. In a recording the running peak says how deep it has been, so a scrub or
 // a shared link is right at once; the live model remembers its own. Drawn from the model's water by a rule: which lamps
 // really failed isn't in any record used here, nor is the power being shut off by area.
 //
@@ -17,7 +18,7 @@ import { loading } from "../ui/loader.js";
 import { cut, powerOffAt } from "./power.js";
 import { lively } from "./livewindows.js";
 
-const DEEP = 0.5, NEAR = 140;
+const DEEP = 0.5, ANKLES = 0.15, NEAR = 140;
 const DIE = [[0, 0.25], [0.09, 1], [0.5, 0.1], [0.58, 0.85], [0.7, 0], [1.05, 0.7], [1.12, 0.15], [1.2, 0.9], [1.75, 0], [2.3, 0.35], [2.36, 0]];   // s, share of its light
 // A few lamps (one in twenty, always the same ones) have a bad contact: now and then the nearest of them ahead of someone on foot stutters and
 // comes back. Never more than three times a second.
@@ -74,7 +75,7 @@ export function updateLampFail() {
     if (near) dying.push({ i, t: 0, k: 0 }); else dimLamp(i, on ? 0 : 1);
   }
   for (const [g, cells] of posts) {
-    let deep = false; for (const c of cells) if (cut?.(...spot(c), true) || deepAt(c, use) > DEEP) { deep = true; break; }
+    let deep = false; for (const c of cells) if (cut?.(...spot(c), true) || deepAt(c, use) > ANKLES) { deep = true; break; }
     if (sim.dry) deadSignals.delete(g); else if (deep) deadSignals.add(g); else if (!keeps) deadSignals.delete(g);
   }
 }

@@ -11,6 +11,7 @@ import { setAwnings } from "./cover.js";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
+import { floatBenches } from "./afloat.js";
 import { shrubMesh } from "./leaves.js";
 import { muddy } from "./highwater.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -127,7 +128,7 @@ export function buildFootpath(scene) {
   }
   for (const [lx, ly, ux, uy, kind] of F.furniture) {
     const x = lx - ox, z = ly - oz, h = Math.atan2(-uy, ux);    // local x along the kerb, local +z away from the road
-    if (kind === 1) at(parts.bench, x, z, h, 0, 0, 0, 1, 1, 1);
+    if (kind !== 2) at(parts.bench, x, z, h, 0, 0, 0, 1, 1, 1);         // (3: a bench nobody sits on, seen.js)
     else at(parts.bin, x, z, h, 0, 0, 0, 1, 1, 1);
   }
   plazaFurniture(F.plaza || [], parts, at, ox, oz);
@@ -177,7 +178,8 @@ export function buildFootpath(scene) {
     group.add(m);
   }
   make(parts.seat, mud({ color: 0x8a6a48, roughness: 0.85 }));
-  make(parts.bench, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }) : muddy(std({ color: 0xffffff, roughness: 0.75 }), VCOL), true, benchGeometry());
+  const benches = make(parts.bench, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.75 }) : muddy(std({ color: 0xffffff, roughness: 0.75 }), VCOL), true, benchGeometry());
+  floatBenches(benches, parts.bench);
   make(parts.sign, std({ color: 0xf1c400, roughness: 0.6 }));
   make(parts.bin, quality === "low" ? std({ color: 0xffffff, vertexColors: true, roughness: 0.6 }) : muddy(std({ color: 0xffffff, roughness: 0.55, metalness: 0.15 }), VCOL), true, binGeometry());
   // Malls and squares (footpath.json plaza and beds).

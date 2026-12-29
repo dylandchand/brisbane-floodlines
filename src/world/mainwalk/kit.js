@@ -65,7 +65,7 @@ const unit = a => { const L = Math.hypot(...a) || 1; return [a[0] / L, a[1] / L,
 // low: phones, where each vertex kept costs memory: fewer sides to round things, fewer dentils and glazing bars.
 export function kit(ground, seed = 0, ang = 0.01, low = false) {
   const roof = new Run(), rest = new Run(), fine = new Run();
-  const K = { ground, roof, rest, fine, low };
+  const K = { ground, roof, rest, fine, low, doors: [] };   // doors: the openings that come down to the footpath, [x, z, nx, nz, width] (sandbags.js)
 
   // ---- Paints: a colour and what the facade shader makes of it ----
   // A masonry wall whose windows are drawn here, not by the shader: the heritage style with its storeys pushed out of
@@ -232,6 +232,7 @@ export function kit(ground, seed = 0, ang = 0.01, low = false) {
     F.wall = (pts, holes, q, { o = 0, run = rest } = {}) => {
       if (pts.length === 4 && !Array.isArray(pts[0])) { const [s0, s1, y0, y1] = pts; pts = [[s0, y0], [s1, y0], [s1, y1], [s0, y1]]; }
       const outs = holes.map(outline);
+      for (const h of holes) if (h.y0 < 0.35 && h.y1 - Math.max(0, h.y0) > 1.9 && h.w > 0.8 && h.w < 4) K.doors.push([...F.xz(h.s, o), ...n, h.w]);
       F.flat(pts, o, q, run, outs);
       holes.forEach((h, i) => {
         const p = outs[i], back = h.back ?? 0.22, q2 = h.jamb || q;

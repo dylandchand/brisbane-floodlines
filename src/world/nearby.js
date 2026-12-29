@@ -10,7 +10,7 @@
 // Desktops only: phones keep one city mesh, since a second index would cost them 10 MB. ?opening=old draws everything as before.
 import * as THREE from "three/webgpu";
 import { quality, OLD_OPENING, params } from "../render/engine.js";
-import { sendFirst } from "../render/upload.js";
+import { sendFirst, sendRange } from "../render/upload.js";
 import { onFar, SMALL } from "./farview.js";
 
 const BLOCK = 400, NEAR = 420, STEP = 40;
@@ -121,4 +121,10 @@ onFar((p, all) => {
     (e.at ||= new THREE.Vector3()).copy(p); e.r = all ? Infinity : r;
   }
 });
+// One instance of such a mesh put somewhere else (afloat.js): in the full list too, so it isn't put back when the camera moves on.
+export function moveOne(m, i, matrix) {
+  const e = kept.find(e => e.m === m);
+  if (e) { matrix.toArray(e.parts[0].all, i * 16); e.at = null; return; }
+  m.setMatrixAt(i, matrix); sendRange(m.instanceMatrix, i, i);
+}
 if (import.meta.env?.DEV) window.__nearby = () => kept.map(e => [e.m.name, e.n, e.m.count]);
