@@ -38,7 +38,8 @@ import { buildDoors, doorLamps } from "./doors.js";
 import { buildCycle, setCyclePaint } from "./cycle.js";
 import { buildPeople, updatePeople } from "./people.js";
 import { updateOwnShadow } from "./ownshadow.js";
-import { settings, params } from "../render/engine.js";
+import { settings, params, MIRROR_SKIP } from "../render/engine.js";
+import { cameraPosition, positionWorld, distance, smoothstep } from "three/tsl";
 
 // Aerial photo draped on the CBD ground (on) or the map colours with painted lane lines (off, the default).
 export function setPhoto(on) { settings.photo = on; setGroundPhoto(on); setStreetPaint(!on); setCyclePaint(!on); }
@@ -51,6 +52,7 @@ export { updateBounce, startLook };
 import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
 import { buildRiver } from "../water/river.js";
+import { fillStandin } from "../water/standin.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { drawnRain } from "./weather.js";
 import { uRainWet } from "../water/field.js";
@@ -64,9 +66,12 @@ function makePin() {
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 9, 10).translate(0, 4.5, 0), mat);
   const head = new THREE.Mesh(new THREE.SphereGeometry(1.1, 18, 12).translate(0, 9.6, 0), mat);
   stem.castShadow = head.castShadow = true;
-  // On foot the 9 m pole would stand in the view: a small ring on the water marks the spot instead.
+  // On foot the 9 m pole would stand in the view: a small ring on the water marks the spot instead, gone where you stand in it
+  // (Stand here lands you there: it and its mirror image lay round a swimmer like blood in the water).
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 40).rotateX(-Math.PI / 2).translate(0, 0.04, 0),
-    new THREE.MeshBasicNodeMaterial({ color: 0xd6127e, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }));
+    new THREE.MeshBasicNodeMaterial({ color: 0xd6127e, side: THREE.DoubleSide, transparent: true, depthWrite: false }));
+  ring.material.opacityNode = smoothstep(2.5, 5, distance(cameraPosition, positionWorld)).mul(0.85);
+  ring.layers.set(MIRROR_SKIP);
   ring.visible = false;
   g.add(stem, head, ring);
   g.userData = { stem, head, ring };
@@ -167,6 +172,7 @@ function* worldSteps(probe) {
   yield "street life";
   step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildWharf(scene); buildPeople(scene); buildBirds(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
+  bootTime("water's stand-in mirror", fillStandin);   // what the plain street water mirrors: the city must stand
   step("night light", () => nightLight());
   yield "night light";
   if (!waterFirst) { river(); yield "river"; water(); yield "water"; }
@@ -239,6 +245,7 @@ export function setVex(v, probe) {
   buildWharf(scene);
   buildPeople(scene);
   buildBirds(scene);
+  fillStandin();
   keepNear(scene);
   releasePaint();
   nightLight();

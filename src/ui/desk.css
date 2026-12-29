@@ -261,17 +261,28 @@ body.watching .timebar :is(.db-line,.db-tabs){display:none}
 @media (min-width:721px) and (max-height:480px){
   .desk-top{gap:6px;padding-block:9px;max-height:calc(100dvh - var(--foot) - var(--gap) * 2 - 28px);overflow:auto;overscroll-behavior:contain}   /* with the browser's own bars showing it scrolls */
   .dt-brand{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .dt-top{position:absolute;top:9px;right:18px}   /* Menu shares the sentence's first line */
   .dt-head{margin:0;font-size:var(--fs-m)}
+  .dt-head::before{content:"";float:right;width:56px;height:1.35em}
+  .desk-top .way{padding-inline:8px;gap:6px}
   .desk-top .s-years button{padding:0;min-height:38px;place-content:center}
   .desk-top .s-years b{font-size:var(--fs-m)}
   .desk-top .s-years span{display:none}
   body.simple.placing .desk-top,body.placing #inspect{display:none}
   .db-line .tlnext{display:none}
   body.walking .stick{bottom:calc(var(--foot) + var(--gap) + 26px)}
+  /* the street is what they came for: a smaller map, a depth card of two lines, the hint clear of the card's last line */
+  .minimap{padding:4px}
+  .minimap canvas{width:96px;height:96px}
+  body.walking .gauge{top:var(--gap);width:auto;max-width:290px;padding:7px 14px 7px 8px;gap:8px}
+  body.walking .gauge svg{height:56px;width:auto}
+  body.walking .gauge #gWhere,body.walking .gauge #gShops{display:none}
+  body.simple:not(.walking) .hint{margin-left:320px}
+  .morecard{max-height:calc(100dvh - var(--gap) * 2)!important;bottom:var(--gap)!important;z-index:3}
 }
 @media (pointer:coarse) and (max-height:400px){
   body.walking .stick{left:16px;width:104px;height:104px}
-  body.walking .gauge{left:calc(120px + var(--gap));max-width:calc(100vw - 238px - var(--gap) * 4)}   /* beside the stick: there is no room above it */
+  body.walking .gauge{left:calc(120px + var(--gap));max-width:min(290px,calc(100vw - 238px - var(--gap) * 4))}   /* beside the stick: there is no room above it */
 }
 
 /* ---------- ?layout=bar: the other first view, to compare. Everything along the foot, the city clear above it ---------- */

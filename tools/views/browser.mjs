@@ -71,7 +71,7 @@ export async function turn({ quiet = false } = {}) {
 const CHROME = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(f => f && fs.existsSync(f));
 
 export async function open({ url, phone = false, w = 1440, h = 900, quiet = false, before = "", limit = 300 }) {
-  if (phone) { w = 375; h = 812; }
+  if (phone) [w, h] = phone === "side" ? [812, 375] : [375, 812];      // ("side": held sideways)
   const done = await turn({ quiet });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "floodlines-chrome-"));
   const ch = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--enable-unsafe-webgpu", "--mute-audio", `--window-size=${w},${h}`, "about:blank"], { stdio: "ignore" });
@@ -80,7 +80,7 @@ export async function open({ url, phone = false, w = 1440, h = 900, quiet = fals
   process.once("exit", kill);
   const wait = new Map(), said = []; let id = 0, ws;
   const late = setTimeout(() => { console.error(`this test browser was open for ${limit} s: closing it so others get a turn`); close(); }, limit * 1000);
-  const send = (method, params = {}) => new Promise(r => { wait.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
+  const send = (method, params = {}) => new Promise((r, x) => { if (ws.readyState !== 1) return x(new Error("the test browser is closed")); wait.set(++id, [r, x]); ws.send(JSON.stringify({ id, method, params })); });
   const close = async () => {
     if (closed) return; closed = true; clearTimeout(late);
     try { await Promise.race([send("Browser.close"), sleep(2500)]); } catch {}
@@ -93,15 +93,17 @@ export async function open({ url, phone = false, w = 1440, h = 900, quiet = fals
     ws = new WebSocket(tabs.find(t => t.type === "page").webSocketDebuggerUrl, { maxPayload: 1e9 });
     await new Promise((r, x) => { ws.once("open", r); ws.once("error", x); });
   } catch (e) { await close(); throw e; }
+  // (A question still open when the browser goes is refused: left waiting, a script hung for good, and the queue behind it.)
+  ws.on("close", () => { for (const [, x] of wait.values()) x(new Error("the test browser was closed")); wait.clear(); });
   ws.on("message", m => {
     const d = JSON.parse(m);
-    if (d.id) { wait.get(d.id)?.(d.result ?? d); wait.delete(d.id); }
+    if (d.id) { wait.get(d.id)?.[0](d.result ?? d); wait.delete(d.id); }
     if (d.method === "Runtime.consoleAPICalled" && /error|warning/.test(d.params.type)) said.push(d.params.type + ": " + d.params.args.map(a => a.value ?? a.description).join(" ").slice(0, 500));
     if (d.method === "Runtime.exceptionThrown") said.push("uncaught: " + (d.params.exceptionDetails.exception?.description || d.params.exceptionDetails.text).slice(0, 500));
   });
   const ev = async s => { const r = await send("Runtime.evaluate", { expression: s, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error("in the page: " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result?.value; };
   await send("Runtime.enable"); await send("Page.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: phone, screenWidth: w, screenHeight: h });
+  await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: phone ? 2 : 1, mobile: !!phone, screenWidth: w, screenHeight: h });
   if (phone) {
     await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36", platform: "Linux armv8l" });

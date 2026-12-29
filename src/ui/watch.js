@@ -14,6 +14,7 @@
 // The door's depth over the whole flood is read once from the recording (replay.js series: only the ring cells'
 // depth codes, a few ms a chunk), for the start, the peak, the rate and the closing sentence. The readout itself is
 // the water shown now (S.h over the ring), the same figure the card gives, so at the peak they agree exactly.
+import { freeRun } from "../camera/room.js";
 import { S, KIND } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { DEPTH } from "../sim/replay.js";
@@ -118,18 +119,25 @@ function wallBy(hs, b, ox, oz, c) {
   return { x: wx, z: wz, nx: nx / L, nz: nz / L };
 }
 // OUT m out from the door on open ground with a clear view of it: no building, and no bridge deck or ramp lower than
-// head room, anywhere between. Straight out first, nearer or farther, then turning off the wall's normal by up to 75°.
+// head room, anywhere between. A little to one side first, whichever sees farther down the street past the wall (from straight
+// out the picture was one blank wall), then straight out, nearer or farther, then turning off the wall's normal by up to 75°.
 // Facing the door. Null if there is none.
 function standFor(d) {
   const clear = (x, z) => { const c = cellOf(x, z); if (c < 0 || !open(c)) return false; const u = deckOver(x, z); return u == null || u > groundCell(c) + 2.6; };
-  for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.5, -1.5]) {
-    const cs = Math.cos(turn), sn = Math.sin(turn), nx = d.nx * cs - d.nz * sn, nz = d.nx * sn + d.nz * cs;
-    for (const r of [OUT, 5, 7, 4, 8, 3, 10, 12]) {
-      let ok = true;
-      for (let k = 1.5; k <= r && ok; k += 1) ok = clear(d.x + nx * k, d.z + nz * k);
-      const x = d.x + nx * r, z = d.z + nz * r;
-      if (ok && clear(x, z)) return { x, z, yaw: Math.atan2(nx, nz), dist: r };
+  const past = s => Math.max(freeRun(s.x, s.z, s.yaw + 0.8), freeRun(s.x, s.z, s.yaw - 0.8));
+  for (const turns of [[0.65, -0.65], [0], [0.4, -0.4], [0.8, -0.8], [1.2, -1.2], [1.5, -1.5]]) {
+    const found = [];
+    for (const turn of turns) {
+      const cs = Math.cos(turn), sn = Math.sin(turn), nx = d.nx * cs - d.nz * sn, nz = d.nx * sn + d.nz * cs;
+      for (const r of [OUT, 5, 7, 4, 8, 3, 10, 12]) {
+        if (turns[0] === 0.65 && r < 5) continue;
+        let ok = true;
+        for (let k = 1.5; k <= r && ok; k += 1) ok = clear(d.x + nx * k, d.z + nz * k);
+        const x = d.x + nx * r, z = d.z + nz * r;
+        if (ok && clear(x, z)) { found.push({ x, z, yaw: Math.atan2(nx, nz), dist: r }); break; }
+      }
     }
+    if (found.length) return found.sort((p, q) => past(q) - past(p))[0];
   }
   return null;
 }

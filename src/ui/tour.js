@@ -207,7 +207,7 @@ const actCtx = {
   story: y => { end(false); startStory(y); },       // the ending: another flood's story, from its start
   share: () => $("shareBtn")?.click(),              // the ending: copy a link to this moment and view (share.js)
   // a stop that waits for the visitor (the guess before the peak) goes on to its moment
-  release: () => { const st = cur(); st.open = true; $("tourStep").textContent = stepLabel(st); $("tourBody").textContent = st.body(); drawAct(st); drawMore(st); goStory(st); },
+  release: () => { const st = cur(); st.open = true; $("tourStep").textContent = stepLabel(st); $("tourTitle").textContent = st.title; $("tourBody").textContent = st.body(); drawAct(st); drawMore(st); goStory(st); },
   // step into the street on a cell (the stop's marker), so the walk's depth reads what the card said; the card
   // comes back when you climb out (walking hides it)
   // A cell can be a function of the moment (the deepest spot at the peak): asked before the stop's moment has loaded,
@@ -288,7 +288,7 @@ function goStory(st) {
   const at = target(st), now = sim.playTime, gap = at - now, roll = st.roll && !still.matches ? st.roll : null;
   arrived = null;
   Promise.resolve(st.pose()).then(p => {             // a view that frames the water waits for the recording's frame
-    if (active && cur() === st) playShot(p, () => { if (cur() === st) arrived = st; if (idx) streetSoon(); });
+    if (active && cur() === st) playShot(p, () => { if (cur() === st) arrived = st; streetSoon(); });
   });
   if (roll) { cueRoll(st, roll); return; }
   if (gap > 60 && idx > 0) { phase = "run"; runFrom = now; app.speed = gap / HOP; setPlaying(true); }

@@ -354,12 +354,14 @@ export function cover(m, c, solid = c.greaterThan(0.5)) {
   Object.defineProperty(m, "mrtNode", { get: () => (renderer.getRenderTarget()?.textures?.some(t => t.name === "aoMask") ? ao : null), set() {}, configurable: true, enumerable: true });
 }
 
-// The core. Near, it is small and in the dark of the crown; farther out, where cards are few, it fills the clump.
+// The core. Close by it is smallest, a smudge behind the leaves (at a third of the clump it read as dark balls in the crown); farther out, where cards are few, it fills the clump.
 // lumps(p, dist): { bend, tone } from trees.js's noise. fixed: one size and shade at every distance (the far blobs).
-export function coreMaterial(std, sway, lumps, fixed = 0) {
+// ragged: a phone's crowns close by, which have no leaves round them: bitten into toward their rim along the leaf masses, with
+// smaller, stronger leaves on them (whole, they stood in the parks as smooth green boulders).
+export function coreMaterial(std, sway, lumps, fixed = 0, ragged = false) {
   const m = std({ roughness: 1 });
   const { at, yaw, size, kind, col } = unpack(), d = away(at);
-  const k = fixed ? float(fixed) : mix(mix(select(kind.sub(2).abs().lessThan(0.5), float(0.42), float(0.3)), float(0.62), smoothstep(20, 85, d)), float(0.74), smoothstep(100, 220, d));
+  const k = fixed ? float(fixed) : mix(mix(select(kind.sub(2).abs().lessThan(0.5), float(0.42), float(0.3)).mul(mix(float(0.6), float(1), smoothstep(12, 32, d))), float(0.62), smoothstep(20, 85, d)), float(0.74), smoothstep(100, 220, d));
   const rest = at.add(turn(positionGeometry.mul(size).mul(k), yaw)), put = p => Fn(() => { positionLocal.assign(p); return sway ? positionLocal.add(sway()) : positionLocal; })();
   m.positionNode = put(rest);
   // Its shadow is smaller still close by, so light comes down between the leaves, and as wide as the clump past 90 m,
@@ -370,14 +372,19 @@ export function coreMaterial(std, sway, lumps, fixed = 0) {
   // Leaves over it, from the atlas's masses laid on from the side it faces (mirrored at each edge, so there is no seam),
   // 4.5 m a repeat (9 m on the far blobs, whose bunches are whole boughs; 2.4 m on phones, where blobs are all there is: at 4 m the masses read as camouflage paint), shifted about by the lumps, averaged out before a repeat is a few pixels across. The gaps are dark
   // and, on computers, open, so a core's outline is as ragged as the leaves round it.
-  const phone = quality === "low", tile = phone ? 2.4 : fixed ? 9 : 4.5, on0 = positionGeometry.mul(size).add(at.zxy.mul(0.37)), on = varying(phone ? on0.add(sin(on0.yzx.mul(1.3)).mul(0.6)) : on0), flat = normalGeometry.abs(), uvA = select(flat.y.greaterThan(max(flat.x, flat.z)), on.xz, select(flat.x.greaterThan(flat.z), on.zy, on.xy)).div(tile).add(bend.xy.mul(0.35));
+  const phone = quality === "low", tile = ragged ? 1.7 : phone ? 2.4 : fixed ? 9 : 4.5, on0 = positionGeometry.mul(size).add(at.zxy.mul(0.37)), on = varying(phone ? on0.add(sin(on0.yzx.mul(1.3)).mul(0.6)) : on0), flat = normalGeometry.abs(), uvA = select(flat.y.greaterThan(max(flat.x, flat.z)), on.xz, select(flat.x.greaterThan(flat.z), on.zy, on.xy)).div(tile).add(bend.xy.mul(0.35));
   const tc = texture(leafAtlas(), vec2(varying(kind), 1).add(uvA.fract().sub(0.5).abs().mul(0.96).add(0.26)).mul(vec2(0.25, 0.5)));
-  const far = smoothstep(tile * 0.04, tile * 0.12, distance(cameraPosition, pos).mul(uPix)), leafy = mix(mix(float(phone ? 0.68 : 0.42), phone ? tc.r.mul(1.1).add(0.42) : tc.r.mul(1.5).add(0.22), smoothstep(0.15, 0.7, tc.a)), float(0.9), far), tilt = vec3(tc.g.sub(0.5), tc.g.add(tc.b).sub(1).mul(0.5), tc.b.sub(0.5));
+  const far = smoothstep(tile * 0.04, tile * 0.12, distance(cameraPosition, pos).mul(uPix)), leafy = mix(mix(float(ragged ? 0.5 : phone ? 0.68 : 0.42), ragged ? tc.r.mul(1.35).add(0.32) : phone ? tc.r.mul(1.1).add(0.42) : tc.r.mul(1.5).add(0.22), smoothstep(0.15, 0.7, tc.a)), float(0.9), far), tilt = vec3(tc.g.sub(0.5), tc.g.add(tc.b).sub(1).mul(0.5), tc.b.sub(0.5));
   m.normalNode = transformNormalToView(normalize(nW.add(bend).add(tilt.mul(far.oneMinus())).add(uSun.mul(0.25))));
   // (Ragged only toward its rim: gaps in the middle of a core let the bright sky through as a lattice of white dots.)
   const facing = smoothstep(0.3, 0.55, dot(normalize(cross(dFdx(positionWorld), dFdy(positionWorld))), normalize(cameraPosition.sub(positionWorld))).abs());
   if (!phone) cover(m, max(tc.a.sub(CUT).div(max(fwidth(tc.a), 0.02)).add(0.5).clamp(0, 1), max(far, facing)), positionWorld.y.greaterThan(-1e4));   // its shadow stays whole
-  m.colorNode = vec3(varying(col.mul(cr.shade).mul(fixed ? float(1) : mix(float(0.55), float(1), smoothstep(40, 200, d)))).mul(tone).mul(leafy));
+  if (ragged) {
+    // (Discarded, not blended: phones have no multisampling to cover by. The rim goes by the smooth shape, as its facets are wide.)
+    const rim = dot(normalize(varying(turn(normalize(normalGeometry.div(size)), yaw))), normalize(cameraPosition.sub(positionWorld))).abs();
+    m.maskNode = tc.a.add(smoothstep(0.12, 0.62, rim)).add(far).greaterThan(0.62);
+  }
+  m.colorNode = vec3(varying(col.mul(cr.shade).mul(fixed ? float(1) : mix(mix(float(0.8), float(0.55), smoothstep(12, 32, d)), float(1), smoothstep(40, 200, d)))).mul(tone).mul(leafy));
   m.userData.blockSoft = true;
   return m;
 }

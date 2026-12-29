@@ -194,6 +194,7 @@ export function treeMaker(low) {
   const rs = rng(90210);                            // its own random stream, so props.js's draws don't shift
   const rx = rng(4471);                             // the spread clumps' own, so other trees' draws from rs don't shift
   const rf = rng(7719);                             // the figs' extra stems' own
+  const rp = rng(5227);                             // the pines' tiers between tiers' own
   const trunks = [], blobs = [], limbs = [], roots = [], fronds = [], clumps = [], trees = [], lifted = { n: 0, m: 0 }, tucked = { moved: 0, dropped: 0 };
   const top = new THREE.Vector3(), foot = new THREE.Vector3(), dir = new THREE.Vector3();
 
@@ -358,11 +359,17 @@ export function treeMaker(low) {
           // Upper tiers hug the trunk and stand taller, and the top is a tall tuft round the trunk's tip: a single
           // small clump up there left the trunk as a bare stick over the crown.
           const m = i === nt - 1 ? 1 : 4, k = i / (nt - 1), top_ = m === 1;
-          const rc = top_ ? Math.max(0.9, Rc * 0.32) : Math.max(0.7, rr * 0.5), vs = top_ ? 1.5 : 0.6 + 0.45 * k;
+          const rc = top_ ? Math.max(0.9, Rc * 0.32) : Math.max(0.95, rr * 0.55), vs = top_ ? 1.5 : 0.6 + 0.45 * k;
           for (let j = 0; j < m; j++) {
             const ang = a0 + i * 1.1 + j * Math.PI * 2 / m + (rs() - 0.5) * 0.8, rho = m === 1 ? 0 : rr * (0.45 + rs() * 0.25) * (1 - 0.4 * k);
-            put(at.x + Math.cos(ang) * rho, at.y + (rs() - 0.5) * H * 0.04 - (top_ ? rc * 0.45 : 0), at.z + Math.sin(ang) * rho, rc * (0.8 + rs() * 0.4), vs, i > nt / 2 ? 0.02 : -0.03);
+            put(at.x + Math.cos(ang) * rho, at.y + (rs() - 0.5) * H * 0.04 - (top_ ? rc * 0.45 : 0), at.z + Math.sin(ang) * rho, rc * (0.8 + rs() * 0.4), vs, i > nt / 2 ? 0.07 : 0.03);
             if (m > 1 && j === 0) limb(at, at.x + Math.cos(ang) * rho, at.y + 0.3, at.z + Math.sin(ang) * rho, rT * 0.4, 1);
+          }
+          // Where the next tier is farther up than this one is deep, one between (a slim pine was a pole with three black pom-poms on it).
+          const gap = (1 - u0) / (nt - 1) * Ht;
+          if (!top_ && gap > rc * 1.3) for (let j = 0; j < 3; j++) {
+            const ang = a0 + i * 1.1 + 0.55 + j * Math.PI * 2 / 3 + (rp() - 0.5) * 0.8, rho = rr * 0.5 * (1 - 0.4 * k);
+            put(at.x + Math.cos(ang) * rho, at.y + gap * 0.5, at.z + Math.sin(ang) * rho, rc * (0.75 + rp() * 0.3), vs, 0.05, 0, rp);
           }
         }
       }
@@ -525,7 +532,7 @@ export function treeMaker(low) {
       const t = { mesh: lodMesh(trunkGeometry(5), bark, trunks.length), src: tsrc }, tf = { mesh: far(lodMesh(farTrunkGeometry(), barkFar, trunks.length)), src: tsrc };
       const b = part(coreGeometry(11, 1), blobM, blobs.length, bsrc), bf = part(coreGeometry(11, 0), blobM, blobs.length, bsrc); far(bf.mesh);
       const tn = { mesh: lodMesh(trunkGeometry(10), bark, trunks.length), src: tsrc };
-      const lump = part(lumpGeometry(11), blobM, blobs.length, bsrc);     // within CLOSE
+      const lump = part(lumpGeometry(11), coreMaterial(std, () => leafSway(0.25), () => ({ bend: vec3(0), tone: float(1) }), 1, true), blobs.length, bsrc);     // within CLOSE
       lod.bands = [[[tf, "t"], [bf, "b"]], [[tf, "t"], [bf, "b"]], [[t, "t"], [b, "b"]], [[tn, "t"], [lump, "b"]]];
     } else {
       const leaves = sharedLeaves(), coreM = coreMaterial(std, () => leafSway(0.4), lumpy([[1.6, 0.6]]));

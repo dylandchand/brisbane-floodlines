@@ -21,6 +21,7 @@ import { standAt } from "../world/kerb.js";
 import { occupied } from "../world/houses.js";
 import { pushOut } from "../world/city.js";
 import { keepOffPeople } from "../world/people.js";
+import { topOver } from "../water/standin.js";
 import { pushOffSolids } from "./solids.js";
 import { rimHalf, updateRim } from "./rim.js";
 import { surfaceAt, pushOffDecks, pushOffPosts, DROP } from "./decks.js";
@@ -106,6 +107,15 @@ function bezier(s, k, out) {
   const a = (1 - k) ** 3, b = 3 * (1 - k) ** 2 * k, c = 3 * (1 - k) * k * k, d = k ** 3;
   return out.set(0, 0, 0).addScaledVector(s.p0, a).addScaledVector(s.c1, b).addScaledVector(s.c2, c).addScaledVector(s.p3, d);
 }
+// Whether a swoop keeps a metre over everything that stands (topOver: roofs, crowns and decks), down to the last few metres.
+function clearWay(s) {
+  for (let n = 1; n < 40; n++) {
+    bezier(s, n / 40, tmp);
+    if (Math.hypot(tmp.x - s.p3.x, tmp.z - s.p3.z) < 4) continue;
+    if (tmp.y < topOver(tmp.x, tmp.z) + 1) return false;
+  }
+  return true;
+}
 const aim = V(), tmp = V();
 function fly(s) {
   s.u = 0;
@@ -157,10 +167,12 @@ export function enterWalk(x, z, yaw, fly_ = true, level = null) {
   const p3 = new THREE.Vector3(walker.x, eyeY, walker.z), p0 = camera.position.clone(), H = Math.max(10, p0.y - p3.y);
   const f = forward(walker.yaw, 0), fwd = forward(walker.yaw, walker.pitch);
   const flat = p3.clone().sub(p0).setY(0);
+  // The long glide first; where that way passes through a building or a crown, one that comes in shorter, higher and more from above.
+  const way = (back, up, along, sink) => ({ p0, p3, c1: p0.clone().addScaledVector(flat, along).setY(p0.y - H * sink), c2: p3.clone().addScaledVector(f, -Math.min(back, H * 0.4)).setY(p3.y + Math.min(up, H * 0.6)) });
+  const ways = [[60, Math.min(40, H * 0.15), 0.45, 0.25], [30, 30, 0.6, 0.15], [14, 45, 0.75, 0.05], [8, 80, 0.9, 0], [3, 140, 0.97, -0.05]].map(a => way(...a));
+  const { c1, c2 } = ways.find(clearWay) || ways[ways.length - 1];
   fly({
-    p0, p3,
-    c1: p0.clone().addScaledVector(flat, 0.45).setY(p0.y - H * 0.25),
-    c2: p3.clone().addScaledVector(f, -Math.min(60, H * 0.4)).setY(p3.y + Math.min(40, H * 0.15)),
+    p0, p3, c1, c2,
     look0: controls.target.clone(), mid: new THREE.Vector3(walker.x, eyeY - EYE, walker.z), look1: p3.clone().addScaledVector(fwd, 40),
     fov0: camera.fov, fov1: FOV, done: land,
   });

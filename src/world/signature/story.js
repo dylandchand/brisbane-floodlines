@@ -30,6 +30,11 @@ import { feet } from "./piers.js";
 
 const STEEL = C("#7d898d"), STEEL_D = C("#6b777b"), CONCRETE = C("#b7b0a2"), CONCRETE_D = C("#a39c8e");
 
+// The part off the tile (the rest of the north arm, the north main pier, the north anchor span and the road over them): scenery for
+// the land beyond, drawn only from eye level with it (world/backdrop.js), as the mapped decks stop at the tile's edge. Its road and
+// widths are the south half's, turned about mid-span; the anchor span runs into the cliff.
+export const beyond = { parts: [] };
+
 export const match = names => names.has("Bradfield Highway") || names.has("Story Bridge");
 
 // Plan layout along the bridge, local y (south positive), from OSM's outline and the published spans.
@@ -98,25 +103,22 @@ export function build({ segs, ox, oz, groundY }) {
   const ZMIN = yCut - oz;
 
   // At local y: the axis centre (local x), half the truss spacing, the drawn road Y and the lift (view − m AHD).
-  const st = y => {
-    const W = fw(y), E = fe(y);
-    const cx = (W.x + E.x) / 2, hs = (E.x - W.x) / 2 + (W.hw + E.hw) / 2 + 0.45, Y = (W.Y + E.Y) / 2;
+  const st = y0 => {
+    const off = y0 < yCut, y = off ? 2 * MID - y0 : y0, W = fw(y), E = fe(y);
+    const cx = off ? (fw(yCut).x + fe(yCut).x) / 2 + (y0 - yCut) * ax / ay : (W.x + E.x) / 2, hs = (E.x - W.x) / 2 + (W.hw + E.hw) / 2 + 0.45, Y = (W.Y + E.Y) / 2;
     return { cx, hs, Y, lift: Y - (W.deck + E.deck) / 2 };
   };
   // A world point on the line `off` metres east of the axis at local y, at height h (drawn).
   const P = (y, off, h) => { const s = st(y); return [s.cx + ex * off - ox, h, y + ey * off - oz]; };
 
   // Members clipped to the tile's north edge (world z ≥ ZMIN).
-  const clip = (a, b) => {
-    if (a[2] < ZMIN && b[2] < ZMIN) return null;
-    if (a[2] >= ZMIN && b[2] >= ZMIN) return [a, b];
-    const t = (ZMIN - a[2]) / (b[2] - a[2]), m = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ZMIN];
-    return a[2] < ZMIN ? [m, b] : [a, m];
-  };
+  const far = beyond.parts = [];
   const B = (a, b, w, h, c = STEEL) => {
-    const r = clip(a, b); if (!r) return;
-    if (Math.hypot(r[1][0] - r[0][0], r[1][1] - r[0][1], r[1][2] - r[0][2]) < 0.05) return;
-    parts.push(beam(r[0], r[1], w, h, c));
+    const put = (p, q, into) => { if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) >= 0.05) into.push(beam(p, q, w, h, c)); };
+    const ina = a[2] >= ZMIN, inb = b[2] >= ZMIN;
+    if (ina === inb) { put(a, b, ina ? parts : far); return; }
+    const t = (ZMIN - a[2]) / (b[2] - a[2]), m = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, ZMIN];
+    put(a, m, ina ? parts : far); put(m, b, inb ? parts : far);
   };
 
   // The truss's profile at local y (drawn heights): top chord, bottom chord, and the road.
@@ -199,13 +201,14 @@ export function build({ segs, ox, oz, groundY }) {
   }
 
   // Piers: the south main pier (two tapered shafts under the trusses, Art Deco stepped caps, an arched brace below
-  // the caps) and the south anchor pier (the same, smaller). The north main pier stands off the tile.
-  const twin = (y, topY, a0, b0, a1, b1, archRise) => {
+  // the caps) and the south anchor pier (the same, smaller). The north main pier stands off the tile, on the far bank.
+  const twin = (y, topY, a0, b0, a1, b1, archRise, into = parts) => {
+    const parts = into, off = into === far;
     const s = st(y), lc = (off) => [s.cx + ex * off, y + ey * off];
-    if (y + 6 < yCut) return;
+    if (y + 6 < yCut && !off) return;
     for (const sg of [-1, 1]) {
-      const [lx, ly] = lc(sg * s.hs), wx = lx - ox, wz = ly - oz, g0 = groundY(lx, ly) - 1;
-      parts.push(shaft(wx, wz, rot, g0, topY - 3.2, a0, b0, a1, b1, CONCRETE)); foot(wx, wz, ax, ay, a0, b0);
+      const [lx, ly] = lc(sg * s.hs), wx = lx - ox, wz = ly - oz, g0 = off ? -4 : groundY(lx, ly) - 1;
+      parts.push(shaft(wx, wz, rot, g0, topY - 3.2, a0, b0, a1, b1, CONCRETE)); if (!off) foot(wx, wz, ax, ay, a0, b0);
       // Stepped capital: three bands, each wider than the one under it, then the bearing block.
       for (let k = 0; k < 3; k++) {
         const h0 = topY - 3.2 + k * 0.8, gr = 0.35 * (k + 1);
@@ -227,6 +230,12 @@ export function build({ segs, ox, oz, groundY }) {
   };
   const pS = prof(Y_PS), pA = prof(Y_AS);
   twin(Y_PS, pS.bot - 0.7, 9, 7, 7, 5.5, 6);
+  twin(Y_PN, prof(Y_PN).bot - 0.7, 9, 7, 7, 5.5, 6, far);
+  for (let y = yCut; y > Y_AN - 50; y -= 10) {
+    const y1 = y - 10, a = st(y), b = st(y1), w = a.hs + 3.4, run = (off, h, wd, ht, c) => far.push(beam(P(y, off, a.Y + h), P(y1, off, b.Y + h), wd, ht, c));
+    run(0, -0.6, 2 * w, 1.1, C("#6d6c69"));
+    for (const sg of [-1, 1]) { run(sg * w, 0.45, 0.35, 1.3, CONCRETE); run(sg * (a.hs + 0.6), 0.35, 0.3, 0.8, CONCRETE_D); }
+  }
   twin(Y_AS, pA.bot - 0.7, 6, 4.6, 5, 4, 5);
 
   // The approach on Kangaroo Point: 93 m of shallow Warren deck trusses (three spans) under the road, then 118 m of

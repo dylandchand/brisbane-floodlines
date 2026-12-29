@@ -491,7 +491,7 @@ function setUp(p, pram, young = 0, role = null) {
   p.look = makeLook(Math.random, { pram, rain: raining, sun: sunny, night: HR < 6 || HR > 18, kid: young, role });
   const kid = p.look.kid;
   p.v = (1.1 + Math.random() * 0.45) * (p.look.pram ? 0.85 : 1) * (1 - 0.32 * p.look.age); p.pref = 0.9 + Math.random() * 2.2;
-  p.lim = !kid && !p.look.pram && Math.random() < 0.12 ? WADE : DRY;
+  p.lim = !kid && !p.look.pram && Math.random() < 0.12 && HR >= 6 && HR < 20 ? WADE : DRY;
   p.uid = ++uidN; p.dir = NaN; p.turnT = -1e9; p.deT = 0; p.gx = null; p.ex = null; p.escT = 0; p.escHold = 0; p.sawT = 0; p.stuckT = -1e9; p.wadeT = 0; p.crossT = -1e9; p.islT = 0; p.stall = 0; p.sx = 0; p.sz = 0; p.faceH = 0; p.seed = Math.random(); p.vk = 1; p.stride = 1; p.sp = 0; p.wading = false;
   p.goal = null; p.goalT = 0; p.cool = 0; p.mode = WALK; p.timer = 0; p.next = Math.random() * 0.4;
   p.phase = Math.random() * 6.3; p.amp = 1; p.sit = 0; p.lastX = -1; p.lastDoor = -1; p.wetFor = 0; p.looked = false;
@@ -1870,7 +1870,7 @@ export function updatePeople(dt, walking) {
   LV.forEach((L, k) => { L.n = 0; L.r2 = k === last ? Infinity : (k ? FINE : Math.max(8, FINE * 0.32)) ** 2; });
   const put = (p, sit) => {
     const d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2;
-    if (d2 > DRAW * DRAW) return;
+    if (d2 > DRAW * DRAW || (d2 < 0.2 && Math.abs(p.y + 1.6 - cy) < 1)) return;   // (not one whose face you are standing in)
     sph.center.set(p.x, p.y + 0.9, p.z); sph.radius = 1.6;
     if (!frustum.intersectsSphere(sph)) return;
     const d3 = d2 + (p.y + 1 - cy) ** 2, L = LV.find(q => d3 < q.r2 && q.n < q.cap);

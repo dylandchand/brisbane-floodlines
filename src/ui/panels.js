@@ -175,7 +175,7 @@ export function readouts() {
   const r = summary();
   $("fArea").textContent = r.wetHa.toFixed(1) + " ha";
   $("fDeep").textContent = r.deepest.toFixed(2) + " m";
-  if (r.housesTotal) { $("fHouse").textContent = r.housesWet + " of " + r.housesTotal; $("fHouseL").textContent = (S.scene === "cbd" ? "buildings" : "houses") + " with water at the door"; }
+  if (r.housesTotal) { $("fHouse").textContent = r.housesWet; $("fHouseL").textContent = `of ${r.housesTotal} ${S.scene === "cbd" ? "buildings" : "houses"} with water at the door`; }
   else { $("fHouse").textContent = "–"; $("fHouseL").textContent = "no houses in a bare-earth DEM"; }
   clockText();
   $("rate").textContent = app.playing ? (app.rate > 0 ? Math.round(app.rate) + "× real time" : "starting") : "paused";

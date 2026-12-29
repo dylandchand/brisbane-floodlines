@@ -14,12 +14,16 @@ import { groundAt } from "../world/layout.js";
 import { compareWith } from "../ui/scorecard.js";
 import { openPlaces } from "../ui/places.js";
 import { WALK } from "./films.js";
+import { front } from "./state.js";
 import * as THREE from "three/webgpu";
 
 const $ = id => document.getElementById(id), body = document.body.classList, BNE = 10 * 3600e3;
 const until = ok => new Promise(res => { const t = () => (ok() ? res() : setTimeout(t, 120)); t(); });
 const landed = () => app.replay && sim.recording && !arriving() && !body.contains("loading") && !$("ldStage");
 export const opened = () => !!landed();
+// The menu covers the city, so nothing is lost by getting street level ready at full speed behind it: whoever picks a walk or
+// the story then arrives on finished streets.
+until(landed).then(() => { if (front.up) wantStreet(); });
 // The flood and moment, then on foot or in the air.
 async function goTo({ flood, at, view, eye, look }) {
   if (app.replayYear !== flood || !sim.recording) { await playEvent(flood); await until(() => sim.recording && String(sim.recording.header.event) === String(flood)); }

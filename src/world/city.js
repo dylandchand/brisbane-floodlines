@@ -450,15 +450,16 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // the storey to four fifths, square-headed or with a half-round head.
   const hb = clamp(storey.mul(0.72), 2.6, 3.6), hU = u.div(hb), hcol = floor(hU), dH = max(fwidth(hU).mul(hb), 0.02);
   const xm = fract(hU).sub(0.5).mul(hb), ax = abs(xm);
-  const hw = hb.mul(0.2), sill = sH.mul(0.24), head = sH.mul(0.8), spring = head.sub(hw.mul(arched));
+  // (A window ends under the parapet, or isn't there: where a low wall cut a storey short, stone filled the top of each arch.)
+  const hw = hb.mul(0.2), sill = sH.mul(0.24), head = min(sH.mul(0.8), top.sub(parapet).sub(p.y.sub(ym)).sub(0.1)), spring = head.sub(hw.mul(arched)), fits = step(1, head.sub(sill));
   const opening = g => {                                                // the opening grown by g metres all round
     const r = hw.add(g), lo = sill.sub(g), hi = spring.add(g.mul(arched.oneMinus()));
     const rect = smoothstep(r, r.add(dH), ax).oneMinus().mul(span(lo, hi, ym, dY));
     const arc = smoothstep(r, r.add(max(dH, dY)), vec2(xm, ym.sub(spring)).length()).oneMinus().mul(step(spring, ym)).mul(arched);
-    return max(rect, arc);
+    return max(rect, arc).mul(fits);
   };
   const hwin = opening(float(0)), hframe = opening(float(0.1)).sub(hwin);
-  const ledge = smoothstep(hw.add(0.2), hw.add(0.2).add(dH), ax).oneMinus().mul(span(sill.sub(0.26), sill.sub(0.1), ym, dY));
+  const ledge = smoothstep(hw.add(0.2), hw.add(0.2).add(dH), ax).oneMinus().mul(span(sill.sub(0.26), sill.sub(0.1), ym, dY)).mul(fits);
   const midRail = sill.add(spring).mul(0.5);
   const bars = max(smoothstep(0.035, float(0.035).add(dH), ax).oneMinus(), smoothstep(0.035, float(0.035).add(dY), abs(ym.sub(midRail))).oneMinus()).mul(hwin).mul(near);
   // String courses over each floor line (heavier over the ground storey), a cornice under the parapet with a shadow
@@ -716,7 +717,9 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // washed with warm light from fittings at their feet after dark, brightest low down and between the bays, fading
   // up the wall. A rule: which buildings Council floodlights isn't published.
   const lit = isHer.mul(step(hash(bid.add(13.1)), 0.6));
-  const pool = cos(hU.mul(Math.PI * 2)).mul(0.3).add(0.7);
+  // (Not where the measure along the wall outruns the pixels: round a column it races hundreds of metres, and the Convention Centre's
+  // round posts came out striped like timber.)
+  const pool = cos(hU.mul(Math.PI * 2)).mul(smoothstep(0.7, 1.6, dH).oneMinus().mul(0.3)).add(0.7);
   const floodLit = col.mul(win.oneMinus()).mul(side).mul(lit).mul(smoothstep(-0.2, 0.8, ys)).mul(
     smoothstep(0, 24, ys).oneMinus().mul(0.75).add(0.12)).mul(pool).mul(vec3(1, 0.82, 0.62)).mul(0.34);
   const floorOn = step(0.88, hash(row.mul(3.7).add(bid)));
@@ -901,7 +904,8 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       const ph = roofPhoto.sample(uvR).grad(dUx, dUy);
       // Pale membranes picked up the sky in the photo: take the blue cast out, as roofColour does for the survey colours.
       const pl = dot(ph.rgb, vec3(0.3, 0.59, 0.11)), cool = clamp(ph.b.sub(ph.r.add(ph.g).mul(0.5)).mul(8), 0, 0.7);
-      const photo = mix(ph.rgb, vec3(pl), cool);
+      // Where a tower stood over it the photo is all but black: that is the shade of one winter noon, not the roof, so a plain grey there.
+      const photo = mix(mix(ph.rgb, vec3(pl), cool), vec3(0.17, 0.165, 0.155), smoothstep(0.012, 0.06, pl).oneMinus().mul(0.8));
       const share = smoothstep(0.3, 0.7, ph.a).mul(up).mul(max(cap, plant.mul(madeUp.oneMinus()))).mul(uRoofOn);
       // A roof the photo can't serve: sheets of membrane with lapped seams every 1.8 m, or ribbed metal decking (one roof
       // in three), along the building's main wall, and a broad patchy tone (weathering, repairs). Each fades to its
@@ -1789,7 +1793,9 @@ function plantFrame(g, [x, y, ang, hu, hv, fan], ox, oz) {
   for (let v = 0; v < n; v++) { f2[v * 4 + 1] = hu; f2[v * 4 + 2] = hv; f3[v * 4] = x - ox; f3[v * 4 + 1] = y - oz; f3[v * 4 + 2] = ang; f3[v * 4 + 3] = fan; }
 }
 // Roof faces marked for roofLook: facade3 = (kind, the building's main wall direction, 0, 0).
-function roofMark(g, start, count, kind, ang, upOnly = false) {
+// (A whole turn on for a small one: the walls' part of the shader divides by the same number, and near 0 the roof came out black.)
+function roofMark(g, start, count, kind, a, upOnly = false) {
+  const ang = a > 1 ? a : a + 2 * Math.PI;
   const f3 = g.attributes.facade3.array, N = g.attributes.normal.array;
   for (let v = start; v < start + count; v++) if (!upOnly || N[v * 3 + 1] > 0.9) { f3[v * 4] = kind; f3[v * 4 + 1] = ang; f3[v * 4 + 2] = 0; f3[v * 4 + 3] = 0; }
 }

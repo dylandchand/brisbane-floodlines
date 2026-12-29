@@ -5,6 +5,20 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "Floodwater in the streets mirrors the buildings, trees and sky round it from the first moment, and on phones too, where it had looked like wet dirt.",
+    "Walk the streets and Stand here put you in the open, looking down the street, not against a window, and the camera no longer comes down through walls or awnings.",
+    "In the story, How deep did it get here? shows its card again, and the stop that asks you to guess is called Still rising until you have.",
+    "Where the map ends, the Story Bridge carries on across the river, the suburbs beyond have windows and trees, and the river is river-coloured.",
+    "On phones, the story's Standing in it stands you in the street, and with a phone held sideways the cards leave more of the street in view.",
+    "On phones, the trees near you have leafy, ragged edges, where they had looked like smooth green boulders.",
+    "Street names are left out where a building hides the street, instead of lying across the building's front.",
+    "Windows on low old walls, such as St Stephen's Chapel's, are glass to the top of their arches, and roofs that stood in a tower's shade in the photo are no longer black.",
+    "Dark balls no longer show inside the crowns of trees you stand under, the line mud leaves on shop windows is straight, and nobody wades through the flood in the middle of the night.",
+    "Boxy white cars no longer stand about in the streets: they were cars left behind where they had last been drawn from afar.",
+    "The Convention Centre's round columns on Grey Street are no longer striped after dark.",
+    "Statues are standing figures, and slim pines have branches all the way up, where they had been poles with a few black tufts.",
+    "The bare bank of earth on Albert Street, a building site when the ground was measured, has a builder's hoarding along it.",
+    "After dark, streets with no lamps left alight and the ground under the expressway are dim, not black.",
     "The site opens on a menu: follow the 2011 flood, see it in pictures, walk the streets, replay any of the three floods, or find a street. On a computer the city gets ready behind it while you choose.",
     "On a phone you can follow the 2011 flood in five pictures with captions, with nothing to steer. The 3D city, a bigger download, opens only when you ask for it.",
     "A Menu button on the map, in the story and in the street takes you back to the start, and Carry on returns you to where you were. The browser's Back button works the same way.",

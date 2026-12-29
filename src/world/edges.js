@@ -24,11 +24,24 @@ const WALL_FAR = 650;
 const BASE = 0.6;   // the stone base under a stone fence's palisade (style 5)
 
 // Wall colours by material (1 concrete, 2 sandstone, 3 brick) and kind (3 hedge, 4 guard rail, 5 jersey barrier).
-const WALL_COL = { 1: 0x9e9a91, 2: 0xc4b597, 3: 0x8a5040 };
+const WALL_COL = { 9: 0xd3d9d8, 1: 0x9e9a91, 2: 0xc4b597, 3: 0x8a5040 };
 const KIND_COL = { 3: 0x425230, 4: 0xa9afb3, 5: 0xb8b3a9 };
 // What the wall pattern draws (an attribute per vertex): 1 concrete panels, 2 coursed stone, 3 brick, 4 hedge, 5 steel, 6 rubble.
 const PATTERN = { 1: 1, 2: 2, 3: 3 };
 const RUBBLE = 0xa08d78;   // rough field stone, as photographed at the Kangaroo Point lookout (pattern 6)
+
+// Builders' hoardings, put in by hand where the 2019 survey caught a building site: a bare bank of earth stood open to the
+// street, and flattening it would move the model's water. World metres. Albert Street, by Margaret Street.
+const SITES = [[194.5, 94, 196.5, 88, 202, 84, 212, 86, 220, 91.5, 226, 97.5, 236, 100]];
+// Such a line in the data's terms (local metres, height over the ground), a point every 2.4 m, a panel's width.
+function hoarding(p, ox, oz) {
+  const out = [];
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const [x0, z0, x1, z1] = p.slice(k, k + 4), n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 2.4));
+    for (let q = k ? 1 : 0; q <= n; q++) out.push(x0 + (x1 - x0) * q / n + ox, z0 + (z1 - z0) * q / n + oz, 2.7);
+  }
+  return out;
+}
 
 export function buildEdges(scene) {
   forgetFar(o => o.userData.far === "edges");
@@ -40,14 +53,22 @@ export function buildEdges(scene) {
   NEAR = low ? 25 : 70; FAR = low ? 120 : 240;
   group = new THREE.Group(); group.name = "edges";
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
+  if (!E.sites && E.walls) { E.sites = true; E.walls.push(...SITES.map(p => ({ k: 1, t: 0.12, m: 9, s: 1, p: hoarding(p, ox, oz) }))); }   // (into the data, so the walker and the people keep clear of them)
   const gates = [];
   for (let k = 0; k < (E.gates || []).length; k += 6) gates.push(E.gates.slice(k, k + 6));
 
   // ---------- walls, retaining walls, hedges, rails ----------
   // (Free-standing stone walls, all of them on top of the Kangaroo Point cliffs, are rough stone with a steel rail along the top.)
+  // (A retaining wall's measured height jumps where the survey hit a bush or a rail: one that stands out by 0.9 m from its neighbours takes
+  // their middle value. At Howard Smith Wharves one stood up as a dark triangle in the path.)
+  const mid = (h, k) => { const q = h.slice(Math.max(0, k - 2), k + 3).sort((a, b) => a - b), m = q[q.length >> 1]; return Math.abs(h[k] - m) > 0.9 ? m : h[k]; };
+  if (!E.evened) { E.evened = true; for (const w of E.walls || []) if (w.k === 2) { const h = w.p.filter((_, k) => k % 3 === 2); h.forEach((_, k) => { w.p[3 * k + 2] = mid(h, k); }); } }
   const runs = (E.walls || []).map(w => ({ ...w, rubble: w.k === 1 && w.m === 2, pts: Array.from({ length: w.p.length / 3 }, (_, k) => [w.p[3 * k] - ox, w.p[3 * k + 1] - oz, w.p[3 * k + 2]]) }));
   // Stone bases under the stone fences (style 5): a low wall, the palisade standing on it.
   for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, BASE]) });
+  // (An end of a retaining wall that meets no other wall runs down into the slope: cut off square it stood in the path as a dark slab.)
+  const walls = runs.filter(r => r.k < 3), meets = (r, [x, z]) => walls.some(o => o !== r && o.pts.some(q => Math.abs(q[0] - x) < 1 && Math.abs(q[1] - z) < 1));
+  for (const r of runs) if (r.k === 2) r.free = [!meets(r, r.pts[0]), !meets(r, r.pts.at(-1))];
   const wallMat = wallMaterial();
   for (const list of blocks(runs, r => r.pts[0], 200)) {
     const geos = list.flatMap(r => r.rubble ? [wallGeometry(r), topRail(r)] : [wallGeometry(r)]).filter(Boolean);
@@ -283,7 +304,7 @@ function wallGeometry(r) {
       // proud of it: the 5 m ground smooths the real step, so the measured height alone could stand far above it).
       const lowSide = r.s > 0 ? 1 : -1;   // the DEM's low side: right of the way's direction is +n (z south, like the data's y)
       const gL = standAt(x + nx * lowSide * 1.2, z + nz * lowSide * 1.2), gH = standAt(x - nx * lowSide * 1.2, z - nz * lowSide * 1.2);
-      bot.push(Math.min(gL, gH) - 0.3); top.push(Math.max(gH + 0.15, Math.min(gL + h, gH + 0.6)));
+      bot.push(Math.min(gL, gH) - 0.3); top.push((k === 0 && r.free?.[0]) || (k === n - 1 && r.free?.[1]) ? standAt(x, z) + 0.04 : Math.max(gH + 0.15, Math.min(gL + h, gH + 0.6)));
     } else if (r.k === 4) {
       const g = standAt(x, z); bot.push(g + 0.45); top.push(g + h);
     } else {

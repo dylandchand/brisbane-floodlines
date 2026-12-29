@@ -68,7 +68,7 @@ const hash = v => fract(sin(dot(v, vec2(127.1, 311.7))).mul(43758.5453));
 const speck = v => { const i = floor(v), f = fract(v), q = f.mul(f).mul(float(3).sub(f.mul(2))); return mix(mix(hash(i), hash(i.add(vec2(1, 0))), q.x), mix(hash(i.add(vec2(0, 1))), hash(i.add(vec2(1, 1))), q.x), q.y); };
 // How thick it lies (0 … 1) d metres below the line's height, at u along the surface and y up it; px: a pixel's height there, m.
 const film = (d0, u, y, px) => {
-  const d = d0.add(speck(vec2(u.mul(1.3), 3.7)).sub(0.5).mul(0.05)).add(speck(vec2(u.mul(9), 1.3)).sub(0.5).mul(0.018)).toVar();
+  const d = d0.add(speck(vec2(u.mul(1.3), 3.7)).sub(0.5).mul(0.014)).add(speck(vec2(u.mul(9), 1.3)).sub(0.5).mul(0.01)).toVar();
   const near = smoothstep(0.004, 0.03, px).oneMinus(), run = mix(float(0.5), speck(vec2(u.mul(23), y.mul(1.9))), near), blot = speck(vec2(u.mul(2.1), y.mul(2.6)));
   return smoothstep(0, max(px, 0.012), d).mul(mix(float(0.6), float(0.95), smoothstep(0.03, 0.14, d).oneMinus())).mul(run.mul(0.4).add(blot.mul(0.35)).add(0.62)).min(0.92);
 };

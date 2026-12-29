@@ -25,7 +25,7 @@ const ALL = {
   rise: { mark: [-857.5, 437.5], at: [-942, 476], az: 178, el: 43, dist: 340, to: { az: 172, dist: 310 }, secs: 14 },
   ask: { at: [-20, 370], az: -108, el: 14, dist: 620, to: { az: -104, dist: 570 }, secs: 14 },
   peak: { at: [-400, 130], az: -20, el: 38, dist: 1700, to: { az: -16, dist: 1600 }, secs: 14 },
-  stand: { mark: [-786, 148], eye: [-803, 122, 1.8], look: [-775, 167, 1.2], to: { eye: [-798, 130, 1.8], look: [-774, 168, 1.2] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
+  stand: { mark: [-786, 148], eye: [-803, 122, 1.8], look: [-775, 167, 1.2], to: { eye: [-798, 130, 1.8], look: [-774, 168, 1.2] }, secs: 14 },
   end: HERO,
   beside: { mark: [337.5, 102.5], at: [290, 60], az: 60, el: 50, dist: 420, to: { dist: 390 }, secs: 14 },
   road: { mark: [-822.5, 512.5], eye: [-848, 463, 2.8], look: [-816, 518, 0.8], to: { eye: [-844, 470, 2.4], look: [-816, 518, 0.8] }, secs: 14 },
@@ -40,12 +40,12 @@ const BY = {
   },
   2011: {
     miss: { az: 150 },
-    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
+    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, secs: 14 },
     dark: { mark: [262.5, 17.5], eye: [287, -18, 2.2], look: [240, 45, 1], to: { eye: [282, -11, 2.2], look: [240, 45, 1.1] }, phone: { at: [262, 17], az: -30, el: 50, dist: 210, to: { az: -24, dist: 195 }, secs: 14 }, secs: 14 },
   },
   1974: {
     miss: { az: 150 },
-    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, phone: { at: [-786, 148], az: -30, el: 60, dist: 220, to: { az: -24, dist: 205 }, secs: 14 }, secs: 14 },
+    stand: { mark: [-786, 148], eye: [-769.3, 176, 1.9], look: [-798, 126, 1.2], to: { eye: [-773, 168, 1.9], look: [-800, 122, 1.3] }, secs: 14 },
   },
 };
 export const shotFor = (year, key) => (import.meta.env.DEV && window.__shots?.[key]) || BY[year]?.[key] || ALL[key];

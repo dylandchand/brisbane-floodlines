@@ -36,7 +36,7 @@ const RISE = 0.35, FILL = 0.7, SETTLE = 1.1;   // above FLOAT: fully afloat by R
 const CLOSED = 0.05;                           // m of water that closes a road to traffic
 // Level of detail 0 within the first pair of distances, 1 within the second (in at the first figure, out past the second).
 const BANDS = () => quality === "low" ? [[-1, -1], [70, 85]] : [[46, 54], [150, 175]];
-let fleet = [], pools = [], afloat = [], lastCheck = -Infinity, lastTime = NaN, lastFrame = NaN, lastBands = -Infinity;
+let fleet = [], pools = [], afloat = [], lastCheck = -Infinity, lastTime = NaN, lastFrame = NaN, lastBands = -Infinity, seenFrom = [Infinity, 0];
 
 export function resetVehicles() { fleet = []; pools = []; afloat = []; lastTime = NaN; lastFrame = NaN; lastBands = -Infinity; resetTraffic(); }
 
@@ -340,13 +340,17 @@ export function updateVehicles() {
       if (shown !== (state !== 1)) place(car, t); else pose(car, t);
     }
   } else for (const car of afloat) if (car.band < 2) pose(car, t);
-  if (now - lastBands > 200) {
-    lastBands = now;
+  // (At once when the camera has jumped, or a car has come back into the traffic somewhere else, not up to a fifth of a second later.)
+  const jumped = Math.hypot(camera.position.x - seenFrom[0], camera.position.z - seenFrom[1]) > 20;
+  if (now - lastBands > 200 || jumped) {
+    lastBands = now; seenFrom = [camera.position.x, camera.position.z];
     for (const car of fleet) { const b = bandOf(car, car.band); if (b !== car.band) { car.band = b; if (car.state !== 1) place(car, t); } }
   }
   const dt = lastFrame === lastFrame ? Math.min(0.1, t - lastFrame) : 0; lastFrame = t;
   for (const car of moveTraffic(dt, t) || []) {
+    const leapt = !(Math.abs(car.x - car.lx) + Math.abs(car.z - car.lz) < 15);
     drive(car, dt, t);
+    if (leapt) { const b = bandOf(car, 2); if (b !== car.band) { car.band = b; if (car.state !== 1) place(car, t); } }
     if ((car.state !== 1) !== (car.slots.length > 0)) place(car, t); else pose(car, t);
   }
   for (const p of pools) p.send();

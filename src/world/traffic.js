@@ -787,7 +787,9 @@ export function moveTraffic(dt, t) {
     car.shift = false;
     const hx = car.hx ?? car.x, hz = car.hz ?? car.z, ds = Math.hypot(car.x - hx, car.z - hz);         // how sharply it is steering, rad a metre, left +
     if (ds > 0.25) { let dh = car.h - car.hh; dh -= Math.round(dh / (2 * Math.PI)) * 2 * Math.PI; car.bend = ds < 4 && car.hh !== undefined ? dh / ds : 0; car.hx = car.x; car.hz = car.z; car.hh = car.h; } else if (car.hh === undefined) { car.hx = car.x; car.hz = car.z; car.hh = car.h; }
-    if (car.dirty || (car.x - cx) ** 2 + (car.z - cz) ** 2 < DRAW * DRAW) out.push(car);
+    // (And one drawn near here that has since driven far off: left alone it stood in the road as a ghost, in the boxy shape cars have
+    // from afar, wherever the camera jumped to.)
+    if (car.dirty || (car.x - cx) ** 2 + (car.z - cz) ** 2 < DRAW * DRAW || ((car.lx ?? car.x0) - cx) ** 2 + ((car.lz ?? car.z0) - cz) ** 2 < DRAW * DRAW) out.push(car);
   }
   // Cars just hidden or brought back, wherever they are.
   for (const car of movers) if (car.dirty) { car.dirty = false; if (!out.includes(car)) out.push(car); }

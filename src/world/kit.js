@@ -77,7 +77,14 @@ function parts(kind, p, s) {
     }
     case 12: {
       const k = p || 1, out = [box(0.9 * k ** 0.5, 0.9, 0.9 * k ** 0.5, GRANITE)];
-      if (p === 2) out.push(cyl(0.2, 1.15, BRONZE, 0, 0.9, 0, 10, 0.16), paint(new THREE.SphereGeometry(0.13, 10, 8).translate(0, 2.18, 0), BRONZE));
+      if (p === 2) {   // a standing figure in a long coat, a little over life size (who it is and the pose aren't known; it faces +x, turned a little by s)
+        const V = (r, y) => new THREE.Vector2(r, y), turn = (s - 0.5) * 0.9, bronze = g => paint(g.rotateY(turn), BRONZE);
+        const coat = new THREE.LatheGeometry([V(0.34, 0.95), V(0.3, 1.25), V(0.24, 1.7), V(0.21, 2.0), V(0.25, 2.3), V(0.275, 2.45), V(0.22, 2.56), V(0.09, 2.62), V(0.08, 2.72)], 14).scale(0.66, 1, 1);
+        out.push(paint(new THREE.CylinderGeometry(0.4, 0.42, 0.07, 14).translate(0, 0.93, 0), BRONZE), bronze(coat), bronze(new THREE.SphereGeometry(0.125, 12, 10).scale(1.05, 1.28, 0.9).translate(0.02, 2.84, 0)));
+        // One arm at its side, the other bent with a hand on the lapel.
+        const arm = (a, b, r) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), L = d.length(); return bronze(new THREE.CapsuleGeometry(r, L, 3, 8).translate(0, L / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(...a)); };
+        out.push(arm([0, 2.42, 0.27], [0.03, 2.05, 0.33], 0.065), arm([0.03, 2.05, 0.33], [0.12, 1.75, 0.3], 0.055), arm([0, 2.42, -0.27], [0.02, 2.1, -0.34], 0.065), arm([0.02, 2.1, -0.34], [0.21, 2.24, -0.1], 0.055));
+      }
       else if (p === 3) out.push(paint(new THREE.IcosahedronGeometry(0.55, 0).scale(0.7, 1.9, 0.7).rotateY(s * 3).translate(0, 1.9, 0), BRONZE));
       else out.push(paint(new THREE.TorusGeometry(0.45, 0.09, 8, 20).rotateY(s * 3).translate(0, 1.45, 0), 0x6f6e6a));
       return out;

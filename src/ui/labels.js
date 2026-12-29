@@ -2,10 +2,11 @@
 // (places.json, ui/places.js), the tallest named towers (OpenStreetMap names) and the river bridges. Each
 // appears as the camera comes within its range; where two would overlap, the more prominent one wins
 // (suburbs, then bridges, big parks, towers by height, small parks, then streets by class). Street names lie
-// along their street, turned to match it on screen. A name that would stand half behind a card is left out. Hidden in walk mode and on the sample suburb.
+// along their street, turned to match it on screen, and are left out where a building hides that street. A name that would stand half behind a card is left out. Hidden in walk mode and on the sample suburb.
 import * as THREE from "three/webgpu";
 import { camera } from "../render/engine.js";
 import { S } from "../sim/solver.js";
+import { behindRoof } from "../water/standin.js";
 import { W, groundAt } from "../world/layout.js";
 import { places, midpoint } from "./places.js";
 import { city } from "../world/city.js";
@@ -77,6 +78,8 @@ export function updateLabels() {
     const d = v.distanceTo(camera.position);
     v.project(camera);
     let show = d < it.range && v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1;
+    // A street's name goes where the street is seen: laid over the tower in front of it, it read as the tower's own.
+    if (show && it.q && behindRoof(it.p, camera.position)) show = false;
     let x = 0, y = 0, rot = 0;
     if (show) {
       if (!it.w) { it.el.style.display = ""; it.w = it.el.offsetWidth; it.h = it.el.offsetHeight; }

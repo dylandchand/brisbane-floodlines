@@ -297,7 +297,7 @@ export function storyStations() {
   // (Later if the fastest hour ends after that, so the story never steps back.)
   const ask = Math.max(0, hourEnd || 0, lit(Math.round((hd.peak - 7200) / hd.step) * hd.step, -hd.step)), fa = figuresAt(ask);
   const peakStop = {
-    title: "The peak",
+    get title() { return this.open ? "The peak" : "Still rising"; },   // (it asks hours before the peak)
     gate: true,
     ask,
     art: () => gaugeArt({ peakLevel: hd.peakLevel, year, open: () => !!peakStop.open, guess: () => peakStop.guess }),

@@ -20,13 +20,17 @@ import * as THREE from "three/webgpu";
 import {
   attribute, positionGeometry, positionWorld, cameraPosition, texture, uniform, varying, vec2, vec3, vec4, float, mix, max,
   min, step, abs, smoothstep, fract, floor, sin, cos, exp, dot, fwidth, uv, color, time, mx_noise_vec3, normalize,
-  transformNormalToView,
+  transformNormalToView, normalWorldGeometry, pow, reflect, select, distance,
 } from "three/tsl";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
 import { W, groundCell } from "./layout.js";
 import { uNight, cloudShade } from "../render/sky.js";
 import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
-import { sendRange } from "../render/upload.js";
+import { skyIn } from "../water/standin.js";
+import { noise1, waves } from "../water/noise.js";
+import { beyond } from "./signature/story.js";
+import { sendRange, sendFirst } from "../render/upload.js";
 import { quality, scene, params, isLite, renderer, MIRROR_SKIP } from "../render/engine.js";
 
 const NEAR = 150, FAR = 350;                       // camera heights (m) between which it fades out
@@ -66,7 +70,7 @@ const blankN = blank.clone(); blankN.needsUpdate = true;
 const nearMap = texture(blankN);
 const uNearBox = uniform(new THREE.Vector4(-1600, -1650, 3200, 3300)), uNear = uniform(0);
 let fogCol = null;
-let ground = null, houses = null, river = null, group = null, data = null, loadP = null;
+let ground = null, houses = null, river = null, bridge = null, trees = null, nearTrees = null, group = null, data = null, loadP = null;
 
 // The haze of distance: the far land takes the fog's colour (light it scatters toward you) on top of the scene's
 // own fog, which only starts at 1.6 tile spans; 1 km out loses 6% of its colour, 6 km 30%. Fading out (uShow under
@@ -103,7 +107,13 @@ function groundMaterial() {
   const q = positionWorld.xz.sub(uNearBox.xy), e = min(min(q.x, q.y), min(uNearBox.z.sub(q.x), uNearBox.w.sub(q.y)));
   const nearW = smoothstep(0, 80, e).mul(uNear);
   const land = mix(colourMap.sample(uv()).rgb, nearMap.sample(q.div(uNearBox.zw)).rgb, nearW);
-  const h = haze(mix(land, wcol, pond));
+  // Close to, a photo from above is a smear, and on a steep bank a stretched one: broken up by noise of three sizes, and rock and
+  // scrub where it stands steep (the cliffs across the river).
+  const p = positionWorld, grit = noise1(p.xz.div(0.7)).mul(0.13).add(noise1(p.xz.div(3.1)).mul(0.16)).add(noise1(p.xz.div(14)).mul(0.12)).add(1);
+  const seam = noise1(vec2(p.x.add(p.z).div(9), p.y.div(1.3))).mul(0.5).add(noise1(vec2(p.x.sub(p.z).div(3.5), p.y.div(3))).mul(0.5));
+  const rock = mix(mix(color("#6f6353"), color("#4a4338"), smoothstep(-0.35, 0.45, seam)), color("#46512f"), smoothstep(0.1, 0.5, noise1(p.xz.div(7).add(p.y.div(5)))));
+  const steep = smoothstep(0.7, 0.86, normalWorldGeometry.y).oneMinus();
+  const h = haze(mix(mix(land, rock, steep).mul(grit), wcol, pond));
   m.colorNode = h.color;
   m.emissiveNode = h.emissive;
   m.roughnessNode = mix(float(0.95), float(0.62), pond);
@@ -135,13 +145,20 @@ function riverMaterial() {
   // from afar is (left glassy, it mirrored the pale sky in one sheet beside the tile's rippled water).
   const gone = f => smoothstep(0.45, 1.1, fw.mul(f));
   const octave = (f, a, seed) => mx_noise_vec3(vec3(w.mul(f), t.add(seed))).xy.mul(a).mul(gone(f).oneMinus());
-  const pert = octave(0.45, 0.15, 0).add(octave(0.8, 0.08, 3));
+  // (On foot those two, metres across and nothing finer, lay beyond the railing as black and white camouflage: a third of them
+  // there, and the small waves the street's water has.)
+  const go = (L, a, v) => { const c = Math.cos(a), s = Math.sin(a), g = waves(vec2(w.x.mul(c).add(w.y.mul(s)), w.y.mul(c).sub(w.x.mul(s))).div(L).add(vec2(time.mul(-v / L), 0))); return vec2(g.x.mul(c).sub(g.y.mul(s)), g.x.mul(s).add(g.y.mul(c))); };
+  const pert = octave(0.45, 0.15, 0).add(octave(0.8, 0.08, 3)).mul(uWalk.mul(-0.7).add(1)).add(go(5.2, 0.5, 0.32).add(go(1.7, 2.3, 0.2).mul(0.7)).mul(uWalk).mul(0.07)).toVar();
   m.normalNode = transformNormalToView(normalize(vec3(pert.x, 1, pert.y)));
-  const h = haze(col);
-  m.colorNode = h.color;
-  m.emissiveNode = h.emissive.add(col.mul(0.11).mul(uNight));
+  // On foot, as the street's water is (surface.js walkWater): dark silt that takes little of the sun, and the sky in it. In the
+  // map's silty ochre it lay beyond the railing like a ploughed field.
+  const n = normalize(vec3(pert.x, 1, pert.y)), toEye = cameraPosition.sub(positionWorld).normalize();
+  const fres = pow(abs(dot(toEye, n)).oneMinus().max(0), 5).mul(0.97).add(0.03), up = abs(reflect(toEye.negate(), n).y);
+  const h = haze(mix(col, color("#332d21"), uWalk.mul(uSilt)));
+  m.colorNode = h.color.mul(fres.mul(0.75).mul(uWalk).oneMinus());
+  m.emissiveNode = h.emissive.add(col.mul(0.11).mul(uNight).mul(uWalk.oneMinus())).add(skyIn(up).mul(fres).mul(uNight.mul(0.35).add(0.8)).mul(uWalk));
   m.roughnessNode = mix(float(0.07), float(0.3), far).add(gone(0.45).mul(0.12));
-  m.specularIntensityNode = mix(mix(float(0.9), mix(float(0.5), float(0.45), uSilt), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
+  m.specularIntensityNode = mix(mix(float(0.9), float(0.15), uWalk), float(0.35), far).mul(uNight.mul(-0.45).add(1));
   m.envMapIntensity = 1.1;
   fadeOut(m, showNode.mul(0.95));
   return m;
@@ -169,7 +186,14 @@ function houseMaterial() {
   const fade = smoothstep(0.35, 0.9, fwidth(wy).div(3.3));
   const glass = mix(band, float(0.6), fade).mul(tower);
   const wallC = mix(wall, vec3(0.3, 0.37, 0.43), glass.mul(0.7));
-  const h = haze(mix(wallC, rc, roof));
+  // Flats, offices and workshops: a darker window a storey and a bay, evening out where they get too fine to draw. Without them
+  // the nearest ones stood at the end of the street as blank white blocks.
+  const plain = tower.oneMinus(), shed = step(2.5, kind.x).mul(step(kind.x, 3.5)).add(step(4.5, kind.x).mul(step(kind.x, 5.5))), home = step(kind.x, 0.5);
+  const fy = fract(wy.div(3.1)), bay = fract(along.div(mix(float(2.6), float(3.4), home)));
+  const pane = smoothstep(0.3, 0.33, fy).mul(smoothstep(0.76, 0.79, fy).oneMinus()).mul(smoothstep(0.2, 0.23, bay)).mul(smoothstep(0.74, 0.77, bay).oneMinus()).mul(step(0.4, wy));
+  const panes = mix(pane, float(0.24), smoothstep(0.25, 0.8, max(fwidth(wy).div(3.1), fwidth(along).div(2.6)))).mul(plain).mul(shed.oneMinus());
+  const weather = noise1(vec2(along.div(5), wy.div(9)).add(kind.y.mul(31))).mul(0.1).add(0.84).mul(smoothstep(0, 2.5, wy).mul(0.12).add(0.88));
+  const h = haze(mix(mix(wallC.mul(weather), vec3(0.13, 0.16, 0.19), panes.mul(0.8)), rc.mul(0.9), roof));
   m.colorNode = h.color;
   // After dark: lit floors on towers (about one in five), a lit window on a third of the houses; to an even glow from afar.
   const hash = n => fract(sin(n.mul(12.9898)).mul(43758.5453));
@@ -236,6 +260,88 @@ function riverStandIn() {
   return geo;
 }
 
+// Trees just beyond the edge: a lumpy crown where the 2.5 m photo is green, as nothing stood there but bare ground between blocks.
+// Where one stands is the photo's; its size and shade are made up. Computers only (phones don't load that photo).
+// Those within NEAR_TREE of the camera, seen through the fence at the end of a street, are rounder and lumpier and stand on
+// trunks: a mesh of their own, its list made again as the camera moves (pickNear); the shader shows a tree in one or the other.
+const TREES = 5000, NEAR_TREE = 120, MOST_NEAR = 560;
+function treeGeometry(list, fine = false) {
+  const g = fine ? new THREE.IcosahedronGeometry(1, 2) : new THREE.OctahedronGeometry(1, 1), P = [], n = [], q = new THREE.Vector3(), from = g.attributes.position;
+  for (let v = 0; v < from.count; v++) {
+    q.fromBufferAttribute(from, v);
+    let k = 1 + 0.16 * Math.sin(q.x * 5 + 1) * Math.cos(q.z * 4.3) + 0.1 * Math.sin(q.y * 6 + q.x * 3);
+    if (fine) k += 0.13 * Math.sin(q.x * 9 + 2) * Math.sin(q.z * 8 + 1) * Math.cos(q.y * 7) + 0.05 * Math.sin(q.x * 17 + q.y * 13) * Math.cos(q.z * 15);
+    P.push(q.x * k, q.y * k * 0.78, q.z * k); n.push(q.x, q.y + 0.25, q.z);
+  }
+  // (The trunk: four sides, from below the ground, y −2, up into the crown.)
+  if (fine) for (let s = 0; s < 4; s++) {
+    const a = s * Math.PI / 2, b = a + Math.PI / 2, A = [Math.cos(a) * 0.07, Math.sin(a) * 0.07], B = [Math.cos(b) * 0.07, Math.sin(b) * 0.07], m = [Math.cos(a + Math.PI / 4), 0, Math.sin(a + Math.PI / 4)];
+    for (const [c, y] of [[A, -2], [A, -0.4], [B, -0.4], [A, -2], [B, -0.4], [B, -2]]) { P.push(c[0], y, c[1]); n.push(...m); }
+  }
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute("normal", new THREE.Float32BufferAttribute(n, 3)); g.dispose();
+  geo.setAttribute("fine", new THREE.Float32BufferAttribute(new Float32Array(P.length / 3).fill(fine ? 1 : 0), 1));
+  geo.setAttribute("tpos", new THREE.InstancedBufferAttribute(new Float32Array(list), 4));   // x, ground, z, radius
+  geo.instanceCount = list.length / 4;
+  return geo;
+}
+function treeMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 1 }), t = attribute("tpos", "vec4"), g = positionGeometry;
+  const r = t.w.mul(select(distance(t.xz, cameraPosition.xz).lessThan(NEAR_TREE).equal(attribute("fine", "float").greaterThan(0.5)), float(1), float(0)));
+  const turn = t.x.mul(3.7), c = cos(turn), s = sin(turn), q = vec3(g.x.mul(c).sub(g.z.mul(s)), g.y, g.x.mul(s).add(g.z.mul(c)));
+  m.positionNode = vec3(t.x, t.y.mul(uVex), t.z).add(vec3(q.x.mul(r), select(g.y.lessThan(-1.5), float(-0.5), q.y.mul(r).add(r.mul(0.62)).add(1.4)), q.z.mul(r)));
+  const own = varying(fract(t.x.mul(0.37).add(t.z.mul(0.73)))), low = varying(g.y), p = positionWorld, bole = smoothstep(-1.1, -0.98, low).oneMinus();
+  const leaves = noise1(p.xz.div(0.32).add(p.y.mul(2.3))), lumps = noise1(p.xz.div(0.9).add(p.y.mul(0.8))).mul(0.35).add(noise1(p.xz.div(2.7).sub(p.y.mul(0.3))).mul(0.3));
+  const eye = cameraPosition.sub(p), near = smoothstep(50, 130, eye.length()).oneMinus();
+  const h = haze(mix(mix(color("#3d5a24"), color("#5d6d33"), own).mul(lumps.add(leaves.mul(near).mul(0.45)).add(0.85)).mul(smoothstep(-0.8, 0.5, low).mul(0.6).add(0.4)), color("#4a4036"), bole));
+  m.colorNode = h.color; m.emissiveNode = h.emissive;
+  // Close enough to tell, its rim is bitten into by leaves; farther off by whole clumps, or its eight sides show against the sky.
+  const N = attribute("normal", "vec3"), nW = varying(vec3(N.x.mul(c).sub(N.z.mul(s)), N.y, N.x.mul(s).add(N.z.mul(c)))).normalize();
+  m.maskNode = nW.dot(eye.normalize()).add(leaves.mul(0.42).mul(near)).add(lumps.mul(mix(float(0.75), float(0.4), near))).add(smoothstep(260, 420, eye.length())).add(bole.mul(2)).greaterThan(0.2);
+  fadeOut(m);
+  return m;
+}
+let nearAt = null;
+function pickNear(camera, on) {
+  const { x, z } = camera.position, list = data?.trees;
+  if (!on || !list?.length) { nearTrees.visible = false; return; }
+  if (!nearAt || Math.hypot(x - nearAt[0], z - nearAt[1]) > 20) {
+    const a = nearTrees.geometry.attributes.tpos, R = NEAR_TREE + 20; let n = 0;
+    for (let k = 0; k < list.length && n < MOST_NEAR; k += 4) if (Math.hypot(list[k] - x, list[k + 2] - z) < R) a.array.set(list.slice(k, k + 4), n++ * 4);
+    nearTrees.geometry.instanceCount = n; nearAt = [x, z]; sendFirst(a, n);
+  }
+  nearTrees.visible = nearTrees.geometry.instanceCount > 0;
+}
+function groundFar(x, z) {
+  const { nx, xs, zs } = data.header, G = data.ground, cell = (a, v) => { let k = 0; while (k < a.length - 2 && a[k + 1] <= v) k++; return k; };
+  const i = cell(xs, x), j = cell(zs, z), u = Math.min(1, Math.max(0, (x - xs[i]) / (xs[i + 1] - xs[i]))), w = Math.min(1, Math.max(0, (z - zs[j]) / (zs[j + 1] - zs[j]))), a = j * nx + i;
+  if (data.water[a] || data.water[a + 1] || data.water[a + nx] || data.water[a + nx + 1]) return null;
+  return ((G[a] * (1 - u) + G[a + 1] * u) * (1 - w) + (G[a + nx] * (1 - u) + G[a + nx + 1] * u) * w) / 10;
+}
+function plantFar(image, box) {
+  const [x0, z0, w, d] = box, M = 2, cw = Math.round(image.width / M), ch = Math.round(image.height / M), cv = new OffscreenCanvas(cw, ch), cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.drawImage(image, 0, 0, cw, ch);
+  const px = cx.getImageData(0, 0, cw, ch).data, list = [], [XH, ZH] = data.header.hole, rnd = (a, b) => fract1(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453);
+  for (let gz = z0 + 4; gz < z0 + d - 4; gz += 7.5) for (let gx = x0 + 4; gx < x0 + w - 4; gx += 7.5) {
+    const x = gx + (rnd(gx, gz) - 0.5) * 6, z = gz + (rnd(gz, gx) - 0.5) * 6, out = Math.max(Math.abs(x) - XH, Math.abs(z) - ZH);
+    if (out < 3 || out > 420) continue;
+    const o = (Math.floor((z - z0) / d * ch) * cw + Math.floor((x - x0) / w * cw)) * 4, r = px[o], g = px[o + 1], b = px[o + 2];
+    if (!(g > r * 1.04 && g > b * 1.12 && r + g + b < 330)) continue;
+    const y = groundFar(x, z); if (y === null) continue;
+    list.push([out, x, y, z, 2.3 + 2.6 * rnd(x, z)]);
+  }
+  list.sort((p, q) => p[0] - q[0]);
+  data.trees = list.slice(0, TREES).flatMap(t => t.slice(1));
+}
+
+function steelMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 0.7 }), h = haze(attribute("color", "vec3"));
+  m.vertexColors = false; m.colorNode = h.color; m.emissiveNode = h.emissive;
+  fadeOut(m);
+  return m;
+}
+const speck = () => { const g = new THREE.BoxGeometry(0.01, 0.01, 0.01); g.deleteAttribute("uv"); g.translate(0, -500, 0); g.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3)); return g; };
+
 export function buildBackdrop(scn = scene) {
   if (!group) {
     fogCol = uniform(scn.fog.color);
@@ -250,11 +356,18 @@ export function buildBackdrop(scn = scene) {
     // the river with the tile's water (renderOrder 2), over its own bed.
     ground.renderOrder = -2; houses.renderOrder = -1; river.renderOrder = 2;
     river.layers.set(MIRROR_SKIP);
+    bridge = new THREE.Mesh(speck(), steelMaterial()); bridge.name = "backdrop bridge";
+    trees = quality === "low" ? null : new THREE.Mesh(treeGeometry([0, -500, 0, 0.01]), treeMaterial());
+    nearTrees = trees && new THREE.Mesh(treeGeometry(new Float32Array(MOST_NEAR * 4), true), trees.material);
+    for (const o of [bridge, trees, nearTrees]) if (o) { o.frustumCulled = o === bridge; o.castShadow = o.receiveShadow = false; o.renderOrder = -1; o.layers.set(MIRROR_SKIP); group.add(o); }
+    bridge.visible = false; if (trees) { trees.name = nearTrees.name = "backdrop trees"; trees.visible = nearTrees.visible = false; }   // (until the camera comes down: updateBackdrop)
     group.add(ground, houses, river);
     scn.add(group);
   }
   group.visible = S.scene === "cbd";
   uVex.value = W.vex;
+  // the Story Bridge's north half (signature/story.js), which the tile's edge cuts through
+  if (S.scene === "cbd" && beyond.parts.length) { bridge.geometry.dispose(); bridge.geometry = mergeGeometries(beyond.parts.map(g => (g.index ? g.toNonIndexed() : g))); beyond.parts = []; }
   if (data && S.scene === "cbd") fill();
 }
 
@@ -284,6 +397,7 @@ export function loadBackdrop(dir) {
       const nt = new THREE.Texture(await createImageBitmap(near, { colorSpaceConversion: "none" }));
       Object.assign(nt, { colorSpace: THREE.SRGBColorSpace, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, flipY: false, anisotropy: 16, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, needsUpdate: true });
       nearMap.value = nt;
+      if (trees) plantFar(nt.image, header.near);
       uNearBox.value.set(...header.near);
       uNear.value = 1;
     }
@@ -397,6 +511,7 @@ function fill() {
   });
   houses.geometry.dispose(); houses.geometry = hg;
   data.buildings = nb;
+  if (trees && data.trees?.length) { trees.geometry.dispose(); trees.geometry = treeGeometry(data.trees); nearAt = null; }
   updateBackdropWater();
 }
 const fract1 = v => v - Math.floor(v);
@@ -470,6 +585,8 @@ export function updateBackdrop(camera) {
   uShow.value = v;
   uMap.value = quality !== "low" && !isLite() && STRENGTH !== 0 ? 1 : 0;
   uHalf.value.set(S.NX * S.DX / 2, S.NY * S.DX / 2);
+  if (bridge) bridge.visible = v > 0.002;            // (from the map the tile stands alone, and half a bridge off its side would hang in the air)
+  if (trees) { trees.visible = v > 0.002; pickNear(camera, trees.visible); }
   if (!spotOn) { spotOn = true; listenSpot(camera); }
   group.visible = !OFF && !hold && S.scene === "cbd" && Math.max(v, uMap.value) > 0.002;
 }

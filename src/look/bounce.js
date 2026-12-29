@@ -10,7 +10,7 @@ import * as THREE from "three/webgpu";
 import { vec3, vec4, float, uniform, If, texture3D, positionWorld, normalWorld, normalWorldGeometry, max, min, mix, clamp, fract, smoothstep } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { city } from "../world/city.js";
-import { sunNow } from "../render/sky.js";
+import { sunNow, uNight } from "../render/sky.js";
 import { camera, isLite } from "../render/engine.js";
 import { LOOK, uLook, lookView } from "./block.js";
 import { loadMaterials } from "./materials.js";
@@ -71,6 +71,7 @@ class StreetHemisphereNode extends THREE.HemisphereLightNode {
       const v0 = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1), v = v0.add(v0.oneMinus().pow(4).mul(0.16)).toVar();
       const lit = b.mul(uTint).mul(Math.PI).mul(max(d.dot(n).mul(2 / 3).add(1), 0.12)).mul(uGain);
       E.assign(mix(open, this.colorNode.mul(vec3(1, 0.985, 0.95)).mul(v).mul(uFill).add(lit), k));
+      E.assign(max(E, open.mul(uNight).mul(0.5)));   // after dark the city's own glow gets in everywhere: under a viaduct it was plain black
       // Against what an open field would see facing the same way.
       seen.assign(mix(float(1), clamp(v.div(max(n.y.mul(0.5).add(0.5), 0.15)), 0, 1), k));
     });

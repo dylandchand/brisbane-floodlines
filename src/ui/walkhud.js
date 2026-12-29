@@ -18,7 +18,7 @@ import { stopFlights } from "./arrival.js";
 import { warmStreet, streetReady } from "../world/warmup.js";
 import { wantStreet, streetPart, prepShare } from "../world/prepare.js";
 import { showDetail } from "./loader.js";
-import { rampCells } from "../world/bridges.js";
+import { openWay, roomy } from "../camera/room.js";
 import { esc } from "./esc.js";
 import { streetNear } from "./places.js";
 import { depthWords, hazard, cap } from "./depth.js";
@@ -51,7 +51,8 @@ function walkedOn() {
 // ---------- how deep, how dangerous ----------
 // The depth words and the hazard class with its line come from depth.js, as on the building card and the story.
 let lastText = "";
-const water = (d, v) => v < 0.05 ? `${d.toFixed(2)} m of still water` : `${d.toFixed(2)} m of water, ${v < 0.3 ? "drifting" : v < 1 ? "flowing" : "flowing fast"} at ${v.toFixed(1)} m a second`;
+const inRiver = () => S.kind[Math.round(gridJ(walker.z)) * S.NX + Math.round(gridI(walker.x))] === KIND.CHANNEL;
+const water = (d, v) => v < 0.05 && inRiver() ? `${d.toFixed(2)} m of water, in the river` : v < 0.05 ? `${d.toFixed(2)} m of still water` : `${d.toFixed(2)} m of water, ${v < 0.3 ? "drifting" : v < 1 ? "flowing" : "flowing fast"} at ${v.toFixed(1)} m a second`;
 function updateGauge() {
   const d = walker.depth, v = Math.hypot(walker.u, walker.v), hz = hazard(d, v);
   const y = 100 - Math.min(2, d) * 50;              // the figure is drawn at 50 units a metre, feet at 100
@@ -167,7 +168,7 @@ function resolve(hit) {
   if (!why) return { x: hit.x, z: hit.z, depth: d, state: d >= WADE ? "wade" : "ok", from: null, why: null };
   const n = nearestStand(hit.i, hit.j);
   if (!n) return { x: hit.x, z: hit.z, depth: d, state: "wade", from: null, why: "swim" };
-  const x = cellX(n.i), z = cellZ(n.j), dn = Math.max(0, S.h[n.c]);
+  const { x, z } = why === "building" ? roomy(cellX(n.i), cellZ(n.j), c => open(c) && S.h[c] < WADE) : { x: cellX(n.i), z: cellZ(n.j) }, dn = Math.max(0, S.h[Math.round(gridJ(z)) * S.NX + Math.round(gridI(x))]);
   return { x, z, depth: dn, state: dn >= WADE ? "wade" : "ok", from: { x: hit.x, z: hit.z, y: hit.y }, why,
     aimDepth: d, dist: Math.hypot(x - hit.x, z - hit.z), name: hit.house?.name || null };
 }
@@ -225,29 +226,13 @@ function setPlacing(on) {
   if (!on) { aimEv = touchHit = null; showSpot(null); }
 }
 
-// Which way to face on arrival: the map view's heading, unless a wall stands close in front; then the open
-// direction nearest it (the free run along each of 24 headings, up to 40 m, weighed against the turn).
+// Which way to face on arrival: the map view's heading, unless a wall stands close in front (camera/room.js).
 function openYaw(x, z, raised = false) {
-  const d = new THREE.Vector3(); camera.getWorldDirection(d);
-  const want = Math.atan2(-d.x, -d.z);
-  const free = yaw => {
-    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    for (let r = 2; r <= 40; r += 2) {
-      const i = Math.round(gridI(x + fx * r)), j = Math.round(gridJ(z + fz * r));
-      if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) return r;
-      const c = j * S.NX + i, k = S.kind[c];
-      if (k === KIND.BUILDING || k === KIND.ROOF || (!raised && rampCells?.[c])) return r;   // a low bridge ramp blocks the view too
-    }
-    return 40;
-  };
-  if (free(want) >= 30) return want;
-  let best = want, score = -Infinity;
-  for (let n = 0; n < 24; n++) {
-    const yaw = want + (n * Math.PI) / 12, sc = free(yaw) / 40 + 0.5 * Math.cos(yaw - want);
-    if (sc > score) { score = sc; best = yaw; }
-  }
-  return best;
+  const d = camera.getWorldDirection(new THREE.Vector3());
+  return openWay(x, z, Math.atan2(-d.x, -d.z), raised);
 }
+// Standing at a building's door (the building card's "Stand here"): a step or two out from its wall, facing along the street.
+export function walkDoor(x, z) { const at = roomy(x, z, c => open(c) && S.h[c] < DEEP); start(at.x, at.z); }
 
 // ---------- the time bar ----------
 // The timeline itself is the page's one (ui/timeline.js), lent to this bar while you walk (mode.js placeShared).

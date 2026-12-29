@@ -22,7 +22,8 @@ import { takeSharedBuilding } from "./share.js";
 import { drawChart, runsLine } from "./doorchart.js";
 import { shareBuilding } from "./sharecard.js";
 import { SCENARIOS } from "../sim/terrain.js";
-import { walkAt } from "./walkhud.js";
+import { walkDoor } from "./walkhud.js";
+import { directed } from "../camera/direct.js";
 import { watchHere, linesHere, canWatch, hasLines } from "./watch.js";
 import { city } from "../world/city.js";
 import * as world from "../world/index.js";
@@ -87,11 +88,9 @@ export function initInspect() {
   $("inClose").addEventListener("click", closeInspect);
   const stand = () => {
     if (!spot) return;
-    const off = camera.position.clone().sub(v.set(cellX(spot.i), 0, cellZ(spot.j)));
-    const yaw = Math.atan2(-off.x, -off.z);               // face the way the camera was looking
     const at = spot.door ?? spot;
     closeInspect();
-    walkAt(cellX(at.i), cellZ(at.j), yaw);
+    walkDoor(cellX(at.i), cellZ(at.j));
   };
   $("inWalk").addEventListener("click", stand);
   $("inWalk2").addEventListener("click", stand);
@@ -212,8 +211,8 @@ function draw() {
   const watch = !!(cbd && canWatch(hs));
   $("inWatch").hidden = !watch;
   const tight = phone.matches && document.body.classList.contains("touring");   // the story's own card holds half a phone
-  $("inWalk").hidden = river || watch || tight;
-  $("inWalk2").hidden = river || !(watch || tight);
+  $("inWalk").hidden = river || watch || tight || directed();   // (in a story's street shot you are standing there already)
+  $("inWalk2").hidden = river || !(watch || tight) || directed();
   $("inShare").hidden = !(cbd && hs && hasSpots());
   $("inRow").hidden = river;
   $("inNote").hidden = !cbd;
@@ -306,7 +305,7 @@ function place() {
 // Once a frame: refresh the words a few times a second and keep the card beside the pin.
 export function updateInspect(dt) {
   if (!spot) return;
-  if (document.body.classList.contains("walking")) { closeInspect(); return; }
+  if (document.body.classList.contains("walking") && !directed()) { closeInspect(); return; }   // (a story's street shot keeps it)
   clock += dt;
   if (clock > 0.25) { clock = 0; draw(); }
   place();

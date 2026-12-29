@@ -229,18 +229,22 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     col = mix(col, channel, kChan);
     if (!LOW) {
       const alongK = p.x.mul(cos(ang)).add(p.z.mul(sin(ang))), joint = float(0.5).sub(abs(fract(alongK.div(2.4)).sub(0.5))).mul(2.4);
-      const low = smoothstep(-0.3, -0.05, d).mul(kChan), dirt = n3.y.mul(0.5).add(n04.y.mul(0.35)).add(0.55).clamp(0, 1);
+      const thin = smoothstep(0.1, 0.3, aa).oneMinus().toVar();       // (from afar the gutter is under a pixel wide: its dirt and puddles broke into black dots)
+      const low = smoothstep(-0.3, -0.05, d).mul(kChan).mul(thin), dirt = n3.y.mul(0.5).add(n04.y.mul(0.35)).add(0.55).clamp(0, 1);
       col = col.mul(low.mul(dirt).mul(0.42).oneMinus()).mul(kTop.mul(smoothstep(0.05, 0.45, n1.y)).mul(0.16).oneMinus());
       col = mix(col, color("#5a4a36"), low.mul(smoothstep(0.12, 0.4, n1.x.mul(0.7).add(n3.x.mul(0.5)).add(n01.y.mul(0.45)))).mul(0.6));                  // leaves and grit
       col = col.mul(line(joint, 0.006).mul(max(kTop, kChan)).mul(calm ?? float(1)).mul(0.6).oneMinus());
       slabK = smoothstep(0.17, 0.2, d).max(smoothstep(-0.5, -0.45, d).oneMinus());
-      gutter = smoothstep(-0.52, -0.3, d).mul(smoothstep(-0.04, 0.0, d).oneMinus()).mul(notRail);
+      gutter = smoothstep(-0.52, -0.3, d).mul(smoothstep(-0.04, 0.0, d).oneMinus()).mul(notRail).mul(thin);
     }
     col = mix(col, faceShadow, smoothstep(aa.mul(-1.5), float(0), d).mul(below(d, 0.03, aa)).mul(0.55).mul(notRail));
     // Asphalt: each street its own shade, bleached and stained in broad areas, dust along the channel.
     let tar = mix(color("#454442"), color("#605e59"), tone);
     tar = tar.mul(n33.y.mul(0.16).add(n9.y.mul(0.14)).add(1)).mul(grain.mul(0.05).add(1));
-    const onTar = below(d, -0.45, aa).mul(notRail).toVar();
+    // (No road is steeper than one in four. Where the drawn ground is, it is the bank beside one, soil and scrub: Coronation Drive's
+    // cutting was a hillside of asphalt.)
+    const allTar = below(d, -0.45, aa).mul(notRail).toVar(), bank = smoothstep(0.84, 0.93, normalWorldGeometry.y).oneMinus().mul(smoothstep(0.02, 0.2, urb.g).oneMinus()).mul(allTar).toVar();
+    const onTar = allTar.sub(bank).toVar();
     let wear = float(1), tarRough = float(0.86);
     if (!LOW) {
       // Which lane this is and where in it (none until the wear map is in, off the roads, or where two roads' lanes meet: the
@@ -279,6 +283,10 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     if (!LOW) tar = tar.mul(line(d.add(0.45), 0.015).mul(0.5).oneMinus());                    // where the asphalt meets the channel
     col = mix(col, tar, onTar);
     lay(onTar, 0, 0, 1, 0);
+    // (Nor is paving steeper than about one in two and a half: the mounds left where the 2019 survey caught Queen's Wharf half built were paved dunes.)
+    const soil = bank.add(smoothstep(0.85, 0.94, normalWorldGeometry.y).oneMinus().mul(smoothstep(0.02, 0.2, urb.g).oneMinus()).mul(wPave.clamp(0, 1))).min(1).toVar();
+    col = mix(col, mix(color("#5f5a3c"), color("#7a7455"), n9.x.mul(0.5).add(n3.y.mul(0.35)).add(0.5).clamp(0, 1)).mul(grain.mul(0.1).add(1)), soil);
+    lay(soil, 0, 0, 0, 1);
     rough = mix(rough, tarRough, onTar);
     if (!LOW) {
       // Along the foot of a building's wall the paving is darker: dust, splashes, what is never swept or trodden off.

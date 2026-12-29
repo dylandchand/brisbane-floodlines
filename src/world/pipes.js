@@ -71,7 +71,7 @@ export function buildPipes(scene) {
 function show() {
   if (lines) lines.visible = shown && mode === "depth" && S.drains?.on !== false;
   if (spill) spill.visible = shown && S.drains?.on !== false;
-  if (valves) valves.visible = shown && S.drains?.on !== false;
+  if (valves) valves.visible = shown && S.drains?.on !== false && !document.body.classList.contains("simple");   // (only the full view's legend says what they are)
 }
 export function setPipesMode(m) { mode = m; show(); }
 export function setPipesShown(on) { shown = on; show(); }
@@ -124,6 +124,7 @@ export function updatePipes() {
   spill.count = ns; valves.count = nv;
   spill.instanceMatrix.needsUpdate = valves.instanceMatrix.needsUpdate = true;
   valves.instanceColor.needsUpdate = true;
+  if (valves.visible === document.body.classList.contains("simple")) show();
 }
 
 // Pipes and rings on screen right now, for the panel readout.

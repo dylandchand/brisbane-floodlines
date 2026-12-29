@@ -270,7 +270,7 @@ async function into(way, spot) {
   begin();
   history[page === "city" ? "replaceState" : "pushState"]({ city: true }, "");
   close(); front.used = true;
-  try { (await asked).enter(way, spot); } catch { if (!front.up) { raise(); history.replaceState({ front: "menu" }, ""); show("menu"); } foot(""); tell(LOST); }
+  try { (await asked).enter(way, spot); } catch { if (!front.up) { raise(); if (!doors) front.used = false; menu(); history.replaceState({ front: "menu" }, ""); show("menu"); } foot(""); tell(LOST); }
 }
 function close() {
   if (!front.up) return;
