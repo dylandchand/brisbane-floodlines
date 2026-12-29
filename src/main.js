@@ -3,7 +3,7 @@
 import { bootStep, bootTime, boot } from "./render/boot.js";
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork, splitOpening, drawHold, judgeFrom } from "./render/engine.js";
 import { walker, swooping } from "./camera/walk.js";
-import { initSky, setClock, setShadowFocus, mapShadowHalf, setWeather, driftClouds } from "./render/sky.js";
+import { initSky, setClock, setShadowFocus, mapShadowHalf, setMapView, setWeather, driftClouds } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
 import { updateRiver } from "./water/river.js";
@@ -174,6 +174,8 @@ function tick(now) {
     updateWeather(sky ? app.replayYear : null, on ? app.replay.clock0 + S.time * 1000 : null, fdt, sky ? app.replay.clock0 : null);
     setWeather(drawnRain(), drawn.on ? drawn.cloud : null, drawn.haze);
     driftClouds(-drawn.wx, drawn.wz, drawn.wind, fdt); }
+  // The map's own light (render/sky.js), by the camera's height: whole from 160 m up, none on foot or low over the streets.
+  { const t = walker.active && !walker.flying ? 0 : Math.min(1, Math.max(0, (camera.position.y - 50) / 110)); setMapView(t * t * (3 - 2 * t)); }
   world.updateBounce();                    // the street look's bounced light
   lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
@@ -209,7 +211,7 @@ function tick(now) {
     updateRiver(fdt);                      // the river's drawn current and what floats on it
     updateDrift(fdt, walker.active ? walker : null);   // what floats down the streets round you
     endFlotsam();
-    updateBackdrop(camera);                // the land beyond the tile, as the camera comes down to the ground
+    updateBackdrop(camera, fdt, streetPart("near"));   // the land beyond the tile, as the camera comes down to the ground
     lap("water");
     world.updateKerbView(walker.active && !walker.flying);
     lap("traffic view");

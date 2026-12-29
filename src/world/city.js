@@ -11,7 +11,7 @@ import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom, evenAt } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { cutPassages } from "./passages.js";
-import { hourNow, uNight } from "../render/sky.js";
+import { hourNow, uNight, uMapLook } from "../render/sky.js";
 import { quality, scene, params, WALLS_AT } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
 import { bidOf, steady, nightLightAt, lampRGB, lampWall } from "./nightlight.js";
@@ -188,7 +188,13 @@ function wetPink(c, on) {
   const tint = P.mul(clamp(lum.mul(2).add(0.5), 0.55, 1.25)).mul(mottle);   // the roof's light and dark, in pink
   return mix(c, tint, on.mul(uNight.mul(0.94 - PINK_MIX).add(PINK_MIX)));   // after dark nearer the full magenta, so it still reads
 }
-export const plainRoof = w => { const d = wetDecode(w); return wetPink(d.wall, d.on); };
+// Walls and roofs in the map's own light (render/sky.js): their colours a quarter richer, and what is pale (a white roof, a cream wall) up to
+// 30% darker and a little warmer, so it shows its colour and its shadows rather than burning out. Nothing on foot (uMapLook 0).
+const mapTone = c => {
+  const l = dot(c, vec3(0.2126, 0.7152, 0.0722)), pale = smoothstep(0.22, 0.75, l);
+  return mix(c, max(mix(vec3(l), c, 1.25), 0).mul(pale.mul(vec3(-0.27, -0.29, -0.33)).add(1)), uMapLook);
+};
+export const plainRoof = w => { const d = wetDecode(w); return wetPink(mapTone(d.wall), d.on); };
 
 // With the pink roof goes a pink edge (chosen 22 Dec 2026; ?pinkedge=0 leaves it out): a band round the same
 // building's walls, sitting on the water where it stands against them and on the building's ground where it doesn't.
@@ -963,7 +969,7 @@ function roofLook({ p: p0, n: n0, wall: w0, fa: fa0, fb: fb0, fc: fc0, style: s0
       out.assign(c);
     });
     // Water at the door (paintCity): pink over the roof as drawn, photo and all.
-    return wetPink(out, wetOn);
+    return wetPink(mapTone(out), wetOn);
   })();
 }
 

@@ -7,7 +7,7 @@ import * as THREE from "three/webgpu";
 import { attribute, positionWorld, color, vec3, vec2, float, mix, smoothstep, floor, fract, sin, dot, abs, max, uniform, mx_noise_float } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "./layout.js";
-import { uNight } from "../render/sky.js";
+import { uNight, uMapLook } from "../render/sky.js";
 import { MIRROR_SKIP } from "../render/engine.js";
 import { uSilt, pal } from "../water/surface.js";
 
@@ -67,8 +67,8 @@ function floorMaterial(fogColour) {
   // From the map the floor was kilometres of the same lit grey up to that point, a grey wall across the top of a wide
   // view; now it thins into the haze from the block's edge outward (a third of the way by 2.5 km), so the land
   // pales toward the horizon as air does (21 Dec 2026). At eye level the backdrop's land covers it.
-  const far = max(smoothstep(7000, 11500, max(abs(p.x), abs(p.z))), smoothstep(300, 9000, out).pow(0.8));
-  m.colorNode = color(0x8e979c).mul(smoothstep(0, 260, out).mul(0.45).add(0.55)).mul(far.oneMinus());
+  const far = max(smoothstep(7000, 11500, max(abs(p.x), abs(p.z))), mix(smoothstep(300, 9000, out).pow(0.8), smoothstep(100, 5000, out).pow(0.75), uMapLook));   // (sooner in the map's own light, and cooler: a warm sun on this grey was the colour of cardboard)
+  m.colorNode = mix(color(0x8e979c), color(0x7d95a6), uMapLook).mul(smoothstep(0, 260, out).mul(0.45).add(0.55)).mul(far.oneMinus());
   m.emissiveNode = vec3(uniform(fogColour)).mul(far);
   return m;
 }
