@@ -20,6 +20,7 @@ import { spillingCount } from "../world/pipes.js";
 import { hidePin } from "../world/index.js";
 import { camera, controls } from "../render/engine.js";
 import { AT_PEAK, clock12, dayLong, local, toPeak } from "./when.js";
+import { front } from "../front/state.js";
 
 const $ = id => document.getElementById(id), body = document.body.classList;
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
@@ -62,6 +63,7 @@ export function applyStoredMode() {
   placeShared(); placeWays();
   phone.addEventListener("change", placeWays);
   if (sharedLink()) council = sharedLink().council;
+  if (front.up) { app.hold = true; return; }   // the way in asks instead (front/front.js)
   if (m) return;
   if (sharedLink()) return;   // someone sent a link to a moment: show it in the simple view, without asking first
   app.hold = true;
@@ -121,6 +123,7 @@ function pickChoice(b) {
 // "Follow the 2011 flood" is the simple view with the story started: the story's cards say how to get around
 // and what the pink roofs are, so neither card pops up on top of it.
 // Chosen before the city has loaded: remember it, and initMode finishes the job.
+export const startWith = m => choose(m);     // the way in's answer (front/doors.js)
 async function choose(m) {
   $("welcome").hidden = true;
   pickedEarly(m);                                // still loading: a line on the card says what happens next

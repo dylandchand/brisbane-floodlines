@@ -11,6 +11,8 @@ body.walking .map-only,body:not(.walking) .walk-only{display:none!important}
 
 /* ---------- top left: what is happening, which flood, two ways in ---------- */
 .desk-top{position:absolute;left:var(--gap);top:var(--gap);width:400px;padding:16px 18px 14px;display:grid;gap:14px}
+.dt-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.dt-menu{font-size:var(--fs-s);font-weight:600}
 .dt-brand{font-size:var(--fs-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);line-height:1}
 .dt-head{margin:-2px 0 0;font:400 var(--fs-l)/1.35 var(--serif);text-wrap:pretty}
 .dt-head b{font-weight:600;font-variant-numeric:tabular-nums}
