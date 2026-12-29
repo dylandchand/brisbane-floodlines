@@ -24,12 +24,12 @@ export const FILMS = [
     lines: ["An hour after sunrise, two hours after the peak.", "Outside this old hotel the water is about 1.3 m deep: chest-deep for an adult."],
     go: { flood: 2011, at: "2011-01-13T06:00", eye: [-862, 266, 1.7], look: [-842, 218, 6.5] } },
   { id: "port", title: "The water's edge", secs: 20, video: null, when: "Edward Street, 6 am, 13 January 2011",
-    lines: ["On this corner of the city centre the water is only shin-deep.", "About 30 metres up the hill, the road is dry."],
-    go: { flood: 2011, at: "2011-01-13T06:00", eye: [392, -96, 1.7], look: [384, -62, 6] } },
+    lines: ["On this corner of the city centre the water is only ankle to shin deep.", "About 10 metres up the hill, the road is dry."],
+    go: { flood: 2011, at: "2011-01-13T06:00", eye: [378, -108, 1.7], look: [384, -72, 2] } },
   { id: "y1974", title: "Three floods, one city", secs: 24, video: null, when: "The 1974 flood over today's city",
     lines: ["The river reached 5.45 m in 1974, 4.46 m in 2011 and 3.85 m in 2022.", "In the model that is 261, 151 and 74 buildings with water at the door."],
     go: { flood: 1974, at: "1974-01-29T07:00", view: HERO } },
 ];
 export const MADE = FILMS.every(f => f.video);
-// Where "Walk the streets" puts you: shin-deep on Edward Street, about 30 m below dry road.
+// Where "Walk the streets" puts you: ankle-deep on Edward Street, about 10 m below dry road.
 export const WALK = FILMS.find(f => f.id === "port").go;
