@@ -6,8 +6,8 @@ import { rng } from "./layout.js";
 import { cardGeometry, leafMesh, leaves, packColour, packKind, STRIDE } from "./leaves.js";
 import { sendFirst } from "../render/upload.js";
 
-// Within NEAR metres, every second one past HALF, where the lumps are coming back under them (every spray to 92 m cost 0.36 ms a frame; southbank.js brings the lumps back from 22 to 40 m).
-const NEAR = 48, HALF = 28, CAP = 4200, MOVE = 9;
+// Within NEAR metres, every second one past HALF, where the lumps are coming back under them (every spray to 92 m cost 0.36 ms a frame).
+const NEAR = 66, HALF = 40, CAP = 4200, MOVE = 9;
 const GREEN = ["#2f5223", "#3d6a2c", "#4c7335", "#587f3a"], BRACT = ["#a51e63", "#b82a73", "#c93a86", "#d4559a"];
 let mesh = null, R = null, N = 0, last = null;
 
