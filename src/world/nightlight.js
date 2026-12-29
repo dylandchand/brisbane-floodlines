@@ -244,7 +244,7 @@ export function lampStreaks(n) {
     const q = qa.mul(qa).add(qc.mul(qc));
     return (FILM ? smoothstep(0.45, 1, q).oneMinus() : smoothstep(0, 1, q).oneMinus().pow(2)).mul(foot).mul(step(0.002, lt.b)).mul(smoothstep(...(FILM ? [150, 260] : [50, 120]), D).oneMinus());
   };
-  return max(lampAt(-7), lampAt(7));
+  return FILM ? max(lampAt(0), max(lampAt(-7), lampAt(7))) : max(lampAt(-7), lampAt(7));   // (a film's lamps are small: where two stand close, both looks found the other one)
 }
 
 // ---- traffic signals: coloured light round the viewer ----

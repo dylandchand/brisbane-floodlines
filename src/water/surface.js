@@ -350,11 +350,13 @@ function walkWater(tex, refl = null, plain = false) {
     let chop = drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(wA);
     lost = smoothstep(0.03, 0.5, fwP).mul(wA).mul(0.5);
     if (FILM) {
-      const px = fwP.max(1e-4), fine = [[0.9, 0.4, 0.3, 0.06], [0.42, 1.1, 0.2, 0.09], [0.21, 2.7, 0.14, 0.08], [0.1, 5.0, 0.1, 0.05]].map(([L, a, v, k]) => drift(L, a, v).mul(k).mul(smoothstep(L / 2, L * 4, px).oneMinus())).reduce((a, b) => a.add(b));
-      pert = pert.mul(uStill.mul(0.75).oneMinus()).add(fine.mul(uStill)); chop = chop.mul(uStill.mul(0.7).oneMinus()); lost = lost.mul(uStill.mul(0.8).oneMinus());
+      const px = fwP.max(1e-4), fine = [[2.35, 0.4, 0.3, 0.045], [1.57, 1.3, 0.26, 0.05], [0.83, 0.75, 0.2, 0.06], [0.53, 2.2, 0.17, 0.06], [0.187, 2.7, 0.14, 0.07], [0.083, 5.0, 0.1, 0.05]].map(([L, a, v, k]) => drift(L, a, v).mul(k).mul(smoothstep(L / 2, L * 4, px).oneMinus())).reduce((a, b) => a.add(b));
+      // Calmer and livelier patches a few metres wide: even all over, the ripples lined up into a weave.
+      const lively = noise2(vec2(p.x.mul(0.86).add(p.y.mul(0.5)).div(2.7).add(time.mul(0.03)), p.y.mul(0.86).sub(p.x.mul(0.5)).div(4.3))), patchy = lively.x.mul(0.9).add(lively.y.mul(0.5)).add(0.85).clamp(0.2, 1.6);
+      pert = pert.mul(uStill.mul(0.75).oneMinus()).add(fine.mul(uStill).mul(patchy)); chop = chop.mul(uStill.mul(0.7).oneMinus()); lost = lost.mul(uStill.mul(0.8).oneMinus());
     }
     if (FILM) {
-      const px = fwP.max(1e-4), short = [[7, 0.3, 0.5, 1], [2.6, 1.9, 0.4, 0.8], [1.05, 3.6, 0.3, 0.7], [0.42, 5.2, 0.22, 0.55]].map(([L, a, v, k]) => drift(L, a, v).mul(k).mul(smoothstep(L / 2, L * 4, px).oneMinus())).reduce((a, b) => a.add(b));
+      const px = fwP.max(1e-4), short = [[7, 0.3, 0.5, 0.35], [2.6, 1.9, 0.4, 0.8], [1.05, 3.6, 0.3, 0.7], [0.42, 5.2, 0.22, 0.55]].map(([L, a, v, k]) => drift(L, a, v).mul(k).mul(smoothstep(L / 2, L * 4, px).oneMinus())).reduce((a, b) => a.add(b));
       pert = pert.add(short.mul(uRough).mul(rv.on).mul(0.4)); lost = lost.add(uRough.mul(rv.on).mul(smoothstep(0.4, 5, px)).mul(0.07));
     }
     pert = pert.add(chop.mul(uFull));

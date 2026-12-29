@@ -329,6 +329,9 @@ function tell(car, st) {
   for (const slot of car.slots) if (slot.role !== "shade") slot.pool.mark(slot, st);
 }
 
+// Films only: a parked car's hazard lights, on or off this moment.
+export function hazard(car, on) { car.hazard = on ? 2 : 0; if (car.st[2] !== car.hazard) tell(car, [car.st[0], car.st[1], car.hazard, car.st[3]]); }
+
 // Once a frame: a few times a second (or when the flood's clock jumps) check every vehicle against the water;
 // every frame, bob the ones afloat; a few times a second, near or far from the camera.
 export function updateVehicles() {
@@ -343,7 +346,7 @@ export function updateVehicles() {
         const d = depthAt(car.x0, car.z0) * W.vex;
         if (back) car.peak = 0;
         const pk = car.peak = Math.max(d, deepest ? depthAt(car.x0, car.z0, deepest) * W.vex : car.peak), lift = car.lift, rear = car.rear, drift = car.adrift;
-        if (pk > 0.03 || car.st[3] !== DRY_MARK) tell(car, [0, 0, 0, soak(car, d, pk)]);
+        if (pk > 0.03 || car.st[3] !== DRY_MARK) tell(car, [0, 0, car.hazard || 0, soak(car, d, pk)]);
         if (car.rear > 0) { state = 2; afloat.push(car); }
         if (state === car.state && state !== 2 && lift === car.lift && rear === car.rear && drift === car.adrift) continue;
       } else {

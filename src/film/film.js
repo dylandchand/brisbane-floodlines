@@ -8,7 +8,7 @@
 //   &shot=4                     that shot only (from 1; with the shots before it run fast, unrecorded, if they
 //                               lead into it without a cut)
 //   &stills                     a PNG of each shot's middle frame instead of a video (film/<name>/shot-NN.png);
-//                               &stills=3 for its first, middle and last frames (shot-NNa, b, c)
+//                               &stills=3 for three of them, first to last (shot-NNa, b, c), and so on up to 26
 //   &ss=2                       render at twice the size and scale down (sharper edges; slower)
 //   &nocaptions                 no captions or clock (to caption it in an editor)
 //   &fps=60                     frames a second (default the film's, usually 30)
@@ -43,7 +43,8 @@ import { setPipesShown } from "../world/pipes.js";   // the map's spilling-drain
 import { clearance } from "./clearance.js";
 import { makeFinish } from "./finish.js";
 import { setCloseTrees } from "../world/trees.js";
-import { setFinePeople, showPeople } from "../world/people.js";
+import { setFinePeople, showPeople, setCast } from "../world/people.js";
+import { buildLive, setLive, runLive } from "./live.js";
 import { cutPower, updatePower, powerOffAt } from "../world/power.js";
 import { dimLamp, lampSpots, sendLamps, blackOut, lampWall } from "../world/nightlight.js";
 import { setFilmShare } from "../world/traffic.js";
@@ -57,7 +58,7 @@ const NAME = params.get("film") || "showcase";
 const FILM = FILMS[NAME];
 const SS = Math.max(1, Math.min(3, +params.get("ss") || 1));
 let STILLS = params.has("stills");
-const THREE_EACH = params.get("stills") === "3";
+const EACH = Math.max(1, Math.min(26, +params.get("stills") || 1));
 const CAPTIONS = !params.has("nocaptions");
 const ONLY = params.has("shot") ? +params.get("shot") : 0;
 const CHECK = params.has("check");                // check every shot against the city (clearance.js); render nothing
@@ -68,6 +69,7 @@ const status = window.__film = { state: "waiting", shot: 0, frame: 0, frames: 0,
 // Before the page reads its link (main.js): a film opens like a shared link, so a first visit skips the welcome
 // card and the first flood loads paused.
 export function prepare() {
+  buildLive(FILM);
   document.body.classList.add("film");
   if (!location.hash) history.replaceState(null, "", location.pathname + location.search + `#flood=${FILM?.year || 2022}&council=0`);
 }
@@ -88,11 +90,12 @@ function setNight(shot) {
 }
 // `parked`: which of the parked cars stay, counted from the camera out (0 the nearest), the others within 200 m taken away. No photograph of the
 // flooded centre shows a row of them. (updateVehicles hides a car marked as off the road.)
-const away = new Set();
+const away = new Set(); let stayed = [];
 function setParked(shot) {
-  for (const c of away) { c.parked = true; c.move = undefined; } away.clear();
+  for (const c of away) { c.parked = true; c.move = undefined; } away.clear(); stayed = [];
   if (!shot.parked || !shot.path) return;
   const [x, z] = shot.path[shot.path.length >> 1], near = vehicles().filter(c => c.parked).map(c => [Math.hypot(c.x0 - x, c.z0 - z), c]).filter(q => q[0] < 200).sort((a, b) => a[0] - b[0]);
+  stayed = shot.parked.map(k => near[k]?.[1]).filter(Boolean);
   near.forEach(([d, c], k) => { if (k < 14) status.parked = (k ? status.parked : "") + ` ${k}: ${d.toFixed(0)} m at ${c.x0.toFixed(0)}, ${c.z0.toFixed(0)}, ${c.shape};`; if (!shot.parked.includes(k)) { c.parked = false; c.move = { off: true }; away.add(c); } });
 }
 // The moon over Brisbane at a moment (ms), to about half a degree: x east, y up, z south. Below the horizon it is kept level with it.
@@ -185,6 +188,12 @@ function caption(c, a) {
   ctx.font = `400 ${32 * s}px ${font}`; sl.forEach((t, i) => ctx.fillText(t, x + pad + 6 * s, y + pad + tl.length * 56 * s + 10 * s + i * 42 * s));
   ctx.restore();
 }
+// One small line in the corner for the whole of a film (films.js `label`): what it is, for whoever meets it without its post.
+function label(text) {
+  const s = H() / 1080;
+  ctx.save(); ctx.font = `400 ${20 * s}px ${font}`; ctx.textBaseline = "alphabetic"; ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 6 * s;
+  ctx.fillStyle = "rgba(255,255,255,0.72)"; ctx.fillText(text, 40 * s, H() - 36 * s); ctx.restore();
+}
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function clockChip(a) {
   const r = sim.recording; if (!r || a <= 0) return;
@@ -269,7 +278,12 @@ async function save(file, blob) {
 }
 
 // ---------- driving the page ----------
+// While a film runs its clock is the page's only clock. The ripples, leaves and everything else three moves by `time`, and whatever asks
+// performance.now(), otherwise went by the machine's: sixty moments of one frame, taken over three seconds, smeared the water.
 let tickFn = null, clock = 0;
+const realNow = performance.now.bind(performance);
+function takeClock() { clock = Math.max(clock, realNow()); performance.now = () => clock; }
+function giveClock() { delete performance.now; }
 const yieldCh = new MessageChannel(), yielders = [];
 yieldCh.port1.onmessage = () => yielders.shift()?.();
 const yieldNow = () => new Promise(r => { yielders.push(r); yieldCh.port2.postMessage(0); });
@@ -536,6 +550,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     walker.yaw = shot.yaw ?? walker.yaw; walker.pitch = shot.pitch ?? -0.05;
   }
   await showTime(timeAt(0)); sendLamps(1e9); if (offNow && offNow !== blacked) { updatePower(); blackOut(blacked = offNow, powerOffAt); }
+  setLive(shot, stayed); setCast(shot.cast || null);
   if (shot.kind === "fly" || shot.kind === "orbit") {
     const rep = checkShot(shot, fly, from, to);
     if (rep) { status.checks.push({ shot: n, ...rep }); if (rep.bad.length) console.warn(`Film ${NAME} shot ${n}: within the clearance at u ${JSON.stringify(rep.bad)}, worst ${rep.min} m at ${rep.where}`); }
@@ -561,6 +576,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     const u = Math.min(1, uf), k = shot.ease === "linear" ? u : smoother(u);
     world.showStand(null); world.showPin(false);
     if (shot.moon) moonlit(timeAt(u));
+    runLive(uf * (frames - 1) / fps);
     await showTime(swoop ? sim.playTime : timeAt(u));
     if (from) placeOrbit(mixPose(from, to, k));
     if (fly) { if (!shot.map) { walker.flying = true; view.orbit = false; setPipesShown(false); } placeFly(shot, fly, u); }   // nothing in the page may land the drone mid-shot
@@ -572,7 +588,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     }
   };
   // Which frames are kept as stills, and what each adds to the name.
-  const wanted = !STILLS || !record ? {} : THREE_EACH && frames > 2 ? { 0: "a", [Math.floor(frames / 2)]: "b", [frames - 1]: "c" } : { [Math.floor(frames / 2)]: "" };
+  const wanted = !STILLS || !record ? {} : EACH > 1 && frames >= EACH ? Object.fromEntries(Array.from({ length: EACH }, (_, k) => [Math.round(k * (frames - 1) / (EACH - 1)), String.fromCharCode(97 + k)])) : { [Math.floor(frames / 2)]: "" };
   own = shot.finish; const F = shot.lens?.focus, focusAt = u => Array.isArray(F) ? F[0] * (F[1] / F[0]) ** smoother(Math.max(0, Math.min(1, (u - (shot.lens.from ?? 0)) / ((shot.lens.to ?? 1) - (shot.lens.from ?? 0))))) : F;
   for (let f = 0; ; f++) {
     if (swoop ? !swooping() && f > 1 : f >= frames) break;
@@ -588,6 +604,7 @@ async function runShot(shot, n, record, file = `${NAME}/shot-${String(n).padStar
     if (accN) resolve(); else ctx.drawImage(renderer.domElement, 0, 0, W(), H());
     if (CAPTIONS) {
       if (shot.clock !== false && FILM.clock !== false) clockChip(shot.kind === "card" ? 0 : 1);
+      if (FILM.label) label(FILM.label);
       if (!swoop) caption(shot.caption, capA(f));
       for (const [t, a, b] of shot.titles || (shot.title ? [[shot.title, ...(shot.titleAt || [0, frames / fps])]] : [])) {
         const ts = f / fps, x = Math.min((ts - a) / 0.18, (b - ts) / 0.18);
@@ -636,7 +653,8 @@ export async function startFilm(tick) {
     const st = prepState(); if (streetReady() && st.near && st.phase !== "street") break;
     await wait(500);
   }
-  const t0 = performance.now();
+  const t0 = realNow();
+  takeClock();
   try {
     for (let i = 0; i < FILM.shots.length; i++) {
       const n = i + 1, shot = FILM.shots[i];
@@ -654,12 +672,13 @@ export async function startFilm(tick) {
       const file = `${NAME}${ONLY ? `-shot${ONLY}` : ""}.mp4`;
       status.file = await save(file, new Blob([mux.target.buffer], { type: "video/mp4" }));
     }
-    say("done", { seconds: Math.round((performance.now() - t0) / 1000) });
+    say("done", { seconds: Math.round((realNow() - t0) / 1000) });
     console.log(`Film ${NAME}: done in ${status.seconds} s → ${status.file}`);
   } catch (e) {
     say("failed", { error: String(e?.stack || e) });
     console.error(e);
   }
+  giveClock();
   readouts();
   // Scouting from the console once the film is done: __film.scout(shot, "name") renders that shot (a films.js
   // shot object; keep dur short) and saves its middle frame to film/scout/name.png.
@@ -685,5 +704,5 @@ export async function startFilm(tick) {
     }
     return rows.join("\n");
   };
-  status.scout = async (shot, name) => { STILLS = true; await runShot({ cut: true, ...shot }, 1, true, `scout/${name}.png`); return status.file; };
+  status.scout = async (shot, name) => { STILLS = true; takeClock(); try { await runShot({ cut: true, ...shot }, 1, true, `scout/${name}.png`); } finally { giveClock(); } return status.file; };
 }
