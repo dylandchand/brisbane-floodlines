@@ -240,12 +240,12 @@ export function buildSouthBank(scene) {
   const line = data.arbour[0], arb = layArbour({ line, gy, wx, wz, free: (x, y) => !inBuilding(x, y) && !onRoad(x, y), low });
   for (const g of arb.blades) { const m = new THREE.Mesh(g, M.solid); m.castShadow = m.receiveShadow = true; m.name = "arbour-blades"; thin(m); group.add(m); releaseLater(g); }
   for (const [k, tops, rest] of arb.ribbon) { P.push(tops, new THREE.Color("#e0b53a").multiplyScalar(k)); P.push(rest, new THREE.Color("#cf9a1c").multiplyScalar(k)); }
-  const many = Math.ceil(arb.garlands.length / 4), shapes = [91, 108].map(seed => garlandGeometry(seed, low ? 30 : 16));
+  const many = Math.ceil(arb.garlands.length / 4), shapes = [91, 108].map(seed => garlandGeometry(seed, low ? 23 : 16));
   for (let v = 0; v < 4; v++) {
     const g = shapes[v % 2].clone(), m = new THREE.InstancedMesh(g, M.bloom, many), o = new THREE.Object3D(), mid = new Float32Array(many * 4);
     for (let i = 0; i < many; i++) {
       const [x, y, z, a, b, c, turn, hue, share] = arb.garlands[Math.min(arb.garlands.length - 1, v * many + i)];
-      o.position.set(x, y, z); o.rotation.set(0, turn + (i & 1) * Math.PI, 0); o.scale.set(a, b, c); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+      o.position.set(x, y, z); o.rotation.set(0, turn + (i & 1) * Math.PI, low ? (i * 0.618 % 1 - 0.5) * 0.6 : 0); o.scale.set(a, b, c); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
       mid.set([x, y, z, Math.round(hue * 31) + share], i * 4);
     }
     g.setAttribute("mid", new THREE.InstancedBufferAttribute(mid, 4));

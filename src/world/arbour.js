@@ -184,7 +184,7 @@ export function layArbour({ line, gy, wx, wz, free, low }) {
 
   // The creeper: garlands along the wires, about 0.9 m apart up the blades, thickest over the walk, thinner where the survey found less,
   // with gaps; and a thick green growth up from the ground at some blades' feet. Flowers come and go along it, a plant every few metres.
-  const garlands = [], flower = [smooth(311, 8), smooth(312, 8)], hue = [smooth(411, 15), smooth(412, 15)], thick = [smooth(511, 6), smooth(512, 6)], STEP = low ? 3 : 2, WIRE = low ? 1 : 0.92, big = low ? 1.15 : 1;
+  const garlands = [], flower = [smooth(311, 8), smooth(312, 8)], hue = [smooth(411, 15), smooth(412, 15)], thick = [smooth(511, 6), smooth(512, 6)], STEP = low ? 3.6 : 2, WIRE = low ? 1 : 0.92, big = low ? 1.25 : 1;
   ROWS.forEach((row, w) => row.forEach(run => {
     const from = run[0][0], to = run[run.length - 1][0];
     for (let s = from; s <= to; s += STEP) {
@@ -193,8 +193,8 @@ export function layArbour({ line, gy, wx, wz, free, low }) {
       for (let l = 2.4, j = 0; l <= top; l += WIRE, j++) {
         const keep = r(), s1 = Math.max(from, Math.min(to, s + (r() - 0.5) * 1.4)), a = r(), b = r(), c = r();
         if (keep > sec[7] * (0.3 + 0.8 * thick[w](s + j * 37 % 60)) * (0.5 + 0.65 * l / top)) continue;
-        const [o, h, , dv, dh] = along(path, l), [x, y, tx, ty] = frame(s1), inw = Math.sign(sec[2] - sec[1]) || 1;
-        // outward from the walk, off the wire
+        const [o, h, , dv, dh] = along(path, low ? Math.min(top, l + (b - 0.5) * 0.7) : l), [x, y, tx, ty] = frame(s1), inw = Math.sign(sec[2] - sec[1]) || 1;
+        // outward from the walk, off the wire (phones: up and down a little too, or the bare garlands stack like shelves)
         let ux = dh, uy = -dv; if (-ux * inw + uy < 0) { ux = -ux; uy = -uy; }
         const off = o + ux * (0.04 + 0.18 * a), up = h + uy * (0.04 + 0.18 * a), px = x - ty * off, py = y + tx * off;
         if (!free(px, py)) continue;
@@ -215,7 +215,7 @@ export function layArbour({ line, gy, wx, wz, free, low }) {
 }
 
 // A garland a metre from its middle to each end and to its rim: three bunches of leaves run together along it, each knocked out of shape,
-// with sprigs standing out of them, so it is leafy at its edge and never a ball: about 85 triangles, or 100 on phones, which have no sprays to cover it.
+// with sprigs standing out of them, so it is leafy at its edge and never a ball: about 85 triangles, or 95 on phones, which have no sprays to cover it.
 export function garlandGeometry(seed, sprigs = 16) {
   const r = rng(seed), balls = [[-0.56, 0.05, 0.08, 0.5], [0.02, -0.04, -0.08, 0.6], [0.58, 0.06, 0.06, 0.48]], pos = [], nor = [], n = new THREE.Vector3(), t = new THREE.Vector3(), b = new THREE.Vector3();
   const inside = (x, y, z, me) => balls.some((o, i) => i !== me && ((x - o[0]) / o[3]) ** 2 + ((y - o[1]) / o[3] / 1.45) ** 2 + ((z - o[2]) / o[3] / 1.45) ** 2 < 0.8);
