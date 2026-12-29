@@ -15,6 +15,7 @@ import { treesNear } from "../world/props.js";
 import { scene } from "../render/engine.js";
 import { uNight, sunNow, weatherNow } from "../render/sky.js";
 import { noise1 } from "./noise.js";
+import { lastSeen } from "./lastview.js";
 
 const LOW = -5, SPAN = 275;
 let tex = null, tops = null, roofs = null;
@@ -93,11 +94,12 @@ const STEPS = [4, 7, 11.5, 18, 28, 43, 66, 102, 160];
 // Where the ray meets a wall is worked out between the step before and the one that found it, so windows and roof lines sit on
 // the wall, not a step behind it; a ripple smears what is far off, so a far roof line is softer. Lit windows are noise read off
 // the wall, drawn out down it as ripples draw a light: cells of 4 m showed as pale paving in the water (30 Dec 2026).
-export function standin(p, y, d, fine = true) {
+// last: take what it meets from the picture just drawn, where that shows it (lastview.js).
+export function standin(p, y, d, fine = true, last = false) {
   return Fn(() => {
     const run = d.xz.length().max(1e-3).toVar(), way = d.xz.div(run).toVar(), rise = d.y.div(run).toVar();
     const seen = vec3(0).toVar(), left = float(1).toVar(), light = uShade.add(uLit.mul(dot(way.negate(), uToSun).max(0))).toVar();
-    const was = float(-3).toVar(); let from = 0;
+    const was = float(-3).toVar(), near = float(0).toVar(); let from = 0;
     for (const t of STEPS.filter((_, k) => fine || k % 2 === 1 || k === 8)) {
       const q = p.add(way.mul(t)), up = rise.mul(t), s = texture(tex, q.div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).toVar();
       const over = s.a.mul(s.a).mul(SPAN).add(LOW).sub(y).sub(up).toVar();
@@ -108,9 +110,13 @@ export function standin(p, y, d, fine = true) {
       const at = p.add(way.mul(met)), lamp = smoothstep(0.12, 0.62, noise1(vec2(at.x.sub(at.y.mul(0.6)).mul(0.42), h.mul(0.09).add(at.y.mul(0.05))))).mul(uNight).mul(0.075);
       const wall = s.rgb.mul(s.rgb).mul(light).mul(glassy.oneMinus()).mul(smoothstep(0, 9, h).mul(0.35).add(0.65)).add(vec3(1, 0.76, 0.48).mul(lamp));
       seen.addAssign(mix(wall, uHaze, Math.min(0.5, t / 400)).mul(hit)); left.subAssign(hit); was.assign(over); from = t;
+      if (last) near.addAssign(hit.div(met.max(1.5)));
     }
     // Past the last step a low ray meets the city further off, or the far bank's trees, before it meets the sky.
     const far = smoothstep(0.03, 0.17, d.y).oneMinus().mul(0.62);
-    return seen.add(mix(skyIn(d.y), uHaze.mul(vec3(0.36, 0.4, 0.4)), far).mul(left));
+    const all = seen.add(mix(skyIn(d.y), uHaze.mul(vec3(0.36, 0.4, 0.4)), far).mul(left)), pic = last ? lastSeen(vec3(p.x, y, p.y), vec3(way.x, rise, way.y), near) : null;
+    if (!pic) return all;
+    const got = pic.toVar();
+    return mix(all, got.rgb, got.a);
   })();
 }

@@ -26,6 +26,7 @@ import { uWindStr } from "../world/wind.js";
 import { streetPart } from "../world/prepare.js";
 import { onProbeDraw } from "../render/probe.js";
 import { openStandin, standin } from "./standin.js";
+import { openLast } from "./lastview.js";
 import { riseNode } from "../world/kerb.js";
 import { nightLightAt, signalGlowAt, shelterAt, lampStreaks, lampRGB } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver } from "./river.js";
@@ -518,7 +519,7 @@ function walkWater(tex, refl = null, plain = false) {
   }
   // No mirror here (phones and the lowest level): the stand-in's view of the street and the sky; in the shade of a low sun a
   // little more of the silt itself; after dark the street lamps drawn out toward the eye.
-  if (!refl) glow = glow.add(standin(p, positionWorld.y, bounced, !phone).mul(shows).mul(gain).mul(fade).div(alpha.max(0.08))).add(Fn(() => {
+  if (!refl) glow = glow.add(standin(p, positionWorld.y, bounced, !phone, true).mul(shows).mul(gain).mul(fade).div(alpha.max(0.08))).add(Fn(() => {
     const seen = vec3(0).toVar();
     If(uNight.add(uLowSun).greaterThan(0.01), () => {
       seen.assign(surf.mul(uLowSun).mul(0.15).mul(fade).add(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))));
@@ -583,6 +584,7 @@ export function buildWater(scene, riverBuilt = false) {
     mirror.reflector.updateBefore = frame => { reflectLite(true); try { return ub(frame); } finally { reflectLite(false); } };
     scene.add(mirror.target);
   }
+  openLast(() => walking && mode === "real" && mesh?.material === (mirror ? mats.walkLite : mats.walk) && wetNear());
   mats = { real: realistic(tex), depth: depthMap(tex), walk: walkWater(tex, mirror) };
   // The lite level has no mirror pass, but walking it keeps the walk water's close-up colour, murk, Fresnel and
   // wake (with the map material the water at your feet was a flat opaque tan sheet that read as mud): the phones'
@@ -626,6 +628,15 @@ export const waterParts = () => ({ mesh, mats, mirror, chunk: drawn?.children[0]
 // before the full one is ready starts on the lite one (setWaterWalk("lite")), which prepares in a fraction of the time; the
 // full one then comes in looking the same and eases into its mirror and waves over a second and a half (uFull).
 let liteWalk = false, early = false, fullAt = 0;
+// Is there water within about 70 m of the camera? Looked at now and then.
+let wetAt = -1e9, wet = false;
+function wetNear() {
+  const t = performance.now(); if (t - wetAt < 400) return wet;
+  wetAt = t; wet = false;
+  const d = fieldTex.image.data, i0 = Math.round(camera.position.x / S.DX + (S.NX - 1) / 2), j0 = Math.round(camera.position.z / S.DX + (S.NY - 1) / 2), r = Math.ceil(70 / S.DX);
+  for (let j = Math.max(0, j0 - r); j <= Math.min(S.NY - 1, j0 + r) && !wet; j += 2) for (let i = Math.max(0, i0 - r); i <= Math.min(S.NX - 1, i0 + r); i += 2) if (d[(j * S.NX + i) * 4 + 1] > 0.02) { wet = true; break; }
+  return wet;
+}
 const pickMat = () => {
   if (!walking || mode !== "real") return mats[mode];
   if (early) return mats.walkLite && streetPart("waterLite") ? mats.walkLite : mats.real;
