@@ -716,8 +716,8 @@ body.story .tour .tour-more .tour-hint{flex:1 1 100%;font-size:var(--fs-s);color
 .tour-more .more-l{color:var(--mute);font-weight:500}
 .tour-more .linkbtn.more{font-size:inherit;font-weight:600;text-align:left;line-height:inherit}
 .tour-more .linkbtn.more i{font-style:normal;text-decoration:none;display:inline-block;margin-left:2px}
-.tour-act .act-links{margin:0;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;font-size:var(--fs-s)}
-.tour-act .act-links .sep{color:var(--mute)}
+.tour-act .act-links{margin:0;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;font-size:var(--fs-s)}
+#tourBody{white-space:pre-line}
 @media (max-width:720px){
   .tour-more{gap:2px 12px}
   body.story .tour .tour-more .tour-hint{font-size:var(--fs-s)}

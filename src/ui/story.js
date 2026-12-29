@@ -432,10 +432,10 @@ export function storyStations() {
     body: () => {
       const w = most(m?.wet);
       const sum = w != null
-        ? ` In this part of the city, the model has water at the door of ${w} buildings at the worst.`
-        : ` The river peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
+        ? `At its highest, the water in this model reaches the door of ${w} buildings in this part of the city.`
+        : `The river peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
       const guess = peakStop.guess != null ? ` You guessed ${peakStop.guess.toFixed(2)} m for the peak; it reached ${hd.peakLevel.toFixed(2)} m.` : "";
-      return (PEOPLE[year] || `The ${month} flood is over.`) + sum + seenLine() + guess;
+      return (PEOPLE[year] || `The ${month} flood is over.`) + "\n\n" + sum + seenLine() + guess;   // two paragraphs (.tour #tourBody keeps the break)
     },
     pose: () => aerial("end", endAt(), { min: 0.3 }),   // the first card's view, with the water in it
     at: endAt(),
@@ -443,13 +443,13 @@ export function storyStations() {
     act: (el, c) => {
       const q = html(el, `<p class="act-q">The river has passed major flood level at the City gauge (3.5 m) in 1974, 2011 and 2022. Ground that went under once can go under again.</p>`
         + `<div class="act-row"><button class="btn main" data-a="find">Find your street</button><button class="btn" data-a="walk">Walk the streets</button><button class="btn" data-a="next">Try the ${next} story</button></div>`
-        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><span class="sep">·</span><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
+        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
       q('[data-a="find"]').addEventListener("click", () => { c.explore(); openPlaces(true); });
       q('[data-a="walk"]').addEventListener("click", () => c.walkStreets());
       q('[data-a="next"]').addEventListener("click", () => c.story(next));
       q('[data-a="share"]').addEventListener("click", () => c.share());
     },
-    live,
+    live: () => live().split(SEP).slice(0, 2).join(SEP),   // without this moment's count of buildings, beside the flood's
     more: [besideS, downS],
   };
 
