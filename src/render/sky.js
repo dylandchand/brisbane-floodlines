@@ -6,7 +6,7 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { cos, uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vec2, texture, abs, If } from "three/tsl";
+import { cos, dFdx, dFdy, uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vec2, texture, abs, If } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER, SKY_AT } from "./engine.js";
 import { sunDirection } from "./solar.js";
@@ -281,7 +281,14 @@ const contactFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
     A.addAssign(lit(shadowCoord.xy.add(off.mul(TIGHT)), z)); B.addAssign(lit(uv, z)); F.addAssign(lit(uv, zUp));
   }
   A.mulAssign(0.2); B.mulAssign(0.2); F.mulAssign(0.2);
-  return mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1));
+  const v = mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1)).toVar();
+  if (!renderer.backend.isWebGPUBackend || params.has("shadowdots")) return v;
+  // Five looks, turned from pixel to pixel by a regular pattern, left the soft edges as a mesh of dots on grass and paths. The card works
+  // pixels in blocks of two by two, and a difference across a block says what the pixel beside has: so each takes its block's average, twenty
+  // looks for five. (three's dFdy is turned over: up the screen.)
+  const at = screenCoordinate.xy.floor().mod(2).sub(0.5).toVar();
+  v.subAssign(dFdx(v).mul(at.x)); v.addAssign(dFdy(v).mul(at.y));
+  return v;
 });
 
 // ---------- the clouds' own shade ----------
