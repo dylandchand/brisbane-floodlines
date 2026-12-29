@@ -10,6 +10,7 @@ import { uniform, positionWorldDirection, positionWorld, positionView, cameraPos
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER, SKY_AT } from "./engine.js";
 import { sunDirection } from "./solar.js";
+import { noise2 } from "../water/noise.js";
 
 const SUN_DIR = new THREE.Vector3(-0.55, 0.62, -0.56).normalize();   // afternoon sun from the north-west (map north is −z)
 // Film mode, 0 to 1: a night in a city whose power is cut, with no moon. The sky gives next to no light, and what there is comes brown from
@@ -68,9 +69,14 @@ function cloudDeck(base, d, at = time) {
   const up = max(d.y, 0), plane = d.xz.div(up.add(0.1)).toVar(), cov = uDeck;
   const broad = mx_noise_float(vec3(plane.mul(0.3).add(at.mul(0.004)), at.mul(0.0015))).toVar();              // about −0.7 … 0.7
   const n = mx_fractal_noise_float(vec3(plane.mul(0.7).add(broad.mul(0.55)).add(at.mul(0.007)), at.mul(0.002)), 4, 2.15, 0.52).mul(0.5).add(0.5).toVar();   // about 0 … 1
-  const body = n.add(broad.mul(0.22)).toVar();
-  const a = smoothstep(cov.mul(-0.95).add(0.66), cov.mul(-0.95).add(0.88), body).mul(smoothstep(0, 0.12, cov));
-  const thick = smoothstep(0.26, 0.8, body).mul(mix(float(0.75), float(1), cov));
+  // Broken cloud (up to about 6 oktas): what stands over the cut was all of one thickness, a patch of flat grey with a clean edge, like
+  // cut card. There the thickness runs from the cloud's own edge inward, and finer lumps (two reads of the water's noise texture)
+  // fray the edge and mottle the underside. A closed deck is as it was.
+  const part = smoothstep(0.45, 0.85, cov).oneMinus().toVar();
+  const lumps = noise2(plane.mul(2.6).add(at.mul(0.012))).x.mul(0.6).add(noise2(plane.mul(6.7).add(n.mul(3)).add(at.mul(0.02))).y.mul(0.4)).mul(part).toVar();
+  const cut = cov.mul(-0.95).add(0.66), body = n.add(broad.mul(0.22)).toVar(), edge = body.add(lumps.mul(0.13)).sub(cut).toVar();
+  const a = smoothstep(0, 0.22, edge).mul(smoothstep(0, 0.12, cov));
+  const thick = mix(smoothstep(0.26, 0.8, body).mul(mix(float(0.75), float(1), cov)), smoothstep(0.06, 0.42, edge.add(lumps.mul(0.12))).mul(0.85), part);
   const glow = max(dot(d, uSun), 0).pow(5).mul(thick.oneMinus()).mul(uDeckSun);
   const deck = mix(color(uDeckLit), color(uDeckDark), thick).mul(glow.add(1));
   return mix(base, mix(color(uDeckHaze), deck, smoothstep(0, uDeckLow, up)), a);
@@ -446,6 +452,9 @@ function applyLight() {
   const dim = 0.25 + 0.75 * up;
   uDeckLit.value.setRGB(...M.lit).multiplyScalar(dim * (1 - 0.2 * rain)).lerp(C(0x4a4a55), night);
   uDeckDark.value.setRGB(...M.dark).multiplyScalar(dim * (1 - 0.25 * rain)).lerp(C(0x2c2d36), night);
+  // (With gaps in it the sun reaches the cloud itself: its edges go nearly white, and its underside is a paler, bluer grey.)
+  const gaps = (1 - ss(0.45, 0.85, t)) * day;
+  uDeckLit.value.lerp(tmpC.setRGB(0.95, 0.95, 0.95).multiplyScalar(dim), 0.75 * gaps); uDeckDark.value.lerp(tmpC.setRGB(0.55, 0.59, 0.66).multiplyScalar(dim), 0.7 * gaps);
   uDeckSun.value = 0.55 * day * up;
   uDeckLow.value = 0.1 + 0.14 * haze;
   // The light: the sun while it is up (never lower than 3°, so shadows stay on the tile), the moon after.
