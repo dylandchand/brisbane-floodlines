@@ -99,7 +99,7 @@ What each module is for. Its own header says more.
 | `src/sim/flood-worker.js`, `tryrun.js` | Such a run's own worker; its frames gathered into a recording that grows while it plays (`startRun`, `without`) |
 | `src/sim/client.js` | `sim`: talks to the worker; mirrors every edit on the main-thread `S` so the view and readouts see the same terrain. `flow.vel` holds the drawing-only velocities |
 | `src/render/engine.js`, `gtao.js` | `WebGPURenderer` (WebGL 2 with `?webgl`), camera, OrbitControls, GTAO pipeline, tilt-shift, device tier + render level (auto step-down), picking |
-| `src/render/sky.js` | `SkyMesh`, sun with two shadow maps (the whole tile, and a fine one round the walker or a close map view: `setShadowFocus`, `mapShadowHalf`), hemisphere light, PMREM sky environment, fog |
+| `src/render/sky.js` | `SkyMesh`, sun with two shadow maps (the whole tile, and a fine one round the walker or a close map view: `setShadowFocus`, `mapShadowHalf`), hemisphere light, PMREM sky environment, fog; the map's own light (`setMapView`, `?maplook=0`) |
 | `src/render/probe.js` | Reflection probe for the glass at street level: a cube drawn at the walker a face a frame, blurred into a PMREM; `reflectGlass(material, share)` (a material's reflections…) |
 | `src/render/solar.js` | `sunPosition(ms)`, `sunDirection(ms)`: the sun over Brisbane |
 | `src/render/gpubench.js` | The load-time GPU benchmark: picks auto's starting level (`benchGpu`, `gpuBench`) |
@@ -192,7 +192,7 @@ What each module is for. Its own header says more.
 | `src/audio/street.js` | The street's own sounds behind `?street`: crossing ticks, passing cars, drips under cover, birds, crickets (`buildStreet`, `updateStreet`, `LEVEL`) |
 | `src/world/stand.js` | The figure and rings showing where you'll stand while picking a walk spot |
 | `src/world/plinth.js` | The tile as a model on a plinth: soil sides with water in section, a dark base, a floor that fades into the haze; scenery |
-| `src/world/backdrop.js` | The land beyond the tile at eye level (backdrop.bin, backdrop.webp): ground, river, suburbs as boxes, trees, the Story Bridge's north half; gone above 150–350 m |
+| `src/world/backdrop.js` | The land beyond the tile (backdrop.bin, backdrop.webp): ground, river, suburbs, trees, the Story Bridge's north half; greyer from the map, where phones have the plinth |
 | `src/world/pipes.js` | CBD stormwater pipes (wide lines shaded by fill, Depth map only), rings on spilling drains and valved outlets |
 | `src/world/doubt.js` | The unsure edge: land the uncertainty runs disagree on (ranges.bin), dotted under Council's outline when the legend switch is on; `setDoubt`, `showDoubt`, `unsureAt` |
 | `src/world/marks.js` | The map's three marks in one texture (Council's outline, the unsure edge, another flood's reach): `setMark`, `marksAt(p)` |

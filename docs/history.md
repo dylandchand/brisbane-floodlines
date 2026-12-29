@@ -1180,3 +1180,12 @@ New entries go below, oldest first.
   - *Memory:* the lists every tree is built from came to 55 to 75 MB of script memory. They are dropped once packed: 340 MB against 330 after a collection. Opening: no difference that repeats.
   - *Tried and dropped:* ten trees within 45 m (the hotel's stood just past it, and trees behind took places).
   - *Checked* in pictures on WebGPU (hotel, Port Office, South Bank, the Mall, the Gardens) and WebGL 2 (hotel, South Bank); no page errors. *Not checked:* a real phone, for speed or heat; the change from lump to leaves as one walks up.
+- **The map's own light, and the land past its edge** (30 Dec 2026, branch `map-light`, joined into `first-minutes`). *Why:* from above the city was pale, its roofs burnt out to a bluish white, and it ended in blank grey.
+  - *What:* `mapLight` (sky.js) lays a warmer, stronger sun, less of the sky's blue fill, more contrast, a bluer moon and a new haze over the hour's own light, by `uMapLook`: whole from 160 m up, none at 50 m or on foot. `mapTone` (city.js) enriches walls and roofs and darkens the pale ones. backdrop.js's "land" mode draws all the land past the tile, a third greyer, thinning into haze by its distance past the edge, its river bed 4 m lower (drawing only). Computers only: phones and the lite level keep the plinth, with a cooler floor.
+  - *Honesty:* dry suburbs beside a flood at its peak could be read as land that stayed dry, so pointing at them says "Outside the model" (explain.js), and the limits say so.
+  - *It replaces* the ring of blocks and the circle under the pointer Dylan chose on 21 Dec 2026 (`?bdmode=both` shows them); `?maplook=0` is the old look, both together.
+  - *How:* uniforms and colour sums; no new textures or materials.
+  - *Measured:* the map's frame 3.79 to 3.85 ms against 3.70 to 3.75 (two loads new, one old); map ready 11.76 s against 11.96, the middle of five with the processor held down.
+  - *Checked:* six moments from four views, phone size, `?webgl` and the lite level at fewer; ten street and air pictures against 4941e81; no page errors. *Not checked:* the street's frame time, real phones, Firefox, Safari, the story's shots.
+  - *Tried and dropped:* a crisp model's edge (still looked unfinished); wider ambient occlusion (no gain, and it greyed the big wheel's rim).
+  - *Left:* a faint line in the river at the tile's west edge; films keep the old light (`?maplook=1` gives them the new), so the loading film and its still won't match until they are rendered again.

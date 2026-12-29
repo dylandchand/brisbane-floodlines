@@ -10,6 +10,7 @@ const CHANGES = [
     "Three new places in the opening pictures: the old hotel on Melbourne Street, the Port Office Hotel at the water's edge, and South Bank. Walk the streets now starts at the water's edge.",
     "The story ends with what each flood did to people.",
     "On phones, the trees near you have real leaves and branches, where they had been furry lumps.",
+    "From above, the city has a warmer sun, deeper shadows and richer colour. On a computer the land around it carries on into the haze, and pointing at it says that no flood is worked out there.",
   ] },
   { date: "2026-12-29", items: [
     "Floodwater in the streets mirrors the buildings, trees and sky round it from the first moment, and on phones too, where it had looked like wet dirt.",
