@@ -36,7 +36,6 @@ const CHANGES = [
     "Street lamps light the lines painted on the road, which had turned black at night, and mud dulls them as it does the road.",
     "More cars, utes and buses drive round the city, by day and at night, where the streets looked deserted once the river was up.",
     "City Hall's clock and the General Post Office's tell the time of the flood you are watching.",
-    "Water and glass get their reflections sooner after the page opens.",
     "Bridge names on the map are light enough to read on their dark labels.",
     "On phones, an open building card steps aside while you choose where to stand.",
     "With a phone held sideways, the story card keeps its title, its way out and Next on the screen, the walking circle no longer covers Play, and the first card ends above the time bar.",
