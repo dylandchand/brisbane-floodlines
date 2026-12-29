@@ -9,6 +9,7 @@ const CHANGES = [
     "On phones, floodwater mirrors the real buildings, trees and signals in view, where it had shown plain grey blocks.",
     "Three new places in the opening pictures: the old hotel on Melbourne Street, the Port Office Hotel at the water's edge, and South Bank. Walk the streets now starts at the water's edge.",
     "The story ends with what each flood did to people.",
+    "On phones, the trees near you have real leaves and branches, where they had been furry lumps.",
   ] },
   { date: "2026-12-29", items: [
     "Floodwater in the streets mirrors the buildings, trees and sky round it from the first moment, and on phones too, where it had looked like wet dirt.",

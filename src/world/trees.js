@@ -2,7 +2,7 @@
 // several clumps of leaves. Each clump is a cloud of cards, sprays of leaves drawn in code, over a small dark core
 // (leaves.js); bark by form is bark.js's. The same clumps are drawn from the leaves over your head to 600 m, with fewer
 // and larger cards as they go away, all by distance in the shader, so a crown keeps its shape and nothing jumps; past
-// 600 m each tree is one or two blobs under the same kind of cards. Phones (the low tier) draw the blobs only.
+// 600 m each tree is one or two blobs under the same kind of cards. Phones (the low tier) draw the blobs, and leaves on the few trees nearest (phoneLeaves).
 // A crown over a carriageway is lifted to clear it by 4.5 m, over a footpath by 3 m, elsewhere by head height
 // (props.js says which): its underside rises and its measured top stays, the trunk taller to suit.
 // Everything near the camera sways in the wind (wind.js): each instance carries its tree's foot and height ("sway").
@@ -11,7 +11,7 @@ import { sendFirst } from "../render/upload.js";
 import * as THREE from "three/webgpu";
 import { positionLocal, vec3, float, uv, smoothstep, mix, texture3D, abs, sin, fract, fwidth, max } from "three/tsl";
 import { rng } from "./layout.js";
-import { FAR_LAYER, isLite, camera, renderer } from "../render/engine.js";
+import { FAR_LAYER, isLite, camera, renderer, params } from "../render/engine.js";
 import { treeSway, leafSway, frondSway } from "./wind.js";
 import { uEye, uPix, uReach, KIND, STRIDE, packColour, packKind, leafMesh, cardGeometry, coreGeometry, lumpGeometry, leaves as sharedLeaves, coreMaterial, cover } from "./leaves.js";
 import { BARK, barkMaterial, loadBark, trunkGeometry, limbGeometry, limbFine } from "./bark.js";
@@ -130,6 +130,10 @@ export function setCloseTrees(m) { uReach.value = m / 90; CLOSE = m; NEAR = 230 
 export const FAR1 = 600, FAR2 = 1200;
 // Cards a clump in each band, of CARDS in all; and on each far blob.
 const CARDS = 60, SOME = 24, FEW = 12, BLOB1 = 10, BLOB0 = 5;
+// Phones: real leaves on the few trees nearest (`n` of them within `at` metres), in fewer and larger cards; what they may add up to in
+// instances (trunks, clumps, limbs, roots, fronds) sizes their buffers. The lumps farther off, and at the lowest level. ?leafy=0: none.
+export const phoneLeaves = { n: +(params.get("leafy") ?? 24), at: +(params.get("leafyat") ?? 75) };   // (n set live to time them)
+const LEAFY = phoneLeaves.n, PCARDS = 24, PCARD = 0.42, ROOM = { t: 110, c: 460, l: 260, r: 110, f: 40 };
 // A crown the photo saw out over the road from a trunk on the footpath: the crown sits over the trunk's top, moved
 // toward that side by up to SIDE of its radius, and spreads out on that side by up to SPREAD of it (props.js caps the
 // trunk's lean at 8°, so the trunk can't carry the crown out there itself).
@@ -191,6 +195,7 @@ export function drawnRadius(form, H, R) {
 
 // low: the phone tier (blobs only). instanced(geometry, material, items) and std(options) come from props.js.
 export function treeMaker(low) {
+  const plain = low && !LEAFY;                      // lumps alone
   const rs = rng(90210);                            // its own random stream, so props.js's draws don't shift
   const rx = rng(4471);                             // the spread clumps' own, so other trees' draws from rs don't shift
   const rf = rng(7719);                             // the figs' extra stems' own
@@ -337,7 +342,7 @@ export function treeMaker(low) {
       top.set(0, Ht, 0).applyQuaternion(q).add(foot);
       t.x = top.x; t.y = top.y; t.z = top.z;
       blobs.push([top.clone(), rs() * 6.3, new THREE.Vector3(R * 0.8, R * 0.35, R * 0.8), tint]);
-      if (!low) {
+      if (!plain) {
         const spin = new THREE.Quaternion().setFromAxisAngle(UP, rs() * 6.3);
         fronds.push([top.clone(), spin, new THREE.Vector3(R, R, R), tint]);
         fronds.push([top.clone().add(new THREE.Vector3(0, R * 0.12, 0)), spin.clone().multiply(new THREE.Quaternion().setFromAxisAngle(UP, 0.26)),
@@ -358,7 +363,7 @@ export function treeMaker(low) {
       const mid = foot.clone().lerp(top, (u0 + 1) / 2 + 0.02);
       t.x = mid.x; t.y = mid.y; t.z = mid.z;
       blobs.push([mid, rs() * 6.3, new THREE.Vector3(Rc * 0.75, Ht * (1 - u0) * 0.52, Rc * 0.75), tint]);
-      if (!low) {
+      if (!plain) {
         const nt = Math.max(4, Math.min(10, Math.round(H * (1 - u0) / 2.3))), a0 = rs() * 6.3;
         for (let i = 0; i < nt; i++) {
           const u = u0 + (1 - u0) * i / (nt - 1), at = foot.clone().lerp(top, u), rr = Rc * (1.05 - 0.8 * (i / (nt - 1)));
@@ -406,7 +411,7 @@ export function treeMaker(low) {
       t.x = mid.x; t.y = mid.y; t.z = mid.z;
       const rb = blobTurn(rs() * 6.3), wb = Rc * (euc ? 0.85 : 0.95);
       blobs.push([mid.clone().add(new THREE.Vector3(sp.sx * 0.4, 0, sp.sz * 0.4)), rb, new THREE.Vector3(wb + sp.s * 0.4, depth * 0.5, wb), tint]);
-      if (low) { lift(ti); return done(); }
+      if (plain) { lift(ti); return done(); }
       // Layers of upright clumps (taller than wide) that overlap the layer above and below, so the crown reads as one
       // leafy mass with a lumpy edge rather than a stack of discs; eucalypts' clumps stand farther out, with gaps.
       const prof = u => euc ? 0.72 + 0.28 * Math.sin(Math.PI * Math.min(1, 0.2 + 0.8 * u)) : 0.7 + 0.3 * Math.sin(Math.PI * Math.min(1, 0.3 + 0.78 * u));
@@ -457,7 +462,7 @@ export function treeMaker(low) {
       const a = rs() * Math.PI * 2;
       blobs.push([new THREE.Vector3(cx + Math.cos(a) * R * 0.45, cy - R * sy * 0.55, cz + Math.sin(a) * R * 0.45), rs() * 6.3, new THREE.Vector3(R * 0.7, R * 0.7 * sy, R * 0.7), shade(tint, 0, -0.035)]);
     }
-    if (low) { lift(ti); return done(); }
+    if (plain) { lift(ti); return done(); }
     // Near: a crowning clump over the middle, then a ring round it, rising and falling. Figs carry more, lower
     // and denser; eucalypts fewer, smaller and spread with gaps between.
     const n = fig ? Math.max(7, Math.min(12, Math.round(4 + R * 0.8))) : euc ? Math.max(5, Math.min(8, Math.round(3 + R * 0.7))) : Math.max(4, Math.min(8, Math.round(3 + R * 0.55)));
@@ -540,6 +545,13 @@ export function treeMaker(low) {
       const tn = { mesh: lodMesh(trunkGeometry(10), bark, trunks.length), src: tsrc };
       const lump = part(lumpGeometry(11), coreMaterial(std, () => leafSway(0.25), () => ({ bend: vec3(0), tone: float(1) }), 1, true), blobs.length, bsrc);     // within CLOSE
       lod.bands = [[[tf, "t"], [bf, "b"]], [[tf, "t"], [bf, "b"]], [[t, "t"], [b, "b"]], [[tn, "t"], [lump, "b"]]];
+      if (!plain) {
+        const frondM = std({ roughness: 0.7, side: THREE.DoubleSide }); frondLook(frondM);
+        const cards = part(cardGeometry(11, PCARDS, PCARDS, PCARD), sharedLeaves(), ROOM.c, csrc), core = part(coreGeometry(11, 1), coreMaterial(std, () => leafSway(0.4), () => ({ bend: vec3(0), tone: float(1) })), ROOM.c, csrc);
+        const limb = { mesh: lodMesh(limbGeometry(4), bark, ROOM.l), src: woody(limbs, t => [t.l0, t.ln]) }, root = { mesh: lodMesh(rootGeometry(), bark, ROOM.r), src: woody(roots, t => [t.r0, t.rn]) }, frond = { mesh: lodMesh(frondGeometry(31), frondM, ROOM.f), src: woody(fronds, t => [t.f0, t.fn]) };
+        lod.bands.push([[tn, "t"], [cards, "c"], [core, "c"], [limb, "l"], [root, "r"], [frond, "f"]]);
+        for (const l of [clumps, limbs, roots, fronds]) l.length = 0;   // packed: the lists themselves are some 60 MB, which phones haven't to spare
+      }
     } else {
       const leaves = sharedLeaves(), coreM = coreMaterial(std, () => leafSway(0.4), lumpy([[1.6, 0.6]]));
       const n = clumps.length, frondM = std({ roughness: 0.7, side: THREE.DoubleSide }); frondLook(frondM);
@@ -594,7 +606,7 @@ export function treeMaker(low) {
     uEye.value.copy(p);
     if (renderer) uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, renderer.domElement.height);
     const move = Math.max(MOVE, Math.min(80, (p.y - 30) * 0.05)), lite = isLite();
-    if (lod && lod.lite !== lite) { lod.lite = lite; lod.last = null; }   // the lite level: band 4 drawn as 3
+    if (lod && (lod.lite !== lite || lod.n !== phoneLeaves.n)) { lod.lite = lite; lod.n = phoneLeaves.n; lod.last = null; }   // the lite level: band 4 drawn as 3
     if (!lod) return;
     // The way the camera faces, and whether it has come to rest facing well off the way the lists are ordered by (inView). Only once it has
     // been still a while: filling them takes the script about 10 ms, a frame nobody misses then, but would halfway round a turn.
@@ -607,13 +619,18 @@ export function treeMaker(low) {
     const t0 = performance.now();
     lod.last = p.clone();
     let changed = lod.first;
+    // Phones: the nearest few, while their parts fit.
+    const leafy = new Set(); if (low && !plain && !lite) {
+      const room = { ...ROOM }, by = []; for (let i = 0; i < trees.length; i++) { const t = trees[i], d2 = (t.x - p.x) ** 2 + (t.y - p.y) ** 2 + (t.z - p.z) ** 2; if (d2 < phoneLeaves.at * phoneLeaves.at) by.push([d2, i]); }
+      for (const [, i] of by.sort((a, b) => a[0] - b[0])) { const t = trees[i], u = { t: t.tn, c: t.cn, l: t.ln, r: t.rn, f: t.fn }; if (leafy.size >= phoneLeaves.n) break; if (Object.keys(u).some(k => u[k] > room[k])) continue; for (const k in u) room[k] -= u[k]; leafy.add(i); }
+    }
     for (let i = 0; i < trees.length; i++) {
       const t = trees[i], dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz;
       let nr = d2 < CLOSE * CLOSE ? 4 : d2 < NEAR * NEAR ? 3 : d2 < FAR1 * FAR1 ? 2 : d2 < FAR2 * FAR2 ? 1 : 0;
-      if (low) nr = nr >= 4 && trees[i].form !== "conifer" ? 3 : nr >= 2 ? 2 : 0;   // (a pine's tall crown drew the lumps out into drops)
+      if (low) nr = leafy.has(i) ? 4 : nr >= 4 && trees[i].form !== "conifer" ? 3 : nr >= 2 ? 2 : 0;   // (a pine's tall crown drew the lumps out into drops)
       else if (lite && nr === 4) nr = 3;
       if (nr !== lod.near[i]) { lod.near[i] = nr; changed = true; }
-      if (nr === 4) lod.close = true;
+      if (nr === 4 && !low) lod.close = true;
     }
     if (!changed && (low || p.y > 200)) return;         // (phones, and high over the map: the whole lists serve until a tree changes)
     lod.first = false;
@@ -668,7 +685,7 @@ export function treeMaker(low) {
       if (t.need == null) return;
       let lo = Infinity;
       for (let k = t.b0; k < t.b0 + t.bn; k++) lo = Math.min(lo, blobs[k][0].y - blobs[k][2].y);
-      for (let k = t.c0; k < t.c0 + t.cn; k++) lo = Math.min(lo, clumps[k][0].y - clumps[k][2].y);
+      if (clumps.length) for (let k = t.c0; k < t.c0 + t.cn; k++) lo = Math.min(lo, clumps[k][0].y - clumps[k][2].y);
       const d = lo - t.need; n++; worst = Math.min(worst, d); if (d < -0.05) short++;
     });
     return { over: n, worst: +worst.toFixed(2), short };
@@ -697,7 +714,7 @@ export function treeMaker(low) {
     parts: lod ? lod.parts.map(q => q.n) : null });
   // For console checks: the trees within r m of (x, z), with their crown's colour (sRGB hex) and parts.
   const near = (x, z, r = 15) => trees.filter(t => Math.hypot(t.x - x, t.z - z) < r).map(t => {
-    const col = t.cn ? clumps[t.c0][3] : blobs[t.b0]?.[3];
+    const col = clumps[t.c0] && t.cn ? clumps[t.c0][3] : blobs[t.b0]?.[3];
     return { x: +t.x.toFixed(1), z: +t.z.toFixed(1), y: +t.y.toFixed(1), col: col?.getHexString(THREE.SRGBColorSpace), raw: col && [col.r, col.g, col.b], form: t.form, clumps: t.cn, limbs: t.ln, roots: t.rn,
       crown: blobs.slice(t.b0, t.b0 + t.bn).map(([q, , s]) => [q.x, q.y, q.z, s.x, s.y]) };
   });
