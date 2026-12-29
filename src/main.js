@@ -40,7 +40,8 @@ import { initScorecard, trackFrame } from "./ui/scorecard.js";
 import { applyStoredMode, initMode, updateMode } from "./ui/mode.js";
 import { readShare, initShare, updateShare } from "./ui/share.js";
 import { startLoading, stage, finishLoading, loading, showDetail, stageShowing } from "./ui/loader.js";
-import { warmStreet, facadeReady, restRunning } from "./world/warmup.js";
+import { warmStreet, facadeReady, restRunning, streetReady } from "./world/warmup.js";
+import { front } from "./front/state.js";
 import { updatePrepare, streetPart, wantStreet } from "./world/prepare.js";
 import { setFacadeDetail, facadeDetail } from "./world/city.js";
 import { initArrival, updateArrival, arriving } from "./ui/arrival.js";
@@ -136,15 +137,17 @@ function cameraMoved() {
   for (let i = 0; i < 6; i++) { if (Math.abs(n[i] - camWas[i]) > 0.01) moved = true; camWas[i] = n[i]; }
   return moved;
 }
+// Behind the way in's menu, which covers the whole window, every device rests once street level is in (front/front.js).
+const covered = () => front.up && !loading() && !stageShowing() && (quality === "low" || streetReady());
 function rest(now) {
-  const want = quality === "low" && !boot.costing && !loading() && !app.playing && !walker.active && now - lastInput > AWAKE && !moved;
+  const want = !boot.costing && (covered() || quality === "low" && !loading() && !app.playing && !walker.active && now - lastInput > AWAKE && !moved);
   if (want !== resting) { resting = want; pauseAuto(want); boot.resting = want; }
   return resting;
 }
 let moved = false, judged = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  if (MIN_GAP && now - last < (rest(now) ? IDLE_GAP : MIN_GAP)) return;
+  if ((MIN_GAP || front.up || resting) && now - last < (rest(now) ? IDLE_GAP : MIN_GAP)) return;
   if (rafSeen() && !film?.film.driving) tick(now);   // ?prof in a background page, or a film, drives tick() itself
 }
 function tick(now) {

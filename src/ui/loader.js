@@ -68,7 +68,7 @@ export function placeLoader() {
   if (ended && w.hidden) leave();
 }
 // Picked before the city is ready: the question goes, and a line says what happens next.
-const NEXT = { story: "The story starts when the city is ready.", simple: "The flood starts when the city is ready.", full: "The model opens when the city is ready." };
+const NEXT = { story: "The story starts when the city is ready.", simple: "The flood starts when the city is ready.", full: "The model opens when the city is ready.", walk: "You'll be on the street when the city is ready.", moment: "That place opens when the city is ready.", find: "The list of places opens when the city is ready." };
 export function pickedEarly(view) {
   if (active && $("ldNext")) $("ldNext").textContent = NEXT[view] || "";
 }
