@@ -113,7 +113,7 @@ for (const [id, t] of osm.nodeTags) {
   else if (t.tourism === "information" && t.information === "guidepost") put(11, x, y);
   else if (t.tourism === "artwork" && (t.artwork_type === "statue" || t.artwork_type === "sculpture")) {
     if (inPlaza(5, x, y)) { why.plaza++; continue; }
-    put(12, x, y, t.artwork_type === "statue" ? 2 : 1 + (parseInt(id.slice(-2), 10) % 3));
+    const n = 1 + (parseInt(id.slice(-2), 10) % 3); put(12, x, y, t.artwork_type === "statue" ? 2 : n === 2 ? 3 : n);   // (2 is drawn as a person: statues only)
   }
   else if (t.historic === "memorial" && t.memorial !== "plaque" && t.tourism !== "artwork") put(13, x, y);
   else if (mm === "flagpole") put(14, x, y);

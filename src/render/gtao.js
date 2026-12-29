@@ -1,3 +1,4 @@
+// Adapted from three.js (examples/jsm/tsl/display/GTAONode.js, r187), © 2010-2026 three.js authors, MIT licence: licences/three.js.txt.
 // Ambient occlusion: three's GTAO (its GTAONode, r187) with the same sums, the same samples and so the same picture, written out for what
 // this page asks of it: 0.42 ms a frame where it was 0.55, at every place. Two things made it dear:
 //   where a sample lies in space was worked out with a whole matrix and three divisions, 36 times a pixel. In a perspective view a line

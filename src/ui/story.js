@@ -244,7 +244,7 @@ export function storyStations() {
   const roadS = road && side({
     at: road.t,
     title: "The first main road goes under",
-    body: () => `By ${clock(road.t)} ${road.detail} has more than 15 cm of water along it. That hides kerbs, holes and open drains, and moving water that deep can float a small car.`,
+    body: () => `By ${clock(road.t)} part of ${road.detail} has more than 15 cm of water on it. That hides kerbs, holes and open drains, and moving water that deep can float a small car.`,
     pin: roadPin,
     pose: () => street("road", road.t),
     act: (el, c) => {
