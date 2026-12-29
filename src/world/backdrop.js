@@ -25,7 +25,7 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
 import { W, groundCell } from "./layout.js";
-import { uNight, cloudShade } from "../render/sky.js";
+import { uNight, cloudShade, uLandDark } from "../render/sky.js";
 import { uSilt, uWalk, PAL, MUD } from "../water/surface.js";
 import { skyIn } from "../water/standin.js";
 import { noise1, waves } from "../water/noise.js";
@@ -35,16 +35,17 @@ import { quality, scene, params, isLite, renderer, MIRROR_SKIP } from "../render
 
 const NEAR = 150, FAR = 350;                       // camera heights (m) between which it fades out
 const OFF = params.has("noback");                  // ?noback: the plinth's edge as before, to compare
-// From the map, on desktop, part of it stays in view so the tile reads in its city (Dylan chose the ring and the
-// pointer's circle, 21 Dec 2026): a ring of the blocks within RING m of the tile's edge at RING_A, and a circle of
-// SPOT m under the pointer at SPOT_A, both fading at their edges. Phones and the lite level keep the plinth alone
-// (the cost on desktop: about 0.6 M triangles and 3 draw calls, no frame time measurable at the opening view).
-// To try others: ?bdmode=all|ring|spot|both, ?bdmap=0.4 (one strength for all), ?bdring=, ?bdspot= (m); ?bdmap=0 off.
-const MAP_MODE = ["all", "ring", "spot", "both"].indexOf(params.get("bdmode") || "both");
+// From the map, on computers, all of it is there (30 Dec 2026): the city ended in blank grey, and read as unfinished. It is drawn as the
+// model's setting, not as part of it: at the tile's edge its colours turn a third greyer and a little darker, its river stays blue, and it
+// goes into the haze by how far past the edge it lies (LAND), wherever the camera is. Phones and the lite level keep the plinth.
+// Before that (Dylan, 21 Dec 2026) it was a ring of the blocks within RING m of the edge at RING_A and a circle of SPOT m under the pointer
+// at SPOT_A. ?bdmode=both shows that; ?bdmode=all|ring|spot others, ?bdmap=0.4 (one strength for all), ?bdring=, ?bdspot= (m); ?bdmap=0: the plinth alone.
+const MAP_MODE = ["all", "ring", "spot", "both", "land"].indexOf(params.get("bdmode") || (params.get("maplook") === "0" ? "both" : "land")), LANDED = MAP_MODE === 4;
 const STRENGTH = params.has("bdmap") ? Math.max(0, Math.min(1, +params.get("bdmap") || 0)) : null;
 const RING_A = STRENGTH ?? 0.18, SPOT_A = STRENGTH ?? 0.7, ALL_A = STRENGTH ?? 0.3;
 const RING = +params.get("bdring") || 400, SPOT = +params.get("bdspot") || 450;
 const uShow = uniform(1);                          // 0 … 1, dithered
+const LAND = { grey: 0.38, dark: 0.86, lift: 0.03, len: 2100, most: 0.92 };   // lift: the photo's own shadows aren't left black; len: m past the edge by which about two thirds of it is haze
 const uMap = uniform(0);                           // 1: some of it shows from the map (desktop), by the mask below
 const uSpot = uniform(new THREE.Vector3(0, 0, -1)); // the pointer on the ground (x, z) and whether it is there (z ≥ 0)
 const uHalf = uniform(new THREE.Vector2(1000, 1050)); // the tile's half extents, m
@@ -54,7 +55,7 @@ const showNode = (() => {
   const out = max(abs(p).sub(uHalf), vec2(0)).length();
   const ring = smoothstep(RING * 0.55, RING, out).oneMinus().mul(RING_A);
   const spot = smoothstep(SPOT * 0.6, SPOT, p.sub(vec2(uSpot.x, uSpot.y)).length()).oneMinus().mul(step(0, uSpot.z)).mul(SPOT_A);
-  const mask = MAP_MODE === 1 ? ring : MAP_MODE === 2 ? spot : MAP_MODE === 3 ? max(ring, spot) : float(ALL_A);
+  const mask = MAP_MODE === 1 ? ring : MAP_MODE === 2 ? spot : MAP_MODE === 3 ? max(ring, spot) : LANDED ? float(1) : float(ALL_A);
   return max(uShow, uMap.mul(mask));
 })();
 const uLev = uniform(new THREE.Vector4(1, 1, 1, 1));   // the river's level at each crossing (× vex)
@@ -77,12 +78,16 @@ let ground = null, houses = null, river = null, bridge = null, trees = null, nea
 // 1, the camera climbing), it thins into that haze as it goes: its colour runs to the fog's while it turns
 // transparent, so mid-swoop it reads as a haze lifting, not a sheet coming apart (a dither, alpha hashing, read as
 // speckle there).
-function haze(col) {
+function haze(c, water = false) {
+  const map = LANDED ? uMap.mul(uShow.oneMinus()) : float(0), grey = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // (What is pale out there darkened most: a suburb of white roofs outshone the city.)
+  const col = water ? c : mix(c, mix(c, vec3(1.02, 1, 0.95).mul(grey), LAND.grey).mul(smoothstep(0.25, 0.8, grey).mul(-0.34).add(LAND.dark)).add(LAND.lift).mul(uLandDark), map);
   const d = positionWorld.sub(cameraPosition).length();
   // Toward the backdrop's own edge (12 km out) the land goes wholly to the haze, so it doesn't end in a darker band
   // against the sky at low angles (Dylan, 21 Dec 2026).
   const edge = smoothstep(7000, 11500, max(abs(positionWorld.x), abs(positionWorld.z)));
-  const a = max(exp(d.div(-14000)).oneMinus().mul(0.85).oneMinus().mul(max(uShow, uMap)).oneMinus(), edge);   // from the map it keeps its colours and fades by opacity alone (fading into the haze's colour, the ring read as a pale band over the plinth's dark floor and vanished against the haze beyond)
+  const out = max(abs(positionWorld.xz).sub(uHalf), vec2(0)).length();
+  const a = max(mix(exp(d.div(-14000)).oneMinus().mul(0.85), exp(out.div(-LAND.len)).oneMinus().mul(LAND.most), map).oneMinus().mul(max(uShow, uMap)).oneMinus(), edge);   // from the map it keeps its colours and fades by opacity alone (fading into the haze's colour, the ring read as a pale band over the plinth's dark floor and vanished against the haze beyond)
   // (It takes no shadows; the clouds' shade is put on by hand, or the patches would stop dead at the tile's rim.)
   return { color: col.mul(a.oneMinus()).mul(mix(float(1), cloudShade(positionWorld), 0.75)), emissive: vec3(fogCol).mul(a) };
 }
@@ -154,7 +159,7 @@ function riverMaterial() {
   // map's silty ochre it lay beyond the railing like a ploughed field.
   const n = normalize(vec3(pert.x, 1, pert.y)), toEye = cameraPosition.sub(positionWorld).normalize();
   const fres = pow(abs(dot(toEye, n)).oneMinus().max(0), 5).mul(0.97).add(0.03), up = abs(reflect(toEye.negate(), n).y);
-  const h = haze(mix(col, color("#332d21"), uWalk.mul(uSilt)));
+  const h = haze(mix(col, color("#332d21"), uWalk.mul(uSilt)), true);
   m.colorNode = h.color.mul(fres.mul(0.75).mul(uWalk).oneMinus());
   m.emissiveNode = h.emissive.add(col.mul(0.11).mul(uNight).mul(uWalk.oneMinus())).add(skyIn(up).mul(fres).mul(uNight.mul(0.35).add(0.8)).mul(uWalk));
   m.roughnessNode = mix(float(0.07), float(0.3), far).add(gone(0.45).mul(0.12));
@@ -298,7 +303,7 @@ function treeMaterial() {
   // Close enough to tell, its rim is bitten into by leaves; farther off by whole clumps, or its eight sides show against the sky.
   const N = attribute("normal", "vec3"), nW = varying(vec3(N.x.mul(c).sub(N.z.mul(s)), N.y, N.x.mul(s).add(N.z.mul(c)))).normalize();
   m.maskNode = nW.dot(eye.normalize()).add(leaves.mul(0.42).mul(near)).add(lumps.mul(mix(float(0.75), float(0.4), near))).add(smoothstep(260, 420, eye.length())).add(bole.mul(2)).greaterThan(0.2);
-  fadeOut(m);
+  fadeOut(m, showNode.mul(uTrees));
   return m;
 }
 let nearAt = null;
@@ -337,7 +342,7 @@ function plantFar(image, box) {
 function steelMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, roughness: 0.7 }), h = haze(attribute("color", "vec3"));
   m.vertexColors = false; m.colorNode = h.color; m.emissiveNode = h.emissive;
-  fadeOut(m);
+  fadeOut(m, showNode.mul(uTrees));
   return m;
 }
 const speck = () => { const g = new THREE.BoxGeometry(0.01, 0.01, 0.01); g.deleteAttribute("uv"); g.translate(0, -500, 0); g.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3)); return g; };
@@ -458,11 +463,14 @@ function fill() {
   uVex.value = vex;
   const [XH, ZH] = H.hole;
   const hole = (i, j) => Math.abs(xs[i]) < XH - 0.01 && Math.abs(zs[j]) < ZH - 0.01;
+  // Out in the river, away from its banks, the coarse grid's bed comes up through a low river as dark shoals, seen from the map: 4 m down.
+  const river1 = (i, j) => { const w = Wt[j * nx + i]; return w >= 1 && w <= 3; };
+  const inRiver = (i, j) => { for (let q = -1; q <= 1; q++) for (let k = -1; k <= 1; k++) if (!river1(Math.min(nx - 1, Math.max(0, i + k)), Math.min(nz - 1, Math.max(0, j + q)))) return false; return true; };
   // the grid's vertices, then the skirt's inner ring (the tile's edge cells)
   const pos = [], uvs = [], wet = [], idx = [];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const v = j * nx + i;
-    pos.push(xs[i], G[v] / 10 * vex, zs[j]);
+    pos.push(xs[i], (G[v] / 10 - (inRiver(i, j) ? 4 : 0)) * vex, zs[j]);
     uvs.push(i / (nx - 1), j / (nz - 1));
     const w = Wt[v];
     wet.push(w === 0 ? 0 : w === 255 ? 9 : w);
@@ -616,23 +624,28 @@ export function updateBackdropWater() {
   if (hi >= 0) sendRange(a, lo, hi);
 }
 
-// Each frame: how much of it shows, from the camera's height.
-export function updateBackdrop(camera) {
+// Each frame: how much of it shows, from the camera's height. near: street level's shaders are in (world/prepare.js), which the trees and
+// the bridge wait for, so the map opens without them. From the map the land comes in over a second and a half once it has arrived, and they after it.
+let came = 0, stood = 0;
+const uTrees = uniform(1);
+export function updateBackdrop(camera, dt = 0, near = true) {
   if (!group) return;
   const t = Math.min(1, Math.max(0, (camera.position.y - NEAR) / (FAR - NEAR)));
-  const v = 1 - t * t * (3 - 2 * t);
+  const v = 1 - t * t * (3 - 2 * t), map = quality !== "low" && !isLite() && STRENGTH !== 0;
   uShow.value = v;
-  uMap.value = quality !== "low" && !isLite() && STRENGTH !== 0 ? 1 : 0;
+  came = !data ? 0 : LANDED ? Math.min(1, came + dt / 1.5) : 1; stood = LANDED && map && near && came === 1 ? Math.min(1, stood + dt / 1.5) : 0;
+  uMap.value = map ? came * came * (3 - 2 * came) : 0;
+  uTrees.value = Math.max(v, stood);
   uHalf.value.set(S.NX * S.DX / 2, S.NY * S.DX / 2);
-  if (bridge) bridge.visible = v > 0.002;            // (from the map the tile stands alone, and half a bridge off its side would hang in the air)
-  if (trees) { trees.visible = v > 0.002; pickNear(camera, trees.visible); }
+  if (bridge) bridge.visible = v > 0.002 || stood > 0;   // (where the tile stands alone, half a bridge off its side would hang in the air)
+  if (trees) { trees.visible = v > 0.002 || stood > 0; pickNear(camera, trees.visible); }
   if (!spotOn) { spotOn = true; listenSpot(camera); }
-  group.visible = !OFF && !hold && S.scene === "cbd" && Math.max(v, uMap.value) > 0.002;
+  group.visible = !OFF && !hold && S.scene === "cbd" && (map || v > 0.002);   // (there from the start, unseen, so the first view's shaders have it)
 }
 let hold = false, spotOn = false;
 // The pointer's place on the ground (a level plane at 5 m), for the "spot" mode.
 function listenSpot(camera) {
-  if (MAP_MODE < 2) return;
+  if (MAP_MODE !== 2 && MAP_MODE !== 3) return;
   const el = renderer.domElement, ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -5);
   el.addEventListener("pointermove", e => {
@@ -646,5 +659,7 @@ function listenSpot(camera) {
 }
 // For measuring: hide it whatever the camera (console: backdrop off and on in one page load).
 export function holdBackdrop(off) { hold = !!off; }
+// From the map: the land beyond is there to be pointed at (ui/explain.js).
+export const landShown = () => LANDED && !!group?.visible && uMap.value > 0.5;
 export const backdropShown = () => (group?.visible ? uShow.value : 0);
 export const backdropState = () => ({ loaded: !!data, triangles: data?.triangles, buildings: data?.buildings, show: uShow.value, levels: uLev.value.toArray?.() ?? [uLev.value.x, uLev.value.y, uLev.value.z, uLev.value.w] });
