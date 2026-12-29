@@ -91,6 +91,7 @@ try {
   initBeside();
   onTap(inspect);
   tryit?.initTryIt();
+  front.began?.();
 } catch (err) {
   finishLoading();
   document.getElementById("status").textContent = "This browser couldn't start the 3D view: " + err.message;

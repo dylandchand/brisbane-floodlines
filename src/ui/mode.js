@@ -63,7 +63,7 @@ export function applyStoredMode() {
   placeShared(); placeWays();
   phone.addEventListener("change", placeWays);
   if (sharedLink()) council = sharedLink().council;
-  if (front.up) { app.hold = true; return; }   // the way in asks instead (front/front.js)
+  if (front.menu) { app.hold = true; return; }   // the way in asks instead (front/front.js)
   if (m) return;
   if (sharedLink()) return;   // someone sent a link to a moment: show it in the simple view, without asking first
   app.hold = true;

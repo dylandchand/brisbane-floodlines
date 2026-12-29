@@ -49,7 +49,7 @@ export function openFront(o) {
   });
   if (o.direct) { history.replaceState({ city: true }, ""); front.used = true; asked = load().then(d => (doors = d)); return; }   // a link to a moment: the menu waits behind its button
   make();
-  front.up = true;
+  front.up = front.menu = true;
   history.replaceState({ front: "menu" }, "");
   show("menu");
   if (!lazy) begin();
@@ -66,13 +66,16 @@ function make() {
 // ---------- the 3D city, getting ready behind ----------
 function begin() {
   if (import.meta.env.DEV && /[?&]nocity\b/.test(location.search)) { foot("Getting the 3D city ready", 0.4); return asked ||= Promise.resolve(doors = { enter: (...a) => (window.__entered = a), pause: () => () => {}, where: () => "2011 flood, 13 January, 4:00 am" }); }   // dev only: the menu by itself, to look at and test
-  return asked ||= (watch(), load().then(d => (doors = d)).catch(e => { foot(""); tell(`The 3D city couldn't start in this browser. The ${MADE ? "films" : "pictures"} still work.`); throw e; }));
+  if (!asked) failed = false;
+  return asked ||= (watch(), load().then(d => (doors = d)).catch(e => { asked = null; failed = true; foot(""); tell(LOST); throw e; }));
 }
+const LOST = `The 3D city couldn't start here. The ${MADE ? "films" : "pictures"} still work, or try again.`;
+let failed = false;
 const tell = t => { const e = $(".fr-say"); if (e) e.textContent = t; };                     // read out by screen readers, and shown: only what matters once
 function foot(words, share = 0) { const f = $(".fr-load"); f.hidden = !words; f.querySelector("span").textContent = words; f.querySelector("em").textContent = share > 0 && share < 1 ? `${Math.round(share * 100)}%` : ""; f.querySelector("i").style.transform = `scaleX(${share})`; }
 function watch() {
   const say = () => {
-    if (!front.up) return;
+    if (!front.up || failed) return;
     const s = byId("ldStage");
     if (!s || s.classList.contains("ready")) { foot(""); tell("The 3D city is ready"); return; }
     foot("Getting the 3D city ready", Math.max(0.01, (parseInt(byId("loadPct")?.textContent) || 0) / 100));
@@ -137,7 +140,7 @@ let calmed = false;
 function calm(on) { calmed = on; root.classList.toggle("calm", on); const b = $('[data-do="still"]'); b.textContent = on ? "Move the picture" : "Stop the picture"; b.hidden = still.matches; }
 
 // The picture behind: two layers, one fading in over the other.
-const CAP = { mall: "Queen Street Mall, 12:30 pm, 12 January 2011", ...Object.fromEntries(FILMS.map(f => [f.id, f.when])) };
+const CAP = Object.fromEntries(FILMS.map(f => [f.id, f.when]));
 const picture = () => (page === "film" || page === "city" && film ? film.id : ways()[lit]?.pic);
 // The old one stays solid and keeps drifting underneath until the new one covers it, so the page's dark never shows through.
 let layer = 0, shown = "", fading = false;
@@ -267,7 +270,7 @@ async function into(way, spot) {
   begin();
   history[page === "city" ? "replaceState" : "pushState"]({ city: true }, "");
   close(); front.used = true;
-  (await asked).enter(way, spot);
+  try { (await asked).enter(way, spot); } catch { if (!front.up) { raise(); history.replaceState({ front: "menu" }, ""); show("menu"); } foot(""); tell(LOST); }
 }
 function close() {
   if (!front.up) return;

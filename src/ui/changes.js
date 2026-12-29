@@ -5,6 +5,10 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-23", items: [
+    "The site opens on a menu: follow the 2011 flood, see it in pictures, walk the streets, replay any of the three floods, or find a street. On a computer the city gets ready behind it while you choose.",
+    "On a phone you can follow the 2011 flood in five pictures with captions, with nothing to steer. The 3D city, a bigger download, opens only when you ask for it.",
+    "A Menu button on the map, in the story and in the street takes you back to the start, and Carry on returns you to where you were. The browser's Back button works the same way.",
+    "Two buttons beside the zoom turn the map.",
     "The Kangaroo Point cliffs have the tan and pinkish rock of the real ones, with a rough stone wall and a steel rail along the top.",
     "On a computer, puddles mirror the buildings round them by day, where they had looked like frost on the paving.",
     "Muddy floodwater hides the road and its painted lines within a few centimetres, and after dark it is dark water with the street lamps drawn out across it, not a brown glow.",

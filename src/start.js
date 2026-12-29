@@ -11,12 +11,17 @@ import "@fontsource/source-serif-4/400.css";
 import "@fontsource/source-serif-4/400-italic.css";
 import "@fontsource/source-serif-4/600.css";
 import { openFront } from "./front/front.js";
+import { front } from "./front/state.js";
 
 const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
 // Links to a moment, films, measuring runs and the old question (?front=old) go past the menu.
 const direct = h.has("flood") || q.get("front") === "old" || ["film", "bench", "prof", "costs"].some(k => q.has(k));
 const touch = matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches;
 let city = null;
-const load = () => (city ||= import("./main.js").then(() => import("./front/doors.js")));
+// Handed over as soon as the city's controls exist (main.js calls `began`), so its loading card can say what was picked. A failed start can be tried again.
+const load = () => (city ||= new Promise((ok, no) => {
+  front.began = () => { ok(import("./front/doors.js")); };
+  import("./main.js").then(front.began, no);
+}).catch(e => { city = null; throw e; }));
 document.documentElement.classList.add("started");
 openFront({ load, direct, lazy: q.has("lazy") || touch || matchMedia("(max-width: 720px)").matches });

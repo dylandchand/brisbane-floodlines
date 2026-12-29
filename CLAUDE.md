@@ -102,7 +102,7 @@ What each module is for. Its own header says more.
 | `src/render/sky.js` | `SkyMesh`, sun with two shadow maps (the whole tile, and a fine one round the walker or a close map view: `setShadowFocus`, `mapShadowHalf`), hemisphere light, PMREM sky environment, fog |
 | `src/render/probe.js` | Reflection probe for the glass at street level: a cube drawn at the walker a face a frame, blurred into a PMREM; `reflectGlass(material, share)` (a material's reflections…) |
 | `src/render/solar.js` | `sunPosition(ms)`, `sunDirection(ms)`: the sun over Brisbane |
-| `src/render/gpubench.js` | The load-time GPU benchmark: times each render level at the first view and picks auto's starting level (`benchGpu`, `gpuBench`) |
+| `src/render/gpubench.js` | The load-time GPU benchmark: picks auto's starting level (`benchGpu`, `gpuBench`) |
 | `src/render/prof.js` | Measuring (`?prof`, `?bench`): frame gaps, sections of the loop, shader builds; drives frames itself in a hidden page (`profLoop`, `newFrame`) |
 | `src/render/upload.js` | Sending part of a buffer to the GPU: `sendFirst(a, n)`, `sendRange(a, lo, hi)` (update ranges) |
 | `src/render/shaders.js` | Fewer shaders: a standard form for their text (`shareShaders`), mirror and probe drawn with the main pass's outputs (`shareReflections`) |
@@ -174,15 +174,16 @@ What each module is for. Its own header says more.
 | `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk` (with the swoop down and up, `updateSwoop`), keys (W S walk, A D step aside, ← → Q E turn, Shift run), eased speed, head bob, kerb steps |
 | `src/camera/solids.js` | What stops the walker in the street: trunks, posts, furniture, kiosks, fences, piers and cars, bucketed by 10 m (`pushOffSolids`, `solidsState`) |
 | `src/camera/rim.js` | The railing round the tile's rim while walking (`updateRim`, `rimHalf`) |
-| `src/ui/hud.js` | Map furniture: drawer, panel fold, legend placement, zoom, compass (resets the view), drop-anywhere |
+| `src/start.js`, `src/front/*.js` | The way in: start.js runs first and opens the menu (front.js, front.css; pictures or films listed in films.js), then loads main.js behind it, on phones only when asked; doors.js opens the city at a choice; state.js what the rest may ask; `?front=old` without it, `?lazy` as phones |
+| `src/ui/hud.js`, `drawer.js` | Map furniture: panel fold, legend placement, zoom, turn, compass, drop-anywhere; the About drawer, which opens without the city |
 | `src/ui/walkhud.js` | Walk button and placing (the figure, the spot card, moving off buildings, the river and deep water, facing an open street), the shared time bar, drag-to-look, the plain depth card, the one-line hint |
 | `src/camera/tour.js` | Tour camera: `orbitPose`, Catmull-Rom `flyTo` with ease, autoRotate at a stop, `liftView` (view offset + matching fov so the subject clears the card) |
 | `src/ui/tour.js` | Guided tour: on the sample 6 stations (intro, bank, backswamp, creek, one house, peak) and the scripted 2022 replay; on the CBD the flood story's stops over the recording; cards, flights |
-| `src/ui/share.js` | Shared links: `readShare`, `takeSharedTime`, `sharedPose`, and the button that copies a link to this moment and view |
+| `src/ui/share.js` | Shared links: `readShare`, `takeSharedTime`, `sharedPose`, and the button that copies one |
 | `src/ui/story.js` | The CBD flood story: `storyStations()` builds the stops (moment, camera, pin, card) from the recording and milestones.json; `settle()` reads the drain's moment and depths, `roll` plays the water in while the camera moves |
 | `src/ui/storyshots.js` | Where the camera stands at each story stop, per flood, chosen by eye, and the story's opening moment (`shotFor`, `openMoment`) |
 | `src/camera/direct.js` | Directed shots for the story: an aerial that flies in and drifts, or a street shot (walking, camera held); a drag ends the move (`playShot`, `updateShot`, `endShot`, `walker.directed`). Console: `__shot({ eye, look })` tries one |
-| `src/ui/firstflood.js` | Which flood the site opens on: 2011, or 2022 with `?first=2022` (`FIRST`, `firstMoment`) |
+| `src/ui/firstflood.js` | Which flood the site opens on (`FIRST`, `firstMoment`) |
 | `src/audio/sound.js` | Procedural Web Audio (off by default, on while walking): rain from `S.rain`, running water from flow near the listener, footsteps and a city hum while walking |
 | `src/audio/street.js` | The street's own sounds behind `?street`: crossing ticks, passing cars, drips under cover, birds, crickets (`buildStreet`, `updateStreet`, `LEVEL`) |
 | `src/world/stand.js` | The figure and rings showing where you'll stand while picking a walk spot |
@@ -203,7 +204,7 @@ What each module is for. Its own header says more.
 | `src/ui/timeline.js` | Playback timeline under the clock: stage curve, buildings wet, milestones, peak, playhead; scrubbing and keys; the next-milestone line; `milestonesFor(r)` |
 | `src/ui/labels.js` | CBD map labels: suburbs, parks and streets (places.json; streets turned along their line), named towers over 100 m (within 800 m of the camera) and bridges (1,700 m) |
 | `src/ui/loader.js` | Loading card: `startLoading`, `stage`, `finishLoading`, `fetchTracked` (streams a file and reports its share) |
-| `src/ui/arrival.js` | First-load camera: `liftOff` (high turn while loading), the glide to the opening view, `arriving()`, `flyHome` (compass) |
+| `src/ui/arrival.js` | First-load camera: `liftOff`, the glide to the opening view, `arriving()`, `flyHome` (compass) |
 | `src/ui/inspect.js` | Tap to inspect: the card about a spot or building (water now, deepest so far, ground against the river, Council's years), following the pin; "Stand here" |
 | `src/ui/answer.js` | The one answer the building card and its share picture give: the flood on screen's deepest water here, its words, the three floods (`answer`, `waterNow`) |
 | `src/ui/depthfig.js` | The person in the water and the three bars, one scale, as shapes for SVG or canvas (`figure`, `svg`, `paint`) |
@@ -214,15 +215,15 @@ What each module is for. Its own header says more.
 | `src/world/trymarks.js` | Ticks and warnings over the buildings such a run changed, and the drawn wall as bright blocks |
 | `src/ui/beside.js` | Set beside another flood: the "Compare on the map" chips and the full view's buttons, the line about that flood's worst, the legend key |
 | `src/world/reach.js` | Another flood's furthest reach as a purple line in the ground and water materials (`setReach`, `reachOverlay`, `inReach`) |
-| `src/ui/explain.js` | Saying what things are where they are seen: the tag that follows the mouse over the map, and the once-only note on the first pink roof |
+| `src/ui/explain.js` | The tag that follows the mouse over the map, and the once-only note on the first pink roof |
 | `src/ui/spots.js` | spots.bin: each recording's deepest water and first arrival per cell, for the inspect card's every-flood table |
-| `src/ui/mode.js` | Simple or full view: first-visit choice, `setMode`, the sentence (`trend` from the gauge), the key lines, Play, More to see (`more`), help, `placeShared` (one timeline lent to the simple view's bar and the walk's) |
+| `src/ui/mode.js` | Simple or full view: `setMode`, `startWith`, the sentence, the key lines, Play, More to see (`more`), help, `placeShared` (one timeline for both bars) |
 | `src/ui/desk.css` | The simple view's look: the two cards, More to see, help, the walk's cards, phones |
 | `src/ui/when.js`, `clear.js` | Times in words (`clock12`, `toPeak`); where the cards are on screen, so notes and map names keep clear (`cardRects`, `underCard`) |
-| `src/ui/settings.js` | Settings card (quality, tilt-shift, sound, volume) and the sound button; remembers quality, tilt and volume in localStorage |
-| `src/ui/bench.js` | The benchmark (`?bench`): flights across the tile, the 2022 story, a walk; prints a summary per part |
+| `src/ui/settings.js` | Settings card (quality, tilt-shift, sound, volume, remembered) and the sound button |
+| `src/ui/bench.js` | The benchmark (`?bench`): flights, the 2022 story, a walk |
 | `src/film/film.js` | Film mode (`?film`, dev server only): renders a scripted film frame by frame, with captions, to an MP4 or stills in `film/`; the films are in `src/film/films.js` |
-| `src/main.js` | Boot and the frame loop; dev-only `window.__flood` handle for console debugging |
+| `src/main.js` | Boot and the frame loop; `window.__flood` for the console (dev only) |
 
 ## Design
 - Look: survey flood map, Overpass font, land #fbfbf2, ink #13242e, depth blues, contour brown #a8551b for levees, magenta #d6127e for the probe and wet houses.
