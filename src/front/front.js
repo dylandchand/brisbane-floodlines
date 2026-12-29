@@ -9,26 +9,27 @@ import { openDrawer, drawerOpen } from "../ui/drawer.js";
 import { front } from "./state.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia("(max-aspect-ratio: 1/1)");
-const pic = (id, small) => `front/${id}-${small ? "small" : tall.matches ? "tall" : "wide"}.webp`;
+// Four cuts of each picture: small for the gallery, tall for upright screens, wide for its film, and menu, with its subject to the right, clear of the words.
+const pic = (id, small) => `front/${id}-${small ? "small" : tall.matches ? "tall" : page === "menu" ? "menu" : "wide"}.webp`;
 const icon = { play: '<path d="M7 4.5v15l12.5-7.5z"/>', pause: '<path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/>', again: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M7 3v4h4"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>' };
 const svg = (k, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ""}>${icon[k]}</svg>`;
 const STORY = FILMS.map((f, k) => (f.story ? k : -1)).filter(k => k >= 0), ALL = FILMS.map((_, k) => k);
 const mins = l => { const s = l.reduce((t, k) => t + FILMS[k].secs, 0), m = Math.round(s / 30) / 2; return m === 1 ? "1 minute" : `${Math.floor(m) || ""}${m % 1 ? "½" : ""} minutes`; };
 const NUM = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"], Num = n => NUM[n][0].toUpperCase() + NUM[n].slice(1);
-const FILMY = MADE ? "short films" : "moments with captions", YEARS = "The 1974, 2011 and 2022 floods, replayed on a 3D model of the city centre.";
+const YEARS = "The 1974, 2011 and 2022 floods, replayed on a 3D model of the city centre.";
 
 // The choices, in order: what each is called, one line on it, and the picture of what it opens.
 const PC = {
-  back: { t: "Carry on", d: "", pic: "open" },
+  back: { t: "Carry on", d: "", pic: "peak" },
   story: { t: "Follow the 2011 flood", d: "Start here. A guided story, about three minutes", pic: "stand" },
-  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${FILMY}, 20 seconds each. Nothing to steer`, pic: "albert" },
+  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${MADE ? "films" : "moments"}, 20 seconds each. Nothing to steer`, pic: "albert" },
   walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "road" },
-  map: { t: "Replay 1974, 2011 or 2022", d: "From above. Pick a flood and press Play", pic: "peak" },
-  find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "open" },
+  map: { t: "Replay 1974, 2011 or 2022", d: "From above. Pick a flood and press Play", pic: "open" },
+  find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "y1974" },
 };
 const PHONE = {
   back: PC.back,
-  play: { t: MADE ? "Watch the 2011 flood" : "See the 2011 flood", d: `${Num(STORY.length)} ${FILMY}, ${mins(STORY)}`, pic: "stand" },
+  play: { t: MADE ? "Watch the 2011 flood" : "See the 2011 flood", d: `${Num(STORY.length)} ${MADE ? "films" : "moments"}, ${mins(STORY)}`, pic: "stand" },
   films: { t: MADE ? "All films" : "All pictures", pic: "stand" },
   city: { t: "Open the 3D city", pic: "stand" },
   find: { t: PC.find.t, pic: "stand" },
@@ -92,8 +93,8 @@ function build() {
     </div><p class="fr-cap"><span></span><button data-do="still"></button></p>
   </div>
   <div class="fr-page fr-films" data-p="films" hidden>
-    <header><button class="fr-round" data-do="menu" aria-label="Back to the menu">${svg("back")}</button><div><h2 tabindex="-1">${MADE ? "Short films" : "The flood in pictures"}</h2><p>Each is a moment from the model. Watch it, then go and stand there.</p></div></header>
-    <ul>${FILMS.map((f, k) => `<li><button data-film="${k}"><span class="fr-thumb"><img src="${pic(f.id, true)}" alt="" loading="lazy"><i>${svg("play", true)}</i><em>${f.secs} s</em></span><b>${f.title}</b><small>${f.when}</small></button></li>`).join("")}</ul>
+    <header><button class="fr-round" data-do="menu" aria-label="Back to the menu">${svg("back")}</button><div><h2 tabindex="-1">${MADE ? "Short films" : "The flood in pictures"}</h2><p>Each is a moment from the model, and you can go and stand there. From above the water is coloured blue so you can see it; in the street it is brown.</p></div></header>
+    <ul>${FILMS.map((f, k) => `<li><button data-film="${k}"><span class="fr-thumb"><img src="${pic(f.id, true)}" alt="" loading="lazy"></span><b>${f.title}</b><small>${f.when}</small><small class="fr-len">${svg("play", true)}${f.secs} seconds</small></button></li>`).join("")}</ul>
   </div>
   <div class="fr-page fr-film" data-p="film" hidden>
     <div class="fr-top"><div class="fr-segs" aria-hidden="true">${seg}</div><p><b></b><span></span></p><button class="fr-round" data-do="shut" aria-label="Close">${svg("close")}</button></div>
@@ -110,7 +111,7 @@ function build() {
   let t = 0;
   for (const e of ["pointerover", "focusin"]) root.addEventListener(e, v => {
     const b = v.target.closest(".fr-menu nav [data-way]"); clearTimeout(t);
-    if (b && v.pointerType !== "touch") t = setTimeout(() => light(b.dataset.way), e === "focusin" ? 0 : 120);
+    if (b && v.pointerType !== "touch") t = setTimeout(() => light(b.dataset.way), e === "focusin" ? 0 : 150);
   });
   const fit = () => { const i = $(`[data-p="${page}"] .fr-in`); if (i) root.style.setProperty("--cut", `${Math.round(i.getBoundingClientRect().top)}px`); };   // phones: the picture ends where the words begin
   new ResizeObserver(fit).observe(root); for (const i of $$(".fr-in")) new ResizeObserver(fit).observe(i);
@@ -138,12 +139,20 @@ function calm(on) { calmed = on; root.classList.toggle("calm", on); const b = $(
 // The picture behind: two layers, one fading in over the other.
 const CAP = { mall: "Queen Street Mall, 12:30 pm, 12 January 2011", ...Object.fromEntries(FILMS.map(f => [f.id, f.when])) };
 const picture = () => (page === "film" || page === "city" && film ? film.id : ways()[lit]?.pic);
-let layer = 0, shown = "";
+// The old one stays solid and keeps drifting underneath until the new one covers it, so the page's dark never shows through.
+let layer = 0, shown = "", fading = false;
 function back(id) {
-  if (!id || id === shown) return; shown = id;
-  const l = $$(".fr-back img"), a = l[layer ^= 1], b = l[layer ^ 1], put = () => { if (shown !== id) return; a.classList.remove("on"); void a.offsetWidth; a.classList.add("on"); b.classList.remove("on"); };
-  a.onload = put; a.src = pic(id); if (a.complete && a.naturalWidth) put();
-  $(".fr-cap span").textContent = CAP[id] ? `From the model: ${CAP[id]}` : "";
+  const src = id && pic(id);
+  if (!id || src === shown) return; shown = src;
+  $(".fr-cap span").textContent = CAP[id] ? `Drawn by the model: ${CAP[id]}.${id === "open" ? " Pink roofs: water at the door." : ""}` : "";
+  if (!fading) fade(src);
+}
+function fade(src) {
+  const l = $$(".fr-back img"), a = l[layer ^ 1], b = l[layer];
+  fading = true;
+  const done = () => { b.className = ""; fading = false; if (shown !== src) fade(shown); };
+  const put = () => { a.onload = a.onerror = null; layer ^= 1; b.className = b.className ? "was" : ""; a.className = "on"; still.matches || !b.className ? done() : a.animate([{ opacity: 0 }, { opacity: 1 }], { duration: page === "film" ? 800 : 600, easing: "cubic-bezier(.4,0,.2,1)" }).finished.then(done, done); };
+  a.className = ""; a.onload = put; a.onerror = () => { a.onload = a.onerror = null; fading = false; }; a.src = src;
 }
 function show(p, s) {
   const was = page; page = p; root.dataset.page = p;
