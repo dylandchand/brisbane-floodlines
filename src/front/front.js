@@ -10,7 +10,7 @@ import { front } from "./state.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia("(max-aspect-ratio: 1/1)");
 // Four cuts of each picture: small for the gallery, tall for upright screens, wide for its film, and menu, with its subject to the right, clear of the words.
-const pic = (id, small) => `front/${id}-${small ? "small" : tall.matches ? "tall" : page === "menu" ? "menu" : "wide"}.webp`;
+const pic = (id, small) => `front/${id}-${small ? "small" : tall.matches ? "tall" : page === "menu" && id !== "stand" ? "menu" : "wide"}.webp`;   // (the car in "stand" already sits right of the menu's words)
 const icon = { play: '<path d="M7 4.5v15l12.5-7.5z"/>', pause: '<path d="M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z"/>', again: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5M7 3v4h4"/>', back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', close: '<path d="M6 6l12 12M18 6L6 18"/>', cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>' };
 const svg = (k, solid) => `<svg viewBox="0 0 24 24" aria-hidden="true"${solid ? ' class="solid"' : ""}>${icon[k]}</svg>`;
 const STORY = FILMS.map((f, k) => (f.story ? k : -1)).filter(k => k >= 0), ALL = FILMS.map((_, k) => k);

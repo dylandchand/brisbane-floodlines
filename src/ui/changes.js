@@ -23,6 +23,7 @@ const CHANGES = [
     "On a phone you can follow the 2011 flood in five pictures with captions, with nothing to steer. The 3D city, a bigger download, opens only when you ask for it.",
     "A Menu button on the map, in the story and in the street takes you back to the start, and Carry on returns you to where you were. The browser's Back button works the same way.",
     "Two buttons beside the zoom turn the map.",
+    "Clouds on a partly cloudy day have bright, ragged edges and shaded undersides, where they had looked like grey card. From the map, their shade no longer stains the plain floor past the city's edge.",
     "After dark the city has some life in it: here and there a street lamp stutters and, on a computer, televisions flicker in the flats that still have power and lights go off and on.",
     "Some of the parked cars caught by the water blink their hazard lights until it reaches the lamps.",
     "On a computer, where the model has a street drain pushing water back up, you see it well up over the drain as you walk near.",
