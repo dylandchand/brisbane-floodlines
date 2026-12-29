@@ -27,7 +27,7 @@ export { hash11, litBay, awningLit } from "./nightsum.js";
 const FILM = import.meta.env.DEV && params.has("film"), AMBER = FILM && params.has("amber");
 // How strongly lamps light the walls beside them (a film sets it: its lens sees more than the eye).
 export const lampWall = FILM ? uniform(0.4) : 0.4;
-export const lampRGB = (r, g, b) => AMBER ? vec3(1, 0.52, 0.1) : vec3(r, g, b);
+export const lampRGB = (r, g, b) => AMBER ? vec3(1, 0.49, 0.1) : vec3(r, g, b);
 
 // One texture for every tile, sized for the CBD (2,000 × 2,100 m); smaller tiles use its top-left corner.
 const SPAN_X = 2000, SPAN_Z = 2100;

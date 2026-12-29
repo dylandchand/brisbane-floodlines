@@ -109,9 +109,9 @@ export const FILMS = {
   onenight: {
     width: 1920, height: 1080, fps: 24, year: 2011, clock: false, qp: 18, blur: 64, shutter: 0.5, finish: true, council: 0,
     shots: [
-      { ...NIGHT, kind: "fly", dur: 5, cut: true, t: "2011-01-12T18:10", fov: 46, tilt: 0, bank: 0, look: [-150, 130, 40], path: [[-358, 330, 2.2], [-350, 322, 2.4], [-340, 313, 2.8]], muddy: 0.6, rough: 0.3, pale: 0.5 },
-      { ...NIGHT, kind: "fly", dur: 6, cut: true, t: "2011-01-12T18:12", fov: 38, tilt: 0, bank: 0, look: [337.5, 97.2, 0.7], path: [[345.2, 89.4, 1.05], [344, 90.5, 0.95], [342.9, 91.6, 0.9]], lens: { focus: [7, 20], size: 0.015, from: 0.3, to: 0.8 }, finish: { expose: 1.7 }, still: 1, barriers: false, parked: [1, 5], muddy: 0.5 },
-      { ...NIGHT, kind: "fly", dur: 7, cut: true, t: "2011-01-13T02:20", moon: true, fov: 32, tilt: 0, bank: 0, look: [146, -30, 4], path: [[82.6, -106.4, 1.35], [84, -105, 1.3], [85.4, -103.6, 1.25]], lens: { focus: 40, size: 0.02 }, finish: { expose: 2.6 }, still: 1, barriers: false, unlit: 1, lamps: { water: 0.8, shine: 18, walls: 2, glow: 0.4 } },
+      { ...NIGHT, kind: "fly", dur: 5, cut: true, t: "2011-01-12T18:10", fov: 46, tilt: 0, bank: 0, look: [-150, 130, 40], path: [[-355, 327, 2.2], [-350, 322, 2.4], [-345.5, 318, 2.7]], muddy: 0.6, rough: 0.3, pale: 0.5 },
+      { ...NIGHT, kind: "fly", dur: 6, cut: true, t: "2011-01-12T18:12", fov: 38, tilt: 0, bank: 0, look: [333.5, 101.5, 0.7], path: [[341.2, 93.7, 1.05], [340, 94.8, 0.95], [338.9, 95.9, 0.9]], lens: { focus: [7, 20], size: 0.015, from: 0.3, to: 0.8 }, finish: { expose: 1.7 }, still: 1, barriers: false, parked: [2, 6], muddy: 0.5 },
+      { ...NIGHT, kind: "fly", dur: 7, cut: true, t: "2011-01-13T02:20", moon: true, fov: 32, tilt: 0, bank: 0, look: [146, -30, 4], path: [[82.6, -106.4, 1.35], [84, -105, 1.3], [85.4, -103.6, 1.25]], lens: { focus: 40, size: 0.02 }, finish: { expose: 3 }, still: 1, barriers: false, unlit: 1, lamps: { water: 0.9, shine: 18, walls: 2, glow: 0.4 } },
       { ...NIGHT, kind: "fly", dur: 6, cut: true, t: "2011-01-13T05:40", fov: 36, tilt: 0, bank: 0, ease: "inout", look: [215, -60, 22], path: [[752, 852, 1.7], [751.6, 851.4, 1.9], [751.2, 850.8, 2.2]], lens: { focus: [2.6, 900], size: 0.035, from: 0.15, to: 0.6 }, muddy: 0.6, rough: 0.8, pale: 0.6, dullLeaves: 0.8 },
     ],
   },

@@ -425,7 +425,7 @@ export function updateStreetLife(camera, target, walking) {
   const blink = Math.floor(t * 2) % 2 === 0;
   for (const hd of heads) {
     let c;
-    if (deadSignals.has(hd.g)) c = DEAD.copy(hd.ped ? PED_DARK[hd.k] : DARK[hd.k]).multiplyScalar(1 - 0.94 * uNight.value);   // (nothing lights a dead lens after dark)
+    if (deadSignals.has(hd.g)) c = DEAD.copy(hd.ped ? PED_DARK[hd.k] : DARK[hd.k]).multiplyScalar(0.35 - 0.33 * uNight.value);   // (these colours aren't shaded: a dead lens at dusk glowed)
     else if (hd.ped) {
       const w = walkState(hd.g, hd.ph, t);
       const on = hd.k === 0 ? w === 0 : w === 2 || (w === 1 && blink);
