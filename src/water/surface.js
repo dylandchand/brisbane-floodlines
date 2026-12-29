@@ -22,6 +22,7 @@ import { releaseLater } from "../render/release.js";
 import { wakeNode } from "./wake.js";
 import { pushNode } from "./obstacles.js";
 import { noise1, noise2, waves } from "./noise.js";
+import { uWindStr } from "../world/wind.js";
 import { streetPart } from "../world/prepare.js";
 import { onProbeDraw } from "../render/probe.js";
 import { openStandin, standin } from "./standin.js";
@@ -85,6 +86,9 @@ export const uRough = uniform(0);
 export const uLampGlow = uniform(0.3), uLampShine = uniform(16);
 const FILM = import.meta.env.DEV && params.has("film");
 const uFull = uniform(1);               // 0 … 1: how much of the full walk water shows over the lite one's look, as it takes over
+// How lively standing street water is, as a share of what a strong wind makes it: in every photograph of 13 January 2011 looked
+// at (Edward, Eagle, Albert and Mary Streets) it lies nearly flat and mirrors the street cleanly. What a current adds is apart.
+const uChop = uniform(1).onRenderUpdate(() => { const t = Math.min(1, Math.max(0, (uWindStr.value - 0.35) / 0.65)); return CHOP + (1 - CHOP) * t * t * (3 - 2 * t); }), CHOP = +(params.get("chop") ?? 0.22);
 const uPlane = uniform(-1e4);          // the walk mirror's plane (world y)
 const uVex = uniform(1);
 let mesh, drawn, vxN, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;   // mesh: the whole grid; drawn: its chunks
@@ -340,7 +344,7 @@ function walkWater(tex, refl = null, plain = false) {
   const fwP = fwidth(p.x).add(fwidth(p.y)).toVar();
 
   // The shape of the surface. Slow swells of a couple of metres and 60 cm, carried with the flow …
-  const amp = clamp(speed.mul(0.09), 0, 0.2).add(lite ? 0.045 : 0.03);
+  const amp = clamp(speed.mul(0.09), 0, 0.2).add(uChop.mul(lite ? 0.045 : 0.03));
   let pert = two((q, n) => noise2(q.mul(0.45).add(n))).add(two((q, n) => noise2(q.mul(1.6).add(n.add(11.3)))).mul(0.6)).mul(amp).mul(flow.even);
   // … and on a computer small waves in three sizes, each running its own way (a breeze, and what walls send back), livelier
   // where the water runs and none in the last centimetres at the edge. `lost`: what is too fine to draw at this distance.
@@ -349,12 +353,12 @@ function walkWater(tex, refl = null, plain = false) {
   if (lite) {
     // (Phones and the lowest level: two of them, a breeze's own, not carried by the flow. Without any, open water lay like milk
     // and mirrored a wall as one smooth slab.)
-    const wA = clamp(speed.mul(0.1), 0, 0.08).add(0.055).mul(smoothstep(0.01, 0.2, h)).toVar();
+    const wA = clamp(speed.mul(0.1), 0, 0.08).add(uChop.mul(0.055)).mul(smoothstep(0.01, 0.2, h)).toVar();
     // (A third within a few metres of the eye, a hand across: swimming, 30 cm off the water, the others were each a screen wide and it looked smeared.)
     pert = pert.add(go(p, 2.6, 0.5, 0.25).add(go(p, 0.9, 2.3, 0.15).mul(0.6)).add(go(p, 0.27, 1.3, 0.1).mul(smoothstep(0.004, 0.03, fwP).oneMinus().mul(0.45))).mul(wA));
     lost = smoothstep(0.03, 0.5, fwP).mul(wA).mul(0.5);
   } else {
-    const wA = clamp(speed.mul(0.16), 0, 0.14).add(0.06).mul(smoothstep(0.01, 0.2, h)).toVar();
+    const wA = clamp(speed.mul(0.16), 0, 0.14).add(uChop.mul(0.06)).mul(smoothstep(0.01, 0.2, h)).toVar();
     const drift = (L, a, v) => two((q, n) => go(q.add(n.mul(1.7)), L, a, v)).mul(flow.even);
     let chop = drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(wA);
     lost = smoothstep(0.03, 0.5, fwP).mul(wA).mul(0.5);
