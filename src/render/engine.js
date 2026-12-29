@@ -64,8 +64,7 @@ export const view = { orbit: true, tilt: true, story: false };   // story: the f
 export const settings = { quality: "auto", tilt: true, photo: false, clock: true, weather: true, silt: false };   // clock: daylight follows a recording's time; weather: its sky and rain from the record; silt: brown floodwater on the map in flood
 // The look of the frame, set by sky.js for the time of day: bloom (desktop tier only; strength and the linear
 // brightness it starts at) and a grade after tone mapping (saturation, highlights held, an S-curve's share, vignette).
-// ao, aoDeep: how far ambient occlusion reaches, in m, and how deep a thing may stand in front and still count.
-export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0), warm: uniform(0), hold: uniform(0), ao: uniform(1.2), aoDeep: uniform(1) };
+export const look = { bloom: uniform(0), threshold: uniform(1), sat: uniform(1), contrast: uniform(0), vignette: uniform(0), warm: uniform(0), hold: uniform(0) };
 const uAspect = uniform(1);
 
 // Device tier, fixed at load: "high" on desktop, "low" on phones or when asked with ?quality=low. It decides
@@ -227,7 +226,7 @@ function buildPipeline() {
   // Full resolution: at half (0.5) three r187's GTAO came out grainy over the lower half of a tilted view, with a hard
   // edge across the middle of the screen; denoising softened the grain but kept the edge. ?aores=0.5 to compare.
   aoPass.resolutionScale = Math.min(1, Math.max(0.25, +params.get("aores") || 1));
-  aoPass.radius = look.ao; aoPass.thickness = look.aoDeep;
+  aoPass.radius.value = 1.2;
   aoPass.distanceExponent.value = 1.4;
   aoPass.scale.value = 1.1;
   // Its samples are turned a different way at each pixel of a 5 x 5 tile, which showed as a halo of dots round posts and feet: close

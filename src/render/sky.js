@@ -437,17 +437,18 @@ const M = { open: 0.88, sunCut: 0.8, hemi: 0.5, sky: 0xd8dde4, gnd: 0x5d5b57, li
 // From above, the light that suits the street left the city pale: roofs burnt out to a bluish white, walls all one light grey and little
 // between a lit side and a shaded one. So the map has a light of its own, laid over the hour's (`hour`, as applyLight worked it out): a
 // warmer, stronger sun and less of the sky's blue fill while it stands high, more of it when it is low (the shaded sides faced one there,
-// black), a bluer moon, more contrast, the haze past the tile paler and cooler by day, gold with a low sun, deep blue at night, and wide
-// ambient occlusion, so buildings stand on the ground. uMapLook, 0 … 1, is how much of it there is: whole from 160 m up, none on foot
-// (main.js), where every one of these is the hour's own again. The shaders read it too: walls and roofs (city.js mapTone), the
-// plinth's floor. Numbers only: nothing is baked or compiled for it. ?maplook=0 leaves it out, to compare; films have it with ?maplook=1.
+// black), a bluer moon, more contrast, and haze past the tile that is paler and cooler by day, gold with a low sun, deep blue at night.
+// uMapLook, 0 … 1, is how much of it there is: whole from 160 m up, none on foot (main.js), where every one of these is the hour's own
+// again. The shaders read it too: walls and roofs (city.js mapTone), the plinth's floor. Numbers only: nothing is baked or compiled for
+// it. ?maplook=0 leaves it out, to compare; films have it with ?maplook=1.
+// (Wider ambient occlusion for the map, 6 m for 1.2, was tried: no difference among the towers, and it greyed the big wheel's thin rim.)
 const hour = { sun: C(0), sky: C(0), fog: C(0), fogLow: C(0), sunI: 0, skyI: 0 };
 export const uMapLook = uniform(0), uLandDark = uniform(1);          // … and how dark the land past the tile is drawn (backdrop.js)
 // Chosen by eye over six moments of the three floods. Gains multiply the hour's own; `con`, `hold`, `vig` and `air` add to it. low: with the
 // sun low. dull: under cloud.
-export const MAP = {
+const MAP = {
   sun: 0xffdba8, sunMix: 0.75, sunGain: 1.4, sky: 0xbfe0ee, skyMix: 0.8, skyGain: 0.85, skyLow: 1.4, env: 0.6, exp: 1.1, expLow: 1.12, expDull: 1.06,
-  sat: 1.03, con: 0.13, conDull: 0.05, hold: 0.05, vig: 0.04, ao: 6,
+  sat: 1.03, con: 0.13, conDull: 0.05, hold: 0.05, vig: 0.04,
   fog: [0.8, 0.885, 0.93], fogDown: [0.6, 0.75, 0.85], fogMix: 0.9, fogLow: [0.95, 0.86, 0.74], fogLowMix: 0.55, far: 3.2, air: 0.02,
   moon: 0xaecbfa, moonGain: 1.3, moonSky: 0.9, moonFog: [0.07, 0.13, 0.225], moonDown: [0.045, 0.09, 0.165], bloom: 1.5, moonSat: 1.12, moonCon: 0.1, land: 0.62,
 };
@@ -456,7 +457,7 @@ export function setMapView(k) {
   k = Math.round(k * SHARE * 50) / 50;
   if (k !== uMapLook.value) { uMapLook.value = k; mapLight(); }
 }
-export function mapLight() {
+function mapLight() {
   const k = uMapLook.value, h = hour, m = MAP, by = (g, w) => 1 + (g - 1) * w, day = k * h.day, night = k * h.night, fine = day * h.up * (1 - h.cloud), low = fine * h.low, high = fine - low;
   const rgb = c => tmpC.setRGB(...c);
   sun.color.copy(h.sun).lerp(tmpC.set(m.sun), m.sunMix * fine).lerp(tmpC.set(m.moon), 0.7 * night);
@@ -468,7 +469,6 @@ export function mapLight() {
   look.sat.value = h.sat * by(m.sat, day) * by(m.moonSat, night);
   look.contrast.value = h.con + m.con * day + m.conDull * day * h.cloud + m.moonCon * night;
   look.hold.value = h.hold + m.hold * day; look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);
-  look.ao.value = 1.2 + (m.ao - 1.2) * k; look.aoDeep.value = 1 + (m.ao * 1.5 - 1) * k;
   uHaze.value.copy(h.fog).lerp(rgb(m.fog), m.fogMix * fine).lerp(rgb(m.fogLow), m.fogLowMix * low).lerp(rgb(m.moonFog), 0.9 * night);
   uHazeLow.value.copy(h.fogLow).lerp(rgb(m.fogDown), m.fogMix * fine).lerp(rgb(m.moonDown), 0.9 * night);
   scene.fog.color.copy(uHaze.value); uDeckHaze.value.copy(uHaze.value);
