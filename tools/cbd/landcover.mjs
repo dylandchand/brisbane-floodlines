@@ -38,6 +38,7 @@
 // Sources: OpenStreetMap (ODbL); Queensland Digital Orthophoto, Brisbane CBD 2022 (via data-raw/cbd/surface.webp, CC BY-NC 4.0);
 // the State's Brisbane 2019 LiDAR DEM. Run after cbd:build, cbd:survey and cbd:streets.
 import { cleanPlaces } from "./placeclean.mjs";
+import { GREEN, HARD } from "./greens.mjs";
 import fs from "fs";
 import sharp from "sharp";
 import { AREA, toLocal } from "./area.mjs";
@@ -132,17 +133,7 @@ for (let q = 0; q < W1 * H1; q++) {
 function fileURL(f) { return new URL(f, OUT).pathname.slice(1); }
 
 // ---- OSM areas ----
-const isHardSurface = s => s && !["grass", "dirt", "earth", "ground", "mud", "sand", "woodchips", "wood", "unpaved"].includes(s);
-const GREEN = t => !isHardSurface(t.surface) && (
-  ["garden", "common", "dog_park", "nature_reserve"].includes(t.leisure) ||
-  ["grass", "flowerbed", "recreation_ground", "village_green", "meadow", "forest"].includes(t.landuse) ||
-  ["wood", "scrub", "grassland", "heath"].includes(t.natural) ||
-  (t.leisure === "pitch" && (!t.surface || t.surface === "grass")));
 const SOIL = t => t.landuse === "flowerbed" || ["wood", "scrub", "heath"].includes(t.natural) || t.landuse === "forest";
-const HARD = t => ["parking", "fountain", "bus_station", "motorcycle_parking", "bicycle_parking"].includes(t.amenity) ||
-  t.place === "square" || t.highway === "pedestrian" || t["area:highway"] || ["pier", "bridge"].includes(t.man_made) ||
-  ["playground", "swimming_pool", "fitness_station", "track"].includes(t.leisure) || ["water", "beach", "sand"].includes(t.natural) ||
-  (isHardSurface(t.surface) && !t.landuse && !t.leisure?.match(/park|garden/)) || (t.leisure === "pitch" && isHardSurface(t.surface));
 const MUD = t => t.wetland === "mangrove" || t.natural === "mangrove" || t.natural === "mud" || (t.natural === "wetland" && t.wetland !== "reedbed");
 const ROCK = t => ["bare_rock", "cliff", "scree", "rock"].includes(t.natural);
 const PARK = t => t.leisure === "park";
