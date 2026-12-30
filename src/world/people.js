@@ -76,6 +76,7 @@ import { handPosts } from "./mainwalk/index.js";
 import { bags } from "./bagged.js";
 import { cellX, cellZ, gridI, gridJ, inTile } from "./layout.js";
 import { fieldTex } from "../water/field.js";
+import { whole } from "./pace.js";
 
 const DRY = 0.03, WADE = 0.22;               // m of water over the footpath as drawn: most turn back at DRY, waders at WADE
 const SHOW = 450;                            // m: the map camera farther than this from its target shows nobody
@@ -173,8 +174,9 @@ function waterAt(x, z) {
 }
 
 // ---------- building ----------
-export function buildPeople(scene) {
-  for (const { m } of LV) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+export const buildPeople = (...a) => whole(peoplePieces(...a));
+export function* peoplePieces(scene) {
+  yield; for (const { m } of LV) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
   LV = [];
   people = []; pool = []; seats = []; SB = null; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
   vants = []; vantJob = null; vantNext = 0; dryF = null; dryJob = null; dryVer = -1;
@@ -185,7 +187,7 @@ export function buildPeople(scene) {
   // round the trunks, posts, bins, benches and bus shelters on the footpaths.
   const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}:${handPosts.length}`;
   if (clFor !== d.buildings || CL?.key !== key) {
-    CL = clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids(), ...edgeSolids(), ...kitSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
+    CL = yield* clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids(), ...edgeSolids(), ...kitSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
     CL.key = key; clFor = d.buildings; lowDecks = new Map();
   }
   const low = quality === "low";
@@ -194,7 +196,7 @@ export function buildPeople(scene) {
   NBx = Math.ceil(Wd / BK); NBz = Math.ceil(Hd / BK);
   const cnt = new Int32Array(NBx * NBz + 1), okAt = new Uint8Array(Math.ceil(Wd / 2) * Math.ceil(Hd / 2)), g0 = (4 - 0.5) / 8 * 255;
   let n = 0;
-  for (let j = 0, m = 0; j < Hd; j += 2) for (let i = 0; i < Wd; i += 2, m++) {
+  for (let j = 0, m = 0; j < Hd; j += 2, yield) for (let i = 0; i < Wd; i += 2, m++) {
     const p = j * Wd + i;
     if (F.g[p] > g0 || CL[p] < 9 || F.b[p] <= 20) continue;
     const c = cellAt(i + 0.5 - Wd / 2, j + 0.5 - Hd / 2);
@@ -204,7 +206,7 @@ export function buildPeople(scene) {
   // Footpath patches by size (2 m squares joined side to side): a small one (a traffic island, a tiny block's
   // footpath ring) is a loop that following the kerb would walk round and round, so walkers there cross soon.
   W2 = Math.ceil(Wd / 2); patch = new Uint16Array(okAt.length);
-  for (let m0 = 0, q = []; m0 < okAt.length; m0++) {
+  yield; for (let m0 = 0, q = []; m0 < okAt.length; m0++) {
     if (!okAt[m0] || patch[m0]) continue;
     q.length = 0; q.push(m0); patch[m0] = 1;
     for (let h = 0; h < q.length; h++) {
@@ -218,12 +220,12 @@ export function buildPeople(scene) {
   for (let b = 0; b < NBx * NBz; b++) off[b + 1] = off[b] + cnt[b];
   MAXB = Math.max(1, ...cnt);
   const fill = off.slice();
-  for (let j = 0, m = 0; j < Hd; j += 2) for (let i = 0; i < Wd; i += 2, m++) if (okAt[m]) idx[fill[Math.floor(j / BK) * NBx + Math.floor(i / BK)]++] = j * Wd + i;
+  yield; for (let j = 0, m = 0; j < Hd; j += 2) for (let i = 0; i < Wd; i += 2, m++) if (okAt[m]) idx[fill[Math.floor(j / BK) * NBx + Math.floor(i / BK)]++] = j * Wd + i;
 
   // Crossings: a waiting spot 0.7 m behind each kerb, the walking man's cycle where a pedestrian lantern stands
   // within 6 m of either end.
   const lanterns = [];
-  for (const s of d.footpath?.signals || []) for (let k = 5; k < s.length; k += 5) if (s[k] === 3) lanterns.push([s[0] - Wd / 2, s[1] - Hd / 2, s[k + 3], s[k + 4]]);
+  yield; for (const s of d.footpath?.signals || []) for (let k = 5; k < s.length; k += 5) if (s[k] === 3) lanterns.push([s[0] - Wd / 2, s[1] - Hd / 2, s[k + 3], s[k + 4]]);
   xb = new Map();
   (d.features?.crossings || []).forEach(([lx, ly, dx, dy, k, kind], id) => {
     const L = Math.hypot(dx, dy) || 1, tx = dx / L, tz = dy / L, c = { id, x: lx - Wd / 2, z: ly - Hd / 2, tx, tz, nx: -tz, nz: tx, r: [0, 0], g: -1, ph: 0 };
@@ -251,13 +253,13 @@ export function buildPeople(scene) {
   // Seats (smart objects): where to sit or stand, which way to face, where to step to first. Bus stops (the shelter's
   // bench, and a few places to stand by the pole), benches (two seats each) and café tables (a chair each).
   const seat = (x, z, h, sit, kind, w, ax, az, tbl = null) => { const st = { id: seats.length, x, z, h, sit, kind, w, ax, az, tbl, y: standAt(x, z), taken: null }; seats.push(st); return st; };
-  for (const [lx, ly, ux, uy, shelter] of d.footpath?.stops || []) {
+  for (const [lx, ly, ux, uy, shelter] of d.footpath?.stops || []) { yield;
     const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(ux, uy), cs = Math.cos(h), sn = Math.sin(h);
     const at = (a, c) => [x + a * cs + c * sn, z - a * sn + c * cs];
     if (shelter) for (const [a, w] of [[-0.2, 0.55], [0.55, 0.3], [1.15, 0.25]]) seat(...at(a, -0.66), h, 1, SHELTER, w, ...at(a, -0.05));
     for (const [a, c, w] of [[2.6, 0.3, 0.45], [-2.7, 0.6, 0.35], [3.4, 0.8, 0.25], [-1.2, 1.0, 0.25]]) { const q = at(a, c); seat(...q, h + Math.round(a * 7) % 3 * 0.35, 0, STAND, w, ...q); }
   }
-  for (const [lx, ly, ux, uy, kind] of d.footpath?.furniture || []) {
+  for (const [lx, ly, ux, uy, kind] of d.footpath?.furniture || []) { yield;
     if (kind !== 1) continue;
     const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(-uy, ux), cs = Math.cos(h), sn = Math.sin(h);
     for (const [a, w] of [[-0.45, 0.3], [0.45, 0.16]]) {
@@ -267,7 +269,7 @@ export function buildPeople(scene) {
   }
   // Café tables (footpath.json plaza kind 4): the chairs as footpath.js stands them, backs away from the table.
   const tables = [], stalls = [];
-  for (const [kind, lx, ly, fx, fy, a, n] of d.footpath?.plaza || []) {
+  for (const [kind, lx, ly, fx, fy, a, n] of d.footpath?.plaza || []) { yield;
     if (kind !== 4) continue;
     const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(fx, fy), tbl = { x, z, seats: [], awning: a >= 10 };
     tables.push(tbl);
@@ -279,7 +281,7 @@ export function buildPeople(scene) {
   // Spots to stand at (no seat): by office and public buildings' front doors, a place or two along the wall either
   // side (on the phone, texting, a coffee in hand); a queue of three in front of each kiosk's counter (kiosks face
   // their `f`, and the counter is the long side facing it); in front of each bubbler.
-  for (const b of d.buildings || []) {
+  for (const b of d.buildings || []) { yield;
     if (!b.door || b.part || b.hidden || !(["off", "civ", "edu", "hotel"].includes(b.use) || (!b.use && b.h >= 20))) continue;
     const [lx, ly, nx, nz] = b.door, x = lx - Wd / 2, z = ly - Hd / 2, tx = -nz, tz = nx;
     for (const sg of [-1, 1]) for (const a of [2.4, 4.1]) {
@@ -288,7 +290,7 @@ export function buildPeople(scene) {
       seat(sx, sz, Math.atan2(nx, nz) + sg * 0.35, 0, WALL, 1, sx + nx * 0.9, sz + nz * 0.9);
     }
   }
-  for (const [kind, lx, ly, fx, fy, a, b] of d.footpath?.plaza || []) {
+  for (const [kind, lx, ly, fx, fy, a, b] of d.footpath?.plaza || []) { yield;
     if (kind !== 1 && kind !== 6) continue;
     const x = lx - Wd / 2, z = ly - Hd / 2, h = Math.atan2(fx, fy);
     if (kind === 6) {                                                  // a bubbler: lean over it from the front
@@ -306,7 +308,7 @@ export function buildPeople(scene) {
     }
   }
   SB = new Map();
-  for (const st of seats) { const k = Math.floor(st.x / 20) * 4096 + Math.floor(st.z / 20); (SB.get(k) || SB.set(k, []).get(k)).push(st); }
+  yield; for (const st of seats) { const k = Math.floor(st.x / 20) * 4096 + Math.floor(st.z / 20); (SB.get(k) || SB.set(k, []).get(k)).push(st); }
 
   // Doors people come out of and go in at: each building's front door (buildings.json `door`: the middle of its wall
   // facing the street, and the outward normal) and each shopfront's own (shopfronts.js `doorSpan`, where the facade draws
@@ -318,9 +320,9 @@ export function buildPeople(scene) {
     const dr = { id: doors.length, x, z, nx, nz, shop, half, front }, key = Math.floor(x / 20) * 4096 + Math.floor(z / 20);
     doors.push(dr); (DB.get(key) || DB.set(key, []).get(key)).push(dr);
   };
-  for (const b of d.buildings || []) if (b.door && !b.part && !b.hidden) addDoor(b.door[0] - Wd / 2, b.door[1] - Hd / 2, b.door[2], b.door[3], 0);
+  yield; for (const b of d.buildings || []) if (b.door && !b.part && !b.hidden) addDoor(b.door[0] - Wd / 2, b.door[1] - Hd / 2, b.door[2], b.door[3], 0);
   const laid = new Set();
-  for (const f of city.frontage) {
+  for (const f of city.frontage) { yield;
     if (f.power !== 1) continue;
     const c = shopfrontAt(f.nx, f.nz, (f.ax + f.bx) / 2, (f.az + f.bz) / 2);
     if (c) {
@@ -336,7 +338,7 @@ export function buildPeople(scene) {
   // Outside bars and pubs (OSM names on dining places, buildings.json `sn`, that say bar, pub, hotel, tavern and the
   // like): a ring of three standing places in front of the nearest shop door within 12 m, for a group with drinks
   // in the evening.
-  for (const b of d.buildings || []) for (const [lx, ly, name, kind] of b.sn || []) {
+  for (const b of d.buildings || []) for (const [lx, ly, name, kind] of b.sn || []) { yield;
     if (kind !== 4 || !isBar(name)) continue;
     const x = lx - Wd / 2, z = ly - Hd / 2;
     let dr = null, best = 144;
@@ -354,7 +356,7 @@ export function buildPeople(scene) {
 
   buildCafes(doors, tables, stalls);
   // Waiting for a coffee: a place or two by a café's window, to the side of its door.
-  for (const dr of doors) {
+  for (const dr of doors) { yield;
     const w = dr.front;
     if (!w?.name || w.kind !== 3) continue;
     const sg = w.hi - w.gap > -w.lo - w.gap ? 1 : -1, room = (sg > 0 ? w.hi : -w.lo) - w.gap;
@@ -378,7 +380,7 @@ export function buildPeople(scene) {
     scene.add(m);
     return { m, g, d, cap, n: 0, r2: 0 };
   };
-  plainLooks(low);
+  yield; plainLooks(low); yield;
   buildOwnShadow(scene, mat);
   LV = low ? [make(0, MAXW + 400, "people")] : [make(3, CLOSE_CAP, "people-close"), make(2, FINE_CAP, "people-near"), make(1, MAXW + 400, "people")];
 }
@@ -410,9 +412,9 @@ function footDots(F) {
 // Distance clear of the buildings, plaza furniture and the small things above (decimetres, to 25 m) on the 1 m texels:
 // outlines filled, discs seeded with their true distance, then a two-pass chamfer (10 straight, 14 diagonal). About a
 // tenth of a second; once per city.
-function clearance(bs, dots = []) {
+function* clearance(bs, dots = []) {
   const D = new Uint8Array(Wd * Hd).fill(250), xs = [];
-  for (const b of bs || []) {
+  for (const b of bs || []) { yield;
     if (b.open) continue;
     let y0 = Infinity, y1 = -Infinity;
     for (const r of b.rings) for (let k = 1; k < r.length; k += 2) { y0 = Math.min(y0, r[k]); y1 = Math.max(y1, r[k]); }
@@ -434,14 +436,14 @@ function clearance(bs, dots = []) {
         if (v < D[p]) D[p] = v;
       }
   }
-  for (let j = 0; j < Hd; j++) for (let i = 0; i < Wd; i++) {
+  for (let j = 0; j < Hd; j++, yield) for (let i = 0; i < Wd; i++) {
     const p = j * Wd + i; let m = D[p];
     if (!m) continue;
     if (i > 0) m = Math.min(m, D[p - 1] + 10);
     if (j > 0) { m = Math.min(m, D[p - Wd] + 10); if (i > 0) m = Math.min(m, D[p - Wd - 1] + 14); if (i < Wd - 1) m = Math.min(m, D[p - Wd + 1] + 14); }
     D[p] = m;
   }
-  for (let j = Hd - 1; j >= 0; j--) for (let i = Wd - 1; i >= 0; i--) {
+  for (let j = Hd - 1; j >= 0; j--, yield) for (let i = Wd - 1; i >= 0; i--) {
     const p = j * Wd + i; let m = D[p];
     if (!m) continue;
     if (i < Wd - 1) m = Math.min(m, D[p + 1] + 10);

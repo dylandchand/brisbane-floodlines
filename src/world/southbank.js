@@ -39,6 +39,8 @@ import { noise2 } from "../water/noise.js";
 import { buildArbour, garlandGeometry, SPRAYS, layArbour, walkSides } from "./arbour.js";
 import { uEye, shrubMesh } from "./leaves.js";
 import { releaseLater } from "../render/release.js";
+import { whole } from "./pace.js";
+import { atlasPieces } from "./leaves.js";
 // Small parts (the Arbour's blades, ferns) are hidden from afar, where they would be a pixel or two (farview.js).
 const thin = m => { m.userData.far = "southbank"; hideBeyond(m, SMALL); };
 // The rainforest walk's planting close to (computers): blocks of 40 m, each drawn with leaves within LEAFY of its edge and as
@@ -208,7 +210,8 @@ function pieces() {
 }
 
 // ---- the build ----
-export function buildSouthBank(scene) {
+export const buildSouthBank = (...a) => whole(southBankPieces(...a));
+export function* southBankPieces(scene) {
   if (group) { scene.remove(group); group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); group = null; }
   forgetFar(o => o.userData.far === "southbank");
   spin = null; cabins = null; southbankLamps = [];
@@ -233,17 +236,17 @@ export function buildSouthBank(scene) {
   };
   const onRoad = (x, y) => { const k = kerbAt(x - ox, y - oz); return k != null && k < 0.3; };
   mine.all = new Set([mine.pagoda, mine.piazza, ...(mine.pavilions || [])]);
-  for (const b of bs || []) if (!b.bb) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); y0 = Math.min(y0, r[i + 1]); y1 = Math.max(y1, r[i + 1]); } b.bb = [x0, y0, x1, y1]; }
+  yield; for (const b of bs || []) if (!b.bb) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const r = b.rings[0]; for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); y0 = Math.min(y0, r[i + 1]); y1 = Math.max(y1, r[i + 1]); } b.bb = [x0, y0, x1, y1]; }
 
   // ======== The Grand Arbour ========
   // Laid out in arbour.js: the steel blades (in four stretches of the kilometre), the yellow ribbon (with the solid pieces) and the
   // creeper's garlands, in four stretches with as many each, so they share one shader (three writes the count into it).
-  const line = data.arbour[0], arb = layArbour({ line, gy, wx, wz, free: (x, y) => !inBuilding(x, y) && !onRoad(x, y), low });
-  bladeFeet = arb.feet;
+  yield; const line = data.arbour[0], arb = layArbour({ line, gy, wx, wz, free: (x, y) => !inBuilding(x, y) && !onRoad(x, y), low });
+  bladeFeet = arb.feet; yield;
   for (const g of arb.blades) { const m = new THREE.Mesh(g, M.solid); m.castShadow = m.receiveShadow = true; m.name = "arbour-blades"; thin(m); group.add(m); releaseLater(g); }
   for (const [k, tops, rest] of arb.ribbon) { P.push(tops, new THREE.Color("#e0b53a").multiplyScalar(k)); P.push(rest, new THREE.Color("#cf9a1c").multiplyScalar(k)); }
   const many = Math.ceil(arb.garlands.length / 4), shapes = [91, 108].map(seed => garlandGeometry(seed, low ? 23 : 16));
-  for (let v = 0; v < 4; v++) {
+  for (let v = 0; v < 4; v++, yield) {
     const g = shapes[v % 2].clone(), m = new THREE.InstancedMesh(g, M.bloom, many), o = new THREE.Object3D(), mid = new Float32Array(many * 4);
     for (let i = 0; i < many; i++) {
       const [x, y, z, a, b, c, turn, hue, share] = arb.garlands[Math.min(arb.garlands.length - 1, v * many + i)];
@@ -254,7 +257,7 @@ export function buildSouthBank(scene) {
     m.castShadow = m.receiveShadow = true; m.name = "arbour-bougainvillea-" + v;
     group.add(m);
   }
-  if (!low || SPRAYS) buildArbour(group, arb.garlands, low);
+  if (!low || SPRAYS) { yield* atlasPieces(); buildArbour(group, arb.garlands, low); yield; }
   // (R's place in its stream, as the Arbour once left it: the benches and the rainforest below are drawn from it.)
   const R = mulberry(9241 + (low ? 9232 : 15318) * 0x6d2b79f5);
 
@@ -279,7 +282,7 @@ export function buildSouthBank(scene) {
   // comes within the walk, that side stops at it (found to 5 cm along the normal), so the walk runs up
   // to the wall instead of losing whole pieces; where the line itself enters one, the walk ends square across, the
   // end found to 2 cm. The line's own ends are square too.
-  ribbon(line, 0.03, "#c9c3b6");
+  yield; ribbon(line, 0.03, "#c9c3b6"); yield;
   function ribbon(line, lift, col) {
     const blocked = (x, y) => inBuilding(x, y) || onRoad(x, y);
     const pts = along(line, 1).map(([x, y]) => [x, y]);
@@ -333,7 +336,7 @@ export function buildSouthBank(scene) {
   // Sand: OSM's beach areas grown to the water (southbank.mjs, its outline smoothed), triangulated on the outline itself
   // (a grid of whole squares stepped along it), the triangles cut to under 1.5 m and draped on the ground, with the
   // ground's own normals so the cuts don't show as facets.
-  for (const ring of data.sand || data.beach) drape(ring, 1.5, 0.04, "#e9dcbc");
+  yield; for (const ring of data.sand || data.beach) { yield; drape(ring, 1.5, 0.04, "#e9dcbc"); }
   function drape(ring, step, lift, col) {
     const v2 = []; for (let i = 0; i < ring.length; i += 2) v2.push(new THREE.Vector2(ring[i], ring[i + 1]));
     if (THREE.ShapeUtils.area(v2) < 0) v2.reverse();
@@ -349,10 +352,10 @@ export function buildSouthBank(scene) {
     }
     if (pos.length) flatGeom(pos, nor, col);
   }
-  if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; m.layers.set(MIRROR_SKIP); group.add(m); F.forEach(g => g.dispose()); releaseLater(m.geometry); }
+  yield; if (F.length) { const m = new THREE.Mesh(mergeGeometries(F), M.flat); m.receiveShadow = true; m.name = "southbank-ground"; m.layers.set(MIRROR_SKIP); group.add(m); F.forEach(g => g.dispose()); releaseLater(m.geometry); }
 
   // ======== Water: the lagoon (traced from the photo) and the ponds ========
-  {
+  { yield;
     const W_ = [];
     // Rings that lie inside another are holes (the island in the upper pool, the rock in the lower).
     const rings = data.lagoon.map(r => ({ r, a: area(r), holes: [] }));
@@ -425,7 +428,7 @@ export function buildSouthBank(scene) {
   }
 
   // ======== The river wall: balustrade, lamps, benches along the Clem Jones Promenade ========
-  for (const run of data.wall) {
+  for (const run of data.wall) { yield;
     const pts = []; for (let i = 0; i < run.length; i += 4) pts.push(run.slice(i, i + 4));
     let since = 1e9, last = null;
     const flatLine = pts.flatMap(p => [p[0], p[1]]);
@@ -461,7 +464,7 @@ export function buildSouthBank(scene) {
   // ======== The Nepalese Peace Pagoda (1988) ========
   // Three roofs read off the point cloud: the first's eaves about 5 m over the ground, the second's 8 m, the top 10 m.
   const roofRun = (k, fn) => { const s = P.list.length; fn(); roofsFrom[k] = [s, P.list.length]; };
-  if (mine.pagoda >= 0) {
+  if (mine.pagoda >= 0) { yield;
     const b = bs[mine.pagoda], r = b.rings[0], [cx, cy] = centre(r), yaw = -Math.atan2(r[3] - r[1], r[2] - r[0]), g = gy(cx, cy), x = wx(cx), z = wz(cy);
     const TIMBER = "#4a2c1c", DARK = "#2a1a12", BRICK = "#8b3f2c", ROOF = "#4a3d33", GOLD = "#c9a23a";
     P.frustum(x, z, yaw, 6.4, g - 0.4, 6.0, g + 0.7, "#b9a58a");                 // plinth
@@ -496,7 +499,7 @@ export function buildSouthBank(scene) {
   }
 
   // ======== The Piazza's tensile roof ========
-  if (mine.piazza >= 0) {
+  if (mine.piazza >= 0) { yield;
     const b = bs[mine.piazza], ring = simplify(b.rings[0], 4), [cx, cy] = centre(b.rings[0]), g0 = gy(cx, cy);
     const EAVE = 11.2, CROWN = 18, SCALLOP = 1.4, n = ring.length / 2;
     // Fabric: a fan of sectors from the crown to each corner of the outline, the edge rising between corners.
@@ -566,7 +569,7 @@ export function buildSouthBank(scene) {
   }
 
   // ======== The Wheel of Brisbane ========
-  {
+  { yield;
     const th = WHEEL.deg * Math.PI / 180, tx = Math.cos(th), tz = Math.sin(th), nx = -tz, nz = tx;
     // the hub stands so the topmost capsule's roof meets the measured top (structures keep their true size)
     const g = gy(WHEEL.x, WHEEL.y), hubY = g + (WHEEL.top - g / W.vex) - (WHEEL.Rc + 1.15), hx = wx(WHEEL.x), hz = wz(WHEEL.y);
@@ -628,7 +631,7 @@ export function buildSouthBank(scene) {
   }
 
   // ======== The rainforest walk: shrubs and tree ferns under the canopy, off the paths ========
-  {
+  { yield;
     const shrubs = [], ferns = [], step = low ? 2.6 : 1.8;
     // Within 1.6 m of a path (only those whose box is that near are measured).
     const paths = data.paths.filter(l => l.length >= 4).map(l => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let i = 0; i + 1 < l.length; i += 2) { x0 = Math.min(x0, l[i]); x1 = Math.max(x1, l[i]); y0 = Math.min(y0, l[i + 1]); y1 = Math.max(y1, l[i + 1]); } return { l, x0: x0 - 1.7, y0: y0 - 1.7, x1: x1 + 1.7, y1: y1 + 1.7 }; });

@@ -10,9 +10,9 @@ body.walking .map-only,body:not(.walking) .walk-only{display:none!important}
 .nb{white-space:nowrap}
 
 /* ---------- top left: what is happening, which flood, two ways in ---------- */
-.desk-top{position:absolute;left:var(--gap);top:var(--gap);width:400px;padding:16px 18px 14px;display:grid;gap:14px}
+.desk-top{position:absolute;left:var(--gap);top:var(--gap);width:var(--cw);padding:calc(16px*var(--z)) calc(18px*var(--z)) calc(14px*var(--z));display:grid;gap:calc(14px*var(--z))}
 .dt-top{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.dt-menu{font-size:var(--fs-s);font-weight:600}
+.dt-menu{min-height:calc(32px*var(--z));margin:-6px -4px -4px 0;padding:0 14px;border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:999px;font-size:var(--fs-s);font-weight:600;line-height:1;text-decoration:none}   /* the round Menu button of the story and the walk, on the card */
 .dt-brand{font-size:var(--fs-xs);font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mute);line-height:1}
 .dt-head{margin:-2px 0 0;font:400 var(--fs-l)/1.35 var(--serif);text-wrap:pretty}
 .dt-head b{font-weight:600;font-variant-numeric:tabular-nums}
@@ -33,8 +33,7 @@ body.walking .map-only,body:not(.walking) .walk-only{display:none!important}
 .way>span{display:grid;gap:1px}
 .way b{font-size:var(--fs-s);font-weight:600;white-space:nowrap}
 .way small{font-size:var(--fs-xs);color:var(--mute)}
-.way svg{width:20px;height:20px;flex:none}
-.way:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.way svg{width:calc(20px*var(--z));height:calc(20px*var(--z));flex:none}
 .way[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
 .ways .try-open{grid-column:1/-1;margin:0}
 
@@ -46,20 +45,20 @@ body.walking .map-only,body:not(.walking) .walk-only{display:none!important}
 .sw.cream{height:3px;width:14px;border-radius:2px;background:#ece3c4;position:relative;top:-3px}
 
 /* ---------- the time bar: one for the map, one on foot ---------- */
-.timebar{position:absolute;left:var(--gap);right:var(--gap);bottom:calc(var(--gap) + 22px);display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;align-items:center;gap:4px 18px;padding:9px 14px 9px 12px}
+.timebar{position:absolute;left:var(--gap);right:var(--gap);bottom:calc(var(--gap) + 22px);display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;grid-auto-flow:column;grid-auto-columns:auto;align-items:center;gap:4px calc(18px*var(--z));padding:9px calc(18px*var(--z))}
 .timebar>[hidden]{display:none}
-.db-play button{width:48px;height:48px;min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.db-play svg{width:18px;height:18px;fill:currentColor;stroke:none}
+.db-play button{width:calc(48px*var(--z));height:calc(48px*var(--z));min-height:0;padding:0;border-radius:50%;display:grid;place-items:center;flex:none;background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.db-play svg{width:calc(18px*var(--z));height:calc(18px*var(--z));fill:currentColor;stroke:none}
 #sPlay .i-play,#sPlay.paused .i-pause,.wplay .i-play,.wplay.paused .i-pause{display:none}#sPlay.paused .i-play,.wplay.paused .i-play{display:inline}
 .db-play #sPlayT{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .db-play #sPlay.says{width:auto;border-radius:24px;display:inline-flex;align-items:center;gap:9px;padding:0 20px 0 17px;font-size:var(--fs-m);font-weight:600;white-space:nowrap}
 .db-play #sPlay.says #sPlayT{position:static;width:auto;height:auto;clip-path:none}
-.db-clock{display:grid;gap:2px;width:246px;line-height:1.3}
+.db-clock{display:grid;gap:2px;width:calc(246px*var(--z));line-height:1.3}
 .db-clock b{font-size:var(--fs-l);font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
 .db-clock span{font-size:var(--fs-xs);color:var(--mute)}
-.db-line{display:grid;gap:3px;min-width:0}
+.db-line{display:grid;gap:5px;min-width:0}
 .db-line .timeline{margin:0}
-.db-line .timeline canvas{height:66px}
+.db-line .timeline canvas{height:calc(66px*var(--z))}
 .db-line .tlnext{margin:0;padding:0;font-size:var(--fs-xs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db-tabs{display:flex;gap:8px}
 .timebar button{-webkit-tap-highlight-color:transparent}
@@ -75,14 +74,13 @@ body.stays .timebar .drybtn svg{display:none}
 body.simple .drynote,body.walking .drynote{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 
 /* ---------- what opens from More: one card at a time, in one place ---------- */
-.morecard,body.simple .settings,body.simple .places,body.simple .navhelp,body.walking .navhelp,body.walking .settings{position:absolute;left:auto;right:var(--gap);top:auto;bottom:calc(var(--foot) + var(--gap) + 32px);transform:none;width:400px;max-height:calc(100dvh - var(--foot) - var(--gap) * 2 - 42px);overflow:auto;overscroll-behavior:contain;padding:14px 18px 16px;z-index:2;scrollbar-width:thin}
+.morecard,body.simple .settings,body.simple .places,body.simple .navhelp,body.walking .navhelp,body.walking .settings{position:absolute;left:auto;right:var(--gap);top:auto;bottom:calc(var(--foot) + var(--gap) + 32px);transform:none;width:var(--cw);max-height:calc(100dvh - var(--foot) - var(--gap) * 2 - 42px);overflow:auto;overscroll-behavior:contain;padding:14px 18px 16px;z-index:2;scrollbar-width:thin}
 .morecard{display:grid;gap:10px}
 .morecard h2,.navhelp h2{font:600 var(--fs-l)/1.2 var(--serif);letter-spacing:0;outline:0}
 .mc-go{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
 .mc-go button{display:grid;align-content:start;gap:6px;padding:10px 10px 9px;border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:10px;background:none;text-align:left;cursor:pointer;line-height:1.25}
-.mc-go button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .mc-go button:disabled{opacity:.45;cursor:default}
-.mc-go svg{width:20px;height:20px}
+.mc-go svg{width:calc(20px*var(--z));height:calc(20px*var(--z))}
 .mc-go b{display:block;font-size:var(--fs-s);font-weight:600}
 .mc-go small{display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--mute)}
 .mc-l{font-size:var(--fs-s);font-weight:600}
@@ -97,12 +95,11 @@ body.simple .drynote,body.walking .drynote{position:absolute;width:1px;height:1p
 .mc-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px;border-top:1px solid var(--line);padding-top:6px;margin-bottom:-8px}
 .mc-list button{display:flex;align-items:center;gap:10px;min-height:38px;padding:4px 8px;margin-left:-8px;border:0;border-radius:8px;background:none;text-align:left;font-size:var(--fs-s);cursor:pointer}
 .mc-list button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
-.mc-list svg{width:20px;height:20px;flex:none}
+.mc-list svg{width:calc(20px*var(--z));height:calc(20px*var(--z));flex:none}
 .mc-sound .off,.mc-sound[aria-pressed=true] .on{display:inline}.mc-sound .on,.mc-sound[aria-pressed=true] .off{display:none}
 /* which outline is on the map: nothing, Council's map, or another flood */
 .dt-chips{display:flex;flex-wrap:wrap;gap:6px}
 .dt-chips button{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:18px;background:transparent;color:var(--ink);font-size:var(--fs-s);font-weight:500;line-height:1;cursor:pointer;white-space:nowrap}
-.dt-chips button:hover{border-color:var(--ink)}
 .dt-chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .dt-chips .sw.hatch{width:12px;height:12px}
 .dt-chips .sw.bside{top:0}
@@ -133,7 +130,7 @@ body.simple:not(.moved) .mapctl:not(:focus-within){opacity:0}
 body.simple:not(.moved) .mapctl:not(:focus-within)>*{pointer-events:none}
 body.simple .detail{left:50%;bottom:calc(var(--foot) + var(--gap) + 78px)}   /* above the hint */
 body.walking .detail{left:50%;bottom:calc(var(--foot) + var(--gap) + 78px)}
-body.simple .status{left:calc(400px + var(--gap) * 2 + (100vw - 400px - var(--gap) * 3) / 2);max-width:min(560px,calc(100vw - 460px))}
+body.simple .status{left:calc(var(--cw) + var(--gap) * 2 + (100vw - var(--cw) - var(--gap) * 3) / 2);max-width:min(560px,calc(100vw - 460px))}
 body.loading .desk-top,body.loading .desk-bar{opacity:.45;pointer-events:none}
 /* one thing at a time: a card opened from More has the map's right side and the foot of it to itself */
 body.simple:has(:is(#moreCard,#settings,#places,#navHelp):not([hidden])) :is(.dock,.mapctl),body.simple.inspecting .dock,body.placing #hint{visibility:hidden}
@@ -158,8 +155,8 @@ body.simple .attrib .credit-short,body.walking .attrib .credit-short{display:inl
 /* ---------- on foot ---------- */
 .menu-pill{position:absolute;left:var(--gap);top:var(--gap);min-height:40px;padding:0 18px;border-radius:999px;font:600 var(--fs-s)/1 Inter,sans-serif;color:inherit;cursor:pointer;display:none}
 body:is(.walking,.touring) .menu-pill{display:block}
-.gauge{position:absolute;left:var(--gap);top:calc(var(--gap) + 48px);display:flex;align-items:center;gap:14px;padding:14px 18px 14px 14px;width:400px;max-width:calc(100vw - var(--gap) * 2)}
-.person{width:32px;height:80px;flex:none;overflow:hidden;border-radius:4px}
+.gauge{position:absolute;left:var(--gap);top:calc(var(--gap) + 48px);display:flex;align-items:center;gap:14px;padding:14px 18px 14px 14px;width:var(--cw);max-width:calc(100vw - var(--gap) * 2)}
+.person{width:calc(42px*var(--z));height:calc(105px*var(--z));flex:none;overflow:hidden;border-radius:4px}
 .gtext{display:grid;gap:3px;flex:1;min-width:0;font-size:var(--fs-s);line-height:1.35}
 .gtext .lab,.gtext .small{font-size:var(--fs-xs);font-weight:400;color:var(--mute)}
 .gtext b{font:600 var(--fs-l)/1.2 var(--serif)}
@@ -176,10 +173,32 @@ body:has(:is(#moreCard,#settings,#navHelp):not([hidden])) .walkhint{visibility:h
 body.watching :is(.gauge,.stick,.minimap,.walkhint){display:none!important}
 body.watching .timebar{right:auto;grid-template-columns:auto auto}
 body.watching .timebar :is(.db-line,.db-tabs){display:none}
-.watch{position:absolute;left:var(--gap);top:var(--gap);width:400px;max-width:calc(100vw - var(--gap) * 2);padding:14px 18px;display:grid;gap:5px}
+.watch{position:absolute;left:var(--gap);top:var(--gap);width:var(--cw);max-width:calc(100vw - var(--gap) * 2);padding:14px 18px;display:grid;gap:5px}
 .wt-big b{font-size:var(--fs-xl)}
 .wt-big span,.wt-rate{font-size:var(--fs-m)}
 .wt-mean,.wt-end #wtOthers,.wt-act .btn{font-size:var(--fs-s)}
+
+/* ---------- one look for everything pressed, focused, linked or scrolled ---------- */
+.hud :is(.btn,.s-years button,.dt-chips button,.mc-go button,.dt-menu,.menu-pill){transition:background-color .12s,border-color .12s,box-shadow .12s}
+@media (hover:hover){
+  .hud :is(.btn,.s-years button,.dt-chips button,.mc-go button,.dt-menu,.menu-pill):hover:not(:disabled){border-color:color-mix(in srgb,var(--ink) 80%,transparent);background-color:color-mix(in srgb,var(--ink) 13%,var(--bg))}
+  .hud :is(.btn.main,.db-play button,.s-years button[aria-pressed=true],.dt-chips button[aria-pressed=true],.morebar[aria-expanded=true]):hover:not(:disabled){border-color:#fff;background-color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 30%,transparent)}
+}
+.hud :is(.btn,.s-years button,.dt-chips button,.mc-go button,.dt-menu,.menu-pill):active:not(:disabled){filter:brightness(.86);box-shadow:none}
+.hud :is(a,.linkbtn){text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
+.hud :is(a,.linkbtn):hover{text-decoration-color:currentColor}
+:where(.hud *,.drawer){scrollbar-width:thin}
+.hud,.drawer{scrollbar-color:color-mix(in srgb,var(--ink) 32%,transparent) transparent}
+/* pointing at the time line: its tag has the place over the bar to itself */
+body:has(.timeline:hover) :is(.hint,.walkhint){visibility:hidden}
+/* where there is room, Play keeps its width and its word, so the time line stays put when it is pressed */
+@media (min-width:1101px){
+  .db-play #sPlay{width:auto;min-width:calc(172px*var(--z));border-radius:999px;display:inline-flex;align-items:center;justify-content:center;gap:9px;padding:0 20px 0 17px;font-size:var(--fs-m);font-weight:600;white-space:nowrap}
+  .db-play #sPlay #sPlayT{position:static;width:auto;height:auto;clip-path:none}
+}
+/* the full view's way back, as a button */
+.brand p .linkbtn{padding:0 10px;min-height:28px;border:1px solid color-mix(in srgb,var(--ink) 26%,transparent);border-radius:999px;text-decoration:none;font-size:calc(13px*var(--z))}
+.brand p{display:flex;gap:6px;margin-top:5px;white-space:nowrap}
 
 /* ---------- laptops narrower than most: everything a little closer ---------- */
 @media (min-width:721px) and (max-width:1100px){
@@ -205,7 +224,7 @@ body.watching .timebar :is(.db-line,.db-tabs){display:none}
   .dt-key,.desk-top .wi-cmp{font-size:var(--fs-xs)}
   .dt-lim{line-height:1.35;text-wrap:balance}
 
-  .timebar{left:0;right:0;bottom:0;border-radius:16px 16px 0 0;border-bottom:0;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;padding:10px 14px env(safe-area-inset-bottom)}
+  .timebar{left:0;right:0;bottom:0;border-radius:16px 16px 0 0;border-bottom:0;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;grid-auto-flow:row;padding:10px 14px env(safe-area-inset-bottom)}
   .db-clock{width:auto}
   .timebar .drybtn{grid-column:1/-1;grid-row:3;margin-top:4px}
   .db-line{grid-column:1/-1;grid-row:2}

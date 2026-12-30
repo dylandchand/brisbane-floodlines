@@ -10,12 +10,13 @@ import { W, groundAt, cellAt, rng, pickFrom } from "./layout.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { city } from "./city.js";
 import { MIRROR_SKIP } from "../render/engine.js";
-import { vehicleMeshes } from "./vehicles.js";
+import { vehiclePieces } from "./vehicles.js";
 import { initTraffic } from "./traffic.js";
 import { bridgeRoads } from "./bridges.js";
 import { streetPaint } from "./roadpaint.js";
 import { wearInput } from "./wearmaps.js";
 import { releaseLater } from "../render/release.js";
+import { whole } from "./pace.js";
 
 let group = null, paint = [], paintOn = true;
 // Painted markings show only with the map colours; the aerial photo has the real ones.
@@ -42,7 +43,8 @@ function walk(p, step, f, from = 0, to = 0) {
   return len;
 }
 
-export function buildStreets(scene) {
+export const buildStreets = (...a) => whole(streetPieces(...a));
+export function* streetPieces(scene) {
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
   paint = [];
   const F = city.data?.features;
@@ -53,7 +55,7 @@ export function buildStreets(scene) {
   // On the carriageway: within its kerb-to-kerb half width (rd.k, as in streets.webp) of a centreline, less
   // 0.5 m for the channel, and not over the river or a building. Older features.json (no rd.k): road cells.
   const BK = 20, bx = Math.ceil(width / BK), buckets = new Map();
-  for (const rd of F.roads) if (rd.k) for (let k = 0; k + 3 < rd.p.length; k += 2) {
+  for (const rd of F.roads) if (rd.k) for (let k = 0; k + 3 < rd.p.length; k += 2) { yield;
     const hw = rd.k / 2, x0 = Math.min(rd.p[k], rd.p[k + 2]) - hw, x1 = Math.max(rd.p[k], rd.p[k + 2]) + hw;
     const y0 = Math.min(rd.p[k + 1], rd.p[k + 3]) - hw, y1 = Math.max(rd.p[k + 1], rd.p[k + 3]) + hw;
     for (let j = Math.floor(y0 / BK); j <= Math.floor(y1 / BK); j++) for (let i = Math.floor(x0 / BK); i <= Math.floor(x1 / BK); i++) {
@@ -97,7 +99,7 @@ export function buildStreets(scene) {
   const inCut = (rd, s, pad = 0) => { if (rd.j) for (let k = 0; k < rd.j.length; k += 2) if (Math.abs(s - rd.j[k]) < rd.j[k + 1] + pad) return true; return false; };
   // Crossing points, bucketed, so stop lines step back from them and traffic keeps off them.
   const XB = new Map(), NONE = [], xkey = (x, z) => Math.floor(x / 20) * 65536 + Math.floor(z / 20);
-  for (const c of F.crossings) if (c.length === 6) { const k = xkey(c[0] - ox, c[1] - oz); if (!XB.has(k)) XB.set(k, []); XB.get(k).push(c); }
+  yield; for (const c of F.crossings) if (c.length === 6) { const k = xkey(c[0] - ox, c[1] - oz); if (!XB.has(k)) XB.set(k, []); XB.get(k).push(c); }
   const crossingNear = (x, z, rad) => {
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const c of XB.get(xkey(x, z) + i * 65536 + j) || NONE)
       if ((c[0] - ox - x) ** 2 + (c[1] - oz - z) ** 2 < rad * rad) return c;
@@ -135,7 +137,7 @@ export function buildStreets(scene) {
       tri(P(a1 - pa, b1 - pb), P(a1 + pa, b1 + pb), P(ha, hb));
     }
   };
-  for (const rd of F.roads) {
+  for (const rd of F.roads) { yield;
     if (rd.c === "service" || rd.l < 2 && !rd.o) continue;
     const wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     for (let k = 1; k < rd.l; k++) {
@@ -179,7 +181,7 @@ export function buildStreets(scene) {
     }
   }
   // Crossings: zebra bars 0.6 m wide every 1.2 m, 3 m long along the road; at signals two lines 3 m apart.
-  for (const c of F.crossings) {
+  for (const c of F.crossings) { yield;
     if (c.length !== 6) continue;
     const [lx, ly, dx, dz, k, kind] = c, x = lx - ox, z = ly - oz, h = k / 2 - 0.5;
     if (kind === 1) { for (let t = -h + 0.3; t <= h - 0.3; t += 1.2) { const px = x - dz * t, pz = z + dx * t; if (onRoad(px, pz)) quad(px, pz, dx, dz, 3, 0.6); } }
@@ -219,7 +221,7 @@ export function buildStreets(scene) {
   }
   // Tactile pads at kerb ramps (footpath.json, OSM kerb=lowered or flush): 1.2 m along the kerb, 0.6 m deep,
   // just behind it, yellow as Brisbane lays them.
-  for (const [lx, ly, ux, uy, tactile] of city.data?.footpath?.ramps || []) if (tactile) quad(lx - ox - ux * 0.15, ly - oz - uy * 0.15, -uy, ux, 1.2, 0.6, pads);
+  yield; for (const [lx, ly, ux, uy, tactile] of city.data?.footpath?.ramps || []) if (tactile) quad(lx - ox - ux * 0.15, ly - oz - uy * 0.15, -uy, ux, 1.2, 0.6, pads);
   // One mesh for it all: white, yellow, and the pads with their own place on the pad in metres, for the studs (roadpaint.js).
   const nw = pos.length / 3, ny = ypos.length / 3, np = pads.length / 3, n = nw + ny + np;
   if (n) {
@@ -258,11 +260,11 @@ export function buildStreets(scene) {
     return true;
   };
   // Parked in Council's parallel parking bays, about half of them taken, facing the way the kerb lane runs.
-  for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
+  yield; for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
   // Road bridges carry the traffic on over their decks (bridges.js measures the deck's top along each).
   const decks = []; F.bridges.forEach((b, i) => { const d = bridgeRoads[i]; if (d) decks.push({ ...b, p: d.p, y: d.y }); });
-  initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf, decks, city.data?.footpath?.turns);
-  for (let ri = 0; ri < F.roads.length; ri++) {
+  yield; initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf, decks, city.data?.footpath?.turns);
+  for (let ri = 0; ri < F.roads.length; ri++, yield) {
     const rd = F.roads[ri], busy = BUSY[rd.c] ?? 0.1, wc = widthOf(rd), lw = wc / rd.l, f = fwdOf(rd);
     const len = walk(rd.p, 1e9, () => {});
     const ok = s => s > 3 && s < len - 3 && !inCut(rd, s, 2.5);
@@ -289,6 +291,6 @@ export function buildStreets(scene) {
       }, END + r() * 10, END);
     }
   }
-  group.add(...vehicleMeshes(cars));
+  group.add(...yield* vehiclePieces(cars));
   scene.add(group);
 }

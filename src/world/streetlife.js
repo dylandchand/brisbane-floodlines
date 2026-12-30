@@ -13,6 +13,7 @@ import { standAt } from "./kerb.js";
 import { city } from "./city.js";
 import { deckOver } from "./bridges.js";
 import { muddy } from "./highwater.js";
+import { whole } from "./pace.js";
 
 let group = null, lamps = null, heads = [], lastT = -1;
 const SHOW = 700;                        // m: hidden when the map camera is farther than this from its target
@@ -164,7 +165,8 @@ function roadAtlas(keys, scale) {
   return { tex: canvasTexture(cv), cell: key => at.get(key) };
 }
 
-export function buildStreetLife(scene) {
+export const buildStreetLife = (...a) => whole(signalPieces(...a));
+export function* signalPieces(scene) {
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
   lamps = null; heads = []; lastT = -1;
   const F = city.data?.footpath;
@@ -192,7 +194,7 @@ export function buildStreetLife(scene) {
   // through the road on it).
   const covered = (x, z, y0, h) => deckOver(x, z) < y0 + h + 0.3;
   // ---------- signals ----------
-  for (const [si, s] of F.signals.entries()) {
+  for (const [si, s] of F.signals.entries()) { yield;
     const x = s[0] - ox, z = s[1] - oz, y0 = standAt(x, z), arm = s[2];
     if (covered(x, z, y0, arm ? 6.6 : 4.1)) continue;
     const hs = []; for (let k = 5; k < s.length; k += 5) hs.push(s.slice(k, k + 5));
@@ -250,7 +252,7 @@ export function buildStreetLife(scene) {
 
   // ---------- street name blades ----------
   const bladeData = [], bladeNames = new Map();
-  for (const [ni, [lx, ly, ax, ay, bx, by, na, nb, onPole]] of F.names.entries()) {
+  for (const [ni, [lx, ly, ax, ay, bx, by, na, nb, onPole]] of F.names.entries()) { yield;
     const x = lx - ox, z = ly - oz, y0 = standAt(x, z);
     const base = onPole ? 4.55 : 2.75;
     if (covered(x, z, y0, base + 0.3)) continue;
@@ -273,7 +275,7 @@ export function buildStreetLife(scene) {
   const plateHeading = (tx, ty) => { const c = Math.cos(0.61), sn = Math.sin(0.61); return Math.atan2(c * ty + sn * tx, -c * tx + sn * ty); };
   // Clamps round the post at a plate's top and bottom, so a post seen from behind a plate still reads as carrying one.
   const clamps = (x, z, y0, b, t, r) => { if (!low) for (const y of [b + 0.06, t - 0.1]) put(P.clamp, x, z, 0, 0, 0, y0 + y, r + 0.012, 0.04, r + 0.012); };
-  for (const [pi_, s] of F.psigns.entries()) {
+  for (const [pi_, s] of F.psigns.entries()) { yield;
     // Plates stand 35° to the kerb line, facing traffic approaching on this side (Council's spec: 20–45°). Keeping
     // left, that traffic comes from the +(tx, ty) side; (ux, uz) points to the road.
     const x = s[0] - ox, z = s[1] - oz, y0 = standAt(x, z), plates = s.slice(4);
@@ -293,7 +295,7 @@ export function buildStreetLife(scene) {
   // Speed limits and no entry face the traffic they speak to; one-way plates hang back to back on one post, along
   // the one-way road. Bottom edge 2.1 m up (one way 2.3 m, above a plate on the same post is left out).
   const roadCode = [], posts = new Map();
-  for (const [lx, ly, fx, fy, kind, v] of F.rsigns || []) {
+  for (const [lx, ly, fx, fy, kind, v] of F.rsigns || []) { yield;
     const x = lx - ox, z = ly - oz, y0 = standAt(x, z), [w, hgt] = ROAD[kind], bot = kind === 2 ? 2.3 : 2.1;
     if (covered(x, z, y0, bot + hgt)) continue;
     const pk = `${lx},${ly}`;
@@ -308,7 +310,7 @@ export function buildStreetLife(scene) {
   // On the host post where it is drawn, raised if need be; else (a host left out under a deck) on a post of their own
   // where they stood.
   const own = new Map();
-  for (const [kind, hi, bot, lx, ly, type, a, b, c, d] of F.mounts || []) {
+  for (const [kind, hi, bot, lx, ly, type, a, b, c, d] of F.mounts || []) { yield;
     let host = hostPole[kind].get(hi);
     if (!host) {
       const k = `${lx},${ly}`, x = lx - ox, z = ly - oz;
@@ -332,7 +334,7 @@ export function buildStreetLife(scene) {
   }
 
   // ---------- bollards ----------
-  for (let k = 0; k < F.bollards.length; k += 2) {
+  for (let k = 0; k < F.bollards.length; k += 2) { yield;
     const x = F.bollards[k] - ox, z = F.bollards[k + 1] - oz, y0 = standAt(x, z);
     if (covered(x, z, y0, 1)) continue;
     put(P.bollard, x, z, 0, 0, 0, y0, 0.11, 1.0, 0.11);

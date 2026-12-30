@@ -133,7 +133,7 @@ function endNote() { if (noteFor) markSeen(); noteFor = null; note.hidden = true
 function drawNote(dt) {
   const b = document.body.classList;
   // One thing at a time: not before the flood has first been played, nor while any card is open.
-  const quiet = S.scene === "cbd" && !["walking", "placing", "touring", "loading", "arriving", "cue", "inspecting", "trying", "dry"].some(k => b.contains(k))
+  const quiet = S.scene === "cbd" && b.contains("simple") && !["walking", "placing", "touring", "loading", "arriving", "cue", "inspecting", "trying", "dry"].some(k => b.contains(k))
     && ["welcome", "navHelp", "moreCard", "settings", "places"].every(id => document.getElementById(id)?.hidden !== false);
   if (!noteFor) {
     if (!quiet || phone.matches || seen() || (noteCheck += dt) < 0.5) return;

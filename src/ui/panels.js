@@ -686,7 +686,7 @@ export async function showCbd() {
       drawHold.on = true;                        // nothing drawn until its shaders are in (warmFirst lets go)
       // Between steps: one big map image up to the GPU (uploadEarly in render/engine.js), then one short turn, or, while the
       // loading video is being set up, until its first frame is on screen (at most 1.5 s; flightStarting in ui/loader.js).
-      try { await world.buildWorldPaced(app.probe, () => { partProgress("build", ++k / 12); builtStep(); uploadNext(); const v = flightStarting(); return new Promise(r => { setTimeout(r, v ? 1500 : 0); v?.then(r); }); }); }
+      try { await world.buildWorldPaced(app.probe, async () => { partProgress("build", ++k / 12); await builtStep(); uploadNext(); const v = flightStarting(); await new Promise(r => { setTimeout(r, v ? 1500 : 0); v?.then(r); }); }); }
       catch (e) { drawHold.on = false; throw e; }
       bootStep("warm-up"); liftOff();
       stage("Preparing the 3D view", "build");

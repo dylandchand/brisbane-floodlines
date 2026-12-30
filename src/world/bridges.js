@@ -26,6 +26,7 @@ import { uRainWet, surfaceAt, depthAt } from "../water/field.js";
 import { noise2 } from "../water/noise.js";
 import { releaseLater } from "../render/release.js";
 import { markPosts } from "../camera/decks.js";
+import { whole } from "./pace.js";
 
 const SLOPE = 0.08, THICK = 1.4, PIER_EVERY = 38;
 const CLEAR = { road: 6.5, rail: 6.5, foot: 4 };                    // over land (and along the river, over the tide), m
@@ -119,7 +120,8 @@ function banks() {
   return lab;
 }
 
-export function buildBridges(scene) {
+export const buildBridges = (...a) => whole(bridgePieces(...a));
+export function* bridgePieces(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (lights) { scene.remove(lights); lights.geometry.dispose(); lights = null; }
   deckLights.length = 0; riverPiers.length = 0;
@@ -157,10 +159,10 @@ export function buildBridges(scene) {
   // meets the street: an abutment, even where two bridge ways start there (the Creek Street and Wickham Terrace
   // ramps fork off Creek Street at grade behind Central Station).
   const grade = new Set();
-  for (const r of features.roads || []) for (let k = 0; k < r.p.length; k += 2) grade.add(`${Math.round(r.p[k])},${Math.round(r.p[k + 1])}`);
+  yield; for (const r of features.roads || []) for (let k = 0; k < r.p.length; k += 2) grade.add(`${Math.round(r.p[k])},${Math.round(r.p[k + 1])}`);
   const gAt = (x, y) => groundAt(x - ox, y - oz) / W.vex;
   const extended = [];
-  for (const chain of chains(ways, grade)) {
+  for (const chain of chains(ways, grade)) { yield;
     for (const end of [0, 1]) if (end ? chain.free1 : chain.free0) { const e = extendEnd(chain, end, features.roads || [], gAt); if (e) extended.push(e); }
     const { xs, ys, s, z: mz } = densify(chain.pts, chain.z);
     const N = xs.length, len = s[N - 1];
@@ -185,7 +187,7 @@ export function buildBridges(scene) {
   }
   // Pass 2: an unnamed run cut by the edge (the Story Bridge's footways, a second carriageway) takes the
   // clearance of a named crossing within 30 m of its middle, else counts as running along the river.
-  for (const c of all) for (const r of c.runs) {
+  for (const c of all) for (const r of c.runs) { yield;
     if (r.cross !== -1) continue;
     const m = (r.k + r.e) >> 1, mx = c.xs[m], my = c.ys[m];
     const twin = all.find(o => o.air !== undefined && o.runs.some(q => q.cross === 1) && o.xs.some((x, k) => (x - mx) ** 2 + (o.ys[k] - my) ** 2 < 900));
@@ -198,7 +200,7 @@ export function buildBridges(scene) {
   // on the ground (on a tidal flat, no lower than the tide); an end off the tile is not an end.
   let nMeasured = 0;
   const segs = [];
-  for (const { chain, xs, ys, s, N, len, off, g, wet, runs, air: a, mz } of all) {
+  for (const { chain, xs, ys, s, N, len, off, g, wet, runs, air: a, mz } of all) { yield;
     const low = [...chain.names].some(nm => LOW.test(nm)), land = low ? 0.6 : CLEAR[chain.kind], air = a ?? AIR_DEFAULT;
     const ge = g.map((v, k) => wet[k] ? Math.max(v, HAT) : v);
     const need = g.map((v, k) => off[k] ? -Infinity : wet[k] ? HAT + (low ? 1.2 : land) : v + land);
@@ -331,7 +333,7 @@ export function buildBridges(scene) {
   // (smoothstep), so one road runs on instead of two widths butting together.
   // Along a chain each point takes the width of the way it lies on (the expressway's two-lane stretch is not as
   // wide as the four-lane one it runs into), eased over 15 m either side so the edge doesn't step.
-  for (const g of segs) {
+  for (const g of segs) { yield;
     g.hw = new Float64Array(g.N).fill(g.w / 2);
     if (g.kind !== "road" || g.chain.members.length < 2) continue;
     const lines = g.chain.members.map(i => { const d = densify(features.bridges[i].pts); return { xs: d.xs, ys: d.ys, w: ways[i].w }; });
@@ -347,7 +349,7 @@ export function buildBridges(scene) {
       g.hw[k] = sum / n;
     }
   }
-  for (const g of segs) {
+  for (const g of segs) { yield;
     if (g.kind !== "road") continue;
     for (const e of [0, g.N - 1]) {
       let best = null, bd = 6;
@@ -367,7 +369,7 @@ export function buildBridges(scene) {
     for (let k = 0; k < g.N; k++) put(g.xs[k], g.ys[k], [si, k]);
   });
   const tails = [];
-  for (const f of segs) {
+  for (const f of segs) { yield;
     if (f.kind !== "foot") continue;
     const hf = k => f.mz[k] ?? f.deck[k];          // measured where seen: an estimate can be pulled to a free end's ground
     const hits = [];
@@ -405,14 +407,14 @@ export function buildBridges(scene) {
       }
     } else if (f.xs.filter((x, k) => streetLevel(x, f.ys[k]) != null).length >= f.N / 2) f.merged = true;
   }
-  for (const g of tails) {
+  for (const g of tails) { yield;
     const si = segs.length; segs.push(g);
     g.hw = new Float64Array(g.N).fill(g.w / 2); g.out = [Float64Array.from(g.hw), Float64Array.from(g.hw)];
     for (let k = 0; k < g.N; k++) put(g.xs[k], g.ys[k], [si, k]);
   }
   // Footpaths as strips, not spikes: gaps of up to 15 m between widened points are filled in between, stretches
   // under 10 m dropped, and each strip takes its run's median width.
-  for (const g of segs) for (const o of g.out) {
+  for (const g of segs) for (const o of g.out) { yield;
     const on = k => o[k] > g.hw[k] + 0.01;
     for (let k = 0, last = -1; k < g.N; k++) if (on(k)) {
       if (last >= 0 && k - last > 1 && g.s[k] - g.s[last] <= 15) for (let q = last + 1; q < k; q++) o[q] = o[last] + (o[k] - o[last]) * (q - last) / (k - last);
@@ -432,7 +434,7 @@ export function buildBridges(scene) {
   // (a ramp's approach at grade), else Infinity.
   const deckEnds = []; for (const b of features.bridges) if (b.kind === "road") deckEnds.push([b.pts[0], b.pts[1]], [b.pts.at(-2), b.pts.at(-1)]);
   const atDeck = (x, y) => deckEnds.some(([a, b]) => Math.hypot(a - x, b - y) < 2);
-  for (const r of features.roads || []) {
+  for (const r of features.roads || []) { yield;
     const n = r.p.length, e0 = atDeck(r.p[0], r.p[1]), e1 = atDeck(r.p[n - 2], r.p[n - 1]);
     let total = 0; for (let k = 2; k < n; k += 2) total += Math.hypot(r.p[k] - r.p[k - 2], r.p[k + 1] - r.p[k - 1]);
     for (let k = 2, run = 0; k < n; k += 2) {
@@ -494,7 +496,7 @@ export function buildBridges(scene) {
     });
     segs.forEach((g, i) => { const D = shift[i]; if (D) for (let k = 0; k < g.N; k++) { g.deck[k] += D[k]; g.Y[k] += D[k] * W.vex; } });
   };
-  level(true); level(false);
+  yield; level(true); yield; level(false); yield;
 
   // How the decks meet, in height. Where a deck's end lies on another deck (a footbridge branching off one at QUT,
   // a ramp joining a viaduct), the two are brought to one height there: OSM joins them, but `chains()` joins only two
@@ -512,7 +514,7 @@ export function buildBridges(scene) {
   };
   const walkable = g => g.kind !== "rail";
   const compatible = (a, b) => walkable(a) === walkable(b);
-  for (let round = 0; round < 3; round++) for (const [si, g] of segs.entries()) {
+  for (let round = 0; round < 3; round++, yield) for (const [si, g] of segs.entries()) {
     if (g.merged) continue;
     for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
       const ge = gAt(g.xs[e], g.ys[e]);
@@ -569,7 +571,7 @@ export function buildBridges(scene) {
     g.s = s; g.len = s[g.N - 1];
   };
   const dropped = [], carried = [];
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged || !walkable(g)) continue;
     for (const side of [0, 1]) {
       const e = side ? g.N - 1 : 0;
@@ -595,7 +597,7 @@ export function buildBridges(scene) {
     }
   }
   grid.clear(); segs.forEach((g, si) => { if (!g.merged) for (let k = 0; k < g.N; k++) put(g.xs[k], g.ys[k], [si, k]); });
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged || !walkable(g)) continue;
     const h0 = hangs(g, si, 0), h1 = hangs(g, si, g.N - 1);
     // Along another deck: most of its points on that deck's surface, running the same way.
@@ -619,7 +621,7 @@ export function buildBridges(scene) {
     }
   }
   // Pieces dropped by hand (junctions.js DROP_ENDS): a short walkway with an end at a listed point.
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged || g.len >= 60) continue;
     if (DROP_ENDS.some(([x, y]) => [0, g.N - 1].some(e => Math.hypot(g.xs[e] - x, g.ys[e] - y) < 3))) {
       g.merged = g.dropped = true; dropped.push([Math.round(g.xs[0]), Math.round(g.ys[0]), Math.round(g.len), g.kind, "by hand"]);
@@ -629,7 +631,7 @@ export function buildBridges(scene) {
   // the busway at its South Brisbane end) is one deck with it: two slabs overlapping read as a jumble of parapets and
   // asphalt. The longer deck widens on that side over the branch (`hwS`: its roadway's half width each side), and
   // the branch isn't drawn.
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged || g.kind !== "road" || g.len >= 120) continue;
     const hits = []; let host = -1;
     for (let k = 0; k < g.N; k++) {
@@ -665,7 +667,7 @@ export function buildBridges(scene) {
   }
   // Stairs laid by hand (junctions.js HAND_STAIRS): from a raised walkway's end down to the ground.
   const handStairs = [];
-  for (const { at: [hx0, hy0], w, dir, rise = 0.17, tread = 0.3 } of HAND_STAIRS) {
+  for (const { at: [hx0, hy0], w, dir, rise = 0.17, tread = 0.3 } of HAND_STAIRS) { yield;
     let best = null;
     for (const [si, g] of segs.entries()) {
       if (g.merged || g.kind === "rail") continue;
@@ -721,7 +723,7 @@ export function buildBridges(scene) {
   // A free end within 1.5 m of the street under it meets the street flush (just under the drawn ground), easing over
   // its last 10 m: run again here, since levelling and joining can move an end after pass 3 brought it down. And
   // nowhere does a deck go below the drawn ground (a footbridge by Roma Street dived 9 m into it).
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged) continue;
     for (const [side, e] of [[0, 0], [1, g.N - 1]]) {
       // Two walkways that only meet each other at their ends (the City Botanic Gardens Riverwalk's two arms) land
@@ -749,7 +751,7 @@ export function buildBridges(scene) {
   const railShared = [];
   // A short rail bridge (under 60 m: South Brisbane's over the streets) runs straight from end to end, as track
   // does: the survey under it read kerbs and the street, and its decks sagged 1–2 m between their ends.
-  for (const g of segs) {
+  for (const g of segs) { yield;
     if (g.merged || g.kind !== "rail" || g.len >= 60 || g.N < 3) continue;
     // An end left hanging over the ground takes the height of the end of the track beside it (within 12 m) that
     // sits nearer the ground: the tracks leave a bridge together.
@@ -791,7 +793,7 @@ export function buildBridges(scene) {
     }
     return tgt;
   });
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     const tgt = railTarget[si]; if (!tgt) continue;
     const delta = new Float64Array(g.N);
     let any = 0;
@@ -846,7 +848,7 @@ export function buildBridges(scene) {
   const footAt = (x, y, z) => { let hit = false; nearS(x, y, ([sx, sy, hw, gz]) => { if (!hit && Math.hypot(sx - x, sy - y) < hw + 1 && Math.abs(gz - z) < 1.3) hit = true; }); return hit; };
   const foot = segs.map(g => g.merged || g.kind !== "road" ? [false, false] : [footAt(g.xs[0], g.ys[0], g.deck[0]), footAt(g.xs[g.N - 1], g.ys[g.N - 1], g.deck[g.N - 1])]);
   const nearFoot = (si, k) => { const g = segs[si]; return (foot[si][0] && g.s[k] < 80) || (foot[si][1] && g.len - g.s[k] < 80); };
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged || g.kind !== "road") continue;
     for (const side of [0, 1]) {
       const sg = side ? -1 : 1, pairs = new Array(g.N).fill(null);
@@ -912,21 +914,21 @@ export function buildBridges(scene) {
   // Whether a strip other than st covers a point (its last `skip` steps aside), x, z in world metres.
   const onStrip = (st, x, z, h, skip) => strips.some(o => o !== st && ends(o.pairs).some(([k, e]) => { for (let q = k + (k ? skip : 0); q < e - (e < o.g.N - 1 ? skip : 0); q++) { const Q = quadAt(o.pairs, q); if (Math.abs(o.pairs[q][2] - h) < 0.8 && inQuad(x, z, Q)) return true; } return false; }));
   const cuts = [];
-  for (const st of strips) for (const [k, e] of ends(st.pairs)) for (const [end, dir] of [[k, 1], [e, -1]]) {
+  for (const st of strips) for (const [k, e] of ends(st.pairs)) for (const [end, dir] of [[k, 1], [e, -1]]) { yield;
     const { si, g, pairs } = st, z = pairs[end];
     if (end === 0 || end === g.N - 1 || z[6] < 2.5 || e === k) continue;
     const [dx, dy] = dirOf(g, end); let on = false;
     for (const u of [0.5, 0.75]) for (const w of [1.5, 5]) { const x = z[0] + (z[3] - z[0]) * u - dx * dir * w, y = z[1] + (z[4] - z[1]) * u - dy * dir * w; on ||= overRoad(si, x + ox, y + oz, z[2]) || onStrip(st, x, y, z[2], TAPER); }
     if (!on) cuts.push([st, end, dir, Math.min(TAPER, Math.max(1, (e - k) >> 1))]);
   }
-  for (const [st, end, dir, m] of cuts) {
+  for (const [st, end, dir, m] of cuts) { yield;
     st.slant ||= new Uint8Array(st.g.N);
     for (let q = 0; q < m; q++) {
       const p = st.pairs[end + dir * q]; for (const c of [0, 1, 2]) p[3 + c] = p[c] + (p[3 + c] - p[c]) * q / m;
       st.slant[Math.min(end + dir * q, end + dir * (q + 1))] = 1;
     }
   }
-  for (const st of strips) {
+  for (const st of strips) { yield;
     const { si, g, pairs } = st;
     {
       for (let k = 0; k + 1 < g.N; k++) {
@@ -947,7 +949,7 @@ export function buildBridges(scene) {
   }
   // A hole the rules leave, 6 m by 5 on the ramp beside the Kurilpa Bridge, where one strip starts and the next has ended: paved by hand
   // (its corners [x, z, height], world metres, read off the drawn decks round it).
-  for (const c of PATCHES) {
+  for (const c of PATCHES) { yield;
     const P = (q, h) => [q[0], (q[2] + h) * W.vex, q[1]];
     flat(...c.map(q => P(q, -0.012)), TOP.road, 1); flat(...c.map(q => P(q, -THICK)), UNDER, -1);
     fills.push(c.map(([x, z]) => [x + ox, z + oz]));
@@ -961,7 +963,7 @@ export function buildBridges(scene) {
     geo.setAttribute("color", new THREE.Float32BufferAttribute(gc, 3));
     geo.computeVertexNormals(); parts.push(geo);
   }
-  for (const [si, g] of segs.entries()) {
+  for (const [si, g] of segs.entries()) { yield;
     if (g.merged) continue;
     g.wall = [new Uint8Array(g.N).fill(1), new Uint8Array(g.N).fill(1)];
     const cutAt = [];
@@ -1010,7 +1012,7 @@ export function buildBridges(scene) {
   const drawn = segs.filter(g => !g.merged && !g.stair).map(g => ({ names: g.chain.names, kind: g.kind, w: g.w, xs: g.xs, ys: g.ys,
     s: g.s, Y: g.Y, deck: g.deck, hw: g.hw, wet: g.wet || g.xs.map(() => false), N: g.N, wall: g.wall }));
   signatureInput.length = 0; signatureInput.push(...drawn);
-  for (const sig of SIGNATURES) {
+  for (const sig of SIGNATURES) { yield;
     const mine = drawn.filter(g => sig.match(g.names));
     if (!mine.length) continue;
     try {
@@ -1022,7 +1024,7 @@ export function buildBridges(scene) {
       for (const o of r.blocks || []) walkDeck.pieces.push({ q: true, stand: false, name, ...o });
     } catch (e) { console.warn("bridge signature failed", e); }
   }
-  for (const [si, { chain, xs, ys, s, N, len, Y, merged, out, wall, stair, hw, board }] of segs.entries()) {
+  for (const [si, { chain, xs, ys, s, N, len, Y, merged, out, wall, stair, hw, board }] of segs.entries()) { yield;
     if (merged) continue;
     if (stair) { parts.push(...stairs(xs, ys, s, Y, chain.w, ox, oz)); continue; }
     // The tile is a model on a plinth: decks are cut at its edge, like a model's, rather than reaching out
@@ -1109,8 +1111,8 @@ export function buildBridges(scene) {
     return hit;
   };
   parts.push(...junctionWalls(ox, oz, underDeck, walkDeck.pieces));
-  walkPieces(segs, ox, oz);
-  for (const g of segs) {
+  yield; walkPieces(segs, ox, oz); yield;
+  for (const g of segs) { yield;
     if (g.merged || g.stair || g.kind === "rail" || g.N < 2 || g.len < 8) continue;
     let inside = 0; for (let k = 0; k < g.N; k++) if (Math.abs(g.xs[k] - ox) <= hx - 5 && Math.abs(g.ys[k] - oz) <= hz - 5) inside++;
     if (inside < 2) continue;
@@ -1127,9 +1129,9 @@ export function buildBridges(scene) {
     const down = e => Math.abs(g.deck[e] - ground(g.xs[e], g.ys[e])) < 0.4;
     deckWalks.push({ xs, zs, ys, s: Float32Array.from(g.s), len: g.len, lanes, down: [down(0), down(g.N - 1)], board: !!g.board });
   }
-  { const t0 = performance.now(); bridgeAudit.posts = [markPosts(sigParts), Math.round(performance.now() - t0)]; }   // the hand-drawn bridges' masts and posts stop the walker: [cells, ms]
+  { const t0 = performance.now(); bridgeAudit.posts = [yield* markPosts(sigParts), Math.round(performance.now() - t0)]; }   // the hand-drawn bridges' masts and posts stop the walker: [cells, ms]
   // The fittings: over land, clear of the ground by 2.4–22 m, with no lower deck between them and it.
-  for (const [x, y, under, a] of lightSpots) {
+  for (const [x, y, under, a] of lightSpots) { yield;
     if (Math.abs(x - ox) > hx || Math.abs(y - oz) > hz || river(x, y)) continue;
     const g = ground(x, y) * W.vex, wx = x - ox, wz = y - oz;
     if (under - g < 2.4 || under - g > 22 || deckOver(wx, wz) < under - 0.5) continue;
@@ -1151,13 +1153,13 @@ export function buildBridges(scene) {
     scene.add(lights);
   }
   bridgeSegs.length = 0;
-  for (const g of segs) bridgeSegs.push({ names: [...g.chain.names].join(" / "), kind: g.kind, merged: !!g.merged, a: [g.xs[0], g.ys[0], g.deck[0]], b: [g.xs[g.N - 1], g.ys[g.N - 1], g.deck[g.N - 1]], N: g.N, paths: g.out.map(o => Math.max(...o) - g.w / 2), open: g.wall ? g.wall.map(o => o.length - o.reduce((s, v) => s + v, 0)) : null });
+  yield; for (const g of segs) bridgeSegs.push({ names: [...g.chain.names].join(" / "), kind: g.kind, merged: !!g.merged, a: [g.xs[0], g.ys[0], g.deck[0]], b: [g.xs[g.N - 1], g.ys[g.N - 1], g.deck[g.N - 1]], N: g.N, paths: g.out.map(o => Math.max(...o) - g.w / 2), open: g.wall ? g.wall.map(o => o.length - o.reduce((s, v) => s + v, 0)) : null });
   bridgeAudit.measured = nMeasured; bridgeAudit.extended = extended;
   labelBridges(features.bridges, decks, ox, oz);
   if (!parts.length) return;
-  findRiverPiers(parts);
-  const merged = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
+  yield; findRiverPiers(parts);
+  yield; const merged = mergeGeometries(parts);
+  yield; for (const p of parts) p.dispose();
   mesh = new THREE.Mesh(merged, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.02, side: THREE.DoubleSide }));
   mesh.material.emissiveNode = underLight();
   deckSurface(mesh.material);

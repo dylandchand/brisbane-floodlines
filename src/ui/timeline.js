@@ -91,11 +91,11 @@ export function updateTimeline() {
   box.setAttribute("aria-valuenow", String(Math.round(t / 60)));
   if (say !== (say = `${r.header.key || r.header.event}|${Math.round(t / 600)}`)) box.setAttribute("aria-valuetext", spoken(r, t));
 
-  const px = devicePixelRatio || 1;
+  const px = devicePixelRatio || 1, z = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--z")) || 1;   // larger on big monitors (styles.css)
   cv.width = w * px; cv.height = h * px;
   const x = cv.getContext("2d"), S = r.header.stage, F = S.length;
   x.scale(px, px);
-  const plain = document.body.classList.contains("simple"), ink = getComputedStyle(box).color, top = 19, bot = h - 15;
+  const plain = document.body.classList.contains("simple"), ink = getComputedStyle(box).color, top = 19 * z, bot = h - 15 * z;
   let lo = Infinity, hi = -Infinity;
   const rise = r.header.rise || 0;                   // a what-if: the real river, this much lower, is drawn too
   for (const v of S) { lo = Math.min(lo, v - rise); hi = Math.max(hi, v); }
@@ -104,9 +104,9 @@ export function updateTimeline() {
   const curve = () => { x.beginPath(); x.moveTo(0, bot); for (let k = 0; k < F; k++) x.lineTo(X(k), Y(S[k])); x.lineTo(w, bot); x.closePath(); };
   // The days, along the foot: a line at each midnight, its date after it where there is room (every other day on a phone).
   x.strokeStyle = ink; x.lineWidth = 1;
-  x.fillStyle = ink; x.font = "12px Inter,system-ui,sans-serif"; x.textAlign = "left";
+  x.fillStyle = ink; x.font = `${12 * z}px Inter,system-ui,sans-serif`; x.textAlign = "left";
   const c0 = r.header.clock0, day = 86400e3, first = Math.ceil((c0 + 10 * 3600e3) / day) * day - 10 * 3600e3;
-  const dayW = day / 1000 / r.duration * w, every = Math.max(1, Math.ceil(50 / dayW));
+  const dayW = day / 1000 / r.duration * w, every = Math.max(1, Math.ceil(50 * z / dayW));
   for (let ms = first, k = 0; ms < c0 + r.duration * 1000; ms += day, k++) {
     const xx = (ms - c0) / 1000 / r.duration * w, name = dayShort(local(ms));
     x.globalAlpha = 0.18; x.beginPath(); x.moveTo(xx, top); x.lineTo(xx, bot + 3); x.stroke();
@@ -129,7 +129,7 @@ export function updateTimeline() {
   // what-if also draws the real flood's line, dashed in ink. The simple view says the number in words, so only the
   // milestones' rings show, on the river.
   const ms = milestonesFor(r), real = realFor(r), card = getComputedStyle(box.closest(".card") || document.body).backgroundColor;
-  const ring = (mx, my, c) => { x.globalAlpha = 1; x.fillStyle = card; x.strokeStyle = c; x.lineWidth = 1.5; x.beginPath(); x.arc(mx, my, 3.2, 0, 7); x.fill(); x.stroke(); };
+  const ring = (mx, my, c) => { x.globalAlpha = 1; x.fillStyle = card; x.strokeStyle = c; x.lineWidth = 1.5; x.beginPath(); x.arc(mx, my, 3.2 * z, 0, 7); x.fill(); x.stroke(); };
   if (ms && plain) for (const m of ms.marks) ring(m.t / r.duration * w, Y(S[Math.min(F - 1, Math.round(m.t / r.header.step))]), ink);
   else if (ms) {
     const wet = ms.wet, most = Math.max(1, ...wet, ...(real ? real.wet : [])), Yw = v => bot - v / most * (bot - top) * 0.92;
@@ -146,14 +146,14 @@ export function updateTimeline() {
   // The level now, over the playhead, and at the peak, over its dot: both kept inside the chart, and the peak's makes way.
   const pk = r.header.peak / r.duration * w, pkText = `peak ${r.header.peakLevel.toFixed(2)} m`, nowText = `now ${S[Math.min(F - 1, Math.round(t / r.header.step))].toFixed(2)} m`;
   x.fillStyle = ink; x.textAlign = "left"; x.globalAlpha = 1;
-  if (!plain || !ms?.marks.some(m => Math.abs(m.t - r.header.peak) / r.duration * w < 9)) { x.beginPath(); x.arc(pk, Y(r.header.peakLevel), 2.5, 0, 7); x.fill(); }   // else a milestone's ring stands there
-  x.font = "600 12px Inter,system-ui,sans-serif";
+  if (!plain || !ms?.marks.some(m => Math.abs(m.t - r.header.peak) / r.duration * w < 9)) { x.beginPath(); x.arc(pk, Y(r.header.peakLevel), 2.5 * z, 0, 7); x.fill(); }   // else a milestone's ring stands there
+  x.font = `600 ${12 * z}px Inter,system-ui,sans-serif`;
   const nw = x.measureText(nowText).width, clamp = (v, ww) => Math.max(0, Math.min(w - ww, v)), nx = clamp(now < pk ? now - nw : now - 1, nw);
-  x.fillText(nowText, nx, 10);
-  x.font = "12px Inter,system-ui,sans-serif";
+  x.fillText(nowText, nx, 10 * z);
+  x.font = `${12 * z}px Inter,system-ui,sans-serif`;
   const pw = x.measureText(pkText).width, GAP = 10, free = a => a >= 0 && a + pw <= w && (a + pw + GAP <= nx || a >= nx + nw + GAP);
   const px0 = [clamp(pk - pw / 2, pw), nx + nw + GAP, nx - GAP - pw].filter(free).sort((a, b) => Math.abs(a + pw / 2 - pk) - Math.abs(b + pw / 2 - pk))[0];
-  if (px0 !== undefined && Math.abs(px0 + pw / 2 - pk) < pw) { x.globalAlpha = 0.8; x.fillText(pkText, px0, 10); }
+  if (px0 !== undefined && Math.abs(px0 + pw / 2 - pk) < pw) { x.globalAlpha = 0.8; x.fillText(pkText, px0, 10 * z); }
   // Where a click would land: a faint line under the pointer.
   if (hoverX >= 0 && !dragging) {
     x.globalAlpha = 0.45; x.strokeStyle = ink; x.lineWidth = 1; x.setLineDash([2, 2]);

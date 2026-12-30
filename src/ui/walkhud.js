@@ -125,10 +125,16 @@ function drawMini() {
   x.drawImage(off, m.i0, m.j0, m.ni, m.nj, 0, 0, w, h);
   const px = (gridI(walker.x) + 0.5 - m.i0) / m.ni * w, py = (gridJ(walker.z) + 0.5 - m.j0) / m.nj * h;
   const fx = -Math.sin(walker.yaw), fz = -Math.cos(walker.yaw), a = Math.atan2(fz, fx);
-  x.fillStyle = "rgba(214,18,126,.28)";
-  x.beginPath(); x.moveTo(px, py); x.arc(px, py, 26, a - 0.55, a + 0.55); x.closePath(); x.fill();
-  x.fillStyle = "#d6127e"; x.strokeStyle = "#fff"; x.lineWidth = 2;
-  x.beginPath(); x.arc(px, py, 5, 0, Math.PI * 2); x.fill(); x.stroke();
+  const z = w / 180;                                 // (180 px on most computers)
+  x.fillStyle = "rgba(255,255,255,.3)";
+  x.beginPath(); x.moveTo(px, py); x.arc(px, py, 30 * z, a - 0.55, a + 0.55); x.closePath(); x.fill();
+  // You: a white arrow, dark-edged. Pink on this map is a building with water at its door, and nothing else.
+  x.save(); x.translate(px, py); x.rotate(a);
+  x.fillStyle = "#fff"; x.strokeStyle = "#0d1c24"; x.lineWidth = 2; x.lineJoin = "round";
+  x.beginPath(); for (const [u, v] of [[9, 0], [-6, 6.5], [-3, 0], [-6, -6.5]]) x.lineTo(u * z, v * z); x.closePath(); x.stroke(); x.fill();
+  x.restore();
+  x.font = `700 ${Math.max(10, 11 * z)}px Inter,system-ui,sans-serif`; x.textAlign = "center"; x.fillStyle = "#0d1c24"; x.strokeStyle = "rgba(255,255,255,.85)"; x.lineWidth = 3;
+  x.strokeText("N", w - 11 * z, 14 * z); x.fillText("N", w - 11 * z, 14 * z);
 }
 
 // ---------- choosing where to stand ----------

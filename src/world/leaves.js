@@ -25,6 +25,7 @@ export const uDullLeaf = uniform(0);
 const dull = c => FILM ? mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.62, 0.72, 0.58)), uDullLeaf.mul(0.75)) : c;
 import { uSun } from "../render/sky.js";
 import { leafSway } from "./wind.js";
+import { whole } from "./pace.js";
 
 // The viewer's position, for everything that changes with distance: the same in the shadow, mirror and probe passes,
 // whose own cameras stand elsewhere. And world metres a pixel covers per metre from the camera, for fading detail
@@ -42,7 +43,8 @@ export const KIND = { round: 0, column: 0, fig: 0, palm: 0, eucalypt: 1, umbrell
 
 // A texel: R how light the leaf is there, G and B which way it is tilted (each leaf its own, 0.5 flat), A covered.
 let atlas = null;
-export function leafAtlas() {
+export const leafAtlas = () => atlas || whole(atlasPieces());
+export function* atlasPieces() {   // (a piece at a time: pace.js)
   if (atlas) return atlas;
   const N = quality === "low" ? 256 : 512, cv = document.createElement("canvas"); cv.width = N * 4; cv.height = N * 2;
   const g = cv.getContext("2d", { willReadFrequently: true }), r = rng(2718);
@@ -74,7 +76,7 @@ export function leafAtlas() {
     const u = k / (n - 1), y = y0 + (y1 - y0) * u, s = k % 2 ? 1 : -1, x = 0.5 + 0.03 * Math.sin(u * 5), a = UPW + s * (spread - u * spread * 0.55 + (r() - 0.5) * 0.25), L = reach * (0.75 + 0.35 * Math.sin(Math.PI * (0.25 + u * 0.7)));
     return [x, y, x + Math.cos(a) * L, y + Math.sin(a) * L, a];
   });
-  cell(0, () => {
+  yield; cell(0, () => {
     twig(0.5, 1, 0.5, 0.22, 0.014, 0.03);
     const tw = branch(13, 0.35, 1.2, 0.93, 0.18);
     for (const [x0, y0, x1, y1] of tw) twig(x0, y0, x1, y1, 0.007, 0.06);
@@ -85,7 +87,7 @@ export function leafAtlas() {
       leaf(x, y, a + s * (0.35 + r() * 0.75) * (1.25 - u * 0.6), L, L * (0.27 + r() * 0.07), 0.42 + layer * 0.13 + r() * 0.16);
     }
   });
-  cell(1, () => {
+  yield; cell(1, () => {
     twig(0.5, 1, 0.5, 0.2, 0.012, -0.05);
     const tw = branch(8, 0.32, 1.25, 0.92, 0.16);
     for (const [x0, y0, x1, y1] of tw) twig(x0, y0, x1, y1, 0.006, 0.12);
@@ -95,7 +97,7 @@ export function leafAtlas() {
       leaf(x, y, Math.PI / 2 + (r() - 0.5) * 1.5 + (x1 > x0 ? -0.3 : 0.3), L, L * 0.105, 0.45 + layer * 0.12 + r() * 0.2, (r() - 0.5) * 0.36, 0.35);
     }
   });
-  cell(2, () => {
+  yield; cell(2, () => {
     twig(0.5, 1, 0.5, 0.5, 0.013, 0.02);
     // Ferny leaves fanning from the twig: a rib, side ribs along it, and two rows of tiny leaflets on each.
     for (let k = 0; k < 13; k++) {
@@ -113,7 +115,7 @@ export function leafAtlas() {
       g.strokeStyle = tone(l * 1.1, t1, t2); g.lineWidth = 0.004; g.beginPath(); g.moveTo(...at(0)); for (let i = 1; i <= 8; i++) g.lineTo(...at(i / 8)); g.stroke();
     }
   });
-  cell(3, () => {
+  yield; cell(3, () => {
     twig(0.5, 1, 0.5, 0.12, 0.018, 0.02);
     // Branchlets like ropes, curving up at their ends, thick with short needles.
     const rope = (x0, y0, a, L, up, l) => {
@@ -140,12 +142,13 @@ export function leafAtlas() {
       for (let i = 0; i < each; i++) { const c = r() * 6.3, s = Math.sqrt(r()) * R; draw(x + Math.cos(c) * s, y + Math.sin(c) * s, c + (r() - 0.5), L * (0.75 + r() * 0.5), W, l + (r() - 0.5) * 0.12); }
     }
   });
-  mass(4, 44, 14, 0.036, 0.4, (x, y, a, L, W, l) => leaf(x, y, a, L, L * W, l));
-  mass(5, 40, 13, 0.06, 0.13, (x, y, a, L, W, l) => leaf(x, y, Math.PI / 2 + (r() - 0.5) * 1.8, L, L * W, l + 0.04, (r() - 0.5) * 0.3));
-  mass(6, 44, 13, 0.05, 0.26, (x, y, a, L, W, l) => leaf(x, y, a, L, L * W, l));
-  mass(7, 34, 16, 0.05, 0.17, (x, y, a, L, W, l) => leaf(x, y, UPW + (a % 1.6 - 0.8), L, L * W, l - 0.03));
+  yield; mass(4, 44, 14, 0.036, 0.4, (x, y, a, L, W, l) => leaf(x, y, a, L, L * W, l));
+  yield; mass(5, 40, 13, 0.06, 0.13, (x, y, a, L, W, l) => leaf(x, y, Math.PI / 2 + (r() - 0.5) * 1.8, L, L * W, l + 0.04, (r() - 0.5) * 0.3));
+  yield; mass(6, 44, 13, 0.05, 0.26, (x, y, a, L, W, l) => leaf(x, y, a, L, L * W, l));
+  yield; mass(7, 34, 16, 0.05, 0.17, (x, y, a, L, W, l) => leaf(x, y, UPW + (a % 1.6 - 0.8), L, L * W, l - 0.03));
+  yield; const mips = yield* coverMips(g.getImageData(0, 0, N * 4, N * 2).data, N * 4, N * 2);
   atlas = new THREE.DataTexture(null, N * 4, N * 2);
-  atlas.mipmaps = coverMips(g.getImageData(0, 0, N * 4, N * 2).data, N * 4, N * 2);
+  atlas.mipmaps = mips;
   atlas.image = atlas.mipmaps[0];
   atlas.generateMipmaps = false; atlas.minFilter = THREE.LinearMipmapLinearFilter; atlas.magFilter = THREE.LinearFilter;
   atlas.colorSpace = THREE.NoColorSpace; atlas.anisotropy = quality === "low" ? 1 : 2; atlas.flipY = false; atlas.needsUpdate = true;
@@ -163,26 +166,26 @@ function nth(a, k) {
   }
   return a[k];
 }
-function coverMips(px, W, H) {
+function* coverMips(px, W, H) {
   const levels = [{ data: new Uint8Array(px.buffer.slice(0)), width: W, height: H }];
   let a = new Float32Array(W * H * 4), n = W, h = H, hit = 0;
   for (let k = 0; k < W * H; k++) { const w = px[k * 4 + 3] / 255; a[k * 4] = px[k * 4] * w; a[k * 4 + 1] = px[k * 4 + 1] * w; a[k * 4 + 2] = px[k * 4 + 2] * w; a[k * 4 + 3] = w; if (w > CUT) hit++; }
   const share = hit / (W * H);
   while (n > 1 || h > 1) {
     const m = Math.max(1, n >> 1), mh = Math.max(1, h >> 1), b = new Float32Array(m * mh * 4), al = new Float32Array(m * mh), dx = n > 1 ? 4 : 0, dy = h > 1 ? n * 4 : 0;
-    for (let y = 0; y < mh; y++) for (let x = 0; x < m; x++) {
+    for (let y = 0; y < mh; y++, yield) for (let x = 0; x < m; x++) {
       const o = (y * m + x) * 4, p = (y * (h > 1 ? 2 : 1) * n + x * (n > 1 ? 2 : 1)) * 4, q = p + dy;
       for (let c = 0; c < 4; c++) b[o + c] = (a[p + c] + a[p + dx + c] + a[q + c] + a[q + dx + c]) / 4;
       al[y * m + x] = b[o + 3];
     }
-    const cut = nth(al, Math.max(0, Math.min(m * mh - 1, Math.floor((1 - share) * m * mh)))), k = Math.min(3, CUT / Math.max(0.02, cut)), d = new Uint8Array(m * mh * 4);
+    yield; const cut = nth(al, Math.max(0, Math.min(m * mh - 1, Math.floor((1 - share) * m * mh)))), k = Math.min(3, CUT / Math.max(0.02, cut)), d = new Uint8Array(m * mh * 4);
     for (let i = 0; i < m * mh; i++) { const w = b[i * 4 + 3]; if (w > 0) for (let c = 0; c < 3; c++) d[i * 4 + c] = Math.round(b[i * 4 + c] / w); d[i * 4 + 3] = Math.min(255, Math.round(w * k * 255)); }
-    levels.push({ data: d, width: m, height: mh });
+    levels.push({ data: d, width: m, height: mh }); yield;
     a = b; n = m; h = mh;
   }
   for (let l = levels.length - 2; l >= 0; l--) {
     const { data: d, width: w, height: h } = levels[l], up = levels[l + 1], u = up.data;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] > 40) continue; const j = (Math.min(up.height - 1, y >> 1) * up.width + Math.min(up.width - 1, x >> 1)) * 4; d[i] = u[j]; d[i + 1] = u[j + 1]; d[i + 2] = u[j + 2]; }
+    for (let y = 0; y < h; y++, yield) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; if (d[i + 3] > 40) continue; const j = (Math.min(up.height - 1, y >> 1) * up.width + Math.min(up.width - 1, x >> 1)) * 4; d[i] = u[j]; d[i + 1] = u[j + 1]; d[i + 2] = u[j + 2]; }
   }
   return levels;
 }

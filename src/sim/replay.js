@@ -94,6 +94,7 @@ export async function openReplay(buf, inflate, keep = 4) {
   const raw = await inflate(blob(0));
   const cells = new Uint32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
   const { cells: N, nn, chunk, frames: F } = header, cache = new Map(), pending = new Map(), failed = new Map();
+  let run = null;                                   // peakTo's last answer
 
   async function decode(ci) {
     const r = await inflate(blob(ci + 1)), m = Math.min(chunk, F - ci * chunk);
@@ -162,12 +163,14 @@ export async function openReplay(buf, inflate, keep = 4) {
       }
       return out;
     },
-    // Deepest water each dynamic cell saw up to and including frame k (depth codes), or null if not ready.
+    // Deepest water each dynamic cell saw up to and including frame k (depth codes; the same array each time, good until the next
+    // call), or null if not ready.
     peakTo(k) {
       const c = load(Math.floor(k / chunk));
       if (!c) return null;
-      const p = c.peak.slice();
-      for (let f = 0; f <= k % chunk; f++) { const d = c.d[f]; for (let i = 0; i < N; i++) if (d[i] > p[i]) p[i] = d[i]; }
+      const on = run && run.c === c && run.k <= k, p = on ? run.p : c.peak.slice(), from = on ? run.k % chunk + 1 : 0;   // (carried on from the last one asked for)
+      run = { c, k, p };
+      for (let f = from; f <= k % chunk; f++) { const d = c.d[f]; for (let i = 0; i < N; i++) if (d[i] > p[i]) p[i] = d[i]; }
       return p;
     },
   };

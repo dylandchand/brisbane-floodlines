@@ -32,13 +32,13 @@ import { skyIn } from "../water/standin.js";
 import { noise1, waves } from "../water/noise.js";
 import { beyond } from "./signature/story.js";
 import { sendRange, sendFirst } from "../render/upload.js";
-import { quality, scene, params, isLite, renderer, MIRROR_SKIP } from "../render/engine.js";
+import { quality, scene, params, renderer, MIRROR_SKIP } from "../render/engine.js";
 
 const NEAR = 150, FAR = 350;                       // camera heights (m) between which it fades out
 const OFF = params.has("noback");                  // ?noback: the plinth's edge as before, to compare
 // From the map, on computers, all of it is there (30 Dec 2026): the city ended in blank grey, and read as unfinished. It is drawn as the
 // model's setting, not as part of it: at the tile's edge its colours turn a third greyer and a little darker, its river stays blue, and it
-// goes into the haze by how far past the edge it lies (LAND), wherever the camera is. Phones and the lite level keep the plinth.
+// goes into the haze by how far past the edge it lies (LAND), wherever the camera is. Phones keep the plinth.
 // Before that (Dylan, 21 Dec 2026) it was a ring of the blocks within RING m of the edge at RING_A and a circle of SPOT m under the pointer
 // at SPOT_A. ?bdmode=both shows that; ?bdmode=all|ring|spot others, ?bdmap=0.4 (one strength for all), ?bdring=, ?bdspot= (m); ?bdmap=0: the plinth alone.
 const MAP_MODE = ["all", "ring", "spot", "both", "land"].indexOf(params.get("bdmode") || (params.get("maplook") === "0" ? "both" : "land")), LANDED = MAP_MODE === 4;
@@ -665,7 +665,7 @@ const uTrees = uniform(1);
 export function updateBackdrop(camera, dt = 0, near = true) {
   if (!group) return;
   const t = Math.min(1, Math.max(0, (camera.position.y - NEAR) / (FAR - NEAR)));
-  const v = 1 - t * t * (3 - 2 * t), map = quality !== "low" && !isLite() && STRENGTH !== 0;
+  const v = 1 - t * t * (3 - 2 * t), map = quality !== "low" && STRENGTH !== 0;
   uShow.value = v;
   came = !data ? 0 : LANDED ? Math.max(0, Math.min(1, came + (map ? dt : -dt) / 1.5)) : 1; stood = LANDED && map && near && came === 1 ? Math.min(1, stood + dt / 1.5) : 0;
   uMap.value = map || LANDED ? came * came * (3 - 2 * came) : 0;   // (and out as slowly, where the level steps down to one without it)

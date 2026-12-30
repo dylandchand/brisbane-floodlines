@@ -404,10 +404,15 @@ function bakeEnvironment() {
   // day's weather eases in and the light is baked again.
   const rt = renderer.getRenderTarget(), mrt0 = renderer.getMRT(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
   if (rt || mrt0) { renderer.setRenderTarget(null); renderer.setMRT(null); }
+  // The first time its shaders are only asked for, and it is baked again once the browser has made them on the side: made there and then,
+  // the sky's held every picture on the page still for 0.6 s, the menu's too (the process that draws them all was making it).
+  const be = renderer.backend, make = be.createRenderPipeline, first = !envRT && be.isWebGPUBackend, wait = [];
+  if (first) be.createRenderPipeline = function (ro, list) { return make.call(this, ro, list || wait); };
   try { envRT = pmrem.fromScene(envScene, 0, 1, 2000, envRT ? { renderTarget: envRT } : {}); }
-  finally { if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); } }
+  finally { if (first) be.createRenderPipeline = make; if (rt || mrt0) { renderer.setRenderTarget(rt, face, mip); renderer.setMRT(mrt0); } }
   scene.environment = envRT.texture;
   scene.environmentIntensity = envLevel;
+  if (first) Promise.allSettled(wait).then(bakeEnvironment);
 }
 
 // rainMmH: rain falling (0 clear, 60+ the heaviest); cloud: cover 0–1, or null to take it from the rain as before

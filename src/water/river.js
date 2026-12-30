@@ -25,6 +25,7 @@ import { riverPiers } from "../world/bridges.js";
 import { quality, params, camera } from "../render/engine.js";
 import { fieldTex } from "./field.js";
 import { KINDS, KIND_OF, NO_DEBRIS, put, readyFlotsam, tintsOf, uAbove } from "./flotsam.js";
+import { whole } from "../world/pace.js";
 
 export const RES = 2.5;                            // texel, m
 export const NO_RIVER = params.has("noriver");     // ?noriver: the river as before (for comparing costs)
@@ -103,7 +104,8 @@ function edt(f, W_, H_) {
   return out;
 }
 
-export function buildRiver() {
+export const buildRiver = (...a) => whole(riverPieces(...a));
+export function* riverPieces() {
   if (!NO_DEBRIS) readyFlotsam();
   texA.dispose(); texB.dispose();
   [texA, texB] = dummies();
@@ -115,25 +117,25 @@ export function buildRiver() {
   uBox.value.set(-ox, -oz, width, height);
   // the river: texels over held (channel) cells
   const wet = new Uint8Array(N), f = new Float32Array(N);
-  for (let b = 0; b < TH; b++) for (let a = 0; a < TW; a++) {
+  for (let b = 0; b < TH; b++, yield) for (let a = 0; a < TW; a++) {
     const i = Math.min(S.NX - 1, Math.floor((a + 0.5) * RES / S.DX)), j = Math.min(S.NY - 1, Math.floor((b + 0.5) * RES / S.DX));
     wet[b * TW + a] = S.kind[j * S.NX + i] === KIND.CHANNEL ? 1 : 0;
     f[b * TW + a] = wet[b * TW + a] ? 1e20 : 0;
   }
-  const d2 = edt(f, TW, TH);                       // to the nearest bank texel (the tile's edges aren't banks)
+  yield; const d2 = edt(f, TW, TH); yield;                       // to the nearest bank texel (the tile's edges aren't banks)
   // near the river (3 texels round it): where along and across the centreline
   const near = new Uint8Array(N);
-  for (let b = 0; b < TH; b++) for (let a = 0; a < TW; a++) if (wet[b * TW + a])
+  for (let b = 0; b < TH; b++, yield) for (let a = 0; a < TW; a++) if (wet[b * TW + a])
     for (let db = -3; db <= 3; db++) for (let da = -3; da <= 3; da++) {
       const aa = a + da, bb = b + db; if (aa >= 0 && bb >= 0 && aa < TW && bb < TH) near[bb * TW + aa] = 1;
     }
-  const line = smoothLine(meta.river.pts), L = line.length;
+  yield; const line = smoothLine(meta.river.pts), L = line.length;
   // candidates per 20 m block: points within the nearest's distance + the block's diagonal
   const BK = 8, BW = Math.ceil(TW / BK), BH = Math.ceil(TH / BK), cand = new Array(BW * BH);
   const used = new Uint8Array(BW * BH);              // only blocks holding texels near the river
   for (let c = 0; c < N; c++) if (near[c]) used[Math.floor(Math.floor(c / TW) / BK) * BW + Math.floor((c % TW) / BK)] = 1;
   const ds = new Float32Array(L);
-  for (let bj = 0; bj < BH; bj++) for (let bi = 0; bi < BW; bi++) {
+  for (let bj = 0; bj < BH; bj++, yield) for (let bi = 0; bi < BW; bi++) {
     if (!used[bj * BW + bi]) continue;
     const cx = (bi + 0.5) * BK * RES, cy = (bj + 0.5) * BK * RES;
     let best = Infinity;
@@ -145,7 +147,7 @@ export function buildRiver() {
   const s = new Float32Array(N), n = new Float32Array(N), kapA = new Float32Array(N), lagA = new Float32Array(N);
   const dx = new Float32Array(N), dz = new Float32Array(N);
   let sMin = Infinity, sMax = -Infinity;
-  for (let b = 0; b < TH; b++) for (let a = 0; a < TW; a++) {
+  for (let b = 0; b < TH; b++, yield) for (let a = 0; a < TW; a++) {
     const c = b * TW + a; if (!near[c]) continue;
     const x = (a + 0.5) * RES, y = (b + 0.5) * RES;
     // onto the nearest segment of the line: n (the distance) is then continuous, s nearly so
@@ -167,7 +169,7 @@ export function buildRiver() {
   if (!(sMax > sMin)) { clearDebris(); return; }
   const s0 = Math.floor(sMin / 32) * 32 - 64;      // keep s small: from just upstream of the tile
   // speed share and lee
-  const k = new Float32Array(N), lee = new Float32Array(N), wake = new Float32Array(N);
+  yield; const k = new Float32Array(N), lee = new Float32Array(N), wake = new Float32Array(N);
   for (let c = 0; c < N; c++) {
     if (!near[c]) continue;
     s[c] -= s0;
@@ -180,7 +182,7 @@ export function buildRiver() {
   }
   // wakes behind piers: a widening trail downstream, a collar round the pier
   const piers = [];
-  for (const [wx, wz, r] of riverPiers) {
+  for (const [wx, wz, r] of riverPiers) { yield;
     const lx = wx + ox, ly = wz + oz, a0 = Math.floor(lx / RES), b0 = Math.floor(ly / RES);
     if (a0 < 0 || b0 < 0 || a0 >= TW || b0 >= TH || !wet[b0 * TW + a0] || k[b0 * TW + a0] < 0.2) continue;
     const c0 = b0 * TW + a0, sp = s[c0], np = n[c0], Lw = Math.min(140, Math.max(40, 18 * r)), reach = Math.ceil((Lw + r + 4) / RES);
@@ -197,7 +199,7 @@ export function buildRiver() {
     }
   }
   // textures
-  const A = new Uint16Array(N * 4), B = new Uint8Array(N * 4);
+  yield; const A = new Uint16Array(N * 4), B = new Uint8Array(N * 4);
   for (let c = 0; c < N; c++) {
     const hi = Math.floor(s[c] / 32) * 32;
     A[c * 4] = half(hi); A[c * 4 + 1] = half(s[c] - hi); A[c * 4 + 2] = half(n[c]); A[c * 4 + 3] = half(lee[c]);
@@ -210,7 +212,7 @@ export function buildRiver() {
   R = { TW, TH, ox, oz, s, n, k, dx, dz, lee, wake, wet, sMin: sMin - s0, sMax: sMax - s0, piers };
   uRiverOn.value = 1;
   speedNow = -1; lastStage = NaN;
-  buildDebris();
+  yield; buildDebris();
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 

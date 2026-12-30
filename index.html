@@ -59,7 +59,7 @@
     </button>
     <div class="brand-t">
       <h1>Brisbane Floodlines</h1>
-      <p><span>Full controls. </span><button class="linkbtn to-menu">Menu</button> <button class="linkbtn" id="toSimple" title="The simple view, at this moment">Back to the simple view</button></p>
+      <p><button class="linkbtn to-menu">Menu</button> <button class="linkbtn" id="toSimple" title="Back to the simple view, at this moment">Simple view</button></p>
     </div>
     <button class="btn tourbtn" id="tourBtn" aria-label="Take the guided tour">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>Tour
@@ -170,7 +170,7 @@
     <div class="dt-key" id="sKey"></div>
     <div class="s-years" id="sYears" role="group" aria-label="Pick a flood"><button data-y="2022" aria-label="February 2022"><b>2022</b><span>February</span></button><button data-y="2011" aria-label="January 2011"><b>2011</b><span>January</span></button><button data-y="1974" aria-label="January 1974"><b>1974</b><span>January</span></button></div>
     <div class="ways" id="sWays">
-      <button class="btn way" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg><span><b>Follow the story</b><small>Three minutes</small></span></button>
+      <button class="btn way" id="sStory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13"/></svg><span><b>Follow the flood</b><small>Three minutes</small></span></button>
       <button class="btn way" id="sWalk" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2"/><path d="M12 7.5v6M12 13.5l-3 7M12 13.5l3 7M7.5 11l4.5-2.5 4.5 2.5"/></svg><span><b>Walk the streets</b><small>Stand in the flood</small></span></button>
     </div>
     <p class="limits dt-lim" id="sLimits">A model of the city, not a forecast or a property report. <button class="linkbtn" data-lim>Limits</button></p>
@@ -193,7 +193,7 @@
     <div class="mc-go">
       <button id="mcDry"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><span><b>See it dry</b><small>This view on a normal day</small></span></button>
       <button id="sPeak"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l6-9 4 5 3-4 5 8z"/></svg><span><b>The peak</b><small>The river at its highest</small></span></button>
-      <button id="sPlaces" class="map-only"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg><span><b>Find a place</b><small>By name or address</small></span></button>
+      <button id="sPlaces" class="map-only"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg><span><b>Find a street</b><small>Or a building, by name</small></span></button>
     </div>
     <div class="mc-cmp map-only" id="sCmp" hidden>
       <span class="mc-l" id="sCmpL">Compare on the map</span>
@@ -211,7 +211,7 @@
       <button id="sHelp"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4M12 16.6v.1"/></svg>Help and colours</button>
       <button id="mcSound" class="mc-sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg><span id="mcSoundT">Sound: off</span></button>
       <button id="mcShare" class="map-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg>Copy a link</button>
-      <button id="mcSet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Display settings</button>
+      <button id="mcSet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Display and sound</button>
       <button id="mcAbout"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.7v.1"/></svg>About and limits</button>
       <button id="sFull" class="map-only simple-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v7M6 14v7M12 3v3M12 10v11M18 3v10M18 17v4M3.5 12h5M9.5 8h5M15.5 15h5"/></svg>Full controls</button>
     </div>
@@ -258,9 +258,9 @@
 
   <div class="mapctl">
     <div class="mapmore" id="mapMore">
-    <button class="card icon roundbtn" id="placesBtn" aria-label="Find a place" aria-controls="places" aria-expanded="false" title="Find a place">
+    <button class="card icon roundbtn" id="placesBtn" aria-label="Find a street or building" aria-controls="places" aria-expanded="false" title="Find a street or building">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l5 5"/></svg>
-      <span class="mlab simple-only" aria-hidden="true">Find a place</span>
+      <span class="mlab simple-only" aria-hidden="true">Find a street</span>
     </button>
     <button class="card icon roundbtn" id="setBtn" aria-label="Display and sound settings" aria-controls="settings" aria-expanded="false" title="Display and sound">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
@@ -300,19 +300,21 @@
       <span class="dots" id="tourDots"></span>
       <button class="icon tour-close" id="tourClose" aria-label="End the tour"><span class="story-only">Explore freely</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
+    <div class="tour-mid">
     <h2 id="tourTitle"></h2>
     <p id="tourBody"></p>
     <p class="limits" id="tourLim" hidden>A model of the city centre, replaying recorded river levels. Not a forecast or a property report. <button class="linkbtn" data-lim>Limits</button></p>
     <p class="tour-live" id="tourLive" aria-live="polite"></p>
     <div class="tour-act" id="tourAct" hidden></div>
     <div class="tour-more" id="tourMore" hidden></div>
+    </div>
     <div class="tour-run"><span id="tourRun"></span><i><b id="tourBar"></b></i></div>
     <div class="tour-nav" id="tourNav"></div>
   </section>
 
   <section class="card places" id="places" hidden aria-labelledby="placesT">
     <div class="nh-hd">
-      <h3 id="placesT">Find a place</h3>
+      <h3 id="placesT">Find a street or building</h3>
       <button class="icon" id="placesClose" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <input type="search" id="placeQ" placeholder="An address, building, street or park" aria-label="Search places and addresses" autocomplete="off" spellcheck="false">
@@ -428,6 +430,11 @@
       <div class="seg mini" id="qualSeg" role="group" aria-label="Quality"><button data-q="auto">Auto</button><button data-q="high">High</button><button data-q="medium">Medium</button><button data-q="low">Low</button><button data-q="lite">Lite</button></div>
       <p class="small">Auto picks the level this device can keep smooth. Lower levels draw less: plainer shadows, reflections and leaves. The flood is the same at every level.</p>
     </div>
+    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>Rain, and your steps on foot. Quiet, and off until you turn it on.</small></span></label>
+    <div class="grp">
+      <label for="vol">Volume</label>
+      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7">
+    </div>
     <label class="switch"><input type="checkbox" id="photoChk"><span>Aerial photo <small>The State's 2022 photo from the air over the ground, instead of map colours.</small></span></label>
     <label class="switch"><input type="checkbox" id="clockChk" checked><span>Daylight by the clock <small>The sun stands where it stood over Brisbane at that hour, and it goes down when it did.</small></span></label>
     <label class="switch"><input type="checkbox" id="weatherChk" checked><span>Weather of the day <small>The cloud and rain Brisbane Airport reported at that hour, the rain scaled to the city's daily gauge. Only drawn: the model has no rain in the city.</small></span></label>
@@ -435,17 +442,12 @@
     <label class="switch"><input type="checkbox" id="linesChk" checked><span>Past flood lines <small>Up close, a cream line on the walls where each flood reached: the model's highest water there, not surveyed marks.</small></span></label>
     <label class="switch"><input type="checkbox" id="bobChk" checked><span>Head movement while walking <small>Your view rises and falls a little with each step.</small></span></label>
     <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>Blurs the top and bottom of the map view, like a photo of a small model.</small></span></label>
-    <label class="switch"><input type="checkbox" id="soundChk"><span>Sound <small>Rain, and your steps on foot. Quiet, and off until you turn it on.</small></span></label>
-    <div class="grp">
-      <label for="vol">Volume</label>
-      <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7">
-    </div>
   </section>
 
   <div class="card detail" id="detail" role="status" hidden><div class="ld-top"><b>Adding street-level detail</b><span id="detailN"></span></div><i><b id="detailBar"></b></i></div>
   <div class="pill status" id="status" aria-live="polite"></div>
   <div class="pill status drynote" id="dryNote" aria-live="polite" hidden></div>
-  <footer class="attrib"><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="aboutLink">About and limits</button><button id="creditLink" class="credit-short" title="Map data © OpenStreetMap contributors, © State of Queensland, © Brisbane City Council: sources and licences">© OpenStreetMap contributors<span class="sep">·</span><span class="cr-w">State of Queensland<span class="sep">·</span>Brisbane City Council</span><span class="cr-p">State of Qld<span class="sep">·</span>BCC</span></button></footer>
+  <footer class="attrib"><button id="aboutLink">About and limits</button><span class="sep" aria-hidden="true">·</span><span id="terrainNote"></span><span class="sep" aria-hidden="true">·</span><span id="perf" aria-hidden="true"></span><span class="sep" aria-hidden="true">·</span><button id="creditLink" class="credit-short" title="Map data © OpenStreetMap contributors, © State of Queensland, © Brisbane City Council: sources and licences">© OpenStreetMap contributors<span class="sep">·</span><span class="cr-w">State of Queensland<span class="sep">·</span>Brisbane City Council</span><span class="cr-p">State of Qld<span class="sep">·</span>BCC</span></button></footer>
 </div>
 
 <div class="welcome" id="welcome" hidden>
@@ -609,7 +611,7 @@
         <li>The row of dots under Details on a spot's card, one for each run, comes from re-running 2022 and 2011 with one doubtful input changed at a time: the river's slope 30% gentler or steeper, drains a quarter or three quarters blocked, rougher or smoother ground, and (2022) the valves the other way. Nearly all the range is the slope, and how far off the slope could be is our judgement, not a measurement. Grates and roughness hardly matter, because the water rises until it is level with the river beside it. 1974 and the what-ifs weren't re-run.</li>
         <li>No flood gates, pumps or basements. CBD presets have no rain, because Council's maps leave out overland flow: the rain you see falling in a recorded flood is drawn from the weather record, and none of it reaches the model's water.</li>
         <li>The what-if ("the sea 0.8 m higher") replays the 2022 or 2011 flood with the whole river lifted 0.8 m, the rise Queensland plans for by 2100. That is an upper bound: in a big flood the river through the city rises by less than the sea does, because the flood itself sets most of its height. Everything else is as in the real flood (tides, drains, valves, no rain), and nothing is built in answer: no new levees, higher floors or bigger pipes. Council has no map of a what-if to check it against.</li>
-        <li>Find a place searches the addresses and building names tagged in OpenStreetMap, about 1,200 in this part of the city, so many addresses are missing and some land a building away. A spot's card gives the model's deepest water there in each recording and when water first stood over 5 cm, not a property's flood level.</li>
+        <li>Find a street or building searches the addresses and building names tagged in OpenStreetMap, about 1,200 in this part of the city, so many addresses are missing and some land a building away. A street's card is for its deepest point, and how much of it got wet is read every 5 m along its middle, leaving out bridges and the river. A spot's card gives the model's deepest water there in each recording and when water first stood over 5 cm, not a property's flood level.</li>
         <li>Buildings are solid walls drawn from OpenStreetMap footprints on a 5 m grid, so gaps narrower than a cell are closed. Heights come from the State's 2019 LiDAR survey (the top tenth of the laser returns off each roof), with towers on podiums split into tiers; 117 of 1,339 buildings, finished after mid-2019 or too small for the survey to pick out, keep OpenStreetMap's height, 85 of them a guess. Windows are painted on. Bridge deck heights are measured from the same 2019 survey where it saw the deck (about half of all bridges, most of the length of the big ones); bridges built since, such as the Kangaroo Point and Neville Bonner bridges, are estimated: across the river they clear the highest tide by the heights Maritime Safety Queensland publishes for shipping, and the rest are guessed from the ground. Along the river the 2019 survey kept some decks in its ground (the Riverside Expressway), so the model's ground there stands a little high. Water passes under every bridge.</li>
         <li>The pink edge round a flooded building sits on the model's water at its walls. Only its foot means something: the band is drawn 0.9 m tall, and taller from far away (up to a third of the wall), so that it can be seen. The model works in 5 m squares, so the edge can stand a little off the real water line.</li>
         <li>On the map floodwater is drawn blue, as maps draw water, so it reads at a glance from above. At street level it turns the silty brown real Brisbane floodwater is. The reflections, how far you see into it, floating litter, wet walls, and the ripples and splashes round you as you wade are drawn for the look; the model gives the depth and the flow, not those. How still the water lies in the streets, away from a current or a strong wind, is set by eye from photographs of January 2011.</li>

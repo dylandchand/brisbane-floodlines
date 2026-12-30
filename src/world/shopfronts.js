@@ -57,11 +57,11 @@ function layOut(c, k, i, fixed) {
 // The fronts planned on each building: { names: [string], runs: Map(building index → [run]), placed, dropped, at }. Each run
 // carries `cells` [{ c0, c1, id, value, lid }] in u, end to end over the wall: the named fronts and, where the building is one
 // with shopfronts (`fronted(k)`), nameless ones over the rest of its walls. `awnings` (footpath.json) hang in front.
-export function placeShops(buildings, { ox, oz, skip, fronted, awnings }) {
+export function* placeShops(buildings, { ox, oz, skip, fronted, awnings }) {
   const words = [], names = [], index = new Map(), runs = new Map(), at = [];
   W2 = [ox, oz];
   let placed = 0, dropped = 0;
-  buildings.forEach((b, k) => {
+  const one = (b, k) => {
     if (b.hidden || b.open || (b.mh || 0) > 2 || skip(k)) return;
     const list = b.sn?.filter(q => q.length > 6) || [], full = fronted(k);   // without a front (an older file): not drawn
     if (!list.length && !full) return;
@@ -107,7 +107,8 @@ export function placeShops(buildings, { ox, oz, skip, fronted, awnings }) {
       out.push({ nx, nz, c: nx * X0 + nz * Z0, u0: Math.min(ua, ub), u1: Math.max(ua, ub), cells });
     }
     if (out.length) runs.set(k, out);
-  });
+  };
+  for (let k = 0; k < buildings.length; k++, yield) one(buildings[k], k);
   for (const c of words) c.value += names.length + c.word + 1;   // the words come after the names in the atlas
   return { names, runs, placed, dropped, at };
 }

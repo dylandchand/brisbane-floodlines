@@ -13,6 +13,7 @@ import { hideBeyond, forgetFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { deckOver } from "./bridges.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { whole } from "./pace.js";
 
 let group = null;
 const NEAR = 170, NEAR_LOW = 70;
@@ -96,7 +97,8 @@ function parts(kind, p, s) {
   return [];
 }
 
-export function buildKit(scene) {
+export const buildKit = (...a) => whole(kitPieces(...a));
+export function* kitPieces(scene) {
   forgetFar(o => o.userData.far === "kit");
   if (group) { scene.remove(group); group.traverse(o => o.geometry?.dispose()); group = null; }
   const K = city.data?.kit;
@@ -104,7 +106,7 @@ export function buildKit(scene) {
   const low = quality === "low";
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   const list = [];
-  for (let i = 0; i < K.items.length; i += 5) {
+  for (let i = 0; i < K.items.length; i += 5) { yield;
     const kind = K.items[i], x = K.items[i + 1] - ox, z = K.items[i + 2] - oz, a = K.items[i + 3], p = K.items[i + 4];
     // Tall things not under a deck lower than their top.
     const top = { 8: 4.5, 14: 9.2, 11: 2.7, 10: 2.2, 12: 2.4, 5: 1.9 }[kind] || 1.4, under = deckOver(x, z);
@@ -114,7 +116,7 @@ export function buildKit(scene) {
   group = new THREE.Group(); group.name = "kit";
   const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
   const M = new THREE.Matrix4();
-  for (const b of blocks(list, e => [e.x, e.z], 250)) {
+  for (const b of blocks(list, e => [e.x, e.z], 250)) { yield;
     const geos = [];
     for (const e of b) {
       const y = standAt(e.x, e.z);

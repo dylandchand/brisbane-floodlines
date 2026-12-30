@@ -10,7 +10,18 @@ export function openDrawer(hash) {
   $("drawer").hidden = $("scrim").hidden = false;
   $("menuBtn").setAttribute("aria-expanded", "true");
   $("drawerClose").focus({ preventScroll: true });   // focusing the close button had scrolled the drawer back to the top
-  if (hash) document.querySelector(hash)?.scrollIntoView({ block: "start" });
+  if (hash) document.querySelector(hash)?.scrollIntoView({ block: "start" }); else $("drawer").scrollTop = 0;
+  mark();
+}
+// The section being read, marked among the links at the top.
+function mark() {
+  let on = null;
+  for (const a of document.querySelectorAll(".drawer-nav a")) {
+    a.removeAttribute("aria-current");
+    const r = a.offsetParent && document.querySelector(a.getAttribute("href"))?.getBoundingClientRect();
+    if (r && r.top < innerHeight * 0.3 && r.bottom > 0) on = a;
+  }
+  on?.setAttribute("aria-current", "true");
 }
 export function closeDrawer() {
   if ($("drawer").hidden) return;
@@ -26,6 +37,7 @@ export function wireDrawer() {
   $("drawerClose").addEventListener("click", closeDrawer);
   $("scrim").addEventListener("click", closeDrawer);
   addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+  $("drawer").addEventListener("scroll", mark, { passive: true });
   for (const a of document.querySelectorAll(".drawer-nav a")) a.addEventListener("click", e => {
     e.preventDefault();
     document.querySelector(a.getAttribute("href"))?.scrollIntoView({ behavior: "smooth", block: "start" });

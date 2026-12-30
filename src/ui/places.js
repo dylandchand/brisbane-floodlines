@@ -4,12 +4,16 @@
 // inspect card on it, so the question "what happened here?" is two clicks away. Addresses and named
 // buildings (addresses.json) join the list once something is typed.
 import * as THREE from "three/webgpu";
-import { S } from "../sim/solver.js";
+import { S, KIND } from "../sim/solver.js";
+import { DEPTH } from "../sim/replay.js";
 import { camera, controls } from "../render/engine.js";
 import { orbitPose } from "../camera/tour.js";
 import { W, gridI, gridJ, groundCell } from "../world/layout.js";
 import { flyToView } from "./arrival.js";
 import { houseAt } from "../world/index.js";
+import { deckOver } from "../world/bridges.js";
+import { playingKey, REAL, WET } from "./answer.js";
+import { spotPeaks } from "./spots.js";
 
 const $ = id => document.getElementById(id);
 let data = null, ox = 0, oz = 0, list = [], addrs = [], onPick = null;
@@ -56,11 +60,12 @@ export function midpoint(p, at = 0.5) {
 }
 
 // The named street nearest a world point, within `max` metres of its centreline, or null.
-export function streetNear(x, z, max = 30) {
+export function streetNear(x, z, max = 30, but = null) {
   if (!places()) return null;
   const px = x + ox, py = z + oz;
   let best = null, bd = max * max;
   for (const s of data.streets) {
+    if (s.n === but) continue;
     const p = s.p;
     for (let k = 2; k < p.length; k += 2) {
       const ax = p[k - 2], ay = p[k - 1], dx = p[k] - ax, dy = p[k + 1] - ay, L2 = dx * dx + dy * dy || 1;
@@ -69,6 +74,35 @@ export function streetNear(x, z, max = 30) {
     }
   }
   return best;
+}
+
+// A whole street, every 5 m along its middle: where recording `key` had it deepest and how much of it got wet:
+// { d (m), c, x, z, dir (radians), wet (0 … 1) }, or null where nothing is known. Left out: the river and what
+// runs on a deck, where the ground's water is not the street's.
+export function streetReach(name, key) {
+  const pk = places() && key ? spotPeaks(key) : null;
+  if (!pk) return null;
+  let best = null, n = 0, wet = 0;
+  for (const s of data.streets) if (s.n === name) for (let k = 2; k < s.p.length; k += 2) {
+    const [ax, ay, bx, by] = s.p.slice(k - 2, k + 2), L = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.round(L / 5));
+    for (let q = 0; q < m; q++) {
+      const x = ax + (bx - ax) * (q + 0.5) / m - ox, z = ay + (by - ay) * (q + 0.5) / m - oz, i = Math.round(gridI(x)), j = Math.round(gridJ(z)), c = j * S.NX + i;
+      if (i < 0 || j < 0 || i >= S.NX || j >= S.NY || S.kind[c] === KIND.CHANNEL || deckOver(x, z) < Infinity) continue;
+      const d = DEPTH[pk[c]];
+      n++; if (d >= WET) wet++;
+      if (!best || d > best.d) best = { d, c, x, z, dir: Math.atan2(by - ay, bx - ax) };
+    }
+  }
+  return best && { ...best, wet: wet / n };
+}
+// The card's line about it: which point this is, and how far along the street the water came.
+const SHARE = [[0.97, "All of the street got wet."], [0.85, "Nearly all of the street got wet."], [0.6, "Most of the street got wet."], [0.4, "About half of the street got wet."], [0.28, "About a third of the street got wet."], [0.18, "About a quarter of the street got wet."], [0.07, "A small part of the street got wet; the rest stayed dry."], [0, "Only this part of the street got wet."]];
+function streetLine(name, c, x, z) {
+  const r = streetReach(name, playingKey());
+  if (!r) return "Street";
+  if (r.d < WET) return "The whole street stayed dry in this flood.";
+  const by = streetNear(x, z, 60, name);
+  return `${r.c === c ? `Its deepest point${by ? `, near ${by}` : ""}. ` : by ? `Near ${by}. ` : ""}${SHARE.find(q => r.wet >= q[0])[1]}`;
 }
 
 // The nearest park, square or named area within `max` metres (by its label point), or the nearest suburb.
@@ -136,10 +170,23 @@ function drawList() {
 // Fly there, keeping the way the camera faces now, and open the inspect card on the spot.
 function go(p) {
   openPlaces(false);
+  // a street: its deepest point in the flood on screen, or in whichever flood reached it, seen along the street
+  let along = null;
+  if (p.k === "Street") {
+    const r = [playingKey(), ...REAL].map(key => streetReach(p.n, key)).find(r => r?.d >= WET);
+    if (r) { along = r.dir; p = { ...p, x: r.x, z: r.z, d: 300 }; }
+    const { n, x, z } = p, c = Math.round(gridJ(z)) * S.NX + Math.round(gridI(x));
+    p = { ...p, k: () => streetLine(n, c, x, z) };
+  }
   const i = Math.max(0, Math.min(S.NX - 1, Math.round(gridI(p.x)))), j = Math.max(0, Math.min(S.NY - 1, Math.round(gridJ(p.z))));
   const target = new THREE.Vector3(p.x, groundCell(j * S.NX + i) * W.vex, p.z);
-  const off = camera.position.clone().sub(controls.target), az = THREE.MathUtils.radToDeg(Math.atan2(off.x, off.z));
-  flyToView(orbitPose(target, az, 42, p.d));
+  const off = camera.position.clone().sub(controls.target);
+  let az = Math.atan2(off.x, off.z);
+  if (along !== null) {                              // from whichever end is nearer to where the camera stands now
+    const a = Math.atan2(Math.cos(along), Math.sin(along));
+    az = Math.cos(a - az) >= 0 ? a : a + Math.PI;
+  }
+  flyToView(orbitPose(target, THREE.MathUtils.radToDeg(az), along === null ? 42 : 56, p.d));
   // an address or a named building: the building it stands on, or the nearest within 10 m (an address point
   // on the footpath), so the card speaks of the water at its door
   let house = null;

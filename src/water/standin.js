@@ -16,6 +16,7 @@ import { scene } from "../render/engine.js";
 import { uNight, sunNow, weatherNow } from "../render/sky.js";
 import { noise1 } from "./noise.js";
 import { lastSeen } from "./lastview.js";
+import { whole } from "../world/pace.js";
 
 const LOW = -5, SPAN = 275;
 let tex = null, tops = null, roofs = null;
@@ -30,15 +31,16 @@ export function openStandin() {
   tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
   uCell.value = S.DX; uGrid.value.set(S.NX, S.NY);
 }
-export function fillStandin() {
+export const fillStandin = () => whole(standinPieces());
+export function* standinPieces() {
   openStandin();
   const { NX, NY, DX } = S, n = NX * NY, top = new Float32Array(n), d = tex.image.data, D = city.data;
   const put = (c, y, r, g, b) => { if (y <= top[c]) return; top[c] = y; d[c * 4] = root(r); d[c * 4 + 1] = root(g); d[c * 4 + 2] = root(b); };
-  for (let c = 0; c < n; c++) {
+  for (let c = 0; c < n; c++) { if (c % NX === 0) yield;
     top[c] = -1e9;
     const k = S.kind[c]; put(c, groundCell(c) * W.vex, ...(k === KIND.PARK ? [0.07, 0.1, 0.045] : k === KIND.ROAD || k === KIND.CHANNEL ? [0.09, 0.09, 0.09] : [0.24, 0.23, 0.2]));
   }
-  for (const hs of S.houses) {
+  for (const hs of S.houses) { yield;
     const b = D && hs.b != null ? D.buildings[hs.b] : null;
     let col = [0.5, 0.46, 0.4];
     if (b) { const { wall, glass } = wallColour(hs.b); col = [wall.r, wall.g, wall.b].map(v => v * (1 - glass * 0.6) + 0.06 * glass); }
@@ -50,11 +52,11 @@ export function fillStandin() {
     for (let j = Math.max(0, Math.ceil(v - q)); j <= Math.min(NY - 1, v + q); j++) for (let i = Math.max(0, Math.ceil(u - q)); i <= Math.min(NX - 1, u + q); i++)
       if ((i - u) ** 2 + (j - v) ** 2 <= q * q && (river || S.kind[j * NX + i] !== KIND.CHANNEL)) put(j * NX + i, y, ...col);
   };
-  for (const t of treesNear(0, 0, 1e4) || []) for (const [x, y, z, r, ry] of t.crown || []) stamp(x, z, r * 0.8, y + ry * 0.7, [0.06, 0.1, 0.03], true);
+  for (const t of treesNear(0, 0, 1e4) || []) { yield; for (const [x, y, z, r, ry] of t.crown || []) stamp(x, z, r * 0.8, y + ry * 0.7, [0.06, 0.1, 0.03], true); }
   // (Decks over land only: a bridge over the river as a solid wall down to the water would shut off everything behind it.)
   const hx = NX * DX / 2, hz = NY * DX / 2;
-  if (S.scene === "cbd") for (const [x, z, r, y] of deckDiscs(-hx, -hz, hx, hz)) stamp(x, z, r, y + 1.6, [0.3, 0.29, 0.26], false);
-  for (let c = 0; c < n; c++) d[c * 4 + 3] = root((top[c] - LOW) / SPAN);
+  yield; if (S.scene === "cbd") for (const [x, z, r, y] of deckDiscs(-hx, -hz, hx, hz)) stamp(x, z, r, y + 1.6, [0.3, 0.29, 0.26], false);
+  yield; for (let c = 0; c < n; c++) d[c * 4 + 3] = root((top[c] - LOW) / SPAN);
   tex.needsUpdate = true; tops = top;
 }
 // How high the top of what stands at (x, z) is, world y (the ground where nothing does).

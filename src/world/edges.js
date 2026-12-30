@@ -16,6 +16,7 @@ import { blocks } from "./facadeparts.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, vec2, If, Fn } from "three/tsl";
 import { noise2 } from "../water/noise.js";
+import { whole } from "./pace.js";
 
 let group = null;
 const fenceBlocks = [];   // { near, far, box } switched by distance each frame
@@ -43,7 +44,8 @@ function hoarding(p, ox, oz) {
   return out;
 }
 
-export function buildEdges(scene) {
+export const buildEdges = (...a) => whole(edgePieces(...a));
+export function* edgePieces(scene) {
   forgetFar(o => o.userData.far === "edges");
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); }); group = null; }
   fenceBlocks.length = 0;
@@ -55,7 +57,7 @@ export function buildEdges(scene) {
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
   if (!E.sites && E.walls) { E.sites = true; E.walls.push(...SITES.map(p => ({ k: 1, t: 0.12, m: 9, s: 1, p: hoarding(p, ox, oz) }))); }   // (into the data, so the walker and the people keep clear of them)
   const gates = [];
-  for (let k = 0; k < (E.gates || []).length; k += 6) gates.push(E.gates.slice(k, k + 6));
+  yield; for (let k = 0; k < (E.gates || []).length; k += 6) gates.push(E.gates.slice(k, k + 6));
 
   // ---------- walls, retaining walls, hedges, rails ----------
   // (Free-standing stone walls, all of them on top of the Kangaroo Point cliffs, are rough stone with a steel rail along the top.)
@@ -65,12 +67,12 @@ export function buildEdges(scene) {
   if (!E.evened) { E.evened = true; for (const w of E.walls || []) if (w.k === 2) { const h = w.p.filter((_, k) => k % 3 === 2); h.forEach((_, k) => { w.p[3 * k + 2] = mid(h, k); }); } }
   const runs = (E.walls || []).map(w => ({ ...w, rubble: w.k === 1 && w.m === 2, pts: Array.from({ length: w.p.length / 3 }, (_, k) => [w.p[3 * k] - ox, w.p[3 * k + 1] - oz, w.p[3 * k + 2]]) }));
   // Stone bases under the stone fences (style 5): a low wall, the palisade standing on it.
-  for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, BASE]) });
+  yield; for (const f of E.fences || []) if (f.s === 5) runs.push({ k: 1, t: 0.4, m: 2, pts: Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz, BASE]) });
   // (An end of a retaining wall that meets no other wall runs down into the slope: cut off square it stood in the path as a dark slab.)
   const walls = runs.filter(r => r.k < 3), meets = (r, [x, z]) => walls.some(o => o !== r && o.pts.some(q => Math.abs(q[0] - x) < 1 && Math.abs(q[1] - z) < 1));
-  for (const r of runs) if (r.k === 2) r.free = [!meets(r, r.pts[0]), !meets(r, r.pts.at(-1))];
+  yield; for (const r of runs) if (r.k === 2) r.free = [!meets(r, r.pts[0]), !meets(r, r.pts.at(-1))];
   const wallMat = wallMaterial();
-  for (const list of blocks(runs, r => r.pts[0], 200)) {
+  for (const list of blocks(runs, r => r.pts[0], 200)) { yield;
     const geos = list.flatMap(r => r.rubble ? [wallGeometry(r), topRail(r)] : [wallGeometry(r)]).filter(Boolean);
     if (!geos.length) continue;
     const m = new THREE.Mesh(mergeGeometries(geos), wallMat);
@@ -81,7 +83,7 @@ export function buildEdges(scene) {
 
   // ---------- fences: instanced panels, a panel per 2 m step ----------
   const panels = [];   // { s, x0, z0, y0, x1, z1, y1, h, base }
-  for (const f of E.fences || []) {
+  for (const f of E.fences || []) { yield;
     const n = f.p.length / 2, h = f.s === 5 ? Math.max(0.5, f.h - BASE) : f.h, base = f.s === 5 ? BASE : 0, s = f.s === 5 ? 1 : f.s;
     for (let k = 0; k < n - 1; k++) {
       const x0 = f.p[2 * k] - ox, z0 = f.p[2 * k + 1] - oz, x1 = f.p[2 * k + 2] - ox, z1 = f.p[2 * k + 3] - oz;
@@ -93,7 +95,7 @@ export function buildEdges(scene) {
   }
   const mats = fenceMaterials();
   const M = new THREE.Matrix4(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3();
-  for (const list of blocks(panels, p => [p.x0, p.z0], 100)) {
+  for (const list of blocks(panels, p => [p.x0, p.z0], 100)) { yield;
     const box = new THREE.Box3();
     for (const p of list) { box.expandByPoint(new THREE.Vector3(p.x0, p.y0, p.z0)); box.expandByPoint(new THREE.Vector3(p.x1, p.y1 + p.h, p.z1)); }
     const near = new THREE.Group(), far = new THREE.Group();
@@ -135,7 +137,8 @@ export function buildEdges(scene) {
   }
 
   // ---------- steps: solid flights on the drawn ground, handrails where OSM says ----------
-  const flights = (E.steps || []).filter(st => !anzacStairs(st.p[0] - ox, st.p[1] - oz)).map(st => stairs(st, ox, oz)).filter(Boolean);
+  const flights = [];
+  for (const st of E.steps || []) { yield; const f = !anzacStairs(st.p[0] - ox, st.p[1] - oz) && stairs(st, ox, oz); if (f) flights.push(f); }
   if (flights.length) {
     const stairMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 });
     const railMat = new THREE.MeshStandardNodeMaterial({ color: 0x8d9396, roughness: 0.45, metalness: 0.6 });
@@ -152,7 +155,7 @@ export function buildEdges(scene) {
 
   // ---------- masonry piers along the fences that have them (by hand: Customs House), a cap on each ----------
   const pierGeos = [];
-  for (const f of E.fences || []) {
+  for (const f of E.fences || []) { yield;
     if (!f.pi) continue;
     const pts = Array.from({ length: f.p.length / 2 }, (_, k) => [f.p[2 * k] - ox, f.p[2 * k + 1] - oz]);
     let along = 0, next = 0;
@@ -177,7 +180,7 @@ export function buildEdges(scene) {
 
   // ---------- gates: piers either side of a gate in a fence or wall; a boom across a lift gate ----------
   const gateGeos = [];
-  for (const [gx, gy, ux, uy, kind, w] of gates) {
+  for (const [gx, gy, ux, uy, kind, w] of gates) { yield;
     const x = gx - ox, z = gy - oz, y = standAt(x, z), a = Math.atan2(-uy, ux);
     if (kind === 1) {
       for (const s of [-1, 1]) gateGeos.push(new THREE.BoxGeometry(0.42, 1.7, 0.42).translate(0, 0.85, 0).rotateY(a).translate(x + ux * s * (w / 2 + 0.21), y - 0.05, z + uy * s * (w / 2 + 0.21)));

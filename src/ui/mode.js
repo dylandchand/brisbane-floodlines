@@ -21,6 +21,7 @@ import { hidePin } from "../world/index.js";
 import { camera, controls } from "../render/engine.js";
 import { AT_PEAK, clock12, dayLong, local, toPeak } from "./when.js";
 import { front } from "../front/state.js";
+import { openDrawer } from "./drawer.js";
 
 const $ = id => document.getElementById(id), body = document.body.classList;
 const KEY = "flood-a-street:view";            // the project's old name; kept so saved choices survive the rename
@@ -247,7 +248,7 @@ export function initMode() {
   $("moreClose").addEventListener("click", () => more(false));
   // The map buttons these stand for stay hidden in the simple view; More presses them.
   const via = (id, real) => $(id).addEventListener("click", () => { more(false); $(real).click(); });
-  via("mcShare", "shareBtn"); via("mcSet", "setBtn"); via("mcAbout", "aboutLink");
+  via("mcShare", "shareBtn"); via("mcSet", "setBtn"); $("mcAbout").addEventListener("click", () => openDrawer());
   $("sPlaces").addEventListener("click", () => more(false));   // places.js opens the list
   $("sHelp").addEventListener("click", () => { more(false); showNavHelp(true); });
   $("mcSound").addEventListener("click", () => { $("soundBtn").click(); drawMore(); });
@@ -257,7 +258,7 @@ export function initMode() {
   new MutationObserver(() => { const on = !$("moreCard").hidden; for (const id of openers) $(id).setAttribute("aria-expanded", String(on)); })
     .observe($("moreCard"), { attributes: true, attributeFilter: ["hidden"] });
   // "Limits" under the headline and on the story's first and last cards: the drawer's section on what the model isn't.
-  document.addEventListener("click", e => { if (e.target.closest("[data-lim]")) $("aboutLink").click(); });
+  document.addEventListener("click", e => { if (e.target.closest("[data-lim]")) openDrawer("#lim"); });
 
   ready = true;
   if (chosen) choose(chosen);

@@ -117,10 +117,10 @@ export function pushOffDecks(p, r, feet) {
 // radius from those cells (pushOffPosts).
 const C = 0.3, ckey = (i, j) => (i + 16384) * 32768 + (j + 16384);
 let posts = new Map();
-export function markPosts(geoms) {
+export function* markPosts(geoms) {   // (a piece at a time: world/pace.js)
   posts = new Map();
   const a = [0, 0, 0], b = [0, 0, 0], c = [0, 0, 0];
-  for (const g of geoms) {
+  for (const g of geoms) { yield;
     const pos = g.getAttribute?.("position"); if (!pos) continue;
     const idx = g.getIndex?.(), n = idx ? idx.count : pos.count;
     const get = (v, k) => { const q = idx ? idx.getX(k) : k; v[0] = pos.getX(q); v[1] = pos.getY(q); v[2] = pos.getZ(q); };
