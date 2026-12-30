@@ -247,7 +247,11 @@ function placeSun() {
   aim(maps.far, maps.far.shadow, centre, span * 0.72, false);
   maps.uNear.value = focus ? 1 : 0;
   if (focus) aim(maps.near, maps.near.shadow, _at.set(focus.x, centre.y, focus.z), focus.half, true);
-  maps.farDirty = true;
+  // The tile's map only when the sun has moved (the sharp square moves with every step and every drag): at once for a jump in time,
+  // in its turn for the sun's own slow way across.
+  const went = maps.dir ? maps.dir.dot(lightDir) : -1;
+  if (went < 0.9999) maps.farAt = 0;
+  if (went < 0.99999999) { maps.farDirty = true; (maps.dir ||= new THREE.Vector3()).copy(lightDir); }
 }
 
 // The sun's shadow maps are depth maps, but three gives each one a colour texture too (RGBA8, the map's size), read
@@ -352,22 +356,26 @@ function oneMap() {
 let maps = null;
 function twoMaps() {
   const mk = () => { const o = new THREE.Object3D(); o.target = new THREE.Object3D(); o.castShadow = true; o.shadow = sun.shadow.clone(); scene.add(o, o.target); return o; };
-  maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0 };
+  maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0, farAt: 0, nearAt: 0, nearFor: 0 };
   if (!params.has("oldshadows")) maps.near.shadow.filterNode = contactFilter;
   maps.near.shadow.autoUpdate = maps.far.shadow.autoUpdate = false;
   maps.near.shadow.camera.name = "sun near map"; maps.far.shadow.camera.name = "sun far map";   // for __prof.passes()
   sun.shadow.shadowNode = new TwoMapShadow(sun, maps.near, maps.far, maps.uNear);
   // Once a frame, before it is drawn: the near map (when in use), the far map every third frame or when moved.
+  // By the clock past 60 frames a second, and never both in one frame: at 100 and more the maps were drawn far oftener than anything
+  // in them moves, and the frames that drew both stood out.
   beforeRender.push(() => {
-    if (focus) {
-      maps.near.shadow.needsUpdate = true;
+    if (!focus) maps.nearFor = 0;
+    const now = performance.now(), near = !!focus && (now - maps.nearAt > 15 || maps.nearFor !== focus.half);
+    if (near) {
+      maps.near.shadow.needsUpdate = true; maps.nearAt = now; maps.nearFor = focus.half;
       // Far trees (their own layer: world/trees.js, past FAR1 = 600 m from the camera) can't stand in the square
       // while all of it lies within 520 m of the camera (80 m for the trees' bands to lag the camera), so the near
       // map leaves them out then; otherwise it draws what the camera does.
       const c = camera.position, h = Math.hypot(c.x - focus.x, c.z - focus.z) + focus.half * 1.415, v = c.y + 10;
       maps.near.shadow.camera.layers.mask = (Math.hypot(h, v) < 520 ? camera.layers.mask & ~(1 << FAR_LAYER) : camera.layers.mask) | 1 << OWN_LAYER;
     }
-    if (maps.farDirty || ++maps.n % 3 === 0) { maps.far.shadow.needsUpdate = true; maps.farDirty = false; }
+    if (++maps.n >= 3 && (maps.farDirty || now - maps.farAt > 48) && (!near || maps.n > 5) || !maps.farAt) { maps.far.shadow.needsUpdate = true; maps.farDirty = false; maps.farAt = now; maps.n = 0; }
   });
 }
 

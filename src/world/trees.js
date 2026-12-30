@@ -616,8 +616,11 @@ export function treeMaker(low) {
     lod.seen = way;
     const turned = !low && settled && now - lod.since > 700 && lod.at === lod.last && dir.y ** 2 < 0.8 && turnTo(dir.x, dir.z) > TURN;
     if (!turned && lod.last && lod.last.distanceToSquared(p) < (settled ? move * move : 1e4)) return;
+    // High over the map a drag swings the camera 100 m in a frame or two, and filling the lists each time (6 ms) made it stumble: there a
+    // few times a second will do, since no tree is near enough for its band to be told apart.
+    if (!settled && !lod.first && p.y > 150 && now - lod.filled < 300) return;
     const t0 = performance.now();
-    lod.last = p.clone();
+    lod.last = p.clone(); lod.filled = now;
     let changed = lod.first;
     // Phones: the nearest few, while their parts fit.
     const leafy = new Set(); if (low && !plain && !lite) {

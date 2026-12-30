@@ -21,7 +21,8 @@ import { evenCells, sampleCells } from "../world/layout.js";
 
 const WET = 0.005, DRY_UNDER = 1.5;
 export let fieldTex = null;
-let eta = new Float32Array(0);
+let eta = new Float32Array(0), wide = new Float32Array(0);
+const DRY_ETA = -1048576;                            // no water on the cell (a number a 32-bit float holds exactly)
 
 // The texture for this grid, made once per grid size, so materials built before the water (the city and
 // ground read the water line from it) and the water itself share one.
@@ -192,13 +193,14 @@ function updateWet() {
   let nm = 0;
   for (let c = 0; c < n; c++) {
     const hc = h[c];
+    if (!(hc > 0) && deepest[c] === 0 && pkUsed[c] === 0) continue;       // never reached: written once, the same ever after
     if (hc > deepest[c]) deepest[c] = hc;
     if (hc > 0.01) lastWet[c] = t;
     else if (jump && deepest[c] > 0.03 && lastWet[c] < t - JUMP) lastWet[c] = Math.max(lastWet[c], guess?.(c) ?? t - JUMP);
     const x = Math.min(1, Math.max(0, (t - lastWet[c]) / DRY));
-    d[c * 4] = Math.round(255 * (1 - x) * (1 - x));
-    d[c * 4 + 1] = Math.round(255 * Math.min(1, Math.max(0, (deepest[c] - 0.05) / 0.55)));
-    d[c * 4 + 2] = Math.round(255 * Math.min(1, Math.max(0, (t - lastWet[c]) / MUD)));
+    d[c * 4] = 255 * (1 - x) * (1 - x) + 0.5;                              // (whole numbers by the array: rounding calls were half of this loop)
+    d[c * 4 + 1] = 255 * Math.min(1, Math.max(0, (deepest[c] - 0.05) / 0.55)) + 0.5;
+    d[c * 4 + 2] = 255 * Math.min(1, Math.max(0, (t - lastWet[c]) / MUD)) + 0.5;
     if (Math.abs(deepest[c] - pkUsed[c]) > 0.003) { pkUsed[c] = deepest[c]; marks[nm++] = c; }
   }
   // The tide line's channel, again round the cells whose deepest water changed.
@@ -236,26 +238,31 @@ export function updateField() {
   const { NX, NY, h } = S, n = NX * NY, d = fieldTex.image.data;
   const vel = flow.vel.length === n * 2 ? flow.vel : null;
   fillGround(n);
-  for (let c = 0; c < n; c++) eta[c] = h[c] > WET ? GR[c] + h[c] : NaN;
-  for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
-    const c = j * NX + i, o = c * 4;
+  for (let c = 0; c < n; c++) eta[c] = h[c] > WET ? GR[c] + h[c] : DRY_ETA;
+  // The highest of each cell and its two neighbours along the row; three of those, one above the other, are the highest of the nine.
+  if (wide.length !== n) wide = new Float32Array(n);
+  for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) {
+    let v = eta[c];
+    if (i && eta[c - 1] > v) v = eta[c - 1];
+    if (i < NX - 1 && eta[c + 1] > v) v = eta[c + 1];
+    wide[c] = v;
+  }
+  for (let c = 0, o = 0, last = n - NX; c < n; c++, o += 4) {
     let e = eta[c];
-    if (e !== e) {                                   // dry: borrow the highest wet neighbour, else hide
-      let best = -Infinity;
-      for (let dj = -1; dj <= 1; dj++) {
-        const jj = j + dj; if (jj < 0 || jj >= NY) continue;
-        for (let di = -1; di <= 1; di++) {
-          const ii = i + di; if (ii < 0 || ii >= NX) continue;
-          const v = eta[jj * NX + ii]; if (v > best) best = v;
-        }
-      }
+    if (e === DRY_ETA) {                             // dry: borrow the highest wet neighbour, else hide
+      let best = wide[c];
+      if (c >= NX && wide[c - NX] > best) best = wide[c - NX];
+      if (c < last && wide[c + NX] > best) best = wide[c + NX];
       const gr = GR[c];
-      if (best > -Infinity) { e = best; d[o + 1] = ev && ev[c] && best <= gr ? Math.max(-DRY_UNDER, best - gr - ev[c]) : -Math.min(DRY_UNDER, Math.max(0.02, gr - best)); }
+      if (best !== DRY_ETA) { e = best; d[o + 1] = ev && ev[c] && best <= gr ? Math.max(-DRY_UNDER, best - gr - ev[c]) : -Math.min(DRY_UNDER, Math.max(0.02, gr - best)); }
       else { e = gr - 1.5; d[o + 1] = -1.5; }
     } else d[o + 1] = ev ? h[c] - ev[c] : h[c];
     d[o] = e;
     d[o + 2] = vel ? vel[c * 2] : 0; d[o + 3] = vel ? vel[c * 2 + 1] : 0;
   }
   fieldTex.needsUpdate = true;
-  updateWet();
+  if (apart.on) apart.due = true; else updateWet();
 }
+// While a recording plays, the wet ground is worked out in the frame after the water, so no one frame carries both (main.js).
+export const apart = { on: false, due: false };
+export function wetDue() { if (apart.due) { apart.due = false; updateWet(); } }

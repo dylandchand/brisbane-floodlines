@@ -6,6 +6,7 @@ import { walker, swooping } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setMapView, setWeather, driftClouds } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
+import { apart, wetDue } from "./water/field.js";
 import { updateRiver } from "./water/river.js";
 import { updateDrift } from "./water/drift.js";
 import { begin as beginFlotsam, end as endFlotsam } from "./water/flotsam.js";
@@ -108,15 +109,33 @@ if (import.meta.env.DEV) {
 }
 
 
-let simDone = 0;
+let simDone = 0, ticking = false, waterDue = false, owed = 0, toldAt = 0;   // (before the next line: it may hand over a frame at once)
 sim.onFrame(done => {
   simDone += done;
   trackFrame();
   sampleProbe();
   if (world.building) return;
-  world.updateWater();
-  world.placePin(app.probe);
+  if (ticking) { waterDue = true; return; }
+  showWater();
 });
+function showWater() { waterDue = false; world.updateWater(); world.placePin(app.probe); }
+// A flood playing moves its water on 30 times a second at most, and in turns: the recording read in one frame, the water's picture
+// made in the next, the wet ground in the one after. All of it in every frame took 9 ms, so on a big screen the page
+// managed 50 frames a second while a flood played, and fewer with the map being dragged (30 Dec 2026). The view, the traffic and
+// the people still move in every frame. A film steps each frame itself, whole.
+const WATER_EVERY = 30;
+function playOn(want, now) {
+  const turns = !!sim.recording && !film?.film.driving;
+  wetDue();
+  apart.on = turns;
+  if (!turns) { owed = 0; sim.tick(want); return; }
+  if (waterDue) showWater();
+  owed += want;
+  if (now - toldAt < WATER_EVERY) return;
+  toldAt = now; ticking = true; sim.tick(owed); ticking = false; owed = 0;
+}
+// Paused, or jumped to a moment: nothing is left owing, and a jump draws whole.
+function restWater() { owed = 0; apart.on = false; if (waterDue) showWater(); wetDue(); }
 
 let last = performance.now(), frames = 0, rateClock = 0;
 // Phones (the low tier) draw at most one frame per 12.5 ms: a 120 Hz screen gets 60 frames a second (90 Hz: 45), not
@@ -161,7 +180,7 @@ function tick(now) {
   applyPaint();
   // Walking, a recording plays at 1 (or 10) simulated minutes a second, so the water doesn't race past you.
   const speed = sim.recording && document.body.classList.contains("walking") && !walker.directed ? Math.min(app.speed, app.walkSpeed) : app.speed;
-  if (app.playing && !app.hold && !sim.dry && !arriving() && fdt > 0) sim.tick(speed * fdt);   // held behind the welcome card, while the camera lands and while a normal day shows (ui/dry.js)
+  if (app.playing && !app.hold && !sim.dry && !arriving() && fdt > 0) playOn(speed * fdt, now); else restWater();   // held behind the welcome card, while the camera lands and while a normal day shows (ui/dry.js)
   if (app.playing && sim.atEnd) { setPlaying(false); readouts(); }
   lap("sim");
   // The sun of that hour; the fixed daytime sun while the first flood loads (its start is often at night).

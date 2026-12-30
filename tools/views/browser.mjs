@@ -70,11 +70,12 @@ export async function turn({ quiet = false } = {}) {
 
 const CHROME = [process.env.CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"].find(f => f && fs.existsSync(f));
 
-export async function open({ url, phone = false, w = 1440, h = 900, quiet = false, before = "", limit = 300 }) {
+// (flags: more of Chrome's own switches, as "--disable-frame-rate-limit" and "--disable-gpu-vsync" to see how fast frames could come.)
+export async function open({ url, phone = false, w = 1440, h = 900, quiet = false, before = "", limit = 300, flags = [] }) {
   if (phone) [w, h] = phone === "side" ? [812, 375] : [375, 812];      // ("side": held sideways)
   const done = await turn({ quiet });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "floodlines-chrome-"));
-  const ch = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--enable-unsafe-webgpu", "--mute-audio", `--window-size=${w},${h}`, "about:blank"], { stdio: "ignore" });
+  const ch = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--no-first-run", "--no-default-browser-check", "--enable-unsafe-webgpu", "--mute-audio", ...flags, `--window-size=${w},${h}`, "about:blank"], { stdio: "ignore" });
   let closed = false;
   const kill = () => { try { ch.kill(); } catch {} };
   process.once("exit", kill);

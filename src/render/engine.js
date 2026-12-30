@@ -119,11 +119,19 @@ export async function initEngine(container) {
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.08;
   controls.maxPolarAngle = Math.PI * 0.46;
   controls.minDistance = 25;
   controls.zoomToCursor = true;          // the wheel zooms toward what the pointer is on, as a web map does
   controls.screenSpacePanning = false;   // right-drag slides across the ground rather than up into the sky
+  // The wheel's notches are saved up and handed over a share a frame (glide, below): three's own handler zooms a whole notch at once.
+  renderer.domElement.removeEventListener("wheel", controls._onMouseWheel);
+  renderer.domElement.addEventListener("wheel", e => {
+    if (!controls.enabled || !controls.enableZoom || controls.state !== -1) return;
+    e.preventDefault();
+    controls.dispatchEvent({ type: "start" }); controls.dispatchEvent({ type: "end" });   // (a scroll takes the camera from the story, as a drag does)
+    wheel.x = e.clientX; wheel.y = e.clientY;
+    wheel.left += controls._customWheelEvent(e).deltaY * 0.01 * controls.zoomSpeed * -Math.log(0.95);
+  }, { passive: false });
 
   // Not on phones: they have no mirror or probe to share with, and opened a second or two later with it (three pairs of runs).
   // Chrome's family and Firefox (47 and 50 s to open against 61 and 75, 22 Dec 2026); Safari hasn't been tried with it.
@@ -418,6 +426,20 @@ export const beforeRender = [];
 // Called once a frame just after it is drawn (the glass's reflection probe draws a face).
 export const afterRender = [];
 const shift = new THREE.Vector3();
+// How closely the map follows the hand: a drag, and the wheel's zoom, close all but a third of the way in this many seconds. By the
+// clock, not by the frame: at 8% a frame (until 30 Dec 2026) a drag trailed the mouse by 0.2 s at 60 frames a second and by more
+// on a slower computer.
+const FOLLOW = 0.035, ZOOM_FOLLOW = 0.06;
+const wheel = { left: 0, x: 0, y: 0 };
+function glide(dt) {
+  controls.dampingFactor = 1 - Math.exp(-dt / FOLLOW);
+  if (!wheel.left) return;
+  if (!controls.enabled) { wheel.left = 0; return; }
+  const part = Math.abs(wheel.left) < 0.0005 ? wheel.left : wheel.left * (1 - Math.exp(-dt / ZOOM_FOLLOW));
+  wheel.left -= part;
+  controls._updateZoomParameters(wheel.x, wheel.y);
+  controls._dollyOut(Math.exp(-part));
+}
 // While set nothing is drawn (world/warmup.js, before the first view): a first frame of the whole city compiled every
 // shader at once and froze the page for 11–16 s; the warm-up compiles them first, one at a time.
 export const drawHold = { on: false };
@@ -429,6 +451,7 @@ export function render(dt) {
   if (!params.has("aoall")) uAoBox.value.set(bounds.hx, bounds.hz);
   if (drawHold.on || (drawPace.on && drawPace.busy)) return;
   if (view.orbit) {
+    glide(dt);
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate
     const t = controls.target;
     shift.set(THREE.MathUtils.clamp(t.x, -bounds.hx, bounds.hx) - t.x, 0, THREE.MathUtils.clamp(t.z, -bounds.hz, bounds.hz) - t.z);
