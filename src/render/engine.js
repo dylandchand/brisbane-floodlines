@@ -456,6 +456,7 @@ export const drawPace = { on: false, busy: false };
 export function render(dt) {
   if (!params.has("aoall")) uAoBox.value.set(bounds.hx, bounds.hz);
   if (drawHold.on || (drawPace.on && drawPace.busy)) return;
+  if (!view.orbit) wheel.left = 0;   // (nothing of a scroll is kept for after a walk or a flight)
   if (view.orbit) {
     glide(dt);
     controls.update(dt);   // dt keeps autoRotate (the tour's slow turn) independent of frame rate

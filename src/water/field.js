@@ -193,7 +193,7 @@ function updateWet() {
   let nm = 0;
   for (let c = 0; c < n; c++) {
     const hc = h[c];
-    if (!(hc > 0) && deepest[c] === 0 && pkUsed[c] === 0) continue;       // never reached: written once, the same ever after
+    if (!(hc > 0) && deepest[c] === 0 && pkUsed[c] === 0 && lastWet[c] === -1e9) continue;       // never reached: written once, the same ever after
     if (hc > deepest[c]) deepest[c] = hc;
     if (hc > 0.01) lastWet[c] = t;
     else if (jump && deepest[c] > 0.03 && lastWet[c] < t - JUMP) lastWet[c] = Math.max(lastWet[c], guess?.(c) ?? t - JUMP);

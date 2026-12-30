@@ -189,7 +189,7 @@ export function fitSky(tileSpan, at = new THREE.Vector3()) {
 // near square is centred on the orbit target and sized by the camera's distance (in steps of ×1.25, so zooming
 // doesn't make edges swim), so a close view gets crisp shadows too; from far out it is off and the far map alone is
 // today's single map. The far map's casters barely move (buildings, trees; cars and people are a few texels), so
-// it is redrawn every third frame, and at once when the sun moves; the near map every frame,
+// it is redrawn about 20 times a second and in its turn when the sun moves; the near map up to 60 times a second (twoMaps),
 // but only once a frame: three redraws a shadow map for every camera that renders the scene (the water's mirror
 // pass, the glass's reflection probe), which they don't need. Phones keep the single map.
 // A function, not a constant: this module is imported before initEngine sets the tier, so a constant read `quality`
@@ -244,13 +244,11 @@ function placeSun() {
     return;
   }
   aim(sun, sun.shadow, centre, span * 0.72, false);                 // the light itself (its direction) and nothing else
-  aim(maps.far, maps.far.shadow, centre, span * 0.72, false);
-  maps.uNear.value = focus ? 1 : 0;
-  if (focus) aim(maps.near, maps.near.shadow, _at.set(focus.x, centre.y, focus.z), focus.half, true);
+  maps.uNear.value = focus ? 1 : 0;                                 // (the two maps are aimed as they are drawn: twoMaps)
   // The tile's map only when the sun has moved (the sharp square moves with every step and every drag): at once for a jump in time,
   // in its turn for the sun's own slow way across.
   const went = maps.dir ? maps.dir.dot(lightDir) : -1;
-  if (went < 0.9999) maps.farAt = 0;
+  if (went < 0.9999) maps.farAt = maps.nearFor = 0;
   if (went < 0.99999999) { maps.farDirty = true; (maps.dir ||= new THREE.Vector3()).copy(lightDir); }
 }
 
@@ -361,13 +359,15 @@ function twoMaps() {
   maps.near.shadow.autoUpdate = maps.far.shadow.autoUpdate = false;
   maps.near.shadow.camera.name = "sun near map"; maps.far.shadow.camera.name = "sun far map";   // for __prof.passes()
   sun.shadow.shadowNode = new TwoMapShadow(sun, maps.near, maps.far, maps.uNear);
-  // Once a frame, before it is drawn: the near map (when in use), the far map every third frame or when moved.
-  // By the clock past 60 frames a second, and never both in one frame: at 100 and more the maps were drawn far oftener than anything
-  // in them moves, and the frames that drew both stood out.
+  // Before a frame is drawn: the near map (when in use), the far map in its turn. By the clock past 60 frames a second, and not both in
+  // one frame: at 100 and more the maps were drawn far oftener than anything in them moves, and the frames that drew both stood out.
+  // A map is aimed only when it is drawn: aimed at every step and drawn at every second one, its shadows would jump back and forth.
+  // (A film takes every frame whole.)
   beforeRender.push(() => {
     if (!focus) maps.nearFor = 0;
-    const now = performance.now(), near = !!focus && (now - maps.nearAt > 15 || maps.nearFor !== focus.half);
+    const now = performance.now(), near = !!focus && (now - maps.nearAt > 15 || FILM || maps.nearFor !== focus.half);
     if (near) {
+      aim(maps.near, maps.near.shadow, _at.set(focus.x, centre.y, focus.z), focus.half, true);
       maps.near.shadow.needsUpdate = true; maps.nearAt = now; maps.nearFor = focus.half;
       // Far trees (their own layer: world/trees.js, past FAR1 = 600 m from the camera) can't stand in the square
       // while all of it lies within 520 m of the camera (80 m for the trees' bands to lag the camera), so the near
@@ -375,7 +375,10 @@ function twoMaps() {
       const c = camera.position, h = Math.hypot(c.x - focus.x, c.z - focus.z) + focus.half * 1.415, v = c.y + 10;
       maps.near.shadow.camera.layers.mask = (Math.hypot(h, v) < 520 ? camera.layers.mask & ~(1 << FAR_LAYER) : camera.layers.mask) | 1 << OWN_LAYER;
     }
-    if (++maps.n >= 3 && (maps.farDirty || now - maps.farAt > 48) && (!near || maps.n > 5) || !maps.farAt) { maps.far.shadow.needsUpdate = true; maps.farDirty = false; maps.farAt = now; maps.n = 0; }
+    if (++maps.n >= 3 && (maps.farDirty || now - maps.farAt > 48) && (!near || maps.n > 5) || !maps.farAt || FILM && maps.farDirty) {
+      aim(maps.far, maps.far.shadow, centre, span * 0.72, false);
+      maps.far.shadow.needsUpdate = true; maps.farDirty = false; maps.farAt = now; maps.n = 0;
+    }
   });
 }
 
