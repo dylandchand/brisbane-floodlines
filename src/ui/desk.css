@@ -158,7 +158,7 @@ body.simple .attrib .credit-short,body.walking .attrib .credit-short{display:inl
 .menu-pill{position:absolute;left:var(--gap);top:var(--gap);min-height:40px;padding:0 18px;border-radius:999px;font:600 var(--fs-s)/1 Inter,sans-serif;color:inherit;cursor:pointer;display:none}
 body:is(.walking,.touring) .menu-pill{display:block}
 .gauge{position:absolute;left:var(--gap);top:calc(var(--gap) + 48px);display:flex;align-items:center;gap:14px;padding:14px 18px 14px 14px;width:var(--cw);max-width:calc(100vw - var(--gap) * 2)}
-.person{width:calc(42px*var(--z));height:calc(105px*var(--z));flex:none;overflow:hidden;border-radius:4px}
+.person{width:calc(42px*var(--z));height:calc(105px*var(--z));flex:none;overflow:hidden}   /* (square corners: the water's line under round ones held every picture for 0.15 s on the first walk) */
 .gtext{display:grid;gap:3px;flex:1;min-width:0;font-size:var(--fs-s);line-height:1.35}
 .gtext .lab,.gtext .small{font-size:var(--fs-xs);font-weight:400;color:var(--mute)}
 .gtext b{font:600 var(--fs-l)/1.2 var(--serif)}
