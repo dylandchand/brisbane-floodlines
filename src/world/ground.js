@@ -28,6 +28,7 @@ import { photoSurface, LAYER } from "../look/materials.js";
 import { gridChunks, chunkMeshes, fitChunks, chooseChunks } from "./gridlod.js";
 import { nightLightAt, lampRGB, nightReflect, signalGlowAt, shelterAt } from "./nightlight.js";
 import { uNight, uHaze } from "../render/sky.js";
+import { whole } from "./pace.js";
 
 const SUB = 2;                       // mesh vertices per model cell along each axis
 let mesh, drawn, vxN, vzN, kindTex, uVex, uHill, uUrban, zRange;   // mesh: the whole grid (picking, the material); drawn: its chunks
@@ -497,7 +498,8 @@ function swapIn() {
   });
 }
 
-export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl = null, streets: streetsUrl = null } = {}) {
+export const buildGround = (...a) => whole(groundPieces(...a));
+export function* groundPieces(scene, { photo: photoUrl = null, landcover: coverUrl = null, streets: streetsUrl = null } = {}) {
   if (mesh) { scene.remove(drawn); drawn.children.forEach(c => c.geometry.dispose()); mesh.geometry.dispose(); mesh.material.dispose(); }
   kindTex?.dispose();
   kindTex = new THREE.DataTexture(kindData(), S.NX, kindRows(), THREE.RGBAFormat);
@@ -509,15 +511,14 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   // marching over the height grid instead (world/index.js); their normals come from the grid itself (gridNormals).
   const low = quality === "low";
   const pos = new Float32Array(vx * vz * 3), idx = new Uint32Array(low ? 0 : (vx - 1) * (vz - 1) * 6);
-  for (let b = 0; b < vz; b++) for (let a = 0; a < vx; a++) {
+  for (let b = 0; b < vz; b++, yield) for (let a = 0; a < vx; a++) {
     const o = (b * vx + a) * 3;
-    pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB);
+    pos[o] = cellX(a / SUB); pos[o + 2] = cellZ(b / SUB); pos[o + 1] = meshGround(pos[o], pos[o + 2]);
   }
-  if (!low) for (let b = 0, k = 0; b < vz - 1; b++) for (let a = 0; a < vx - 1; a++, k += 6) {
+  if (!low) for (let b = 0, k = 0; b < vz - 1; b++, yield) for (let a = 0; a < vx - 1; a++, k += 6) {
     const p0 = b * vx + a, p1 = p0 + 1, p2 = p0 + vx, p3 = p2 + 1;
     idx[k] = p0; idx[k + 1] = p2; idx[k + 2] = p1; idx[k + 3] = p1; idx[k + 4] = p2; idx[k + 5] = p3;
   }
-  for (let o = 0; o < pos.length; o += 3) pos[o + 1] = meshGround(pos[o], pos[o + 2]);
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(pos.length), 3));
@@ -536,7 +537,7 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   // What the scene draws: the grid in chunks, fine near the camera and coarse beyond (gridlod.js), each reading the
   // whole mesh's material (swapped when the photo or the textures come in). `mesh` itself isn't in the scene; it
   // stays for picking (pick() and kerb.js read it) and for the normals over the whole grid.
-  drawn = chunkMeshes(gridChunks(vx, vz, k => pos[3 * k + 1]), vx, { position: g.attributes.position, normal: g.attributes.normal }, null);
+  yield; drawn = chunkMeshes(gridChunks(vx, vz, k => pos[3 * k + 1]), vx, { position: g.attributes.position, normal: g.attributes.normal }, null);
   drawn.name = "ground";
   for (const c of drawn.children) {
     Object.defineProperty(c, "material", { get: () => mesh.material, set() {}, configurable: true });
@@ -544,18 +545,21 @@ export function buildGround(scene, { photo: photoUrl = null, landcover: coverUrl
   }
   mesh.receiveShadow = mesh.castShadow = true;
   scene.add(drawn);
-  refreshGround();
+  yield; settleGround(); yield;
   releaseLater(drawn.children[0]?.geometry, ["position", "normal"]);   // phones: the chunks' 20 MB index, once uploaded
   return mesh;
 }
 
 // Heights and kinds changed (levee edits, exaggeration): rewrite vertex heights and the kind texture.
 export function refreshGround() {
-  const p = mesh.geometry.attributes.position, a = p.array;
+  const a = mesh.geometry.attributes.position.array;
   for (let o = 0; o < a.length; o += 3) a[o + 1] = meshGround(a[o], a[o + 2]);
+  settleGround();
+}
+function settleGround() {   // the normals, the drawn chunks and the kinds, once the heights are in
+  const p = mesh.geometry.attributes.position, a = p.array;
   p.needsUpdate = true;
-  if (quality === "low") gridNormals(a, mesh.geometry.attributes.normal, vxN, vzN);
-  else mesh.geometry.computeVertexNormals();
+  gridNormals(a, mesh.geometry.attributes.normal, vxN, vzN);
   mesh.geometry.computeBoundingSphere();
   fitChunks(drawn, vxN);
   kindData();
@@ -564,7 +568,7 @@ export function refreshGround() {
 }
 
 // Normals for the grid as three's computeVertexNormals gives them for its triangles (each quad p0 p2 p1, p1 p2 p3;
-// unnormalised face normals summed at each corner, then normalised), without an index.
+// unnormalised face normals summed at each corner, then normalised: the same to the last bit), without an index and in under half the time.
 function gridNormals(a, nAttr, vx, vz) {
   const n = nAttr.array;
   n.fill(0);

@@ -11,7 +11,7 @@ import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFr
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { southbankKeepsTree } from "./southbank.js";
-import { vehicleMeshes } from "./vehicles.js";
+import { vehiclePieces } from "./vehicles.js";
 import { deckOver, pavedGap } from "./bridges.js";
 import { underPassage } from "./passages.js";
 import { treeMaker, drawnRadius } from "./trees.js";
@@ -19,6 +19,7 @@ import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { vec3, float, mix, positionWorld } from "three/tsl";
 import { lampOn, lampRGB } from "./nightlight.js";
 import { uNight } from "../render/sky.js";
+import { whole } from "./pace.js";
 
 const C = s => new THREE.Color(s);
 const LEAN = 0.14;                                    // the most a moved trunk leans: 8°
@@ -90,9 +91,9 @@ function inLot(x, z) {
 }
 
 function chooseTree(x, z, r) {
+  if (S.scene === "cbd" && city.data?.survey) return null;   // every tree comes from the aerial photo survey
   const rd = kindAt(x, z, KIND.ROAD), ch = kindAt(x, z, KIND.CHANNEL), elev = sampleCells(x, z, groundCell);
   if (rd > 0.3 || ch > 0.42) return null;
-  if (S.scene === "cbd" && city.data?.survey) return null;   // every tree comes from the aerial photo survey
   if (S.scene === "cbd") {                          // parks only; street trees come from the OSM map
     if (kindAt(x, z, KIND.BUILDING) > 0.05) return null;
     const pk = kindAt(x, z, KIND.PARK);
@@ -138,7 +139,8 @@ function instanced(geometry, material, items, coloured = true) {
   return m;
 }
 
-export function buildProps(scene, density = 1) {
+export const buildProps = (...a) => whole(propPieces(...a));
+export function* propPieces(scene, density = 1) {
   forgetFar(o => o.userData.far === "props");
   if (group) { scene.remove(group); group.traverse(o => o.geometry?.dispose()); }
   group = new THREE.Group();
@@ -149,7 +151,7 @@ export function buildProps(scene, density = 1) {
   trees = treeMaker(density < 1);
   const step = 6.5 / Math.sqrt(density), half = tileSpan() / 2 - 4;
   const treeSpots = [], cbdLights = [], surveyed = [];
-  for (let z = -half; z < half; z += step) for (let x = -half; x < half; x += step) {
+  for (let z = -half; z < half; z += step, yield) for (let x = -half; x < half; x += step) {
     const px = x + (r() - 0.5) * step * 0.85, pz = z + (r() - 0.5) * step * 0.85;
     const type = chooseTree(px, pz, r);
     if (type) treeSpots.push([px, pz, type]);
@@ -162,7 +164,7 @@ export function buildProps(scene, density = 1) {
     // low tier, small crowns are thinned. OSM trees are kept only where no crown was found within 5 m (shade).
     const near = new Set();
     // A crown over a street has its trunk moved to the footpath (tools/cbd/trees.mjs: eighth and ninth entries).
-    if (survey) for (let [x, y, rad, cr, cg, cb, th, tx, ty, fm = 0] of survey) {
+    if (survey) for (let [x, y, rad, cr, cg, cb, th, tx, ty, fm = 0] of survey) { yield;
       tx ??= x; ty ??= y;
       near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
       if (density < 1 && rad < 3 && r() > density) continue;
@@ -177,7 +179,7 @@ export function buildProps(scene, density = 1) {
     // clear of mapped trees, buildings, the carriageway and the river. Lights go every 30 m on the kerb side.
     const mapped = new Set(city.data.features.trees.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
     const clear = (x, z) => inTile(x, z, 2) && kindAt(x, z, KIND.BUILDING) < 0.05 && kindAt(x, z, KIND.ROAD) < 0.6 && kindAt(x, z, KIND.CHANNEL) < 0.05;
-    for (const p of city.data.features.walks || []) {
+    for (const p of city.data.features.walks || []) { yield;
       if (!survey) walkLine(p, () => 10 + r() * 8, (x, y) => {
         if (r() > 0.6 || mapped.has(`${Math.round(x / 6)},${Math.round(y / 6)}`)) return;
         const px = x - width / 2, pz = y - height / 2;
@@ -192,7 +194,7 @@ export function buildProps(scene, density = 1) {
       });
     }
   }
-  for (const [px, pz, type, scale = 1] of treeSpots) {
+  for (const [px, pz, type, scale = 1] of treeSpots) { yield;
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
@@ -225,7 +227,7 @@ export function buildProps(scene, density = 1) {
   const FORMS = ["round", "palm", "conifer", "fig", "eucalypt", "umbrella", "column"];
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const forms = {}; treeForms.counts = forms;
-  for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) {
+  for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) { yield;
     const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2;
     const form = FORMS[fm] || "round", F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
     const tint = foliageColour(new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08), F.leaf);
@@ -251,7 +253,7 @@ export function buildProps(scene, density = 1) {
     obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H, form === "fig" ? 2.4 * Math.min(1.2, 0.2 + H * 0.028) : 0]);   // the fourth: how far a fig's roots reach (trees.js)
     forms[form] = (forms[form] || 0) + 1;
   }
-  group.add(...trees.meshes(instanced, std));
+  yield; group.add(...trees.meshes(instanced, std)); yield;
 
   // ---------- street lights: on footpaths, every seventh road-edge cell ----------
   const poles = [], arms = [], heads = [];
@@ -289,7 +291,7 @@ export function buildProps(scene, density = 1) {
       }
     }
   }
-  for (const l of cbdLights) {
+  for (const l of cbdLights) { yield;
     const at = toKerb(...l);
     if (!at) continue;
     const [x, z, di, dj] = at;
@@ -315,7 +317,7 @@ export function buildProps(scene, density = 1) {
   // After dark each lamp throws a pool of light on the ground below it: drawn by the ground from the night light map
   // (nightlight.js), which reads these heads: [x, head height, z, ground].
   lamps = heads.map(([p], k) => [p.x, p.y, p.z, poles[k][0].y]);
-  for (const [p] of poles) obstacles.push([p.x, p.z, 0.1]);
+  yield; for (const [p] of poles) obstacles.push([p.x, p.z, 0.1]);
 
   // ---------- cars: on driveways, plus some parked along the kerb ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#c9ccce", "#8d9194", "#2b2e31", "#a32a2a", "#2d4f86", "#e8e2d2"].map(C);
@@ -328,7 +330,7 @@ export function buildProps(scene, density = 1) {
     spots.push({ x: cellX(i) + (alongX ? 0 : side * off), z: cellZ(j) + (alongX ? side * off : 0), rot: alongX ? Math.PI / 2 : 0, r: r() });
   }
   // The same vehicles as the CBD's, all parked: they float, then fill, as the water rises (vehicles.js).
-  group.add(...vehicleMeshes(spots.map(s => [s.x, s.z, s.rot, s.r > 0.8 ? 1 : 0, CARS[Math.floor(s.r * CARS.length)], true])));
+  group.add(...yield* vehiclePieces(spots.map(s => [s.x, s.z, s.rot, s.r > 0.8 ? 1 : 0, CARS[Math.floor(s.r * CARS.length)], true])));
 
   scene.add(group);
 }

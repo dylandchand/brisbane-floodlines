@@ -149,7 +149,7 @@ function flat(mode) { const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI /
 
 // cars: [x, z, heading, kind (0 car, 1 ute, 2 bus), colour, parked, lane]: lane ([way, direction, lane, arc
 // length], traffic.js) sets it moving. Returns the meshes to add to the scene.
-export function vehicleMeshes(cars) {
+export function* vehiclePieces(cars) {   // (a piece at a time: pace.js)
   const first = fleet.length, low = quality === "low", layouts = {};
   let kerb = null;                                                           // the parked car before this one in the list: the next along the kerb
   const made = cars.map(([x, z, h, kind, , parked, lane]) => {
@@ -165,12 +165,12 @@ export function vehicleMeshes(cars) {
   // could use it.
   const body = bodyMaterial(), under = underMaterial(), glass = low ? null : glassMaterial();
   const count = f => made.filter(f).length, near = {}, clear = {}, mid = {}, far = {};
-  for (const k of Object.keys(SHAPES)) {
+  for (const k of Object.keys(SHAPES)) { yield;
     const n = count(c => c.shape === k); if (!n) continue;
     mid[k] = new Pool(k, buildShape(k, 1).body, body, n);
     if (!low) { const g = buildShape(k, 0); near[k] = new Pool("near " + k, g.body, body, n); clear[k] = new Pool("glass " + k, g.glass, glass, n); }
   }
-  for (const k of Object.keys(FAR)) { const n = count(c => FAR_OF[c.shape] === k); if (n) far[k] = new Pool("far " + k, buildShape(Object.keys(SHAPES).find(j => SHAPES[j] === FAR[k]), 2).body, body, n); }
+  yield; for (const k of Object.keys(FAR)) { const n = count(c => FAR_OF[c.shape] === k); if (n) far[k] = new Pool("far " + k, buildShape(Object.keys(SHAPES).find(j => SHAPES[j] === FAR[k]), 2).body, body, n); }
   const nSteel = count(c => steel(c.shape)), moving = count(c => c.lane), buses = count(c => c.kind === 2);
   const wheels = new Pool("wheels", wheelGeometry("plain"), body, made.length, 4);
   const alloys = low ? null : new Pool("alloy wheels", wheelGeometry("alloy"), body, made.length - nSteel, 4), steels = low || !nSteel ? null : new Pool("steel wheels", wheelGeometry("steel"), body, nSteel, 4);
@@ -179,7 +179,7 @@ export function vehicleMeshes(cars) {
   const winkers = low ? 0 : made.filter(mayWink).length, glow = winkers ? new Pool("hazard glow", flat(2), under, winkers, 1, { paint: false }) : null;
   const driver = moving && !low ? new Pool("drivers", driverGeometry(), body, moving) : null;
   const riders = buses && !low ? new Pool("riders", driverGeometry(), body, buses, RIDERS) : null;
-  for (const car of made) {
+  for (const car of made) { yield;
     const mine = !car.parked && car.lane;
     car.pools = [
       low ? [] : [near[car.shape], clear[car.shape], steel(car.shape) ? steels : alloys, shade, glow && mayWink(car) && glow, mine && driver, mine && car.kind === 2 && riders, mine && beam],
@@ -191,9 +191,9 @@ export function vehicleMeshes(cars) {
     fleet.push(car);
     if (car.lane) addMover(car, ...car.lane);
   }
-  for (let n = first; n < fleet.length; n++) place(fleet[n], 0);
+  for (let n = first; n < fleet.length; n++, yield) place(fleet[n], 0);
   const all = [...Object.values(mid), ...Object.values(far), ...Object.values(near), wheels, alloys, steels, driver, riders, ...Object.values(clear), shade, beam, glow].filter(Boolean);
-  for (const p of all) {
+  for (const p of all) { yield;
     const m = p.mesh, flatOne = p === shade || p === beam || p === glow, clearOne = m.material === glass;
     m.castShadow = !flatOne && !clearOne && p !== driver && p !== riders; m.receiveShadow = !flatOne;
     m.renderOrder = p === glow ? 3 : clearOne ? 1 : 0;                       // the shade, then the windows, then the water (2), then what glows on it

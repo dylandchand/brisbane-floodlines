@@ -1,43 +1,44 @@
 // World facade: builds and refreshes everything drawn from the model (ground, houses, props, water, probe)
 // and frames the camera. The UI talks to this, not to the individual modules.
-import { bootTime } from "../render/boot.js";
+import { bootWork } from "../render/boot.js";
+import { whole, paced } from "./pace.js";
 import { lap } from "../render/prof.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { scene, camera, controls, quality, pick, pointerRay, bounds, splitOpening } from "../render/engine.js";
 import { fitSky } from "../render/sky.js";
 import { W, cellX, cellZ, gridI, gridJ, groundCell, groundAt, tileSpan } from "./layout.js";
-import { buildGround, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
+import { groundPieces, refreshGround, setGroundPhoto, groundLod } from "./ground.js";
 import { onFar } from "./farview.js";
 import { inBlocks, keepNear } from "./nearby.js";
 import { releaseLater } from "../render/release.js";
 import { buildHouses, updateHouses as paintRoofs } from "./houses.js";
-import { buildProps, updateTrees, lamps } from "./props.js";
+import { buildProps, propPieces, updateTrees, lamps } from "./props.js";
 import { buildNightLight, updateSignalGlow } from "./nightlight.js";
-import { buildCity, setCityData as setCity, paintCity, city, topAt } from "./city.js";
+import { buildCity, cityPieces, setCityData as setCity, paintCity, city, topAt } from "./city.js";
 import { setKerbData, updateKerb, resetKerb } from "./kerb.js";
-import { buildLandmarks, setLandmarkData, landmarks } from "./landmarks.js";
-import { buildSouthBank, setSouthBankData, southbankLamps } from "./southbank.js";
+import { buildLandmarks, landmarkPieces, setLandmarkData, landmarks } from "./landmarks.js";
+import { buildSouthBank, southBankPieces, setSouthBankData, southbankLamps } from "./southbank.js";
 import { buildWharf, wharfLamps } from "./wharf.js";
 import { resetVehicles, updateVehicles } from "./vehicles.js";
-import { buildBridges, deckLights } from "./bridges.js";
+import { bridgePieces, deckLights } from "./bridges.js";
 import { anzacFires } from "./mainwalk/anzac.js";
 import { deckTopsAt } from "../camera/decks.js";
-import { buildStreets, setStreetPaint } from "./streets.js";
+import { buildStreets, streetPieces, setStreetPaint } from "./streets.js";
 import { buildFootpath, plazaLamps } from "./footpath.js";
 import { buildLawnEdge, updateLawnEdge } from "./lawnedge.js";
 import { updateArbour } from "./arbour.js";
-import { buildStreetLife, updateStreetLife } from "./streetlife.js";
+import { buildStreetLife, signalPieces, updateStreetLife } from "./streetlife.js";
 import { setTrafficView } from "./traffic.js";
 import { buildClosures } from "./closures.js";
 import { buildSandbags } from "./sandbags.js";
 import { buildBirds, updateBirds } from "./birds.js";
-import { buildEdges } from "./edges.js";
+import { buildEdges, edgePieces } from "./edges.js";
 import { buildPits } from "./pits.js";
-import { buildKit } from "./kit.js";
+import { buildKit, kitPieces } from "./kit.js";
 import { buildDoors, doorLamps } from "./doors.js";
 import { buildCycle, setCyclePaint } from "./cycle.js";
-import { buildPeople, updatePeople } from "./people.js";
+import { buildPeople, peoplePieces, updatePeople } from "./people.js";
 import { updateOwnShadow } from "./ownshadow.js";
 import { settings, params, MIRROR_SKIP } from "../render/engine.js";
 import { cameraPosition, positionWorld, distance, smoothstep } from "three/tsl";
@@ -52,8 +53,8 @@ import { buildBounce, updateBounce, startLook } from "../look/bounce.js";
 export { updateBounce, startLook };
 import { buildBackdrop, updateBackdropWater } from "./backdrop.js";
 import { buildWater, updateWater as paintWater, setWaterMode as waterMode, waterLod } from "../water/surface.js";
-import { buildRiver } from "../water/river.js";
-import { fillStandin } from "../water/standin.js";
+import { riverPieces } from "../water/river.js";
+import { fillStandin, standinPieces } from "../water/standin.js";
 import { buildRain, updateRain } from "../water/rain.js";
 import { drawnRain } from "./weather.js";
 import { uRainWet } from "../water/field.js";
@@ -122,14 +123,14 @@ export const rebuilds = new EventTarget();
 // The ground and water draw in full only near the camera (gridlod.js), chosen once a frame (farview.js).
 onFar((p, fine) => { groundLod(p, fine); waterLod(p, fine); });
 
-// The world is built in steps (worldSteps); buildWorld runs them at once, buildWorldPaced hands back between them
-// (the first load: each step is a long task, so the page can draw the loading card and take input in between).
+// The world is built in steps (worldSteps); buildWorld runs them at once, buildWorldPaced a piece at a time (pace.js), so on the
+// first load the page can draw the menu or the loading card and answer the mouse meanwhile.
 // `building` is true meanwhile, and main.js leaves the world's per-frame updates alone until it is done.
 export let building = false;
-export function buildWorld(probe) { for (const _ of worldSteps(probe)); }
+export function buildWorld(probe) { whole(worldSteps(probe)); }
 export async function buildWorldPaced(probe, between) {
   building = true;
-  try { for (const name of worldSteps(probe)) await between(name); }
+  try { await paced(worldSteps(probe), between); }
   finally { building = false; if (THREE.Cache.enabled) { THREE.Cache.clear(); THREE.Cache.enabled = false; } }
 }
 // The ground's map images. Without them the ground is built plain and gets its real material when they arrive, a step or two later:
@@ -149,35 +150,45 @@ function* worldSteps(probe) {
   resetKerb(scene); resetVehicles();
   const cbd = S.scene === "cbd";
   // Each step's new scene objects carry its name (userData.part), so ?costs (render/costs.js) can hide them by part.
-  const step = (name, f) => { const had = new Set(scene.children), r = bootTime(name, f); for (const o of scene.children) if (!had.has(o)) o.userData.part = name; return r; };
-  ground = step("ground", () => buildGround(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? coverMap() : null, streets: cbd ? streetMap() : null }));
+  // A step's pieces: a plain function each (run at once), or a builder's generator.
+  function* step(name, ...pieces) {
+    const had = new Set(scene.children), t0 = performance.now(); let ms = 0;
+    for (const f of pieces) {
+      let t = performance.now(), g = f();
+      if (g?.next) for (;;) { const r = g.next(); ms += performance.now() - t; if (r.done) break; yield; t = performance.now(); } else ms += performance.now() - t;
+      yield;
+    }
+    bootWork(name, t0, ms);
+    for (const o of scene.children) if (!had.has(o)) o.userData.part = name;
+  }
+  yield* step("ground", function* () { ground = yield* groundPieces(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? coverMap() : null, streets: cbd ? streetMap() : null }); });
   plain = cbd && building ? ground.material : null;
   yield "ground";
   // The split opening (world/prepare.js) compiles each step's shaders while the next are built. The water's take longest, so it
   // comes as early as it can: after the bridges, whose piers the river's drawn current needs.
-  const waterFirst = splitOpening(), bridges = () => step("bridges", () => buildDecks());
-  const river = () => step("river", () => buildRiver());   // the river's drawn current: its own step, it takes a few hundred ms
-  const water = () => step("water", () => buildWater(scene, true));
-  if (waterFirst) { bridges(); yield "bridges"; river(); yield "river"; water(); yield "water"; }
-  step("houses", () => buildHouses(scene));
-  step("buildings", () => { buildCity(scene); inBlocks(scene, city.mesh); });
+  const waterFirst = splitOpening(), bridges = () => step("bridges", deckPieces);
+  const river = () => step("river", riverPieces);   // the river's drawn current
+  const water = () => step("water", () => { buildWater(scene, true); });
+  if (waterFirst) { yield* bridges(); yield "bridges"; yield* river(); yield "river"; yield* water(); yield "water"; }
+  yield* step("houses", () => { buildHouses(scene); });
+  yield* step("buildings", () => cityPieces(scene), () => { inBlocks(scene, city.mesh); });
   yield "buildings";
-  step("landmarks", () => buildLandmarks(scene));
+  yield* step("landmarks", () => landmarkPieces(scene));
   yield "landmarks";
-  step("South Bank", () => buildSouthBank(scene));
+  yield* step("South Bank", () => southBankPieces(scene));
   yield "South Bank";
-  if (!waterFirst) { bridges(); yield "bridges"; }
-  step("streets", () => { buildStreets(scene); buildFootpath(scene); buildLawnEdge(scene); });
+  if (!waterFirst) { yield* bridges(); yield "bridges"; }
+  yield* step("streets", () => streetPieces(scene), () => { buildFootpath(scene); }, () => { buildLawnEdge(scene); });
   yield "streets";
-  step("street life", () => { buildStreetLife(scene); buildClosures(scene); buildSandbags(scene); buildEdges(scene); buildPits(scene); buildKit(scene); buildDoors(scene); buildCycle(scene); setPhoto(settings.photo); });
+  yield* step("street life", () => signalPieces(scene), ...[buildClosures, buildSandbags].map(f => () => { f(scene); }), () => edgePieces(scene), () => { buildPits(scene); }, () => kitPieces(scene), ...[buildDoors, buildCycle].map(f => () => { f(scene); }), () => { setPhoto(settings.photo); });
   yield "street life";
-  step("trees", () => { buildProps(scene, quality === "low" ? 0.45 : 1); buildWharf(scene); buildPeople(scene); buildBirds(scene); });   // people after the trees: they walk round the trunks
+  yield* step("trees", () => propPieces(scene, quality === "low" ? 0.45 : 1), () => { buildWharf(scene); }, () => peoplePieces(scene), () => { buildBirds(scene); });   // people after the trees: they walk round the trunks
   yield "trees";
-  bootTime("water's stand-in mirror", fillStandin);   // what the plain street water mirrors: the city must stand
-  step("night light", () => nightLight());
+  yield* step("water's stand-in mirror", standinPieces);   // what the plain street water mirrors: the city must stand
+  yield* step("night light", () => { nightLight(); });
   yield "night light";
-  if (!waterFirst) { river(); yield "river"; water(); yield "water"; }
-  step("plinth, backdrop, pipes", () => { buildPlinth(scene); buildBackdrop(scene); buildPipes(scene); });
+  if (!waterFirst) { yield* river(); yield "river"; yield* water(); yield "water"; }
+  yield* step("plinth, backdrop, pipes", ...[buildPlinth, buildBackdrop, buildPipes].map(f => () => { f(scene); }));
   // Keep the city in reach: the orbit target stays over the tile (plus a tenth), the camera within 2.6 spans.
   bounds.hx = (S.NX - 1) / 2 * S.DX * 1.1; bounds.hz = (S.NY - 1) / 2 * S.DX * 1.1;
   controls.maxDistance = tileSpan() * 2.6;
@@ -195,9 +206,10 @@ function* worldSteps(probe) {
 }
 
 // The bridges' decks come as one mesh, which bridges.js keeps to itself: the biggest it adds.
-function buildDecks() {
+const buildDecks = () => whole(deckPieces());
+function* deckPieces() {
   const had = new Set(scene.children);
-  buildBridges(scene);
+  yield* bridgePieces(scene); yield;
   const big = scene.children.filter(o => o.isMesh && !o.isInstancedMesh && !had.has(o)).sort((a, b) => b.geometry.attributes.position.count - a.geometry.attributes.position.count)[0];
   inBlocks(scene, big);
 }

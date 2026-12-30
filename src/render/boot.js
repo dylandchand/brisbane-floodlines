@@ -34,6 +34,8 @@ export function bootTime(name, fn) {
   const t0 = performance.now();
   try { return fn(); } finally { boot.work.push([name, Math.round(t0), Math.round(performance.now() - t0)]); }
 }
+// The same for work done in pieces (world/pace.js): when it began, and the time its pieces took.
+export const bootWork = (name, t0, ms) => { boot.work.push([name, Math.round(t0), Math.round(ms)]); };
 export function bootFile(name, bytes) { boot.files.push([name, Math.round(performance.now()), bytes]); }
 
 let stepAt = step;   // the step the last frame was drawn in: a gap belongs to it, not to the step it ended in

@@ -21,6 +21,7 @@ import { W } from "./layout.js";
 import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
 import { releaseLater } from "../render/release.js";
 import { findWalk, buildHand, buildFine, buildShrine } from "./mainwalk/index.js";
+import { whole } from "./pace.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
 export const LANDMARKS = new Set();
@@ -621,13 +622,14 @@ function grow(r, s) {
   return r.map((v, i) => i % 2 ? y + (v - y) * s : x + (v - x) * s);
 }
 
-export function buildLandmarks(scene) {
+export const buildLandmarks = (...a) => whole(landmarkPieces(...a));
+export function* landmarkPieces(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (S.scene !== "cbd" || !data || !found.length) return;
   const geoms = [], spans = [];
   let offset = 0;
   forgetClocks();
-  for (const L of found) {
+  for (const L of found) { yield;
     const b = data.buildings[L.main];
     let K;
     try { if (L.hand) K = buildHand(L, b, W, data.meta); else { K = kit(b.base * W.vex); BUILD[L.key](K, b, data.buildings, L.ks); } }
@@ -636,9 +638,9 @@ export function buildLandmarks(scene) {
     spans.push({ L, start: offset, count: roofN });
     for (const g of [...K.roof, ...K.rest]) { geoms.push(g); offset += g.attributes.position.count; }
   }
-  geoms.push(...buildShrine());
+  yield; geoms.push(...buildShrine()); yield;
   if (!geoms.length) return;
-  const merged = mergeGeometries(geoms);
+  const merged = mergeGeometries(geoms); yield;
   for (const g of geoms) g.dispose();
   // The city's own facade shaders (a vec4 `street` and empty `shopn`, as the city's roofs carry), so the big facade
   // shader is compiled once, not a second time for the landmarks' attribute layout.
@@ -650,8 +652,8 @@ export function buildLandmarks(scene) {
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.renderOrder = WALLS_AT;                     // with the city's walls (engine.js)
   scene.add(mesh);
-  if (!mat) buildFine(scene, g => { shopAttrs(g, null); const m = new THREE.Mesh(g, facadeMats.map); useFacade(m); return m; });
-  if (!mat) buildHands(scene, (g, col, ground) => { const K = kit(ground); K.piece(g, { col, top: 100 }); const p = K.rest[0]; shopAttrs(p, null); return p; }, mergeGeometries, useFacade);
+  yield; if (!mat) buildFine(scene, g => { shopAttrs(g, null); const m = new THREE.Mesh(g, facadeMats.map); useFacade(m); return m; });
+  yield; if (!mat) buildHands(scene, (g, col, ground) => { const K = kit(ground); K.piece(g, { col, top: 100 }); const p = K.rest[0]; shopAttrs(p, null); return p; }, mergeGeometries, useFacade);
   releaseLater(merged, ["color"]);   // phones: freed once uploaded but for the colours (render/release.js)
   // Each landmark's roof run, for every outline of it the flood model counts as a building (city.js paints it).
   const attr = merged.attributes.color;

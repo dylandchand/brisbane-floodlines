@@ -29,6 +29,7 @@ import { walker } from "../camera/walk.js";
 import { loadBark } from "./bark.js";
 import { app } from "../ui/panels.js";
 import { loading } from "../ui/loader.js";
+import { turn } from "./pace.js";
 
 // ---------- pipelines in flight ----------
 const cores = navigator.hardwareConcurrency || 4;
@@ -112,18 +113,30 @@ function takeIn(all) {
 // Before the first step: the sky and its light, which every lit material's shader is written for. Without them the first
 // ones were written, and compiled, twice.
 export function beforeBuild() { if (splitOpening()) world.frame(); }
-export function builtStep() {
+// Objects drawn for the first time, a few at a time with a turn for the page between: how many follows how long the last few took.
+// (All at once held the page for up to half a second.) Everything else the scene shows is hidden for the draw.
+async function bits(list, f) {
+  const by = new Map(); for (const o of list) if (o.visible) (by.get(o.material) || by.set(o.material, []).get(o.material)).push(o);
+  const all = [...by.values()].flat();
+  for (let k = 0, n = 4; k < all.length;) {
+    const now = new Set(all.slice(k, k + n)), away = [...seen].filter(o => o.visible && !now.has(o));
+    if (world.groundPlain()) scene.traverse(o => { if (o.name === "ground" && o.visible) away.push(o); });
+    for (const o of away) o.visible = false;
+    const t = performance.now();
+    try { draw(f); } finally { for (const o of away) o.visible = true; }
+    const ms = performance.now() - t; k += n;
+    n = ms < 15 ? n * 2 : ms > 40 ? Math.max(1, n >> 1) : n;
+    await turn();
+  }
+}
+export async function builtStep() {
   if (!splitOpening() || !drawHold.on) return;
   hook();
   frames ||= outputFrames();
-  const before = [...seen], fresh = takeIn(false);         // everything the map shows, in view or not
-  if (!fresh.length) return;
+  const fresh = takeIn(false);                             // everything the map shows, in view or not
   // Only what this step added: the city so far was drawn again after every step, half a second in all (two on a slow
   // processor), for shaders already asked for.
-  const hidden = before.filter(o => o.visible);
-  if (world.groundPlain()) scene.traverse(o => { if (o.name === "ground" && o.visible) hidden.push(o); });
-  for (const o of hidden) o.visible = false;
-  try { draw(frames[1]); } finally { for (const o of hidden) o.visible = true; }
+  await bits(fresh, frames[1]);
 }
 // The graphics card has done what it was given (the big textures, the frames above), or `ms` have passed: the first
 // frame anyone sees shouldn't queue behind them.
@@ -137,9 +150,10 @@ export async function openFirst(progress) {
     frames ||= outputFrames();
     takeIn(true);
     // Every output drawn, then again once what it asked for has come back, until a round asks for nothing new.
-    for (let m = -1; m !== made;) {
+    for (let m = -1, m0 = false; m !== made;) {
       m = made;
-      for (const f of frames) { draw(f); tell(); await gpuIdle(3000); await breathe(); }
+      for (const f of frames) { if (!m0) await bits(seen, f); draw(f); tell(); await gpuIdle(3000); await breathe(); }
+      m0 = true;
       if (listed !== gen && inflight.size && !slow()) {
         await writeAhead();
         // The kerbs it laid aren't part of the first view: drawn here, the opening waited 2.5 s for their shader on a return visit, and the face alone cost every visit one more round.

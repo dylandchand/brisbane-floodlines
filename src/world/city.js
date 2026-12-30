@@ -29,6 +29,7 @@ import { buildShopDetail, FRAMES, RISERS, SIGNS } from "./shopdetail.js";
 import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
 import { hideBeyond, forgetFar } from "./farview.js";
 import { releaseLater } from "../render/release.js";
+import { whole } from "./pace.js";
 
 const C = s => new THREE.Color(s);
 const GLASS = ["#6f8593", "#7c8f99", "#5f7480", "#8b9aa0", "#73817f", "#9aa29c"].map(C);
@@ -1890,7 +1891,8 @@ function wallsTo(k) {
   if (lp && lp[1].length && lp[0] + Math.max(...lp[1].map(x => x[5])) >= b.h - 0.6) wallTop = Math.min(b.h, lp[0] + 0.9);
   return { lp, wallTop };
 }
-export function buildCity(scene) {
+export const buildCity = (...a) => whole(cityPieces(...a));
+export function* cityPieces(scene) {
   if (mesh) { scene.remove(mesh); mesh.geometry.dispose(); mesh = null; }
   if (balconyGroup) { scene.remove(balconyGroup); balconyGroup.children.forEach(c => c.geometry.dispose()); balconyGroup = null; }
   buildFacadeParts(scene, { fins: [], bands: [], screens: [] });
@@ -1901,13 +1903,14 @@ export function buildCity(scene) {
   roofs = new Map(); shown = new Map(); frontage = [];
   const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map(), rel = { fins: [], bands: [], screens: [] };
   // Which buildings have shopfronts of their own (styleFor's rule, drawn again with the same seed), for the plain ones between the named.
-  const shops = placeShops(data.buildings, { ox, oz, skip: k => LANDMARKS.has(k), awnings: data.footpath?.awnings, fronted: k => !!(styleFor(data.buildings[k], rng(7001 + k * 131)).flags & FLAG.shop) });
+  const shops = yield* placeShops(data.buildings, { ox, oz, skip: k => LANDMARKS.has(k), awnings: data.footpath?.awnings, fronted: k => !!(styleFor(data.buildings[k], rng(7001 + k * 131)).flags & FLAG.shop) });
   if (atlas) atlas.tex.dispose();
+  yield;
   atlas = nameAtlas(shops.names, shops.runs, quality === "low" ? 0.5 : 1);
   Object.assign(shopSigns, { placed: shops.placed, dropped: shops.dropped, names: shops.names.length, at: shops.at });
-  findTwins(data.buildings, shops.runs, { ox, oz, top: k => data.buildings[k].base * W.vex + (LANDMARKS.has(k) ? data.buildings[k].h : handCut(k) ?? wallsTo(k).wallTop), fixed: k => LANDMARKS.has(k) });   // walls lying on another building's
-  let offset = 0;
-  data.buildings.forEach((b, k) => {
+  yield; findTwins(data.buildings, shops.runs, { ox, oz, top: k => data.buildings[k].base * W.vex + (LANDMARKS.has(k) ? data.buildings[k].h : handCut(k) ?? wallsTo(k).wallTop), fixed: k => LANDMARKS.has(k) });   // walls lying on another building's
+  let offset = 0; yield;
+  const one = (b, k) => {
     if (b.hidden || LANDMARKS.has(k)) return;   // landmarks.js draws those by hand
     const r = rng(7001 + k * 131), st = styleFor(b, r), art = articulate(b, k, st), wall = st.wall, roof = roofColour(k, b);
     // A roof shaped from the LiDAR (roofshapes.bin): the walls stop at its eave and the mesh stands on them. A part
@@ -2005,11 +2008,12 @@ export function buildCity(scene) {
       pg.clearGroups(); delete pg.attributes.uv;
       parts.push(pg); offset += pn;
     }
-  });
-  indexWalls(ox, oz);
+  };
+  for (let k = 0; k < data.buildings.length; k++, yield) one(data.buildings[k], k);
+  indexWalls(ox, oz); yield;
   if (!parts.length) return;
   for (const g of parts) if (!g.attributes.shopn) shopAttrs(g, null);   // roofs and plant: no signs (and street as a vec4)
-  const merged = mergeGeometries(parts);
+  yield; const merged = mergeGeometries(parts); yield;
   for (const g of parts) g.dispose();
   // Two versions of the facade shader, shared by the city and the landmarks: the map view's (lite: nothing that only
   // shows within ~120 m) and the full one, which takes over near the ground once it has been compiled (setFacadeDetail).
@@ -2023,10 +2027,10 @@ export function buildCity(scene) {
   mesh.castShadow = mesh.receiveShadow = true; mesh.renderOrder = WALLS_AT;
   scene.add(mesh);
   releaseLater(merged, ["color"]);   // phones: the CPU copy goes once uploaded; colours stay for wet roofs (render/release.js)
-  linkParts();
-  balconyGroup = balconyMeshes(slabs);
+  linkParts(); yield;
+  balconyGroup = balconyMeshes(slabs); yield;
   if (balconyGroup) scene.add(balconyGroup);
-  buildFacadeParts(scene, rel);
+  buildFacadeParts(scene, rel); yield;
   fronts = shops.runs;
   buildShopDetail(scene, shops.runs, atlas);   // what stands out from the shopfronts, near the viewer
 }
