@@ -2,10 +2,13 @@
 // `yield` wherever it can be left half done, mostly once round a loop. `whole` runs one straight through, `paced` gives the page a
 // turn every SLICE ms: whole steps of up to a second each had held the menu still, the mouse unanswered, for most of the first
 // seven seconds. The order of the work is the same either way, so the seeded draws, and the city, are too.
+// Only while the way in's menu is up is there anybody to answer: for a link to a moment the turns are few, as each costs a little.
 // A piece may yield a name: a step is done (world/index.js), and `between` runs then.
+import { front } from "../front/state.js";
+
 export function whole(pieces) { for (;;) { const r = pieces.next(); if (r.done) return r.value; } }
 
-const SLICE = 40;
+const SLICE = () => (front.up ? 40 : 200);
 // A turn (below): whatever waits (the mouse, a frame) goes first. While the mouse is moving, a frame is drawn before the work goes on, so
 // what it lit up is on the screen; otherwise the work follows on at once (a timer would add 4 ms each time).
 let moved = -1e9, line = null;
@@ -26,7 +29,7 @@ export async function paced(pieces, between) {
     const r = pieces.next();
     if (r.done) return r.value;
     if (r.value) await between(r.value);
-    else if (performance.now() - t < SLICE) continue;
+    else if (performance.now() - t < SLICE()) continue;
     else await turn();
     t = performance.now();
   }

@@ -30,6 +30,7 @@ import { loadBark } from "./bark.js";
 import { app } from "../ui/panels.js";
 import { loading } from "../ui/loader.js";
 import { turn } from "./pace.js";
+import { front } from "../front/state.js";
 
 // ---------- pipelines in flight ----------
 const cores = navigator.hardwareConcurrency || 4;
@@ -121,18 +122,19 @@ function takeIn(all) {
 // ones were written, and compiled, twice.
 export function beforeBuild() { if (splitOpening()) world.frame(); }
 // Objects drawn for the first time, a few at a time with a turn for the page between: how many follows how long the last few took.
-// (All at once held the page for up to half a second.) Everything else the scene shows is hidden for the draw.
+// (All at once held the page for up to half a second, which matters while the way in's menu is up; it is 0.8 s quicker over the whole opening,
+// so a link to a moment still gets that.) Everything else the scene shows is hidden for the draw.
 async function bits(list, f) {
   const by = new Map(); for (const o of list) if (o.visible) (by.get(o.material) || by.set(o.material, []).get(o.material)).push(o);
   const all = [...by.values()].flat();
-  for (let k = 0, n = 4; k < all.length;) {
+  for (let k = 0, n = front.up ? 4 : all.length; k < all.length;) {
     const now = new Set(all.slice(k, k + n)), away = [...seen].filter(o => o.visible && !now.has(o));
     if (world.groundPlain()) scene.traverse(o => { if (o.name === "ground" && o.visible) away.push(o); });
     for (const o of away) o.visible = false;
     const t = performance.now();
     try { draw(f); } finally { for (const o of away) o.visible = true; }
     const ms = performance.now() - t; k += n;
-    n = ms < 15 ? n * 2 : ms > 40 ? Math.max(1, n >> 1) : n;
+    n = !front.up ? all.length : ms < 15 ? n * 2 : ms > 40 ? Math.max(1, n >> 1) : n;
     await turn();
   }
 }
@@ -159,8 +161,7 @@ export async function openFirst(progress) {
     // Every output drawn, then again once what it asked for has come back, until a round asks for nothing new.
     for (let m = -1, m0 = false; m !== made;) {
       m = made;
-      for (const f of frames) { if (!m0) await bits(seen, f); draw(f); tell(); await gpuIdle(3000); await breathe(); }
-      m0 = true;
+      for (const f of frames) { if (!m0 && front.up) { m0 = true; await bits(seen, f); } draw(f); tell(); await gpuIdle(3000); await breathe(); }
       if (listed !== gen && inflight.size && !slow()) {
         await writeAhead();
         // The kerbs it laid aren't part of the first view: drawn here, the opening waited 2.5 s for their shader on a return visit, and the face alone cost every visit one more round.

@@ -19,7 +19,7 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 /* A layer a picture (front.js, "The picture behind"): up while it is on show, on when it is wanted, first when nothing lies under it. */
 .fr-pics{isolation:isolate}
 .fr-back img{opacity:0}
-.fr-back img.up{transition:opacity .38s cubic-bezier(.25,.6,.3,1);will-change:opacity,transform;animation:frDrift 40s ease-in-out infinite alternate}
+.fr-back img.up{transition:opacity .24s cubic-bezier(.25,.6,.3,1);will-change:opacity,transform;animation:frDrift 40s ease-in-out infinite alternate}
 .fr-back img.on{opacity:1}
 .fr-back img.first{transition-duration:.01s}
 .fr[data-page=film] .fr-back img.up{transition-duration:.8s}
@@ -53,7 +53,7 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 .fr-way{position:relative;display:flex;align-items:center;gap:14px;min-height:calc(70*var(--u));padding:calc(8*var(--u)) 0;color:var(--mute);transition:color .14s ease-out}
 .fr-way.on{color:var(--ink)}
 .fr-menu nav{position:relative}
-.fr-mark{position:absolute;left:calc(-20*var(--u));top:0;width:2px;height:calc(24*var(--u));background:var(--ink);transition:transform .24s cubic-bezier(.2,.75,.25,1)}
+.fr-mark{position:absolute;left:calc(-20*var(--u));top:0;width:2px;height:calc(24*var(--u));background:var(--ink);transition:transform .18s cubic-bezier(.2,.75,.25,1)}
 .fr-way span{display:grid;gap:calc(2*var(--u))}
 .fr-way b{font-size:clamp(21px,1.8vw,calc(26*var(--u)));font-weight:500;line-height:1.15;letter-spacing:-.02em}
 .fr-way small{font-size:calc(16*var(--u));line-height:1.4;letter-spacing:-.011em}
