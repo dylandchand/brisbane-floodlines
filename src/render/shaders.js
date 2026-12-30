@@ -71,6 +71,24 @@ export function shareShaders(renderer) {
   };
 }
 
+// A shadow is only a shape, but three writes the caster's whole colour into its shader too (the last word on it is the colour's alpha), and then throws
+// the answer away: the walls' rooms, shop signs and grain, 28 ms of text for one shadow, in the frame that walks down to the street (30 Dec 2026). So
+// a material's colour is left out of its shadow, and one shader serves all those with the same shape of data. Kept: a material cut out by its colour's
+// alpha (alphaTest), and the cuts and shapes said by nodes of their own (maskNode, maskShadowNode, positionNode). A colorNode that calls Discard()
+// needs a maskShadowNode for its shadow. ?fullshadows: as three does it, to compare.
+export function plainShadows(renderer) {
+  const was = renderer._getShadowNodes, done = renderer._cacheShadowNodes;
+  if (!was || !done) return;
+  renderer._getShadowNodes = function (m) {
+    const had = done.get(m);
+    if (had && had.version === m.version) return had;
+    if (m.alphaTest > 0 || this.shadowMap.transmitted) return was.call(this, m);
+    const { colorNode, map } = m;
+    m.colorNode = null; if (map) m.map = null;
+    try { return was.call(this, m); } finally { m.colorNode = colorNode; if (map) m.map = map; }
+  };
+}
+
 // The scene pass's outputs, for a target that has only the first: the same members in the same order, whatever the
 // target's textures are called, and the material's own blending on it.
 let refl = null;

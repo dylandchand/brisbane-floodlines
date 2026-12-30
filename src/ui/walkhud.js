@@ -17,6 +17,7 @@ import { app, togglePlay } from "./panels.js";
 import { stopFlights } from "./arrival.js";
 import { warmStreet, streetReady } from "../world/warmup.js";
 import { wantStreet, streetPart, prepShare } from "../world/prepare.js";
+import { doAhead } from "../world/pace.js";
 import { showDetail } from "./loader.js";
 import { openWay, roomy } from "../camera/room.js";
 import { esc } from "./esc.js";
@@ -107,6 +108,7 @@ function paintMini() {
   offCtx.putImageData(img, 0, 0);
 }
 
+doAhead(paintMini);                          // (a walk begins on this one, and paints it afresh a moment later: 7 ms not spent on the click)
 // The part of the grid the mini-map shows: all of it, or on the CBD a 600 m window that follows the walker.
 function miniWindow() {
   if (S.scene !== "cbd") return { i0: 0, j0: 0, ni: S.NX, nj: S.NY };
@@ -283,7 +285,7 @@ function start(x, z, yaw, fly = true, level = null) {
   $("walkUi").hidden = false; placeShared();
   enterWalk(x, z, yaw ?? openYaw(x, z, level != null), fly, level);
   uWalk.value = 1; uMarks.value = 0; walkWater = streetPart("water") && streetPart("mirror"); setWaterWalk(walkWater || "lite"); world.setRoofFlags(false); world.pinWalking(true);
-  paintMini(); lastText = ""; drawTime(); how = { x, z, gone: 0, pushed: 0, at: performance.now() }; walkHint();
+  miniClock = 0.3; lastText = ""; drawTime(); how = { x, z, gone: 0, pushed: 0, at: performance.now() }; walkHint();
   shopNote(shopSigns.at.some(s => Math.hypot(s[0] - x, s[1] - z) < 60));
 }
 

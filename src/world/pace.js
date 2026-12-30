@@ -34,3 +34,8 @@ export async function paced(pieces, between) {
     t = performance.now();
   }
 }
+
+// Sums the first walk needs once (4 to 11 ms each): done in spare moments when street level is in (prepare.js), not as the walker sets off. Each is
+// worked out where it is needed all the same if that hasn't come to it.
+export const sums = [];
+export const doAhead = f => sums.push(f);

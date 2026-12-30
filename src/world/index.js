@@ -1,7 +1,7 @@
 // World facade: builds and refreshes everything drawn from the model (ground, houses, props, water, probe)
 // and frames the camera. The UI talks to this, not to the individual modules.
 import { bootWork } from "../render/boot.js";
-import { whole, paced } from "./pace.js";
+import { whole, paced, doAhead } from "./pace.js";
 import { lap } from "../render/prof.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
@@ -398,6 +398,7 @@ function roofTops() {
   for (let c = 0; c < N; c++) { const g = groundCell(c) * W.vex; if (g > topMax) topMax = g; }
   return tops;
 }
+doAhead(() => roofTops());
 export const aimAt = e => march(e, true);
 // The march itself: over the ground with the buildings standing as blocks (tops), or over the ground alone.
 function march(e, withTops) {
