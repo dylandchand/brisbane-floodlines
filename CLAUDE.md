@@ -63,7 +63,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **`mx_noise` is written out in full at every call:** read a noise texture instead (`noise.js`).
 - **Never move a pattern by time × a speed that varies:** it shears or jumps. Use the flow map, or a fixed beat.
 - **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
-- **Time the old version again beside the new one, every time:** a busy PC halves both. To find a cost, switch one thing off at a time on one live page.
+- **Time the old version beside the new one, then swap the order:** a busy PC halves either. To find a cost, switch one thing off at a time on one live page.
 - **Drawing order moves a frame by 0.2 to 0.5 ms**, and near-ties swap, so a change can look dear by luck. Solid things go nearest first (0), then walls (`WALLS_AT`), then the sky (`SKY_AT`, engine.js).
 - **Timing on a busy PC:** gaps of 0.3 to 1 s with no `longtask` entry are the machine, not the page. But 0.1 s at the same step every time can be the browser first drawing a kind of shape (inset shadow on a round element, SVG line under round corners): hide parts of the page in halves.
 - **Each thing drawn costs 12 µs of script,** however small, and script is the limit on a big screen. A flood playing does its work a part a frame (`playOn`, main.js); a shadow map is aimed only when drawn (sky.js), or shadows jump.
