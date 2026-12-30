@@ -6,7 +6,7 @@
 const CHANGES = [
   { date: "2026-12-30", items: [
     "On a computer, a flooded street without power can be made out after dark, where it had been almost black.",
-    "The note on the first pink roof no longer stops you dragging or zooming the map.",
+    "The note on the first pink roof no longer stops you dragging or zooming the map, and Escape closes a card you opened on foot without ending the walk.",
     "On a computer the map moves more smoothly: a drag follows the mouse closely, the wheel glides in and out, a flood playing no longer slows the picture, and the longest pause in the first walk down to the street is about half as long.",
     "On a computer, the menu answers the mouse at once, even while the city is still loading behind it, and Carry on shows the city as you left it.",
     "On big monitors the words, cards and buttons are larger, and the menu's pictures sharper.",

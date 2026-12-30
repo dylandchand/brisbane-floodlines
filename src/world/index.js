@@ -332,7 +332,8 @@ function drawPin() {
   const { stem, head, ring } = pin.userData;
   pin.visible = pinState.film && pinState.story;
   stem.visible = head.visible = !pinState.walking;
-  ring.visible = pinState.walking;
+  // (Not in the simple view: there a pink ring is said to be water coming up a drain, and this one lay on dry hills after a search.)
+  ring.visible = pinState.walking && !document.body.classList.contains("simple");
 }
 export function showPin(on) { pinState.film = on; drawPin(); }
 export function hidePin(off) { pinState.story = !off; drawPin(); }

@@ -319,6 +319,7 @@ export function initWalkHud() {
   world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
     if (e.key !== "Escape" || !$("drawer").hidden) return;   // Esc with the drawer open only closes the drawer
+    if (!placing && ["moreCard", "navHelp"].some(id => $(id)?.hidden === false)) return;   // … and with a card open over the walk, only that (mode.js)
     if (!placing && (!walker.active || walker.directed)) return;   // a story shot on foot: Esc is the story's (ui/tour.js)
     // Esc with the mouse looking (pointer lock) only lets the mouse go: the browser ends the lock on the same key,
     // and the keydown can come either side of it.
