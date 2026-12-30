@@ -19,6 +19,8 @@ import { NEAR, FAR, atlasSize, lightGpu } from "./light-gpu.js";
 
 // uBounce: 0 until there is light to show. uBox: the square of the near grid that may be read (world x0, z0, x1, z1).
 export const uBounce = uniform(0), uGain = uniform(1.9), uFill = uniform(1.8);
+// After dark, the least light a shaded street gets: the share of the open dusk's own light, and of the sky's glow.
+export const uDuskFill = uniform(1.2), uDuskSky = uniform(0.6);
 const uBox = uniform(new THREE.Vector4()), uNear = uniform(0), uTint = uniform(new THREE.Vector3(1, 1, 1)), uOrg = uniform(new THREE.Vector2());
 const EDGE = 20;                          // m over which the near grid gives way to the far one, inside its square
 let tex = null, gpu = null, job = null, grid = null, clock = 0, stats = {}, run = 0;
@@ -71,9 +73,9 @@ class StreetHemisphereNode extends THREE.HemisphereLightNode {
       const v0 = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1), v = v0.add(v0.oneMinus().pow(4).mul(0.16)).toVar();
       const lit = b.mul(uTint).mul(Math.PI).mul(max(d.dot(n).mul(2 / 3).add(1), 0.12)).mul(uGain);
       E.assign(mix(open, this.colorNode.mul(vec3(1, 0.985, 0.95)).mul(v).mul(uFill).add(lit), k));
-      E.assign(max(E, open.mul(uNight).mul(0.5)));   // after dark the city's own glow gets in everywhere: under a viaduct it was plain black
+      E.assign(max(E, open.mul(uNight).mul(uDuskFill)));   // after dark the city's own glow gets in everywhere: under a viaduct it was plain black
       // Against what an open field would see facing the same way.
-      seen.assign(mix(float(1), clamp(v.div(max(n.y.mul(0.5).add(0.5), 0.15)), 0, 1), k));
+      seen.assign(mix(float(1), max(clamp(v.div(max(n.y.mul(0.5).add(0.5), 0.15)), 0, 1), uNight.mul(uDuskSky)), k));
     });
     // Silty water in the full light of a sunlit wall was as bright as the paving: it takes less the more there is.
     if (builder.material?.userData.blockMirror) E.divAssign(E.dot(vec3(0.2126, 0.7152, 0.0722)).mul(k).mul(0.5).add(1));
@@ -96,6 +98,25 @@ THREE.PhysicalLightingModel.prototype.indirect = function (builder) {
   }
   return indirect.call(this, builder);
 };
+
+// The share of the sky seen from a point, 0 … 1, as flat ground there is lit by it: twelve ways out to 60 m over the same grid, the leaves of a
+// crown stopping about half. Under a deck, none. (1 until the grid is in.)
+export function skyAbove(x, y, z) {
+  if (!grid) return 1;
+  const { nx, nz, x0, z0, geo } = grid, bits = new Uint32Array(geo.buffer), cell = (X, Z) => { const i = Math.floor((X - x0) / CELL), j = Math.floor((Z - z0) / CELL); return i < 0 || j < 0 || i >= nx || j >= nz ? -1 : j * nx + i; };
+  const own = cell(x, z); if (own >= 0 && geo[own * 4 + 2] < 1e4 && geo[own * 4 + 2] > y) return 0;
+  let sum = 0;
+  for (let a = 0; a < 12; a++) {
+    const cx = Math.cos(a * Math.PI / 6), cz = Math.sin(a * Math.PI / 6); let solid = 0, leaf = 0;      // tangents of the highest of each
+    for (let r = 1.25; r < 60; r += CELL) {
+      const k = cell(x + r * cx, z + r * cz); if (k < 0) break;
+      solid = Math.max(solid, (geo[k * 4 + 1] - y) / r);
+      const b = bits[k * 4 + 3]; if (b) leaf = Math.max(leaf, (geo[k * 4] + (b >> 16 & 255) / 4 - y) / r);
+    }
+    const s = 1 / (1 + solid * solid); sum += leaf > solid ? (s + 1 / (1 + leaf * leaf)) / 2 : s;
+  }
+  return sum / 12;
+}
 
 // ---- what is worked out when ----
 let wanted = false;

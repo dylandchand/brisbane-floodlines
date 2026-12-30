@@ -36,11 +36,16 @@ export const roofNoteSaid = markSeen;
 export function initExplain() {
   tip = document.createElement("div");
   tip.className = "maptip"; tip.hidden = true; tip.setAttribute("aria-hidden", "true");
-  note = document.createElement("button");
+  // Only something to read: the mouse goes through it to the map (it was a button, and a drag or the wheel begun on it did nothing). Pressing
+  // the map where it stands puts it away.
+  note = document.createElement("div"); note.setAttribute("role", "note");
   note.className = "roofnote"; note.hidden = true;
   note.innerHTML = `<b><span class="sw roof"></span>Pink roof</b><span>Water has reached this building's door</span>`;
-  note.title = "Got it";
-  note.addEventListener("click", endNote);
+  addEventListener("pointerdown", e => {
+    if (note.hidden || !noteFor) return;
+    const r = note.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) endNote();
+  }, true);
   document.body.append(tip, note);
 
   const cv = renderer.domElement;

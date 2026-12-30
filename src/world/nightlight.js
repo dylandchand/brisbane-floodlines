@@ -51,6 +51,17 @@ export function nightLightAt(xz) {
   return { shop: t.r.mul(MAX), lamp: t.g.mul(MAX), col: vec3(1, 0.86, 0.68).mul(t.r.mul(MAX)).add(lampRGB(1, 0.76, 0.5).mul(t.g.mul(MAX))) };
 }
 
+// How much lamp and shop light lies on the ground round a point, 0 … 1: the mean of three rings, out to 36 m. (1 until the map is in.)
+export function lightRound(x, z) {
+  if (!data || !landed) return 1;
+  let sum = 0;
+  for (const r of [6, 18, 36]) for (let a = 0; a < 8; a++) {
+    const i = Math.floor((x + r * Math.cos(a * Math.PI / 4) - uMap.value.x) / res), j = Math.floor((z + r * Math.sin(a * Math.PI / 4) - uMap.value.y) / res);
+    if (i >= 0 && j >= 0 && i < NX && j < NZ) sum += Math.min(255, data[(j * NX + i) * 4] + data[(j * NX + i) * 4 + 1]);
+  }
+  return sum / (24 * 255);
+}
+
 // 1 where a street lamp is lit, for the lamp's own head: it stands over the brightest spot of its pool, so once the pool is taken out of the
 // map (dimLamp) the head is dark too, with nothing more to send.
 export const lampOn = p => smoothstep(0.12, 0.35, nightLightAt(p.xz).lamp);

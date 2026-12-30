@@ -9,10 +9,12 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
-import { camera } from "../render/engine.js";
-import { uNight } from "../render/sky.js";
+import { camera, params } from "../render/engine.js";
+import { uNight, openEye } from "../render/sky.js";
 import { walker } from "../camera/walk.js";
-import { dimLamp, sendLamps, sendShops } from "./nightlight.js";
+import { dimLamp, sendLamps, sendShops, lightRound } from "./nightlight.js";
+import { LOOK, uLook } from "../look/block.js";
+import { skyAbove } from "../look/bounce.js";
 import { deadSignals } from "./streetlife.js";
 import { loading } from "../ui/loader.js";
 import { cut, powerOffAt } from "./power.js";
@@ -80,11 +82,27 @@ export function updateLampFail() {
   }
 }
 const spot = c => [((c % S.NX) + 0.5 - S.NX / 2) * S.DX, (Math.floor(c / S.NX) + 0.5 - S.NY / 2) * S.DX], where = i => spot(feet[i]);
+// Someone on foot where the flood has put the lamps out: their eyes get used to the dark. The street's own light (look/bounce.js) leaves a street
+// without lamps almost black, and the night here is meant to be read. Lit streets stay as they are, and so do open places, where the dusk's own
+// light reaches the ground; it takes a second or two, as eyes do.
+// (Computers with the street look only: elsewhere the plain night light is on every wall. Films set their own.)
+const OPEN = 1, LIT = [0.01, 0.05], SKY = [0.35, 0.7], FILMING = import.meta.env.DEV && params.has("film");
+let eyes = 1, eyesTo = 1, eyesNext = 0;
+const less = (v, [a, b]) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return 1 - t * t * (3 - 2 * t); };     // 1 below a, 0 above b
+function eyesOpen(dt) {
+  if (!LOOK || FILMING) return;
+  if ((eyesNext -= dt) <= 0) {
+    eyesNext = 0.25; eyesTo = 1;
+    if (walker.active && uNight.value > 0) { const p = camera.position; eyesTo += OPEN * uNight.value * uLook.value * less(lightRound(p.x, p.z), LIT) * less(skyAbove(p.x, p.y, p.z), SKY); }
+  }
+  eyes += (eyesTo - eyes) * (1 - Math.exp(-dt / 0.7));
+  openEye(eyes);
+}
 // Each frame: the ones stuttering out, and what changed sent to the map.
 export function tickLamps(dt) {
   for (const d of dying) { d.t += dt; while (d.k < DIE.length && DIE[d.k][0] <= d.t) dimLamp(d.i, DIE[d.k++][1]); }
   if (dying.length) dying = dying.filter(d => d.k < DIE.length);
-  stutter(dt);
+  stutter(dt); eyesOpen(dt);
   if (uNight.value > 0) sendShops(powerOffAt);
   if (uNight.value > 0 || !loading()) sendLamps();      // (by day it can wait until the map is open)
 }

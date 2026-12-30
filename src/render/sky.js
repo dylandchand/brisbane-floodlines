@@ -482,6 +482,9 @@ const MAP = {
   moon: 0xaecbfa, moonGain: 1.3, moonSky: 0.9, moonFog: [0.07, 0.13, 0.225], moonDown: [0.045, 0.09, 0.165], bloom: 1.5, moonSat: 1.12, moonCon: 0.1, land: 0.62,
 };
 const SHARE = Math.min(1, Math.max(0, +(params.get("maplook") ?? (FILM ? 0 : 1)) || 0));
+// How far the eye has opened on foot where no lamp or shop is lit (world/lampfail.js), 1 being not at all: the whole picture is that much brighter.
+const eye = { v: 1, exp: 1 };
+export function openEye(v) { if (Math.abs(v - eye.v) > 0.002) { eye.v = v; renderer.toneMappingExposure = eye.exp * v; } }
 export function setMapView(k) {
   k = Math.round(k * SHARE * 50) / 50;
   if (k !== uMapLook.value) { uMapLook.value = k; mapLight(); }
@@ -494,7 +497,7 @@ function mapLight() {
   hemi.color.copy(h.sky).lerp(tmpC.set(m.sky), m.skyMix * fine);
   hemi.intensity = h.skyI * by(m.skyGain, high) * by(m.skyLow, low) * by(m.moonSky, night);
   scene.environmentIntensity = envLevel = h.env * by(m.env, day);
-  renderer.toneMappingExposure = h.exp * by(m.exp, day) * by(m.expLow, low) * by(m.expDull, day * h.cloud);
+  eye.exp = h.exp * by(m.exp, day) * by(m.expLow, low) * by(m.expDull, day * h.cloud); renderer.toneMappingExposure = eye.exp * eye.v;
   look.sat.value = h.sat * by(m.sat, day) * by(m.moonSat, night);
   look.contrast.value = h.con + m.con * day + m.conDull * day * h.cloud + m.moonCon * night;
   look.hold.value = h.hold + m.hold * day; look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);

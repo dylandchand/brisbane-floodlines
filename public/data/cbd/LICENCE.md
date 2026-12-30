@@ -60,7 +60,7 @@ Maritime Safety Queensland's Port Office record for 1974, CC BY 4.0).
 | `backdrop.webp`, `backdrop-low.webp`, `backdrop-near.webp` | The colour of the land beyond the tile, from the Latest State Program basemap |
 | `landcover.webp`, `landcover-2m.webp` | The ground's land cover map, an image made from OSM's parks and paved areas (© OpenStreetMap contributors), the photo's lawn, paving and canopy, the State's LiDAR (riverbank rock and mud) and Council's streetscape hierarchy (the paving's class); offered as a Produced Work under ODbL |
 
-**Renders of the scene** (`../../og.jpg`, `../../still.jpg`, `../../still-phone.jpg`, `../../loader/*.mp4`, `../../front/*.webp`): images and
+**Renders of the scene** (`../../og.jpg`, `../../still.jpg`, `../../still-phone.jpg`, `../../loader/*.mp4`, `../../front/*.webp`, `../../front/*.avif`): images and
 video of the model, which show the photo-cut roofs and the imagery beyond the tile, so CC BY-NC 4.0. They contain
 data © OpenStreetMap contributors, © State of Queensland and © Brisbane City Council.
 

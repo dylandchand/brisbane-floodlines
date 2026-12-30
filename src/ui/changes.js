@@ -5,12 +5,14 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-30", items: [
+    "On a computer, a flooded street without power can be made out after dark, where it had been almost black.",
+    "The note on the first pink roof no longer stops you dragging or zooming the map.",
     "On a computer the map moves more smoothly: a drag follows the mouse closely, the wheel glides in and out, a flood playing no longer slows the picture, and the longest pause in the first walk down to the street is about half as long.",
     "On a computer, the menu answers the mouse at once, even while the city is still loading behind it, and Carry on shows the city as you left it.",
     "On big monitors the words, cards and buttons are larger, and the menu's pictures sharper.",
     "Look up a street by name and the card speaks for the whole street: where the water stood deepest, and how much of the street got wet.",
     "On a computer, the story's card always fits the window, the time line stays put when you press Play, and the city's surroundings no longer disappear after a walk.",
-    "Walk the streets always starts at 6 am on 13 January 2011, with every building there from the first moment.",
+    "From the menu, Walk the streets always starts at 6 am on 13 January 2011, with every building there from the first moment.",
     "In flooded streets the sun and the street lamps no longer shine in the water through buildings that hide them, and soft shadows on grass and paths are smooth.",
     "Buildings at the edge of the map are whole, where some had a second roof showing through. The name of a bridge or park hides when a building stands in front of it.",
     "Water in the streets lies calm where nothing moves it, as it does in photographs from January 2011.",
