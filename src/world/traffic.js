@@ -46,6 +46,7 @@ import { SHAPES } from "./carbody.js";
 import { city } from "./city.js";
 import { peopleList } from "./people.js";
 import { vehicles } from "./vehicles.js";
+import { doAhead } from "./pace.js";
 
 const V0 = { motorway: 16, trunk: 13, primary: 12, secondary: 11, tertiary: 10, busway: 11, unclassified: 8, residential: 8, living_street: 5, service: 5 };
 const BRAKE = 4.5, GAP = 2.5;               // m/s² at the hardest, m bumper to bumper at rest
@@ -214,6 +215,7 @@ function place(car, m, flat = false) {
 // lane count, so some run through the bays. Each such lane keeps clear of the cars parked along it: drawn over a little for the
 // length of its way (`aside`, m to the right), or, where that would take it half out of its lane, not used if there is another (`shut`).
 let parked = -1;
+doAhead(() => R && clearParked());
 function clearParked() {
   const all = vehicles(); if (all.length === parked) return; parked = all.length;
   const cars = all.filter(c => c.parked);

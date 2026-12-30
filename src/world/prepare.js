@@ -16,8 +16,9 @@
 // Walking in never waits either (ui/walkhud.js): the street shows at once with what is ready (the ground, the map's facades and
 // water), and the kerbs, people, leaves, the walk water, its mirror and the full facades join as they come in.
 import * as THREE from "three/webgpu";
-import { renderer, scene, camera, controls, scenePass, pauseAuto, drawHold, drawPace, reflectionOutputs, splitOpening, isLite, streetWork } from "../render/engine.js";
+import { renderer, scene, camera, controls, params, scenePass, pauseAuto, drawHold, drawPace, reflectionOutputs, splitOpening, isLite, streetWork } from "../render/engine.js";
 import { probeParts } from "../render/probe.js";
+import { drawNearOnce, sunCameras } from "../render/sky.js";
 import { mainWritten } from "../render/shaders.js";
 import { waterParts } from "../water/surface.js";
 import { S } from "../sim/solver.js";
@@ -30,7 +31,7 @@ import { walker } from "../camera/walk.js";
 import { loadBark } from "./bark.js";
 import { app } from "../ui/panels.js";
 import { loading } from "../ui/loader.js";
-import { turn } from "./pace.js";
+import { turn, sums, doAhead } from "./pace.js";
 import { front } from "../front/state.js";
 
 // ---------- pipelines in flight ----------
@@ -85,6 +86,7 @@ function hook() {
   // (_renderObjectDirect, not _handleObjectFunction: each nested render, a mirror or a shadow map, sets that back to this.)
   renderer._handleObjectFunction = renderer._renderObjectDirect = function (object, material, sc, cam, lights, group, clip, passId) {
     if (calm && sc === scene) {
+      if (this._currentSourceMaterial && !sunMaps.has(cam)) sunMaps.set(cam, { over: material, ctx: this._currentRenderContext, lights, clip, rt: this.getRenderTarget() });
       const src = this._currentSourceMaterial, keys = src ? keysOf5 : keysOf4;
       keys[0] = object; keys[1] = material; keys[2] = this._currentRenderContext; keys[3] = lights; if (src) keys[4] = src;
       const ro = this._objects.getChainMap(passId).get(keys);
@@ -178,6 +180,7 @@ export async function openFirst(progress) {
 }
 
 // ---------- street level, while the map is in use ----------
+doAhead(() => solidsNear(camera.position.x, camera.position.z));               // what stops the walker, listed (11 ms)
 let phase = "", queue = [], hurry = false, gen = 0;
 const marks = { waterLite: false, water: false, mirror: false, probe: false, facade: false, near: false };
 // (The lite level draws no mirror and no probe: they wait until the level climbs, see parked.)
@@ -230,10 +233,34 @@ async function item(o, target, mrt, c) {
   return [...inflight].filter(p => !before.has(p));
 }
 
+// The same for one of the sun's two shadow maps, which three can't compile ahead for: its shadow material wears each caster's own shape only for the
+// moment of its draw. So the caster is put through that moment here, as it will be drawn, up to the draw itself.
+const sunMaps = new Map();                   // a map's camera → what a draw into it goes by, noted at its first draw (hook)
+function shadowItem(o, cam) {
+  const p = sunMaps.get(cam), R = renderer, made = [];
+  if (!p) return made;
+  const ctx = R._currentRenderContext, handle = R._handleObjectFunction, src = R._currentSourceMaterial, over = scene.overrideMaterial, rt = R.getRenderTarget(), mrt = R.getMRT(), face = R.getActiveCubeFace(), before = new Set(inflight);
+  divert = true;
+  try {
+    R.setRenderTarget(p.rt); R.setMRT(null); R._currentRenderContext = p.ctx; scene.overrideMaterial = p.over;
+    R._handleObjectFunction = (object, material, sc, c, lights, group, clip, id) => {
+      const ro = R._objects.get(object, material, sc, c, lights, p.ctx, clip, id);
+      if (known(ro)) return;
+      ro.drawRange = object.geometry.drawRange; ro.group = group;
+      R._geometries.updateForRender(ro); R._nodes.updateForRender(ro); R._bindings.updateForRender(ro); R._pipelines.getForRender(ro, made);
+    };
+    o.updateWorldMatrix(true, false);
+    R.renderObject(o, scene, cam, o.geometry, o.material, null, p.lights, p.clip, null);
+  } catch (e) { console.warn("prepare a shadow", o.name, e); }
+  finally { divert = false; R._handleObjectFunction = handle; R._currentRenderContext = ctx; R._currentSourceMaterial = src; scene.overrideMaterial = over; R.setRenderTarget(rt, face); R.setMRT(mrt); }
+  return [...inflight].filter(q => !before.has(q));
+}
+
 let pend = {};                               // part → the pipelines asked for
 async function one(q) {
   queue.splice(queue.indexOf(q), 1);
   const m = q.o.material;
+  if (q.sun) { (pend[q.part] ||= []).push(...shadowItem(q.o, q.sun)); return; }
   (pend[q.part] ||= []).push(...await item(q.o, ...q.t));
   if (queued.has(m) && q.part !== "mirror" && q.part !== "probe") { const n = queued.get(m) - 1; if (n) queued.set(m, n); else { queued.delete(m); urgent.delete(m); } }
 }
@@ -282,6 +309,8 @@ function listStreet() {
   if (facadeMats.full !== facadeMats.map) scene.traverse(o => { if (o.isMesh && !o.userData.block && o.material === facadeMats.map) add("facade", [stand(o.geometry, facadeMats.full, o)], main); });
   add("near", list.filter(o => !seen.has(o) || !shown(o)), main);
   if (mesh) add("near", ["walkLite", "depth"].filter(k => mats?.[k]).map(water), main);
+  // Their shadows, in the tile's map and in the sharp one round a walker, which hasn't been drawn yet from the opening view.
+  if (!params.has("noshadowprep")) { drawNearOnce(controls.target.x, controls.target.z); for (const sun of sunCameras()) for (const o of list) if (o.castShadow && !Array.isArray(o.material)) plan.push({ part: "near", o, sun }); }
   if (mirror) add("mirror", list, [mirror.reflector.getRenderTarget(mirrorCam), out, mirrorCam]);
   if (pp) for (const c of pp.cameras) add("probe", list, [pp.rt, out, c]);
   queue = plan; total = plan.length; pend = {};
@@ -339,7 +368,7 @@ export async function prepareStreet() {
     markStreet("rest");
     boot.street = Math.round(performance.now() - t0);
     bootStep(markedRest ? "street: the rest, for a higher level" : "street ready");
-    spare().then(() => { if (g === gen) solidsNear(camera.position.x, camera.position.z); });   // what stops the walker, listed now (11 ms) and not as they set off
+    sumsAhead(g);
   } catch (e) {
     console.warn("street level:", e);
     if (g !== gen) return;
@@ -347,6 +376,7 @@ export async function prepareStreet() {
     markStreet("rest"); phase = "ready";
   } finally { if (g === gen) streetWork.on = false; }
 }
+async function sumsAhead(g) { for (const f of sums) { await spare(); if (g !== gen) return; try { f(); } catch (e) { console.warn("ahead of the walk:", e); } } }
 // Each part is switched on by itself, with the graphics card caught up and at least half a second after the one before: the mirror, the walk water, the
 // glass's reflections and the full facades coming on together held up one frame for a third of a second.
 let lastPart = -Infinity;

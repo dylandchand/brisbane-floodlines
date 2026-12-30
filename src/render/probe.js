@@ -31,7 +31,7 @@ const uCentre = uniform(new THREE.Vector3());
 // lifted back (most of the way: the cube is drawn without the main frame's AO and grade).
 const uGain = uniform(1);
 let rt = null, cube = null, skyNode = null, probeNode = null;
-let face = -1, want = false, ready = false, last = new THREE.Vector3(1e9, 0, 0), age = 0, target = 0;
+let face = -1, want = false, ready = false, last = new THREE.Vector3(1e9, 0, 0), age = 0, target = 0, settle = 0;
 
 function init() {
   rt = new THREE.CubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: true });
@@ -145,8 +145,9 @@ export function updateProbe(at, dt) {
   if (isLite()) at = null;                         // the lite level: the glass keeps the sky (fades out as on leaving)
   target = at && ready ? 1 : 0;
   uOn.value += Math.sign(target - uOn.value) * Math.min(Math.abs(target - uOn.value), dt * 2);
-  if (!at) { ready = false; face = -1; last.set(1e9, 0, 0); return; }
+  if (!at) { ready = false; face = -1; last.set(1e9, 0, 0); settle = 0.6; return; }
   age += dt;
+  if (settle > 0) { settle -= dt; return; }        // landing has enough to do; the glass keeps the sky for that long
   if (face < 0 && (last.distanceToSquared(at) > 36 || age > 2)) {
     cube.position.set(at.x, at.y + 3, at.z);       // a little above the eyes, to see both sides of a street
     cube.updateMatrixWorld();

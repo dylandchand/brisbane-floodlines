@@ -264,6 +264,7 @@ function material() {
   const lines = floodLinePaint({ p: p.sub(vec3(n.x, 0, n.z).mul(0.1)), n: wallN, top: p.y.add(50), cur, side: side.mul(step(0.7, dot(n, wallN))) }).toVar();
   const base = mix(mix(mix(surf.xyz, mudColour(), lines.z), surf.xyz.mul(0.35), lines.y), paintColour(), lines.x).toVar();
   m.colorNode = base.mul(wet.mul(0.45).oneMinus());
+  m.maskShadowNode = mode.notEqual(float(VINYL));                      // letters stuck on the glass: too thin to throw a shadow, and their box isn't to throw one for them
   const nl = nightLightAt(p.xz.add(wallN.xz.mul(0.8)));
   const spill = base.mul(lampRGB(1, 0.76, 0.5).mul(nl.lamp).add(vec3(1, 0.86, 0.68).mul(nl.shop).mul(0.6))).mul(0.4).mul(side.mul(0.6).add(0.4)).min(0.3);   // (no more than that: a pale sign beside a lamp lost its letters in the glare)
   // Signs glow a little and their letters more, while the building has power; a lamp's glow (over 1) is its own light.

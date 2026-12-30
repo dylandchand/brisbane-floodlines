@@ -54,17 +54,18 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 - **Shaders (TSL, three r187):** `If` only inside a `Fn`, and its body is written after a JS loop round it has ended (hold the loop's `let`s in a `const`); a `Fn` with `.setLayout()` can't read uniforms, `time` among them: pass them in; a function used but not imported builds without a word and draws black (run `npm run names`); take derivatives (`fwidth`, `dFdx`) before a branch; `smoothstep(lo, hi, x)` needs lo < hi (use `.oneMinus()` for falling edges); `a.mix(b, t)` means `mix(b, t, a)`, so write `mix(a, b, t)`; negate with `.negate()`, not JS `-`; no expression made only of literals (`mix(1.0, 0.2, 0.0)` fails in Firefox: use `float(0).toVar()`); a big colour graph used in two outputs is emitted twice unless `.toVar()`; a material with a `normalNode` changes `normalWorld` (use `normalWorldGeometry` for patterns); `positionLocal` comes after instancing (use `positionGeometry`).
 - **Hard limits:** 16 sampled textures in a fragment shader (the ground is at 16) and 8 vertex buffers a pipeline (the city mesh is at 8). Past either, the object silently isn't drawn. Count with `renderer.debug.getShaderAsync`.
-- **A roof cap's angle** (`facade3.y` with x = −2) must not be 0: the facade shader divides by it and the roof is black.
+- **A roof cap's angle** (`facade3.y` with x = −2) must not be 0: the facade shader divides by it (black roof).
 - **The slope of an 8-bit field is mostly noise:** `fwidth` of the deepest-water byte drew the tide line as a comb. Take the slope from the ground, or over several texels.
 - **A two-sided material casts its shadow from both sides**, so it stripes itself: look its shadow up about 1.6 of the shadow map's squares out (`receivedShadowPositionNode` with `uShadowTexel`, as bridges.js does).
 - **The bounced light is read 1.4 m out from the side a face is wound to look to** (look/bounce.js, computers with WebGPU), even on a two-sided material: check which way new flat surfaces face.
+- **A shadow's shader is the caster's shape alone** (`plainShadows`, shaders.js): a `colorNode` that calls `Discard()` needs a `maskShadowNode`.
 - **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`), but hidden until near; one first shown after the others are in holds the opening back 1 s. `createRenderPipeline` without promises freezes the whole tab while it compiles.
 - **`mx_noise` is written out in full at every call:** read a noise texture instead (`noise.js`).
-- **Never move a pattern by time × a speed that varies:** it shears, or jumps when the speed changes. Use the flow map, or a fixed beat.
+- **Never move a pattern by time × a speed that varies:** it shears or jumps. Use the flow map, or a fixed beat.
 - **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
-- **Time the old version again beside the new one, every time:** a busy PC halves both. To find a cost, switch one thing off at a time on one live page.
-- **Drawing order moves a frame by 0.2 to 0.5 ms**, and things at nearly the same distance swap by themselves, so a change can look dear by luck. Solid things go nearest first (0), then walls (`WALLS_AT`), then the sky (`SKY_AT`, engine.js). To compare, switch live on one page.
-- **Timing on a busy PC:** gaps of 0.3 to 1 s with no `longtask` entry in the browser are the machine, not the page. But 0.1 s at the same step every time can be the browser first drawing a kind of shape (an inset shadow on a round element, an SVG line under round corners): hide parts of the page in halves to find it.
+- **Time the old version beside the new one, then swap the order:** a busy PC halves either. To find a cost, switch one thing off at a time on one live page.
+- **Drawing order moves a frame by 0.2 to 0.5 ms**, and near-ties swap, so a change can look dear by luck. Solid things go nearest first (0), then walls (`WALLS_AT`), then the sky (`SKY_AT`, engine.js).
+- **Timing on a busy PC:** gaps of 0.3 to 1 s with no `longtask` entry are the machine, not the page. But 0.1 s at the same step every time can be the browser first drawing a kind of shape (inset shadow on a round element, SVG line under round corners): hide parts of the page in halves.
 - **Each thing drawn costs 12 µs of script,** however small, and script is the limit on a big screen. A flood playing does its work a part a frame (`playOn`, main.js); a shadow map is aimed only when drawn (sky.js), or shadows jump.
 - **Send only what changed** to the GPU: `sendFirst` / `sendRange` (upload.js), never a bare `needsUpdate` on a big buffer, and no `DynamicDrawUsage`.
 - **Alpha in data images:** browsers premultiply colour by alpha, so keep alpha at 128 or more on pixels that matter; lossy WebP halves R and G detail.
@@ -75,7 +76,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - Names from OpenStreetMap go through `esc()` before they reach HTML.
 - **A `colorNode` that reads `vertexColor()`** needs `vertexColors: false`, or the colour is multiplied in twice.
 - CSS class names are global: prefix new ones.
-- Emissive is linear light: 0.16 already reads as a cream wall.
+- Emissive is linear light: 0.16 is already a cream wall.
 
 ## Dylan's settled choices (don't reopen without asking)
 

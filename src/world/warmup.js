@@ -64,7 +64,7 @@ export function exposeAll() {
   return () => { for (let k = 0; k < saved.length; k += 3) { saved[k].visible = saved[k + 1]; saved[k].frustumCulled = saved[k + 2]; } };
 }
 
-// The drawable objects, one per shader (material and attribute layout): those the view draws as it is (shown:
+// The drawable objects, one per shader (material, attribute layout, whether shadows fall on it): those the view draws as it is (shown:
 // visible all the way up, anywhere round the camera), or all of them.
 export const drawable = o => (o.isMesh || o.isLine || o.isPoints || o.isSprite) && o.material && o.geometry;
 export function leaves(shown) {
@@ -74,7 +74,7 @@ export function leaves(shown) {
     vis = vis && o.visible;
     if (drawable(o) && (vis || !shown)) {
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      const key = mats.map(m => m.id).join(",") + "|" + Object.entries(o.geometry.attributes).map(([k, a]) => k + a.itemSize).join(",") + (o.isInstancedMesh ? "|i" : "");
+      const key = mats.map(m => m.id).join(",") + "|" + Object.entries(o.geometry.attributes).map(([k, a]) => k + a.itemSize).join(",") + (o.isInstancedMesh ? "|i" : "") + (o.receiveShadow ? "|r" : "");
       if (!seen.has(key)) { seen.add(key); out.push(o); }
     }
     for (const c of o.children) walk(c, vis);

@@ -5,7 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-30", items: [
-    "On a computer the map moves more smoothly: a drag follows the mouse closely, the wheel glides in and out, and a flood playing no longer slows the picture.",
+    "On a computer the map moves more smoothly: a drag follows the mouse closely, the wheel glides in and out, a flood playing no longer slows the picture, and the longest pause in the first walk down to the street is about half as long.",
     "On a computer, the menu answers the mouse at once, even while the city is still loading behind it, and Carry on shows the city as you left it.",
     "On big monitors the words, cards and buttons are larger, and the menu's pictures sharper.",
     "Look up a street by name and the card speaks for the whole street: where the water stood deepest, and how much of the street got wet.",

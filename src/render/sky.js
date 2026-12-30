@@ -324,6 +324,7 @@ class TwoMapShadow extends THREE.ShadowBaseNode {
     // Made once: each shadow node owns its map, so one per material would draw the map once per material.
     this.nearS = shadowOf(near, near.shadow); this.farS = shadowOf(far, far.shadow);
     this.M = uniform(near.shadow.matrix); this.uNear = uNear;
+    this.nearS.getShadowMaterial = () => this.farS.getShadowMaterial();     // the same shaders for both maps, written once
   }
   setup() {
     const { nearS, farS, M, uNear } = this;
@@ -351,7 +352,10 @@ function oneMap() {
     if (!shadowHold.on && (focus || one.dirty || ++one.n % 3 === 0)) { sun.shadow.needsUpdate = true; one.dirty = false; }
   });
 }
-let maps = null;
+let maps = null, once = null;
+// The sharp map drawn one time while it is off, unseen, so that street level's shadows can be prepared for it (world/prepare.js).
+export const sunCameras = () => (maps ? [maps.far.shadow.camera, maps.near.shadow.camera] : []);
+export function drawNearOnce(x, z) { if (maps && !focus) once = { x, z }; }
 function twoMaps() {
   const mk = () => { const o = new THREE.Object3D(); o.target = new THREE.Object3D(); o.castShadow = true; o.shadow = sun.shadow.clone(); scene.add(o, o.target); return o; };
   maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0, farAt: 0, nearAt: 0, nearFor: 0 };
@@ -376,6 +380,7 @@ function twoMaps() {
       const c = camera.position, h = Math.hypot(c.x - focus.x, c.z - focus.z) + focus.half * 1.415, v = c.y + 10;
       maps.near.shadow.camera.layers.mask = (Math.hypot(h, v) < 520 ? camera.layers.mask & ~(1 << FAR_LAYER) : camera.layers.mask) | 1 << OWN_LAYER;
     }
+    else if (once) { aim(maps.near, maps.near.shadow, _at.set(once.x, centre.y, once.z), FOCUS, true); maps.near.shadow.needsUpdate = true; once = null; }
     if (++maps.n >= 3 && (maps.farDirty || now - maps.farAt > 48) && (!near || maps.n > 5) || !maps.farAt || FILM && maps.farDirty) {
       aim(maps.far, maps.far.shadow, centre, span * 0.72, false);
       maps.far.shadow.needsUpdate = true; maps.farDirty = false; maps.farAt = now; maps.n = 0;

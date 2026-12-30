@@ -9,7 +9,7 @@ import { gaussianBlur } from "three/addons/tsl/display/GaussianBlurNode.js";
 import { fxaa } from "three/addons/tsl/display/FXAANode.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { boot } from "./boot.js";
-import { shareShaders, shareReflections } from "./shaders.js";
+import { shareShaders, shareReflections, plainShadows } from "./shaders.js";
 
 export const params = new URLSearchParams(location.search);
 // The order solid things are drawn in (renderOrder), so that little is shaded and then painted over: street things, people, trees and
@@ -137,6 +137,7 @@ export async function initEngine(container) {
   // Chrome's family and Firefox (47 and 50 s to open against 61 and 75, 22 Dec 2026); Safari hasn't been tried with it.
   const share = !OLD_OPENING && (CHROMIUM || FIREFOX || OPENING === "new" || OPENING === "share") && renderer.backend.isWebGPUBackend && quality !== "low";
   if (share) shareShaders(renderer);
+  if (!params.has("fullshadows")) plainShadows(renderer);
   buildPipeline();
   if (share) reflMRT = shareReflections(renderer, scene, scenePass);
 

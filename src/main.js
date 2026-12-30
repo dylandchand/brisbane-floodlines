@@ -236,7 +236,7 @@ function tick(now) {
     lap("traffic view");
     world.updateVehicles();
     lap("traffic");
-    world.updatePeople(fdt, walker.active && !walker.flying);   // people on the footpaths
+    world.updatePeople(fdt, walker.active && !walker.flying, walker.active && walker.flying ? walker : null);   // people on the footpaths
     world.updateOwnShadow(fdt);
     world.updateBirds(fdt, walker.active && !walker.flying);
     lap("people");

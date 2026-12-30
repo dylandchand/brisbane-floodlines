@@ -56,7 +56,7 @@ import { deckTopsAt, postsNear } from "../camera/decks.js";
 import { figure, figureMaterial, figureBuffer, pose, STRIDE, CYCLE, RUN_CYCLE, G as GEST } from "./figure.js";
 import { makeLook, worn, plainLooks } from "./looks.js";
 import { S, KIND } from "../sim/solver.js";
-import { camera, controls, quality, isLite } from "../render/engine.js";
+import { camera, controls, quality, isLite, params } from "../render/engine.js";
 import { cellAt, groundAt, W } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { city, shopfrontAt } from "./city.js";
@@ -178,7 +178,7 @@ export const buildPeople = (...a) => whole(peoplePieces(...a));
 export function* peoplePieces(scene) {
   yield; for (const { m } of LV) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
   LV = [];
-  people = []; pool = []; seats = []; SB = null; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
+  setting = null; people = []; pool = []; seats = []; SB = null; doors = []; DB = null; doorsNear = []; wasOn = false; focus = null; area = null; F = null;
   vants = []; vantJob = null; vantNext = 0; dryF = null; dryJob = null; dryVer = -1;
   const d = city.data;
   if (S.scene !== "cbd" || !d?.kerb?.g || !d.meta) return;
@@ -1788,11 +1788,31 @@ function fillVants(budget) {
 
 // ---------- each frame ----------
 const Q = {};                                                         // one person's pose, handed to figure.js
-export function updatePeople(dt, walking) {
+// A street's people are set out over a few frames (setOut): 16 ms at once was a stumble in the way down. `to`: where a walker coming down will land;
+// the people are set out round there while they are still high, and are the same ones on landing.
+let setting = null;
+const SET_MS = 2.5, AT_ONCE = import.meta.env.DEV && params.has("film");
+function* setOut(fx, fz, R, want) {
+  // Places to watch the water from, then some at them and on the seats before the walkers.
+  const s = vantSearch(fx, fz, R); let r; while (!(r = s.next()).done) yield;
+  setVants(r.value || []); yield;
+  let room = Math.round(want * 0.45);
+  room -= fillVants(Math.min(room, Math.round(want * 0.25))); yield;
+  fillSeats(fx, fz, R, room); yield;
+  const pairs = Math.round(want * 0.05);
+  for (let k = 0; k < want * 2 && people.length < want - pairs; k++) {
+    if (k % 4 === 3) yield;
+    const p = pool.pop() || newPerson();
+    if (!spawn(p, true)) { pool.push(p); continue; }
+    people.push(p); addGroup(p, want - pairs - people.length);
+  }
+  yield; fillPairs(pairs);
+}
+export function updatePeople(dt, walking, to = null) {
   if (!LV.length) return;
   if (holdOut && fakeT == null) return;                              // measurePeople is driving
   if (cast) { for (const L of LV) L.m.visible = true; wasOn = false; camera.updateMatrixWorld(); frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); castIdle(dt); draw(cast); return; }
-  const t0 = performance.now(), camD = camera.position.distanceTo(controls.target), on = shown && (walking || camD < SHOW);
+  const t0 = performance.now(), camD = to ? Math.hypot(camera.position.x - to.x, camera.position.y - controls.target.y, camera.position.z - to.z) : camera.position.distanceTo(controls.target), on = shown && (walking || camD < SHOW);
   for (const L of LV) L.m.visible = on;
   if (!on) { wasOn = false; stats.drawn = 0; meOn = false; ents.length = 0; speech.p = null; return; }
   dt = Math.min(dt, 0.1);
@@ -1806,8 +1826,8 @@ export function updatePeople(dt, walking) {
     me.x = camera.position.x; me.z = camera.position.z; me.y = camera.position.y - 1.65;
   } else meV = 0;
   meOn = walking;
-  const fx = walking ? camera.position.x : controls.target.x, fz = walking ? camera.position.z : controls.target.z;
-  const R = walking ? 170 : Math.min(240, 130 + camD * 0.3);
+  const fx = to ? to.x : walking ? camera.position.x : controls.target.x, fz = to ? to.z : walking ? camera.position.z : controls.target.z;
+  const R = to || walking ? 170 : Math.min(240, 130 + camD * 0.3);
   const jump = !wasOn || !focus || Math.hypot(fx - focus.x, fz - focus.z) > 60 || (clock == null) !== (lastClock == null) || clock != null && Math.abs(clock - lastClock) > 600e3;
   wasOn = true; lastClock = clock;
   focus = { x: fx, z: fz, r: R };
@@ -1828,19 +1848,12 @@ export function updatePeople(dt, walking) {
     for (const p of people) { p.lead = null; p.fol = []; release(p); }
     pool.push(...people); people = [];
     for (const st of seats) st.taken = null;
-    // Places to watch the water from, found now in one go, then some at them and on the seats before the walkers.
     vants = []; vantJob = null; vantNext = t + 2.5;
-    runSearch(vantSearch(fx, fz, R), 1e9);
-    let room = Math.round(want * 0.45);
-    room -= fillVants(Math.min(room, Math.round(want * 0.25)));
-    fillSeats(fx, fz, R, room);
-    const pairs = Math.round(want * 0.05);
-    for (let k = 0; k < want * 2 && people.length < want - pairs; k++) {
-      const p = pool.pop() || newPerson();
-      if (!spawn(p, true)) { pool.push(p); continue; }
-      people.push(p); addGroup(p, want - pairs - people.length);
-    }
-    fillPairs(pairs);
+    setting = setOut(fx, fz, R, want);
+  }
+  if (setting) {
+    const all = AT_ONCE || fakeT != null, t1 = performance.now();
+    do if (setting.next().done) { setting = null; vantNext = t + 2.5; } while (setting && (all || performance.now() - t1 < SET_MS));
   } else {
     // Out of range, gone, or one too many: leave (and come back, if wanted, somewhere out of sight, or out of a
     // door). Someone who went in at a door is gone at once, in sight or not.
