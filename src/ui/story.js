@@ -124,6 +124,7 @@ export function storyStations() {
   // An aerial, pulled back and up in steps until its marker and 45% of the water it is about (over `min` m deep, within
   // `reach` m of the marker, or all of it) sit clear of the card: a small window's card covers more of the view.
   const aerial = async (key, t, { pin = null, reach = 150, min = 0.05, share = 0.45, q = shotFor(year, key) } = {}) => {
+    if (q.phone && quality === "low") q = q.phone;
     const p = pin && markerAt(pin), T = ([x, z]) => V(x, groundAt(x, z), z);
     const pts = (await wetPoints(r, t, min)).filter(w => !p || Math.hypot(w[0] - p[0], w[2] - p[2]) < reach);
     let a, k = 1, up = 0;
@@ -153,7 +154,7 @@ export function storyStations() {
   // comes back from, not counted in the story's progress (tour.js).
   const out = { stations: null, year, sep: SEP, when, spot, figuresAt, seen: null };
   const side = s => ({ ...s, isSide: true, live });
-  const LONGMON = { 2022: "February", 2011: "January", 1974: "January" }, MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
+  const MONTHS = { 2022: "Feb", 2011: "Jan", 1974: "Jan" };
   const others = EVENTS.filter(e => e.year !== +year);
   // The published peak where the record replayed here differs (1974: hourly Port Office readings top out at 5.43 m;
   // the published City peak is 5.45 m).
@@ -417,18 +418,25 @@ export function storyStations() {
   };
   // At the peak, or if that came in the dark, at first light after it (the live line says the moment).
   function endAt() { return daylight(hd.peak); }
+  // What it meant for people, first: the one part of the story the model knows nothing about. Deaths as the Queensland Government gives them, each
+  // with its area: 2011, State Library of Queensland and Get Ready Queensland; 1974, Get Ready Queensland; 2022, its statement of
+  // 12 October 2022 on the Inspector-General's review. (2011's volunteers: the Museum of Brisbane says about 55,000, others from 12,000, so no count is printed. How the 2011 floods compare with
+  // the others in buildings is said at "Beside the other floods".)
+  const PEOPLE = {
+    2011: "Thirty-three people died in the floods across Queensland that summer. As the river fell, thousands of volunteers came out to help clean up.",
+    1974: "Sixteen people died in the floods across Queensland that January, and more than 6,700 homes in Brisbane were flooded.",
+    2022: "Thirteen people died in South East Queensland's rain and floods that February and March, by the State government's count.",
+  };
   const ending = {
     title: "What it came to",
     last: true,
     body: () => {
       const w = most(m?.wet);
       const sum = w != null
-        ? `At its worst this flood put water at the door of ${w} buildings in this part of the city.`
-        : `The ${month} flood peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
-      const rest = others.filter(e => worst(e.year) != null);
-      const cmp = rest.length ? ` ${rest.map((e, k) => `${k ? "in" : "In"} ${LONGMON[e.year]} ${e.year}${k ? "," : " it was"} ${worst(e.year)}`).join("; ")}.` : "";
+        ? `At its highest, the water in this model reaches the door of ${w} buildings in this part of the city.`
+        : `The river peaked at ${hd.peakLevel.toFixed(2)} m at the City gauge.`;
       const guess = peakStop.guess != null ? ` You guessed ${peakStop.guess.toFixed(2)} m for the peak; it reached ${hd.peakLevel.toFixed(2)} m.` : "";
-      return sum + cmp + seenLine() + guess;
+      return (PEOPLE[year] || `The ${month} flood is over.`) + "\n\n" + sum + seenLine() + guess;   // two paragraphs (.tour #tourBody keeps the break)
     },
     pose: () => aerial("end", endAt(), { min: 0.3 }),   // the first card's view, with the water in it
     at: endAt(),
@@ -436,13 +444,13 @@ export function storyStations() {
     act: (el, c) => {
       const q = html(el, `<p class="act-q">The river has passed major flood level at the City gauge (3.5 m) in 1974, 2011 and 2022. Ground that went under once can go under again.</p>`
         + `<div class="act-row"><button class="btn main" data-a="find">Find your street</button><button class="btn" data-a="walk">Walk the streets</button><button class="btn" data-a="next">Try the ${next} story</button></div>`
-        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><span class="sep">·</span><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
+        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
       q('[data-a="find"]').addEventListener("click", () => { c.explore(); openPlaces(true); });
       q('[data-a="walk"]').addEventListener("click", () => c.walkStreets());
       q('[data-a="next"]').addEventListener("click", () => c.story(next));
       q('[data-a="share"]').addEventListener("click", () => c.share());
     },
-    live,
+    live: () => live().split(SEP).slice(0, 2).join(SEP),   // without this moment's count of buildings, beside the flood's
     more: [besideS, downS],
   };
 

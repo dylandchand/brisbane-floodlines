@@ -22,9 +22,11 @@ import { releaseLater } from "../render/release.js";
 import { wakeNode } from "./wake.js";
 import { pushNode } from "./obstacles.js";
 import { noise1, noise2, waves } from "./noise.js";
+import { uWindStr } from "../world/wind.js";
 import { streetPart } from "../world/prepare.js";
-import { onProbeDraw } from "../render/probe.js";
-import { openStandin, standin } from "./standin.js";
+import { onProbeDraw, skyLightOnly } from "../render/probe.js";
+import { openStandin, standin, clearTo } from "./standin.js";
+import { openLast } from "./lastview.js";
 import { riseNode } from "../world/kerb.js";
 import { nightLightAt, signalGlowAt, shelterAt, lampStreaks, lampRGB } from "../world/nightlight.js";
 import { riverAt, uRiverV, NO_RIVER, buildRiver } from "./river.js";
@@ -85,6 +87,9 @@ export const uRough = uniform(0);
 export const uLampGlow = uniform(0.3), uLampShine = uniform(16);
 const FILM = import.meta.env.DEV && params.has("film");
 const uFull = uniform(1);               // 0 … 1: how much of the full walk water shows over the lite one's look, as it takes over
+// How lively standing street water is, as a share of what a strong wind makes it: in every photograph of 13 January 2011 looked
+// at (Edward, Eagle, Albert and Mary Streets) it lies nearly flat and mirrors the street cleanly. What a current adds is apart.
+const uChop = uniform(1).onRenderUpdate(() => { const t = Math.min(1, Math.max(0, (uWindStr.value - 0.35) / 0.65)); return CHOP + (1 - CHOP) * t * t * (3 - 2 * t); }), CHOP = Math.min(1, Math.max(0, +(params.get("chop") ?? 0.22) || 0));
 const uPlane = uniform(-1e4);          // the walk mirror's plane (world y)
 const uVex = uniform(1);
 let mesh, drawn, vxN, mats = {}, mode = "real", walking = false, mirror = null, mirrorOn = false;   // mesh: the whole grid; drawn: its chunks
@@ -340,7 +345,7 @@ function walkWater(tex, refl = null, plain = false) {
   const fwP = fwidth(p.x).add(fwidth(p.y)).toVar();
 
   // The shape of the surface. Slow swells of a couple of metres and 60 cm, carried with the flow …
-  const amp = clamp(speed.mul(0.09), 0, 0.2).add(lite ? 0.045 : 0.03);
+  const amp = clamp(speed.mul(0.09), 0, 0.2).add(uChop.mul(lite ? 0.045 : 0.03));
   let pert = two((q, n) => noise2(q.mul(0.45).add(n))).add(two((q, n) => noise2(q.mul(1.6).add(n.add(11.3)))).mul(0.6)).mul(amp).mul(flow.even);
   // … and on a computer small waves in three sizes, each running its own way (a breeze, and what walls send back), livelier
   // where the water runs and none in the last centimetres at the edge. `lost`: what is too fine to draw at this distance.
@@ -349,12 +354,12 @@ function walkWater(tex, refl = null, plain = false) {
   if (lite) {
     // (Phones and the lowest level: two of them, a breeze's own, not carried by the flow. Without any, open water lay like milk
     // and mirrored a wall as one smooth slab.)
-    const wA = clamp(speed.mul(0.1), 0, 0.08).add(0.055).mul(smoothstep(0.01, 0.2, h)).toVar();
+    const wA = clamp(speed.mul(0.1), 0, 0.08).add(uChop.mul(0.055)).mul(smoothstep(0.01, 0.2, h)).toVar();
     // (A third within a few metres of the eye, a hand across: swimming, 30 cm off the water, the others were each a screen wide and it looked smeared.)
     pert = pert.add(go(p, 2.6, 0.5, 0.25).add(go(p, 0.9, 2.3, 0.15).mul(0.6)).add(go(p, 0.27, 1.3, 0.1).mul(smoothstep(0.004, 0.03, fwP).oneMinus().mul(0.45))).mul(wA));
     lost = smoothstep(0.03, 0.5, fwP).mul(wA).mul(0.5);
   } else {
-    const wA = clamp(speed.mul(0.16), 0, 0.14).add(0.06).mul(smoothstep(0.01, 0.2, h)).toVar();
+    const wA = clamp(speed.mul(0.16), 0, 0.14).add(uChop.mul(0.06)).mul(smoothstep(0.01, 0.2, h)).toVar();
     const drift = (L, a, v) => two((q, n) => go(q.add(n.mul(1.7)), L, a, v)).mul(flow.even);
     let chop = drift(5.2, 0.5, 0.32).add(drift(2.1, 2.3, 0.22).mul(0.7)).add(drift(0.83, 4.1, 0.15).mul(0.5)).mul(wA);
     lost = smoothstep(0.03, 0.5, fwP).mul(wA).mul(0.5);
@@ -478,7 +483,7 @@ function walkWater(tex, refl = null, plain = false) {
   const body = exp(path.mul(abs(toEye.y).add(1)).mul(mix(float(7), float(24), uSilt).negate())).mul(uNight.mul(-0.5).add(1)).oneMinus().mul(touch);
   const alpha = max(max(body, foam.max(speck)), shows.mul(0.95)).mul(fade).toVar();
   m.opacityNode = alpha;
-  m.envMapIntensity = 0.2;                   // (the mirror and its stand-in hold the sky)
+  m.envMapIntensity = 0.2; skyLightOnly(m);  // (the mirror and its stand-in hold the sky)
 
   // Light of its own after dark, linear: a little of its silty colour, as if lit by the city; lamps, shopfronts and signals
   // on the silt (little of it comes back) and caught on the slopes of the waves that lean their way.
@@ -508,16 +513,16 @@ function walkWater(tex, refl = null, plain = false) {
     // added by rule, as where there is no mirror.
     glow = glow.add(Fn(() => {
       const s = vec3(0).toVar();
-      If(uNight.greaterThan(0.01), () => { s.assign(lampRGB(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(FILM ? uLampShine : 5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
+      If(uNight.greaterThan(0.01), () => { s.assign(lampRGB(1, 0.8, 0.56).mul(lampStreaks(nWorld, clearTo(p, positionWorld.y))).mul(uNight).mul(FILM ? uLampShine : 5).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))); });
       return s;
     })());
   }
   // No mirror here (phones and the lowest level): the stand-in's view of the street and the sky; in the shade of a low sun a
   // little more of the silt itself; after dark the street lamps drawn out toward the eye.
-  if (!refl) glow = glow.add(standin(p, positionWorld.y, bounced, !phone).mul(shows).mul(gain).mul(fade).div(alpha.max(0.08))).add(Fn(() => {
+  if (!refl) glow = glow.add(standin(p, positionWorld.y, bounced, !phone, true).mul(shows).mul(gain).mul(fade).div(alpha.max(0.08))).add(Fn(() => {
     const seen = vec3(0).toVar();
     If(uNight.add(uLowSun).greaterThan(0.01), () => {
-      seen.assign(surf.mul(uLowSun).mul(0.15).mul(fade).add(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld)).mul(uNight).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))));
+      seen.assign(surf.mul(uLowSun).mul(0.15).mul(fade).add(vec3(1, 0.8, 0.56).mul(lampStreaks(nWorld, clearTo(p, positionWorld.y))).mul(uNight).mul(fres).mul(foam.oneMinus()).mul(fade).div(alpha.max(0.08))));
     });
     return seen;
   })());
@@ -579,6 +584,7 @@ export function buildWater(scene, riverBuilt = false) {
     mirror.reflector.updateBefore = frame => { reflectLite(true); try { return ub(frame); } finally { reflectLite(false); } };
     scene.add(mirror.target);
   }
+  openLast(() => walking && mode === "real" && mesh?.material === (mirror ? mats.walkLite : mats.walk) && wetNear());
   mats = { real: realistic(tex), depth: depthMap(tex), walk: walkWater(tex, mirror) };
   // The lite level has no mirror pass, but walking it keeps the walk water's close-up colour, murk, Fresnel and
   // wake (with the map material the water at your feet was a flat opaque tan sheet that read as mud): the phones'
@@ -622,6 +628,15 @@ export const waterParts = () => ({ mesh, mats, mirror, chunk: drawn?.children[0]
 // before the full one is ready starts on the lite one (setWaterWalk("lite")), which prepares in a fraction of the time; the
 // full one then comes in looking the same and eases into its mirror and waves over a second and a half (uFull).
 let liteWalk = false, early = false, fullAt = 0;
+// Is there water within about 70 m of the camera? Looked at now and then.
+let wetAt = -1e9, wet = false;
+function wetNear() {
+  const t = performance.now(); if (t - wetAt < 400) return wet;
+  wetAt = t; wet = false;
+  const d = fieldTex.image.data, i0 = Math.round(camera.position.x / S.DX + (S.NX - 1) / 2), j0 = Math.round(camera.position.z / S.DX + (S.NY - 1) / 2), r = Math.ceil(70 / S.DX);
+  for (let j = Math.max(0, j0 - r); j <= Math.min(S.NY - 1, j0 + r) && !wet; j += 2) for (let i = Math.max(0, i0 - r); i <= Math.min(S.NX - 1, i0 + r); i += 2) if (d[(j * S.NX + i) * 4 + 1] > 0.02) { wet = true; break; }
+  return wet;
+}
 const pickMat = () => {
   if (!walking || mode !== "real") return mats[mode];
   if (early) return mats.walkLite && streetPart("waterLite") ? mats.walkLite : mats.real;

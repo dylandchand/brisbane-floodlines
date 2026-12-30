@@ -6,7 +6,7 @@
 // low and orange near sunrise and sunset, and after dark a dim blue moonlight, lit windows and street lamps
 // (uNight), with the exposure lifted so the streets still read. Otherwise it is a fixed afternoon sun.
 import * as THREE from "three/webgpu";
-import { cos, uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vec2, texture, abs, If } from "three/tsl";
+import { cos, dFdx, dFdy, uniform, positionWorldDirection, positionWorld, positionView, cameraPosition, color, mix, smoothstep, max, min, floor, fract, sin, dot, vec3, vec4, step, float, Fn, time, mx_fractal_noise_float, mx_noise_float, fog, shadow as shadowOf, shadowPositionWorld, reference, screenCoordinate, interleavedGradientNoise, vec2, texture, abs, If } from "three/tsl";
 import { SkyMesh } from "three/addons/objects/SkyMesh.js";
 import { scene, renderer, quality, look, params, beforeRender, camera, FAR_LAYER, OWN_LAYER, SKY_AT } from "./engine.js";
 import { sunDirection } from "./solar.js";
@@ -281,7 +281,14 @@ const contactFilter = Fn(({ depthTexture, shadowCoord, shadow }) => {
     A.addAssign(lit(shadowCoord.xy.add(off.mul(TIGHT)), z)); B.addAssign(lit(uv, z)); F.addAssign(lit(uv, zUp));
   }
   A.mulAssign(0.2); B.mulAssign(0.2); F.mulAssign(0.2);
-  return mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1));
+  const v = mix(A, B, F.oneMinus().div(max(B.oneMinus(), 0.05)).clamp(0, 1)).toVar();
+  if (!renderer.backend.isWebGPUBackend || params.has("shadowdots")) return v;
+  // Five looks, turned from pixel to pixel by a regular pattern, left the soft edges as a mesh of dots on grass and paths. The card works
+  // pixels in blocks of two by two, and a difference across a block says what the pixel beside has: so each takes its block's average, twenty
+  // looks for five. (three's dFdy is turned over: up the screen.)
+  const at = screenCoordinate.xy.floor().mod(2).sub(0.5).toVar();
+  v.subAssign(dFdx(v).mul(at.x)); v.addAssign(dFdy(v).mul(at.y));
+  return v;
 });
 
 // ---------- the clouds' own shade ----------
@@ -423,7 +430,8 @@ export function setClock(ms) {
 // The hour in Brisbane at the moment shown (0 to 24), or mid-afternoon where no clock runs.
 export const hourNow = () => (clockMs === null ? 15 : ((clockMs / 36e5 + 10) % 24 + 24) % 24);
 // The light now: its direction, the sun's or moon's and the sky's light (linear colour × intensity).
-export const sunNow = () => ({ dir: lightDir, sun: sun.color.toArray().map(v => v * sun.intensity), sky: hemi.color.toArray().map(v => v * hemi.intensity) });
+// (The hour's own, without the map's part in it: the street's bounced light and the water's stand-in sky are worked out from it.)
+export const sunNow = () => ({ dir: lightDir, sun: hour.sun.toArray().map(v => v * hour.sunI), sky: hour.sky.toArray().map(v => v * hour.skyI) });
 export const sunHeight = () => sunDir.y;                  // the sine of the sun's height: 0 on the horizon
 export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after civil twilight
 
@@ -432,6 +440,48 @@ export const daylight = () => ss(-0.1, 0.08, sunDir.y);   // 1 by day, 0 after c
 // brown), the deck's thin and heavy parts, how far shadows' edges soften, and the grade's extra colour, contrast and warmth.
 // By day: the brightest the sky is drawn (skyTop) and how far pale things are held back (hold); at dusk, `least`.
 const M = { open: 0.88, sunCut: 0.8, hemi: 0.5, sky: 0xd8dde4, gnd: 0x5d5b57, lit: [0.76, 0.78, 0.81], dark: [0.34, 0.365, 0.405], soft: 4, sat: 0.03, con: 0.1, warm: 0.004, skyTop: 1, hold: 0.06, least: 1.2 };
+// ---------- the map's own light ----------
+// From above, the light that suits the street left the city pale: roofs burnt out to a bluish white, walls all one light grey and little
+// between a lit side and a shaded one. So the map has a light of its own, laid over the hour's (`hour`, as applyLight worked it out): a
+// warmer, stronger sun and less of the sky's blue fill while it stands high, more of it when it is low (the shaded sides faced one there,
+// black), a bluer moon, more contrast, and haze past the tile that is paler and cooler by day, gold with a low sun, deep blue at night.
+// uMapLook, 0 … 1, is how much of it there is: whole from 160 m up, none on foot (main.js), where every one of these is the hour's own
+// again. The shaders read it too: walls and roofs (city.js mapTone), the plinth's floor. Numbers only: nothing is baked or compiled for
+// it. ?maplook=0 leaves it out, to compare; films have it with ?maplook=1.
+// (Wider ambient occlusion for the map, 6 m for 1.2, was tried: no difference among the towers, and it greyed the big wheel's thin rim.)
+const hour = { sun: C(0), sky: C(0), fog: C(0), fogLow: C(0), sunI: 0, skyI: 0 };
+export const uMapLook = uniform(0), uLandDark = uniform(1);          // … and how dark the land past the tile is drawn (backdrop.js)
+// Chosen by eye over six moments of the three floods. Gains multiply the hour's own; `con`, `hold`, `vig` and `air` add to it. low: with the
+// sun low. dull: under cloud.
+const MAP = {
+  sun: 0xffdba8, sunMix: 0.75, sunGain: 1.4, sky: 0xbfe0ee, skyMix: 0.8, skyGain: 0.85, skyLow: 1.4, env: 0.6, exp: 1.1, expLow: 1.12, expDull: 1.06,
+  sat: 1.03, con: 0.13, conDull: 0.05, hold: 0.05, vig: 0.04,
+  fog: [0.8, 0.885, 0.93], fogDown: [0.6, 0.75, 0.85], fogMix: 0.9, fogLow: [0.95, 0.86, 0.74], fogLowMix: 0.55, far: 3.2, air: 0.02,
+  moon: 0xaecbfa, moonGain: 1.3, moonSky: 0.9, moonFog: [0.07, 0.13, 0.225], moonDown: [0.045, 0.09, 0.165], bloom: 1.5, moonSat: 1.12, moonCon: 0.1, land: 0.62,
+};
+const SHARE = Math.min(1, Math.max(0, +(params.get("maplook") ?? (FILM ? 0 : 1)) || 0));
+export function setMapView(k) {
+  k = Math.round(k * SHARE * 50) / 50;
+  if (k !== uMapLook.value) { uMapLook.value = k; mapLight(); }
+}
+function mapLight() {
+  const k = uMapLook.value, h = hour, m = MAP, by = (g, w) => 1 + (g - 1) * w, day = k * h.day, night = k * h.night, fine = day * h.up * (1 - h.cloud), low = fine * h.low, high = fine - low;
+  const rgb = c => tmpC.setRGB(...c);
+  sun.color.copy(h.sun).lerp(tmpC.set(m.sun), m.sunMix * fine).lerp(tmpC.set(m.moon), 0.7 * night);
+  sun.intensity = h.sunI * by(m.sunGain, day) * by(m.moonGain, night);
+  hemi.color.copy(h.sky).lerp(tmpC.set(m.sky), m.skyMix * fine);
+  hemi.intensity = h.skyI * by(m.skyGain, high) * by(m.skyLow, low) * by(m.moonSky, night);
+  scene.environmentIntensity = envLevel = h.env * by(m.env, day);
+  renderer.toneMappingExposure = h.exp * by(m.exp, day) * by(m.expLow, low) * by(m.expDull, day * h.cloud);
+  look.sat.value = h.sat * by(m.sat, day) * by(m.moonSat, night);
+  look.contrast.value = h.con + m.con * day + m.conDull * day * h.cloud + m.moonCon * night;
+  look.hold.value = h.hold + m.hold * day; look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);
+  uHaze.value.copy(h.fog).lerp(rgb(m.fog), m.fogMix * fine).lerp(rgb(m.fogLow), m.fogLowMix * low).lerp(rgb(m.moonFog), 0.9 * night);
+  uHazeLow.value.copy(h.fogLow).lerp(rgb(m.fogDown), m.fogMix * fine).lerp(rgb(m.moonDown), 0.9 * night);
+  scene.fog.color.copy(uHaze.value); uDeckHaze.value.copy(uHaze.value);
+  fogAt.near = scene.fog.near = h.near; fogAt.far = scene.fog.far = h.far + (h.near + span * m.far - h.far) * k; uAir.value = h.air + m.air * k;
+  uLandDark.value = by(m.land, night);
+}
 const SWAP = 0.0;                         // the sun's height (sine) at which the sun gives way to the moon
 
 function applyLight() {
@@ -499,7 +549,6 @@ function applyLight() {
   const level = lumOf(sun.color) * sun.intensity * lightDir.y + lumOf(hemi.color) * hemi.intensity, least = (REAL ? 0.4 : M.least) * (1 - ss(0.04, 0.42, y)) * (1 - 0.93 * dark);
   hemi.intensity += Math.max(0, least - level) / lumOf(hemi.color);
   envLevel = (0.13 + 0.32 * t) * (N.env + (1 - N.env) * day) * open * (1 - 0.75 * dark);
-  scene.environmentIntensity = envLevel;
   // Haze: greyer and closer with cloud, rain and poor visibility (from 15 km down to 1 km), never so close that the
   // map view loses the far side of the tile.
   // Under cloud the haze is a soft pale grey (it was a colder, darker grey).
@@ -536,6 +585,10 @@ function applyLight() {
   look.hold.value = M.hold * day * (1 + 0.6 * t);   // (more under cloud, where the lights are raised: pale roofs burnt out)
   look.warm.value = M.warm * dull * (1 - 0.7 * rain) - 0.01 * golden;
   look.vignette.value = 0.16 + 0.04 * dull + N.vig * night;
+  Object.assign(hour, { sunI: sun.intensity, skyI: hemi.intensity, env: envLevel, exp: renderer.toneMappingExposure, air: uAir.value, near: fogAt.near, far: fogAt.far,
+    sat: look.sat.value, con: look.contrast.value, hold: look.hold.value, vig: look.vignette.value, bloom: look.bloom.value, day, up, low: warm, cloud: t, night });
+  hour.sun.copy(sun.color); hour.sky.copy(hemi.color); hour.fog.copy(uHaze.value); hour.fogLow.copy(uHazeLow.value);
+  mapLight();
   // Re-bake the environment as the sun and the weather move, a little at a time: at 0.7° of sun, a hundredth of the cloud cover (the
   // small clouds of a fine day count too), a twentieth of the rain or haze, a few times a second at most, and at once after a
   // jump. By coarse steps (every 29° round the compass) the whole scene's fill light turned warmer or cooler in one frame.

@@ -31,7 +31,7 @@ import { feet } from "./piers.js";
 const STEEL = C("#7d898d"), STEEL_D = C("#6b777b"), CONCRETE = C("#b7b0a2"), CONCRETE_D = C("#a39c8e");
 
 // The part off the tile (the rest of the north arm, the north main pier, the north anchor span and the road over them): scenery for
-// the land beyond, drawn only from eye level with it (world/backdrop.js), as the mapped decks stop at the tile's edge. Its road and
+// the land beyond, drawn with it (world/backdrop.js), as the mapped decks stop at the tile's edge. Its road and
 // widths are the south half's, turned about mid-span; the anchor span runs into the cliff.
 export const beyond = { parts: [] };
 

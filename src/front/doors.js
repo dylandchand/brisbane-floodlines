@@ -39,16 +39,16 @@ async function leave(toStreet) {
   if (isWalking() && !toStreet) { $("walkExit").click(); await until(() => !isWalking() && !swooping()); }
 }
 
-let turn = 0, begun = false;
+let turn = 0, begun = false, first = null;
 export async function enter(way, go) {
   const me = ++turn;
   if (!begun) {                                          // the first choice answers the page's own question, whether or not the city has loaded; its loading card says what comes next
     begun = true;
-    startWith(way === "story" ? "story" : way === "full" ? "full" : "simple");
-    if (way !== "story" && way !== "full") { pickedEarly(way === "map" ? "simple" : way); await until(landed); if (me === turn) await on(way, go); }
+    first = startWith(way === "story" ? "story" : way === "full" ? "full" : "simple");
+    if (way !== "story" && way !== "full") { pickedEarly(way === "map" ? "simple" : way); await until(landed); await first; if (me === turn) await on(way, go); }   // (first: it sets the clock to the opening moment, and going on beside it lost the race for the clock nine times in ten)
     return;
   }
-  await until(landed); if (me !== turn) return;
+  await until(landed); await first; if (me !== turn) return;
   const spot = go || (way === "walk" ? WALK : null);
   await leave(!!spot?.eye);
   if (way === "story") followStory(2011);                // (the flood the menu names; the map's own button tells the one on screen)

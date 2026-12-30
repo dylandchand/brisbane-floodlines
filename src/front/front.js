@@ -23,7 +23,7 @@ const PC = {
   back: { t: "Carry on", d: "", pic: "peak" },
   story: { t: "Follow the 2011 flood", d: "Start here. A guided story, about three minutes", pic: "stand" },
   films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${MADE ? "films" : "moments"}, 20 seconds each. Nothing to steer`, pic: "albert" },
-  walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "road" },
+  walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "port" },
   map: { t: "Replay 1974, 2011 or 2022", d: "From above. Pick a flood and press Play", pic: "open" },
   find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "y1974" },
 };
@@ -111,6 +111,8 @@ function build() {
   </div>`;
   menu();
   root.addEventListener("click", click);
+  // The box round the chosen line is for the keyboard: put away once the mouse moves, back at the next key.
+  root.addEventListener("pointermove", v => { if (v.pointerType === "mouse") root.classList.add("mouse"); });
   let t = 0;
   for (const e of ["pointerover", "focusin"]) root.addEventListener(e, v => {
     const b = v.target.closest(".fr-menu nav [data-way]"); clearTimeout(t);
@@ -161,8 +163,9 @@ function show(p, s) {
   const was = page; page = p; root.dataset.page = p;
   for (const e of $$(".fr-page")) e.hidden = e.dataset.p !== p;
   if (p === "film") { if (was !== "city") play(s?.at ?? 0, s?.story); else hold(true); } else { stop(); if (p !== "city") { film = null; back(picture()); } }
-  const to = p === "menu" ? $(`[data-way="${was === "films" ? "films" : was === "city" ? "city" : lit}"]`) : p === "films" ? (was === "film" ? $(`[data-film="${at}"]`) : $(".fr-films h2")) : $(`[data-p="${p}"] h2`);
+  const to = p === "menu" ? $(`[data-way="${was === "films" ? "films" : was === "city" ? "city" : lit}"]`) : p === "films" ? (was === "film" && !s?.top ? $(`[data-film="${at}"]`) : $(".fr-films h2")) : $(`[data-p="${p}"] h2`);
   to?.focus({ preventScroll: p !== "films" });
+  if (s?.top) $(".fr-films").scrollTop = 0;
 }
 function go(p, s = {}) { history.pushState({ front: p, ...s }, ""); show(p, s); }
 
@@ -208,7 +211,7 @@ function step(d) {
   if (n >= list.length) return story ? replace("films") : null;                               // after the last of the story: all of them
   history.replaceState({ front: "film", at: list[n], story }, ""); play(list[n]);
 }
-const replace = p => { history.replaceState({ front: p }, ""); show(p); };
+const replace = p => { history.replaceState({ front: p }, ""); show(p, { top: true }); };   // (from its top, not at the film just seen: a phone landed halfway down)
 let over = false;
 function hold(on, end = false) {
   held = on; const v = $("video"), was = over; over = end;
@@ -250,6 +253,7 @@ async function copy(b) {
 }
 function keys(e) {
   if (!front.up || drawerOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
+  root.classList.remove("mouse");
   const k = e.key;
   if (page === "film") {
     if (k === " " && e.target.closest?.("button")) return;

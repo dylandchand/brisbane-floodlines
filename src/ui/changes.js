@@ -4,6 +4,20 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
+  { date: "2026-12-30", items: [
+    "Walk the streets always starts at 6 am on 13 January 2011, with every building there from the first moment.",
+    "In flooded streets the sun and the street lamps no longer shine in the water through buildings that hide them, and soft shadows on grass and paths are smooth.",
+    "Buildings at the edge of the map are whole, where some had a second roof showing through. The name of a bridge or park hides when a building stands in front of it.",
+    "Water in the streets lies calm where nothing moves it, as it does in photographs from January 2011.",
+    "On phones, floodwater mirrors the real buildings, trees and signals in view, where it had shown plain grey blocks.",
+    "Three new places in the opening pictures: the old hotel on Melbourne Street, the Port Office Hotel at the water's edge, and South Bank. Walk the streets now starts at the water's edge.",
+    "The story ends with what each flood did to people.",
+    "On phones, the trees near you have real leaves and branches, where they had been furry lumps.",
+    "From above, the city has a warmer sun, deeper shadows and richer colour. On a computer the land around it carries on into the haze, and pointing at it says that no flood is worked out there.",
+    "In the floods, police tape hangs across flooded junctions, traffic lights go dead sooner, and street benches tilt and float. On a computer, untidy banks of white sandbags line the shops and the Port Office Hotel's doors.",
+    "South Bank's Grand Arbour looks like itself: tall curling blades of pale steel, its yellow canopy, and bougainvillea from magenta to purple with green between, where it had been dark poles under one flat pink. On phones its flowers are leaves and petals near you.",
+    "The Captain Cook Bridge has its deep curved beams, river piers and lamps again. On a computer it reaches the far bank, where it had stopped in mid-river.",
+  ] },
   { date: "2026-12-29", items: [
     "Floodwater in the streets mirrors the buildings, trees and sky round it from the first moment, and on phones too, where it had looked like wet dirt.",
     "Walk the streets and Stand here put you in the open, looking down the street, not against a window, and the camera no longer comes down through walls or awnings.",

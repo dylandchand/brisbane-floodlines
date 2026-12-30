@@ -6,7 +6,7 @@
 //   RGB  √ of the colour, linear light: a building's wall, a crown's leaves, a deck's concrete, else the ground
 //   A    √ of the top's height over LOW, as a share of SPAN (steps of 30 cm at a shopfront, 2 m on a tall tower)
 import * as THREE from "three/webgpu";
-import { Fn, vec2, vec3, float, uniform, texture, dot, smoothstep, mix, floor, fract, hash, step, normalize } from "three/tsl";
+import { Fn, vec2, vec3, float, uniform, texture, dot, smoothstep, mix, fract, step, If, select } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { city, topAt, wallColour } from "../world/city.js";
@@ -14,6 +14,8 @@ import { deckDiscs } from "../world/bridges.js";
 import { treesNear } from "../world/props.js";
 import { scene } from "../render/engine.js";
 import { uNight, sunNow, weatherNow } from "../render/sky.js";
+import { noise1 } from "./noise.js";
+import { lastSeen } from "./lastview.js";
 
 const LOW = -5, SPAN = 275;
 let tex = null, tops = null, roofs = null;
@@ -67,6 +69,17 @@ export function behindRoof([x, y, z], cam) {
   return false;
 }
 
+// TSL: how much of a light h m over the water at xz `to` can be seen from p (world xz, height y): none with a building between. Crowns,
+// which are open underneath and between their leaves, let it through (told by their green); so does the last of the way, as lamps stand near walls.
+export const clearTo = (p, y) => (to, h) => {
+  const left = float(1).toVar();
+  for (const f of [0.18, 0.34, 0.5, 0.66, 0.82]) {
+    const s = texture(tex, mix(p, to, f).div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).toVar();
+    left.mulAssign(smoothstep(1, 3.5, s.a.mul(s.a).mul(SPAN).add(LOW).sub(y).sub(h * f)).mul(step(s.g, s.r.mul(1.12))).oneMinus());
+  }
+  return left;
+};
+
 // The light on a wall that faces the sun, and on one that doesn't; the sky low down and overhead.
 const V = () => new THREE.Vector3(), uLit = uniform(V()), uShade = uniform(V()), uToSun = uniform(new THREE.Vector2(0, 1)), uHaze = uniform(V()), uTop = uniform(V());
 let at = -1;
@@ -89,20 +102,42 @@ export const skyIn = up => mix(uHaze, uTop, smoothstep(0, 0.75, up));
 
 const STEPS = [4, 7, 11.5, 18, 28, 43, 66, 102, 160];
 // TSL: the colour seen from p (world xz) at height y along d (unit, going up). fine: every step (computers); phones take every other.
-export function standin(p, y, d, fine = true) {
+// Where the ray meets a wall is worked out between the step before and the one that found it, so windows and roof lines sit on
+// the wall, not a step behind it; a ripple smears what is far off, so a far roof line is softer. Lit windows are noise read off
+// the wall, drawn out down it as ripples draw a light: cells of 4 m showed as pale paving in the water (30 Dec 2026).
+// last: take what it meets from the picture just drawn, where that shows it (lastview.js).
+export function standin(p, y, d, fine = true, last = false) {
   return Fn(() => {
     const run = d.xz.length().max(1e-3).toVar(), way = d.xz.div(run).toVar(), rise = d.y.div(run).toVar();
     const seen = vec3(0).toVar(), left = float(1).toVar(), light = uShade.add(uLit.mul(dot(way.negate(), uToSun).max(0))).toVar();
+    const was = float(-3).toVar(), lo = float(0).toVar(), hi = float(0).toVar(); let from = 0;
     for (const t of STEPS.filter((_, k) => fine || k % 2 === 1 || k === 8)) {
-      const q = p.add(way.mul(t)), up = rise.mul(t).toVar(), s = texture(tex, q.div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).toVar();
-      const over = s.a.mul(s.a).mul(SPAN).add(LOW).sub(y).sub(up);
+      const q = p.add(way.mul(t)), up = rise.mul(t), s = texture(tex, q.div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).toVar();
+      const over = s.a.mul(s.a).mul(SPAN).add(LOW).sub(y).sub(up).toVar();
       // (Close by, what hangs over the street, a crown or a deck, is open underneath.)
-      const hit = smoothstep(-0.6, 0.9 + t * 0.02, over).mul(t < 25 ? smoothstep(1.4, 2.8, up) : float(1)).mul(left).toVar();
-      const storey = up.div(3.6), glassy = smoothstep(0.3, 0.42, fract(storey)).mul(t < 90 ? 0.3 : 0.12);
-      const lamp = step(0.88, hash(floor(q.x.div(4)).mul(17.3).add(floor(q.y.div(4)).mul(31.7)).add(floor(storey).mul(7.1)))).mul(uNight).mul(0.12);
-      const wall = s.rgb.mul(s.rgb).mul(light).mul(glassy.oneMinus()).mul(smoothstep(0, 9, up).mul(0.35).add(0.65)).add(vec3(1, 0.76, 0.48).mul(lamp));
-      seen.addAssign(mix(wall, uHaze, Math.min(0.5, t / 400)).mul(hit)); left.subAssign(hit);
+      const hit = smoothstep(-0.6 - t * 0.045, 0.9 + t * 0.055, over).mul(t < 25 ? smoothstep(1.4, 2.8, up) : float(1)).mul(left).toVar();
+      const met = mix(float(from), float(t), was.negate().div(over.sub(was).max(0.5)).clamp(0, 1)), h = rise.mul(met).toVar();
+      const storey = fract(h.div(3.6)), glassy = smoothstep(0.25, 0.45, storey).mul(smoothstep(0.85, 1, storey).oneMinus()).mul(t < 90 ? 0.28 : 0.1);
+      const at = p.add(way.mul(met)), lamp = smoothstep(0.12, 0.62, noise1(vec2(at.x.sub(at.y.mul(0.6)).mul(0.42), h.mul(0.09).add(at.y.mul(0.05))))).mul(uNight).mul(0.075);
+      const wall = s.rgb.mul(s.rgb).mul(light).mul(glassy.oneMinus()).mul(smoothstep(0, 9, h).mul(0.35).add(0.65)).add(vec3(1, 0.76, 0.48).mul(lamp));
+      seen.addAssign(mix(wall, uHaze, Math.min(0.5, t / 400)).mul(hit)); left.subAssign(hit); was.assign(over);
+      const before = from;   // (an If's body is written once the loop is over: `from` itself would be the last step's)
+      if (last) If(hi.equal(0).and(hit.greaterThan(0.3)), () => { lo.assign(before); hi.assign(t); });
+      from = t;
     }
-    return seen.add(skyIn(d.y).mul(left));
+    // Past the last step a low ray meets the city further off, or the far bank's trees, before it meets the sky.
+    const far = smoothstep(0.03, 0.17, d.y).oneMinus().mul(0.62);
+    const all = seen.add(mix(skyIn(d.y), uHaze.mul(vec3(0.36, 0.4, 0.4)), far).mul(left)), seenAt = () => {
+      // Homing in on the wall: a wall found only somewhere between two steps put what is on it too high or too low, by more the
+      // higher the ray, and an awning's edge bent in a curve.
+      for (let k = fine ? 3 : 4; k > 0; k--) {
+        const mid = lo.add(hi).mul(0.5).toVar(), top = texture(tex, p.add(way.mul(mid)).div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).a.toVar(), inside = top.mul(top).mul(SPAN).add(LOW).sub(y).greaterThan(rise.mul(mid));
+        hi.assign(select(inside, mid, hi)); lo.assign(select(inside, lo, mid));
+      }
+      return lastSeen(vec3(p.x, y, p.y), vec3(way.x, rise, way.y), select(hi.greaterThan(0), left.oneMinus().div(lo.add(hi).mul(0.5).max(1.5)), 0));
+    }, pic = last ? seenAt() : null;
+    if (!pic) return all;
+    const got = pic.toVar();
+    return mix(all, got.rgb, got.a);
   })();
 }

@@ -73,6 +73,7 @@ import { obstacles as propObstacles } from "./props.js";
 import { edgeSolids } from "./edges.js";
 import { kitSolids } from "./kit.js";
 import { handPosts } from "./mainwalk/index.js";
+import { bags } from "./bagged.js";
 import { cellX, cellZ, gridI, gridJ, inTile } from "./layout.js";
 import { fieldTex } from "../water/field.js";
 
@@ -1270,6 +1271,7 @@ function advance(p, dt, t) {
       if (p.stage === 2) {
         turnTo(p, st.h, 3, dt);
         if (st.kind === CHAT && (p.mate?.mate !== p || p.mate.seat?.kind !== CHAT || (p.mate.x - p.x) ** 2 + (p.mate.z - p.z) ** 2 > 4)) p.timer = Math.min(p.timer, 0.6);
+        if (st.kind === WALL && Math.random() < 0.05 && bags.at(st.x, st.z)) p.timer = -1;   // (sandbags have been laid there since)
         if (!(st.q && st.qi)) p.timer -= dt;                          // in a queue, the wait counts at the front
         if (st.q && st.qi && !st.q[st.qi - 1].taken) {                // the queue moves up a place
           const nx = st.q[st.qi - 1]; st.taken = null; p.seat = nx; nx.taken = p; p.stage = 0; p.timer = Math.max(p.timer, 6);
@@ -1341,7 +1343,7 @@ function seatWant(st) {
   if (st.kind === TAKE) return 0.5 * takeWant(st.door, now());
   if (st.kind === BENCH) return (HR >= 11 && HR < 14 ? 0.3 : 0.14) * (raining ? 0.25 : 1) * (HR < 6 || HR > 21 ? 0.3 : 1);
   if (st.kind === SHELTER) return raining ? 0.5 : 0.25;
-  if (st.kind === WALL) return (HR >= 7 && HR < 19 ? 0.14 : 0.03) * (raining ? 0.3 : 1);
+  if (st.kind === WALL) return bags.at(st.x, st.z) ? 0 : (HR >= 7 && HR < 19 ? 0.14 : 0.03) * (raining ? 0.3 : 1);   // (not among sandbags)
   if (st.kind === QUEUE) return 0.35 * kioskWant(st.stall, now());
   if (st.kind === BUBBLER) return HR >= 7 && HR < 20 && !raining ? 0.2 : 0;
   if (st.kind === PUB) return HR >= 17 || HR < 1 ? 0.45 : HR >= 12 && HR < 14 ? 0.08 : 0;

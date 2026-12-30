@@ -52,7 +52,8 @@ function parts(kind, p, s) {
       return out;
     }
     case 3: return [cyl(0.13, 0.82, 0x8f969a, 0, 0, 0, 10), cyl(0.2, 0.08, 0xb9bdbf, 0.04, 0.82, 0, 12, 0.24), box(0.12, 0.08, 0.06, 0x6d7478, 0.14, 0.86)];
-    case 4: return [box(0.46, 1.1, 0.46, 0xc0141f), box(0.5, 0.06, 0.5, 0xa3111a, 0, 1.1), box(0.01, 0.05, 0.26, 0x2a0a0c, 0.231, 0.9), box(0.01, 0.14, 0.3, 0xe8e2d0, 0.231, 0.6)];
+    case 4: return [box(0.46, 1.1, 0.46, p ? 0xe8b411 : 0xc0141f), box(0.5, 0.06, 0.5, p ? 0xc7980c : 0xa3111a, 0, 1.1),   // red, or yellow for express mail (p 1)
+      box(0.01, 0.05, 0.26, 0x2a0a0c, 0.231, 0.9), box(0.01, 0.14, 0.3, 0xe8e2d0, 0.231, 0.6)];
     case 5: return [cyl(0.05, 1.9, DARK), box(0.22, 0.5, 0.42, 0x23395c, 0.1, 1.0), box(0.36, 0.04, 0.5, 0x23395c, 0.12, 1.55), box(0.01, 0.18, 0.12, 0x9aa7b5, 0.212, 1.25)];
     case 6: {   // a table 1.8 m along z, benches either side
       const T = 0x8b6b49, F = 0x3c3f40, out = [box(0.8, 0.05, 1.8, T, 0, 0.72), box(0.3, 0.04, 1.8, T, 0.6, 0.43), box(0.3, 0.04, 1.8, T, -0.6, 0.43)];

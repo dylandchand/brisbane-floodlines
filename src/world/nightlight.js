@@ -12,7 +12,7 @@
 // channels and halves of existing ones (with a separate lamp map and signal map it reached 18 and the ground's
 // reflections silently vanished).
 import * as THREE from "three/webgpu";
-import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, step, floor, normalize, dot, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
+import { texture, uniform, vec2, vec3, float, max, min, mix, smoothstep, step, floor, normalize, dot, If, reflect, cameraPosition, positionWorld, normalWorld } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { quality, uploadEarly, renderer, params } from "../render/engine.js";
 import { signalState, walkState, deadSignals } from "./streetlife.js";
@@ -278,7 +278,8 @@ export function nightReflect(a, n = normalWorld, grit = float(1)) {   // grit: h
 // The lamps mirrored in floodwater where it has no mirror of its own (phones and the lowest level: water/surface.js), as wet
 // paving mirrors them but far cheaper: two reads of the map and no highlight model. n: the rippled surface (world), so
 // a streak breaks up in the waves as a real one does. The light at each lamp's mirror image, 0 … 1, before Fresnel.
-export function lampStreaks(n) {
+// clear(xz, h): how much of a lamp h m up at xz can be seen from here past the buildings (standin.js).
+export function lampStreaks(n, clear = null) {
   ensure();
   const p = positionWorld, d = p.xz.sub(cameraPosition.xz), dh = normalize(d.add(vec2(1e-5, 0)));
   const r = reflect(normalize(p.sub(cameraPosition)), n), t = along(p, vec3(r.x, r.y.abs(), r.z), LAMP_H);   // (a ray sent down meets the next wave and comes back up)
@@ -291,7 +292,9 @@ export function lampStreaks(n) {
     // By the light under it (the lamps' channel at its foot): small lamps over doors, lower than this takes them to be, don't count.
     const foot = smoothstep(0.5, 1, texture(tex, lxz.sub(uMap.xy).mul(uMap.zw)).g.mul(MAX));
     const q = qa.mul(qa).add(qc.mul(qc));
-    return (FILM ? smoothstep(0.45, 1, q).oneMinus() : smoothstep(0, 1, q).oneMinus().pow(2)).mul(foot).mul(step(0.002, lt.b)).mul(smoothstep(...(FILM ? [150, 260] : [50, 120]), D).oneMinus());
+    const light = (FILM ? smoothstep(0.45, 1, q).oneMinus() : smoothstep(0, 1, q).oneMinus().pow(2)).mul(foot).mul(step(0.002, lt.b)).mul(smoothstep(...(FILM ? [150, 260] : [50, 120]), D).oneMinus()).toVar();
+    if (clear) If(light.greaterThan(0.004), () => { light.mulAssign(clear(lxz, LAMP_H)); });
+    return light;
   };
   return FILM ? max(lampAt(0), max(lampAt(-7), lampAt(7))) : max(lampAt(-7), lampAt(7));   // (a film's lamps are small: where two stand close, both looks found the other one)
 }

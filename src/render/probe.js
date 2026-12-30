@@ -51,6 +51,7 @@ class ProbeEnv extends THREE.Node {
     // The irradiance lookup (level 1, along the normal) keeps the sky: the probe is for what the glass mirrors,
     // and its diffuse light stays as it was.
     if (level.isConstNode) { const s0 = pmremTexture(skyNode.value, dir0, level); skyNodes.push(s0); return s0; }
+    if (this.opts.soft) return vec3(0);
     const { bend, city, seed, ground, grey, open } = this.opts;
     const dir = bend ? dir0.add(bend).normalize() : dir0;
     let sky = pmremTexture(skyNode.value, dir, level);
@@ -85,6 +86,15 @@ export function reflectGlass(material, share, opts = {}) {
   if (PROBE() && !rt) init();
   if (!skyNode) skyNode = { value: scene.environment };
   material.envNode = new ProbeEnv(typeof share === "number" ? float(share) : share, opts);
+  return material;
+}
+
+// Only the sky's soft light, none of its reflection: for what draws its own (the street's water, whose mirror and stand-in hold the sky).
+// The sky's picture has the sun's glow in it and no buildings, so with the sun low it shone in the water at the foot of a wall that hid the sun.
+export function skyLightOnly(material) {
+  if (!scene.environment) return material;
+  if (!skyNode) skyNode = { value: scene.environment };
+  material.envNode = new ProbeEnv(null, { soft: true });
   return material;
 }
 

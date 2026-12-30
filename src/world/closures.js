@@ -2,6 +2,8 @@
 // junction to junction, and this draws the closure at each dry end, as the photographs of January 2011 show them: tape strung across the
 // road from post to post at waist height (red and white, blue and white, or plain white), a few traffic cones, and in the middle a "ROAD
 // CLOSED" board over a "WATER OVER ROAD" one on a weighted stand the tape is tied to, with a flashing amber lamp at each top corner.
+// And where shallow water stands over a junction, a long run of police tape from signal post to signal post round it, blue and white squares,
+// sagging, as at Edward and Margaret Streets on the morning of 13 January 2011 (`strings`). Which junctions had one is not known: drawn by rule.
 // Decorative: the model never sees them. Real closures are set by Council and police, often well before water reaches a road.
 //
 // Until 29 Dec 2026 a row of water-filled barriers stood across the road instead. Not one of some thirty pictures of the flooded centre has
@@ -12,12 +14,15 @@ import { vec3, time, sin, step, float } from "three/tsl";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
 import { solidsWithin } from "../camera/solids.js";
-import { groundAt, rng } from "./layout.js";
-import { standAt } from "./kerb.js";
+import { S } from "../sim/solver.js";
+import { groundAt, rng, cellAt, W } from "./layout.js";
+import { standAt, kerbAt } from "./kerb.js";
+import { city } from "./city.js";
+import { lineAt, highwater, uPlay } from "./highwater.js";
 import { onFar } from "./farview.js";
 import { vehicles } from "./vehicles.js";
 import { SHAPES } from "./carbody.js";
-import { dressMesh, tapeGeometry, coneGeometry, F } from "./dressing.js";
+import { dressMesh, tapeGeometry, coneGeometry, F, CHECKS } from "./dressing.js";
 
 const MAX_ROWS = 160, MAX_TAPES = 320, MAX_CONES = 400, MAX_LEGS = MAX_ROWS * 6;
 const TAPE_FAR = 130, CONE_FAR = 260, MOVE = 12;         // m from the viewer: how far tape and cones are drawn, how far to move before choosing again
@@ -55,7 +60,7 @@ export function buildClosures(scene) {
   };
   tapes = dressMesh(group, tapeGeometry(), MAX_TAPES, "closure tape", false);
   cones = dressMesh(group, coneGeometry(), MAX_CONES, "closure cones");
-  rows = []; at = null;
+  rows = []; at = null; junctions = null; shut = null;
   scene.add(group);
 }
 
@@ -79,9 +84,10 @@ function carAt(x, z, cars, pad = 0.3) {
 let rows = [], legs = 0, at = null;
 
 // list: [x, z, h, width]: the row's middle in world metres, heading h facing away from the closed road (the way
-// traffic arrives from), and the width to span (kerb to kerb).
-export function drawClosures(list) {
+// traffic arrives from), and the width to span (kerb to kerb). closed: the model's cells under every closed stretch, a Set.
+export function drawClosures(list, closed = null) {
   if (!M) return;
+  shut = closed; for (const j of junctions || []) j.tapes = null;
   const n = { face: 0, leg: 0, lamp: 0 };
   rows = list.slice(0, MAX_ROWS).map(q => ({ at: q, tapes: null, cones: null })); at = null;
   for (const [x, z, h] of list.slice(0, MAX_ROWS)) {
@@ -102,6 +108,8 @@ export function drawClosures(list) {
 
 // ---- Tape and cones ----
 const RED = [0.62, 0.02, 0.03], BLUE = [0.012, 0.06, 0.33], PLAIN = [0.8, 0.8, 0.78], WIDE = 0.075;
+// A tape's colour and its pattern over `len` metres: police tape in squares, red and white in slanting bands, or plain.
+const finish = (c, len) => [...c, c === PLAIN ? -0.45 : c === BLUE ? CHECKS + len / 0.11 : len / 0.24];
 function dress(row) {
   const [x, z, h, width] = row.at, sn = Math.sin(h), cs = Math.cos(h), T = [], C = [], r = rng(Math.round(x * 10) * 73856093 ^ Math.round(z * 10) * 19349663);
   const on = (a, b) => [x + cs * a + sn * b, z - sn * a + cs * b];       // a across the road, b toward arriving traffic
@@ -109,11 +117,11 @@ function dress(row) {
   const which = r(), col = which < 0.45 ? RED : which < 0.8 ? BLUE : PLAIN;
   const strip = (a, b, sag, c = col) => {
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), l = Math.hypot(d[0], d[2]) || 1;
-    T.push(...a, r(), ...d, 1, 0, WIDE, 0, 0, -d[2] / l, 0, d[0] / l, sag, ...c, c === PLAIN ? -0.45 : L / 0.24);
+    T.push(...a, r(), ...d, 1, 0, WIDE, 0, 0, -d[2] / l, 0, d[0] / l, sag, ...finish(c, L));
   };
   const end = (a, out, len) => {                          // a loose end hanging from a knot
     const q = r() * 6.28, tx = Math.cos(q), tz = Math.sin(q);
-    T.push(...a, r(), out[0] * 0.1, -len, out[1] * 0.1, 1, tx * WIDE, 0, tz * WIDE, 0, -tz, 0, tx, -1, ...col, col === PLAIN ? -0.45 : len / 0.24);
+    T.push(...a, r(), out[0] * 0.1, -len, out[1] * 0.1, 1, tx * WIDE, 0, tz * WIDE, 0, -tz, 0, tx, -1, ...finish(col, len));
   };
   const low = r() < 0.55, y0 = 0.98 + r() * 0.08;
   for (const s of [-1, 1]) {
@@ -151,13 +159,65 @@ function dress(row) {
   }
   row.tapes = new Float32Array(T); row.cones = new Float32Array(C);
 }
+
+// ---- Tape round a junction with water over it ----
+// The junctions with signals, from their posts (footpath.json): [{ x, z, corners: [[[x, z] …] …] in order round it, tapes }].
+let junctions = null, shut = null, strungFor = null;
+function findJunctions() {
+  const { footpath, meta } = city.data || {}, by = new Map(), out = [];
+  for (const s of footpath?.signals || []) for (let k = 5; k < s.length; k += 5) (by.get(s[k + 3]) || by.set(s[k + 3], new Map()).get(s[k + 3])).set(s[0] + "," + s[1], [s[0] - meta.width / 2, s[1] - meta.height / 2]);
+  for (const posts of by.values()) {
+    const corners = [];                                   // posts within 7.5 m of each other are one corner
+    for (const p of posts.values()) (corners.find(c => c.some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 7.5)) || corners[corners.push([]) - 1]).push(p);
+    if (corners.length < 3) continue;
+    const mid = c => [c.reduce((a, p) => a + p[0], 0) / c.length, c.reduce((a, p) => a + p[1], 0) / c.length], ms = corners.map(mid), [x, z] = mid(ms);
+    out.push({ x, z, corners: corners.map((c, i) => [Math.atan2(ms[i][1] - z, ms[i][0] - x), c]).sort((a, b) => a[0] - b[0]).map(q => q[1]), tapes: null });
+  }
+  return out;
+}
+const SHALLOW = 0.42;                                    // m: the flood's deepest at a post for someone to have waded there with a roll of tape
+const highest = (x, z) => { const la = highwater.ready && uPlay.value >= 0 ? lineAt(uPlay.value, x, z) : null; if (la) return la.level * W.vex - groundAt(x, z); const c = cellAt(x, z); return c < 0 ? 0 : S.h[c]; };
+// Its tapes: across each street that is closed there and has no closure of its own at that spot, from post to post; one street of four is
+// left open, the deepest, as nobody comes that way.
+function strings(j) {
+  const r = rng(Math.round(j.x * 10) * 83492791 ^ Math.round(j.z * 10) * 2971215073), T = [], sides = [], n = j.corners.length;
+  for (let i = 0; i < n && shut; i++) {
+    let best = null;
+    for (const a of j.corners[i]) for (const b of j.corners[(i + 1) % n]) {
+      const L = Math.hypot(a[0] - b[0], a[1] - b[1]); if (L < 7 || L > 27 || (best && best.L <= L)) continue;
+      const on = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      if ([0.35, 0.5, 0.65].every(t => (kerbAt(...on(t)) ?? 1) < -0.3)) best = { a, b, L, m: on(0.5) };
+    }
+    if (!best) continue;
+    const { a, b, m } = best, c = cellAt(...m); if (c < 0 || !shut.has(c) || S.h[c] < 0.01) continue;
+    if (highest(...a) > SHALLOW || highest(...b) > SHALLOW || rows.some(q => Math.hypot(q.at[0] - m[0], q.at[1] - m[1]) < 9)) continue;
+    const o = Math.hypot(m[0] - j.x, m[1] - j.z) || 1; best.deep = highest(m[0] + (m[0] - j.x) / o * 14, m[1] + (m[1] - j.z) / o * 14);
+    sides.push(best);
+  }
+  if (sides.length > 3) sides.splice(sides.reduce((k, q, i) => q.deep > sides[k].deep ? i : k, 0), 1);
+  for (const { a, b, L } of sides) {
+    const ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, A = [a[0] + ux * 0.07, 0, a[1] + uz * 0.07], B = [b[0] - ux * 0.07, 0, b[1] - uz * 0.07];
+    A[1] = standAt(a[0], a[1]) + 1.12 + 0.16 * r(); B[1] = standAt(b[0], b[1]) + 1.12 + 0.16 * r();
+    const run = (p, q, sag) => { const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], l = Math.hypot(d[0], d[2]); T.push(...p, r(), ...d, 1, 0, 0.085, 0, 0, -d[2] / l, 0, d[0] / l, sag, ...finish(BLUE, L)); };
+    run(A, B, L * (0.02 + 0.016 * r()));
+    if (r() < 0.35) run([A[0], A[1] - 0.4, A[2]], [B[0], B[1] - 0.36, B[2]], L * (0.012 + 0.016 * r()));
+    for (const [p, s] of [[A, 1], [B, -1]]) if (r() < 0.75) {    // a loose end at the knot
+      const len = 0.25 + r() * 0.6, q = r() * 6.28, tx = Math.cos(q), tz = Math.sin(q);
+      T.push(...p, r(), ux * s * 0.08, -len, uz * s * 0.08, 1, tx * 0.085, 0, tz * 0.085, 0, -tz, 0, tx, -1, ...finish(BLUE, len));
+    }
+  }
+  return new Float32Array(T);
+}
 const fill = (m, list) => { let n = 0; for (const A of list) { const k = A.length / F; if (n + k > m.max) break; m.array.set(A, n * F); n += k; } m.show(n); return n; };
 onFar((p, all) => {
   if (!M || all || !group.visible) return;
+  const now = highwater.ready ? uPlay.value : -2; if (now !== strungFor) { strungFor = now; for (const j of junctions || []) j.tapes = null; at = null; }   // (another flood, or its highest water has just come in)
   if (at && Math.abs(p.x - at.x) + Math.abs(p.y - at.y) + Math.abs(p.z - at.z) < MOVE) return;
   (at ||= new THREE.Vector3()).copy(p);
   const near = rows.map(q => [Math.hypot(q.at[0] - p.x, p.y - groundAt(q.at[0], q.at[1]), q.at[1] - p.z), q]).filter(q => q[0] < CONE_FAR + MOVE).sort((a, b) => a[0] - b[0]);
   for (const [, q] of near) if (!q.tapes) dress(q);
-  fill(tapes, near.filter(q => q[0] < TAPE_FAR + MOVE).map(q => q[1].tapes)); fill(cones, near.map(q => q[1].cones));
+  junctions ||= findJunctions();
+  const round = junctions.filter(j => Math.hypot(j.x - p.x, p.y - groundAt(j.x, j.z), j.z - p.z) < TAPE_FAR + MOVE).map(j => j.tapes ||= strings(j));
+  fill(tapes, near.filter(q => q[0] < TAPE_FAR + MOVE).map(q => q[1].tapes).concat(round)); fill(cones, near.map(q => q[1].cones));
 });
 if (import.meta.env?.DEV) window.__closures = { get rows() { return rows; }, get tapes() { return tapes; }, get cones() { return cones; } };
