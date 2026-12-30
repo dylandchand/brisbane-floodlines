@@ -25,6 +25,7 @@ import { facadeMats } from "./city.js";
 import * as world from "./index.js";
 import { bootStep, boot } from "../render/boot.js";
 import { breathe, drawable, leaves, exposeAll, compileOne, outputFrames, markStreet } from "./warmup.js";
+import { solidsNear } from "../camera/solids.js";
 import { walker } from "../camera/walk.js";
 import { loadBark } from "./bark.js";
 import { app } from "../ui/panels.js";
@@ -338,6 +339,7 @@ export async function prepareStreet() {
     markStreet("rest");
     boot.street = Math.round(performance.now() - t0);
     bootStep(markedRest ? "street: the rest, for a higher level" : "street ready");
+    spare().then(() => { if (g === gen) solidsNear(camera.position.x, camera.position.z); });   // what stops the walker, listed now (11 ms) and not as they set off
   } catch (e) {
     console.warn("street level:", e);
     if (g !== gen) return;

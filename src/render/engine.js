@@ -429,10 +429,16 @@ const shift = new THREE.Vector3();
 // How closely the map follows the hand: a drag, and the wheel's zoom, close all but a third of the way in this many seconds. By the
 // clock, not by the frame: at 8% a frame (until 30 Dec 2026) a drag trailed the mouse by 0.2 s at 60 frames a second and by more
 // on a slower computer.
-const FOLLOW = 0.035, ZOOM_FOLLOW = 0.06;
+// Let go of, the map runs on from the speed it had and slows over COAST: what is still to go is stretched to suit, so its speed doesn't jump.
+const FOLLOW = 0.035, COAST = 0.12, ZOOM_FOLLOW = 0.06;
 const wheel = { left: 0, x: 0, y: 0 };
+let holding = false, coasting = false;
 function glide(dt) {
-  controls.dampingFactor = 1 - Math.exp(-dt / FOLLOW);
+  const held = controls.state !== -1;
+  if (held) coasting = false;
+  else if (holding) { coasting = true; const k = COAST / FOLLOW; controls._sphericalDelta.theta *= k; controls._sphericalDelta.phi *= k; controls._panOffset.multiplyScalar(k); }
+  holding = held;
+  controls.dampingFactor = 1 - Math.exp(-dt / (coasting ? COAST : FOLLOW));
   if (!wheel.left) return;
   if (!controls.enabled) { wheel.left = 0; return; }
   const part = Math.abs(wheel.left) < 0.0005 ? wheel.left : wheel.left * (1 - Math.exp(-dt / ZOOM_FOLLOW));
