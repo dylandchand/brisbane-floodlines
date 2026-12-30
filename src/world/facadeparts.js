@@ -12,7 +12,7 @@ import * as THREE from "three/webgpu";
 import { attribute, positionLocal, positionGeometry, positionWorld, normalWorld, uniform, smoothstep, fract, fwidth, abs, mix, float, vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
-import { hideBeyond, forgetFar } from "./farview.js";
+import { uLens, hideBeyond, forgetFar } from "./farview.js";
 
 const uEye = uniform(new THREE.Vector3());
 let group = null;
@@ -25,9 +25,11 @@ export function sinkFar(far) {
   const s = attribute("sink", "vec4"), out = s.z.add(positionGeometry.z.mul(s.w)).add(0.05);
   return positionLocal.sub(vec3(s.x, 0, s.y).mul(out.mul(far)));
 }
-// Lists of boxes are cut into blocks 200 m square, each its own instanced mesh with its own bounding sphere, so the
+// Lists of boxes are cut into blocks, each its own instanced mesh with its own bounding sphere, so the
 // camera and the near shadow map (320 m) skip the blocks they can't see; one mesh over the whole tile drew every box
-// in every pass. `xz(e)` gives an entry's world x and z.
+// in every pass. `xz(e)` gives an entry's world x and z. The walls' relief and the balconies come in RELIEF_BLOCK: at 200 m square
+// they were two of every three things a street view drew, and each costs the page's script the same however few boxes it holds.
+export const RELIEF_BLOCK = () => (quality === "low" ? 200 : 400);
 export function blocks(list, xz, size = 200) {
   const out = new Map();
   for (const e of list) {
@@ -46,6 +48,7 @@ export function sinkAttr(geo, rows) {
 // Phones (the low tier) hide fins and bands outright from where they start to sink (900 m): 177 draw calls and
 // 0.8 M triangles at the phone's opening view for relief a tenth of a pixel wide on its screen.
 export const PHONE_RELIEF = 900;
+const GONE = 1300;
 export function buildFacadeParts(scene, { fins, bands, screens }) {
   forgetFar(o => o.userData.far === "facade");
   if (group) { scene.remove(group); group.children.forEach(c => { c.geometry.dispose(); c.dispose?.(); }); group = null; }
@@ -55,16 +58,17 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
   const pos = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   // Fins and bands go before the facade's own detail fades (450–1,500 m): gone by 1,300 m. Measured from the vertex
   // after instancing (the meshes sit at the world origin, so that is its world position).
-  const far = smoothstep(900, 1300, positionLocal.distance(uEye));
+  const far = smoothstep(900, GONE, positionLocal.distance(uEye).div(uLens));
   const make = (all, mat, place, colour, sink, shadow = true, thin = true) => {
     const made = [];
-    for (const list of blocks(all, e => [e[0], e[1]])) {
+    for (const list of blocks(all, e => [e[0], e[1]], RELIEF_BLOCK())) {
       const m = new THREE.InstancedMesh(sink ? box.clone() : box, mat, list.length);
       list.forEach((e, i) => { place(e); M.compose(pos, q, sc); m.setMatrixAt(i, M); m.setColorAt(i, colour(e)); });
       if (sink) sinkAttr(m.geometry, list.map(sink));
       m.computeBoundingSphere();
       m.castShadow = shadow; m.receiveShadow = true;
-      if (thin && quality === "low") { m.userData.far = "facade"; hideBeyond(m, PHONE_RELIEF); }
+      // Computers: gone where they have sunk whole (below), which looks the same: from the map they were 130 draws of nothing.
+      if (thin) { m.userData.far = "facade"; hideBeyond(m, quality === "low" ? PHONE_RELIEF : GONE, true); }
       m.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
       group.add(m);
       made.push([m, list]);

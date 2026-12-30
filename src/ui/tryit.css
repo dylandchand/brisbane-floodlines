@@ -11,7 +11,8 @@
 .try-kinds{display:grid;gap:6px}
 .try-kinds button{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center;min-height:52px;padding:8px 12px;text-align:left;background:transparent;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);border-radius:8px;cursor:pointer}
 .try-kinds button:hover{border-color:var(--ink)}
-.try-kinds button[aria-pressed=true]{border-color:var(--hot);box-shadow:inset 0 0 0 1px var(--hot)}
+.try-kinds button[aria-pressed=true]{border-color:var(--hot)}
+.try-kinds button[aria-pressed=true]:not(:focus-visible){outline:1px solid var(--hot);outline-offset:-2px}
 .try-kinds svg{width:22px;height:22px}
 .try-kinds b{display:block;font-weight:600}
 .try-kinds small{display:block;font-size:var(--fs-xs);color:var(--mute);line-height:1.35}

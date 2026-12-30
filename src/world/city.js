@@ -26,8 +26,8 @@ import { handStyle, handCut } from "./mainwalk/index.js";
 import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inFlat, frontAt, underSlabs, PIER, DOORS, TRANSOM } from "./shopfronts.js";
 import { findTwins, setBack, hiddenTo } from "./twinwalls.js";
 import { buildShopDetail, FRAMES, RISERS, SIGNS } from "./shopdetail.js";
-import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks } from "./facadeparts.js";
-import { hideBeyond, forgetFar } from "./farview.js";
+import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks, RELIEF_BLOCK } from "./facadeparts.js";
+import { uLens, hideBeyond, forgetFar } from "./farview.js";
 import { releaseLater } from "../render/release.js";
 import { whole } from "./pace.js";
 
@@ -2298,16 +2298,16 @@ const uEye = uniform(new THREE.Vector3());
 function balconyMeshes(slabs) {
   forgetFar(o => o.userData.far === "balcony");
   if (!slabs.length) return null;
-  const near = smoothstep(650, 950, positionWorld.distance(uEye)).oneMinus(), far = smoothstep(650, 950, positionLocal.distance(uEye));
+  const near = smoothstep(650, 950, positionWorld.distance(uEye).div(uLens)).oneMinus(), far = smoothstep(650, 950, positionLocal.distance(uEye).div(uLens));
   const solid = new THREE.MeshStandardNodeMaterial({ color: 0xd9d6ce, roughness: 0.75 });
   solid.positionNode = sinkFar(far);
   const glass = reflectGlass(new THREE.MeshStandardNodeMaterial({ color: 0x9fb6bb, roughness: 0.08, metalness: 0.1, transparent: true, depthWrite: false }), 1);
   glass.opacityNode = near.mul(0.32);
   glass.positionNode = sinkFar(far);
-  // In blocks 200 m square (facadeparts.js `blocks`), so passes that can't see a block skip it.
+  // In blocks (facadeparts.js `blocks`), so passes that can't see a block skip it.
   const grp = new THREE.Group(), box = new THREE.BoxGeometry(1, 1, 1);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pos = new THREE.Vector3(), sc = new THREE.Vector3();
-  for (const list of blocks(slabs, s => [s[0], s[1]])) {
+  for (const list of blocks(slabs, s => [s[0], s[1]], RELIEF_BLOCK())) {
     const glazed = list.filter(s => !s[9]).length;
     const S = new THREE.InstancedMesh(box.clone(), solid, list.length * 2), G = glazed ? new THREE.InstancedMesh(box.clone(), glass, glazed) : null;
     const sinkS = [], sinkG = [];
@@ -2331,14 +2331,14 @@ function balconyMeshes(slabs) {
     S.computeBoundingSphere();
     S.castShadow = S.receiveShadow = true;
     S.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
-    if (quality === "low") { S.userData.far = "balcony"; hideBeyond(S, 950); }   // phones: gone where they'd have sunk
+    S.userData.far = "balcony"; hideBeyond(S, 950, true);   // gone where they have sunk whole
     grp.add(S);
     if (G) {
       sinkAttr(G.geometry, sinkG);
       G.computeBoundingSphere();
       G.receiveShadow = true;
       G.onBeforeRender = S.onBeforeRender;
-      if (quality === "low") { G.userData.far = "balcony"; hideBeyond(G, 950); }
+      G.userData.far = "balcony"; hideBeyond(G, 950, true);
       grp.add(G);
     }
   }

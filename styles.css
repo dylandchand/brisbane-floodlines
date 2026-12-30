@@ -150,7 +150,7 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .legend[data-mode=depth] .ramp i:nth-child(5){background:#0e3770}
 .dotk{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:6px}
 .dotk.sq{border-radius:2px}
-.dotk.ring{background:none;box-shadow:inset 0 0 0 2.5px var(--c)}
+.dotk.ring{background:none;border:2.5px solid var(--c);box-sizing:border-box}   /* (not an inset shadow: desk.css, .sw.drain) */
 .dotk.dots{border-radius:2px;background:radial-gradient(circle,#e07b12 0 1.6px,transparent 2px) 0 0/5px 5px,#e9e3d4}
 .keysw{display:flex;align-items:flex-start;gap:0;cursor:pointer}
 .keysw input{margin:1px 7px 0 0;accent-color:#e07b12;flex:none}
@@ -258,7 +258,7 @@ body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlot
 .walkui{position:absolute;inset:0;pointer-events:none}
 .walkui>*{pointer-events:auto}
 .person .fig{fill:color-mix(in srgb,var(--ink) 88%,transparent)}
-.person .wl{fill:#4a97cf;opacity:.6;transition:y .3s,height .3s}
+.person .wl{fill:rgb(74 151 207/.6);transition:y .3s,height .3s}
 .person .wline{stroke:#2161a8;stroke-width:1.5;transition:y1 .3s,y2 .3s}
 /* watching the water come at a door (ui/watch.js): the readout where the gauge sits; no walking, so no stick,
    mini-map or walking hint, and the clock is the watch's own (no peak jump, speeds or scrubbing) */
