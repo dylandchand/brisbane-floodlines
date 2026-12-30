@@ -1,11 +1,10 @@
 // Link preview image (public/og.jpg, 1200 × 630) for chats and social media: a still of the CBD's skyline over the river,
 // with the title over the water. The still is captured from the page, not rendered here:
-//   1. npm run dev, open ?prof&drive#flood=2022&at=2022-02-28T09:10&council=0 at a 1200 × 630 viewport (the 2022 peak);
-//   2. once it has landed, turn off "Weather of the day" and tilt-shift in Settings (a sunny, sharp overview), and set
-//      the camera at (−760, 330, 640) looking at (20, 30, −260) (from over South Bank, low enough that the towers stand
-//      against the sky, with the river and its bridges in front and the Story Bridge beyond);
-//   3. set the renderer's pixel ratio to 2 and save the canvas as PNG (canvas.toBlob inside a requestAnimationFrame
-//      callback, so the frame is still there; POST the bytes as an ArrayBuffer to a local receiver);
+//   1. npm run dev, and through tools/views/browser.mjs open ?novideo&quality=high&tilt=0#flood=2011&at=2011-01-13T10:00&council=0
+//      at 2400 × 1260 (the morning after the 2011 peak: sun, and pink roofs);
+//   2. once street level is in, hide everything but the renderer's own canvas, and set the camera at (−640, 360, 900) looking
+//      at (−20, 40, −190) (from over South Bank: the river and its bridges in front, the Gardens and the Story Bridge beyond);
+//   3. take a picture of the page after a few seconds;
 //   4. node tools/og.mjs <still.png>
 // The HTML panels aren't part of the canvas, so the still is the scene alone.
 import sharp from "sharp";

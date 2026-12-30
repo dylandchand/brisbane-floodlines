@@ -35,7 +35,7 @@ The GPU solver (`src/sim/gpu.js`, the same model on WebGPU compute) can't run in
 
 Each preset runs twice: once free-running, and once driven frame by frame the way the browser drives it. Both runs must agree, stay finite and stay physically plausible. GitHub runs `npm test`, `npm run test:replay` and the build on every push (`.github/workflows/test.yml`); the long CBD runs stay local.
 
-The link preview (`public/og.jpg`) is a still of the 2022 peak captured from the page, with the title added by `node tools/og.mjs <still.png>` (steps in the script). The preview tags need the site's full address: set `SITE_URL` in `.env.local` before `npm run build`. Shared links carry their moment after the `#`, which link previews never see, so every link shows the same picture.
+The link preview (`public/og.jpg`) is a still of the 2011 flood (10 am on 13 January, after the peak) captured from the page, with the title added by `node tools/og.mjs <still.png>` (steps in the script). The preview tags need the site's full address: set `SITE_URL` in `.env.local` before `npm run build`. Shared links carry their moment after the `#`, which link previews never see, so every link shows the same picture.
 
 ## How we checked it
 
