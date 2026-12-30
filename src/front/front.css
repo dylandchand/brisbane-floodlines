@@ -12,12 +12,17 @@
 .fr [hidden]{display:none!important}
 body.fronted .scrim{z-index:30}body.fronted .drawer{z-index:31}
 body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronted .ldstage{visibility:hidden}
-.fr-back,.fr-back img,.fr-back video,.fr-shade{position:absolute;inset:0;width:100%;height:100%}
+.fr-back,.fr-pics,.fr-back img,.fr-back video,.fr-shade{position:absolute;inset:0;width:100%;height:100%}
 .fr-back{overflow:hidden}
 .fr-back img,.fr-back video{object-fit:cover}
-.fr-back img{visibility:hidden}
-.fr-back img:is(.on,.was){visibility:visible;animation:frDrift 40s ease-in-out infinite alternate}
-.fr-back img.on{z-index:1}
+/* A layer a picture (front.js, "The picture behind"): up while it is on show, on when it is wanted, first when nothing lies under it. */
+.fr-pics{isolation:isolate}
+.fr-back img{opacity:0}
+.fr-back img.up{transition:opacity .38s cubic-bezier(.25,.6,.3,1);will-change:opacity,transform;animation:frDrift 40s ease-in-out infinite alternate}
+.fr-back img.on{opacity:1}
+.fr-back img.first{transition-duration:.01s}
+.fr[data-page=film] .fr-back img.up{transition-duration:.8s}
+.fr.live{background:none}
 .fr-back video{z-index:2}
 @keyframes frDrift{from{transform:scale(1.001)}to{transform:scale(1.036) translate(-.5%,-.4%)}}
 .fr.held .fr-back img,.fr.calm:not([data-page=film]) .fr-back img{animation-play-state:paused!important}
@@ -26,9 +31,11 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 @media (prefers-reduced-motion:reduce){.fr *{animation:none!important;transition-duration:.01s!important}}
 /* The shades: eased, so no edge shows, and dark enough that every word passes 4.5:1 over pure white (data-raw/front/contrast.mjs). The menu's is never
    narrower than its words need. */
-.fr-shade{z-index:2;background:linear-gradient(90deg,rgb(var(--deep)/.9),rgb(var(--deep)/.88) 24%,rgb(var(--deep)/.8) 32%,rgb(var(--deep)/.68) 38%,rgb(var(--deep)/.5) 44%,rgb(var(--deep)/.31) 50%,rgb(var(--deep)/.15) 56%,rgb(var(--deep)/.05) 62%,transparent 68%) 0 0/max(110%,1580px) 100% no-repeat,linear-gradient(0deg,rgb(var(--deep)/.78),rgb(var(--deep)/.75) 66px,rgb(var(--deep)/.52) 90px,rgb(var(--deep)/.24) 116px,rgb(var(--deep)/.07) 140px,transparent 164px)}
-.fr[data-page=films] .fr-shade{background:rgb(var(--deep)/.93)}
-.fr[data-page=film] .fr-shade{background:linear-gradient(0deg,rgb(var(--deep)/.92),rgb(var(--deep)/.86) 16%,rgb(var(--deep)/.72) 22%,rgb(var(--deep)/.5) 28%,rgb(var(--deep)/.26) 33%,rgb(var(--deep)/.08) 38%,transparent 42%),linear-gradient(180deg,rgb(var(--deep)/.8),rgb(var(--deep)/.78) 7%,rgb(var(--deep)/.55) 10%,rgb(var(--deep)/.25) 13%,transparent 16%)}
+.fr-shade{z-index:2;opacity:0;transition:opacity .3s ease}
+.fr:is([data-page=menu],[data-page=city]) .fr-shade.menu,.fr[data-page=films] .fr-shade.films,.fr[data-page=film] .fr-shade.film{opacity:1}
+.fr-shade.menu{background:linear-gradient(90deg,rgb(var(--deep)/.9),rgb(var(--deep)/.88) 24%,rgb(var(--deep)/.8) 32%,rgb(var(--deep)/.68) 38%,rgb(var(--deep)/.5) 44%,rgb(var(--deep)/.31) 50%,rgb(var(--deep)/.15) 56%,rgb(var(--deep)/.05) 62%,transparent 68%) 0 0/max(110%,1580px) 100% no-repeat,linear-gradient(0deg,rgb(var(--deep)/.78),rgb(var(--deep)/.75) 66px,rgb(var(--deep)/.52) 90px,rgb(var(--deep)/.24) 116px,rgb(var(--deep)/.07) 140px,transparent 164px)}
+.fr-shade.films{background:rgb(var(--deep)/.93)}
+.fr-shade.film{background:linear-gradient(0deg,rgb(var(--deep)/.92),rgb(var(--deep)/.86) 16%,rgb(var(--deep)/.72) 22%,rgb(var(--deep)/.5) 28%,rgb(var(--deep)/.26) 33%,rgb(var(--deep)/.08) 38%,transparent 42%),linear-gradient(180deg,rgb(var(--deep)/.8),rgb(var(--deep)/.78) 7%,rgb(var(--deep)/.55) 10%,rgb(var(--deep)/.25) 13%,transparent 16%)}
 .fr-menu{overflow:auto}
 .fr-page{z-index:3}
 .fr-page{position:absolute;inset:0;padding:clamp(24px,6.5vh,64px) var(--pad) clamp(18px,4vh,36px)}
@@ -40,9 +47,9 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 .fr nav{display:grid}
 .fr-menu nav{align-self:center}
 .fr-way{position:relative;display:flex;align-items:center;gap:14px;min-height:70px;padding:8px 0;color:var(--mute);transition:color .14s ease-out}
-.fr-way::before{content:"";position:absolute;left:-20px;top:50%;width:2px;height:24px;margin-top:-12px;background:var(--ink);opacity:0;transition:opacity .14s ease-out}
 .fr-way.on{color:var(--ink)}
-.fr-way.on::before{opacity:1}
+.fr-menu nav{position:relative}
+.fr-mark{position:absolute;left:-20px;top:0;width:2px;height:24px;background:var(--ink);transition:transform .24s cubic-bezier(.2,.75,.25,1)}
 .fr-way span{display:grid;gap:4px}
 .fr-way b{font-size:clamp(21px,1.8vw,26px);font-weight:500;line-height:1.15;letter-spacing:-.02em}
 .fr-way small{font-size:16px;line-height:1.4;letter-spacing:-.011em}
@@ -98,7 +105,7 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
 /* ---------- phones and tablets: big buttons, and the note before the 3D city ---------- */
 .fr.phone nav{gap:10px}
 .fr.phone .fr-way{min-height:52px;padding:10px 18px;border:1px solid rgb(241 246 247/.4);border-radius:6px;color:var(--ink)}
-.fr.phone .fr-way::before{display:none}
+.fr.phone .fr-mark{display:none}
 .fr.phone .fr-way.main{min-height:64px;background:var(--ink);border-color:var(--ink);color:rgb(var(--deep))}
 .fr.phone .fr-way.main small{color:#3d5560}
 .fr.phone .fr-way b{font-size:18px}
@@ -124,7 +131,7 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
   .fr h1{font-size:30px}.fr-menu header p{margin-top:6px;font-size:15px}.fr-menu .fr-in{gap:10px;width:min(430px,56vw)}
   .fr-way{min-height:48px}.fr.phone .fr-way.main{min-height:52px}.fr.phone nav{gap:8px}
   .fr footer{gap:4px;font-size:13px}
-  .fr[data-page=film] .fr-shade{background:linear-gradient(0deg,rgb(var(--deep)/.92),rgb(var(--deep)/.86) 100px,rgb(var(--deep)/.78) 160px,rgb(var(--deep)/.42) 192px,rgb(var(--deep)/.12) 222px,transparent 246px),linear-gradient(180deg,rgb(var(--deep)/.8),rgb(var(--deep)/.78) 66px,rgb(var(--deep)/.45) 88px,transparent 122px)}
+  .fr-shade.film{background:linear-gradient(0deg,rgb(var(--deep)/.92),rgb(var(--deep)/.86) 100px,rgb(var(--deep)/.78) 160px,rgb(var(--deep)/.42) 192px,rgb(var(--deep)/.12) 222px,transparent 246px),linear-gradient(180deg,rgb(var(--deep)/.8),rgb(var(--deep)/.78) 66px,rgb(var(--deep)/.45) 88px,transparent 122px)}
   .fr-film .fr-in{gap:2px;bottom:14px}.fr-tap{inset:80px 0 150px}
 }
 
@@ -133,9 +140,9 @@ body.fronted .hud,body.fronted .labels,html:not(.started) .ld-center,body.fronte
   .fr{--pad:clamp(20px,5vw,56px)}
   .fr-page{padding:20px var(--pad) calc(16px + env(safe-area-inset-bottom))}
   .fr:not([data-page=films]) .fr-back{height:calc(var(--cut,55vh) + 12px)}
-  .fr-shade,.fr[data-page=film] .fr-shade{background:linear-gradient(180deg,transparent calc(var(--cut,55vh) - 84px),rgb(var(--deep)) calc(var(--cut,55vh) - 4px))}
-  .fr:not(.phone)[data-page=menu] .fr-shade{background:linear-gradient(180deg,rgb(var(--deep)/.78),rgb(var(--deep)/.75) 62px,rgb(var(--deep)/.45) 88px,rgb(var(--deep)/.12) 116px,transparent 138px,transparent calc(var(--cut,55vh) - 84px),rgb(var(--deep)) calc(var(--cut,55vh) - 4px))}
-  .fr[data-page=film] .fr-shade{background:linear-gradient(180deg,rgb(var(--deep)/.84),rgb(var(--deep)/.8) 72px,rgb(var(--deep)/.5) 96px,rgb(var(--deep)/.18) 122px,transparent 146px,transparent calc(var(--cut,65vh) - 84px),rgb(var(--deep)) calc(var(--cut,65vh) - 4px))}
+  .fr-shade:is(.menu,.film){background:linear-gradient(180deg,transparent calc(var(--cut,55vh) - 84px),rgb(var(--deep)) calc(var(--cut,55vh) - 4px))}
+  .fr:not(.phone) .fr-shade.menu{background:linear-gradient(180deg,rgb(var(--deep)/.78),rgb(var(--deep)/.75) 62px,rgb(var(--deep)/.45) 88px,rgb(var(--deep)/.12) 116px,transparent 138px,transparent calc(var(--cut,55vh) - 84px),rgb(var(--deep)) calc(var(--cut,55vh) - 4px))}
+  .fr-shade.film{background:linear-gradient(180deg,rgb(var(--deep)/.84),rgb(var(--deep)/.8) 72px,rgb(var(--deep)/.5) 96px,rgb(var(--deep)/.18) 122px,transparent 146px,transparent calc(var(--cut,65vh) - 84px),rgb(var(--deep)) calc(var(--cut,65vh) - 4px))}
   .fr-menu{display:grid;align-items:end}
   .fr-menu .fr-in{width:auto;min-height:0;grid-template-rows:none;gap:18px}
   .fr h1{font-size:clamp(32px,9vw,46px)}

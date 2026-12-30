@@ -20,7 +20,7 @@ const YEARS = "The 1974, 2011 and 2022 floods, replayed on a 3D model of the cit
 
 // The choices, in order: what each is called, one line on it, and the picture of what it opens.
 const PC = {
-  back: { t: "Carry on", d: "", pic: "peak" },
+  back: { t: "Carry on", d: "", pic: "city" },             // (the city itself, paused where it was left: see `live`)
   story: { t: "Follow the 2011 flood", d: "Start here. A guided story, about three minutes", pic: "stand" },
   films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${MADE ? "films" : "moments"}, 20 seconds each. Nothing to steer`, pic: "albert" },
   walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "port" },
@@ -28,7 +28,7 @@ const PC = {
   find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "y1974" },
 };
 const PHONE = {
-  back: PC.back,
+  back: { ...PC.back, pic: "peak" },
   play: { t: MADE ? "Watch the 2011 flood" : "See the 2011 flood", d: `${Num(STORY.length)} ${MADE ? "films" : "moments"}, ${mins(STORY)}`, pic: "stand" },
   films: { t: MADE ? "All films" : "All pictures", pic: "stand" },
   city: { t: "Open the 3D city", pic: "stand" },
@@ -87,7 +87,7 @@ function watch() {
 // ---------- the pages ----------
 function build() {
   const seg = "<b><i></i></b>";
-  root.innerHTML = `<div class="fr-back" aria-hidden="true"><img alt=""><img alt=""><video muted playsinline disablepictureinpicture hidden></video></div><div class="fr-shade" aria-hidden="true"></div>
+  root.innerHTML = `<div class="fr-back" aria-hidden="true"><div class="fr-pics"></div><video muted playsinline disablepictureinpicture hidden></video></div><div class="fr-shade menu" aria-hidden="true"></div><div class="fr-shade films" aria-hidden="true"></div><div class="fr-shade film" aria-hidden="true"></div>
   <div class="fr-page fr-menu" data-p="menu"><div class="fr-in">
     <header><h1>Brisbane Floodlines</h1><p>${YEARS}</p></header>
     <nav aria-label="Where to start"></nav>
@@ -112,13 +112,15 @@ function build() {
   menu();
   root.addEventListener("click", click);
   // The box round the chosen line is for the keyboard: put away once the mouse moves, back at the next key.
-  root.addEventListener("pointermove", v => { if (v.pointerType === "mouse") root.classList.add("mouse"); });
-  let t = 0;
-  for (const e of ["pointerover", "focusin"]) root.addEventListener(e, v => {
-    const b = v.target.closest(".fr-menu nav [data-way]"); clearTimeout(t);
-    if (b && v.pointerType !== "touch") t = setTimeout(() => light(b.dataset.way), e === "focusin" ? 0 : 150);
-  });
-  const fit = () => { const i = $(`[data-p="${page}"] .fr-in`); if (i) root.style.setProperty("--cut", `${Math.round(i.getBoundingClientRect().top)}px`); };   // phones: the picture ends where the words begin
+  // The words answer at once; the picture a moment later, so running down the list doesn't set off every picture on the way.
+  // (Moves, not "over": a menu that opened under a resting mouse took the line it lay on for a choice.)
+  for (const e of ["pointermove", "focusin"]) root.addEventListener(e, v => {
+    if (v.pointerType === "touch") return;
+    if (v.pointerType) root.classList.add("mouse");
+    const b = v.target.closest(".fr-menu nav [data-way]");
+    if (b) light(b.dataset.way, v.pointerType ? 50 : 0);
+  }, { passive: true });
+  const fit = () => { mark(); const i = $(`[data-p="${page}"] .fr-in`); if (i) root.style.setProperty("--cut", `${Math.round(i.getBoundingClientRect().top)}px`); };   // phones: the picture ends where the words begin
   new ResizeObserver(fit).observe(root); for (const i of $$(".fr-in")) new ResizeObserver(fit).observe(i);
   tall.addEventListener("change", () => { shown = ""; back(picture()); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && page === "film") hold(true); });
@@ -130,35 +132,70 @@ function menu() {
   const w = ways(), first = Object.keys(w)[0];
   if (w.back) w.back.d = doors?.where() || "The city is as you left it";
   $(".fr-menu nav").innerHTML = Object.entries(w).map(([k, { t, d }]) => `<button class="fr-way${k === first ? " main" : ""}" data-way="${k}">${lazy && k === "play" ? svg("play", true) : ""}<span><b>${t}</b>${d ? `<small>${d}</small>` : ""}</span></button>`).join("");
+  $(".fr-menu nav").insertAdjacentHTML("beforeend", '<i class="fr-mark" aria-hidden="true"></i>');
   lit = ""; light(first);
 }
-function light(k) {
+let soon = 0;
+function light(k, wait = 0) {
   if (k === lit || !ways()[k]) return; lit = k;
   for (const b of $$(".fr-menu nav [data-way]")) b.classList.toggle("on", b.dataset.way === k);
-  if (page === "menu") back(picture());
+  mark(); clearTimeout(soon);
+  if (page === "menu") wait ? soon = setTimeout(() => { if (page === "menu") back(picture()); }, wait) : back(picture());
 }
+// The short rule beside the choice in hand: one for the list, which glides from line to line.
+function mark() { const b = $(".fr-menu nav .on"), m = $(".fr-mark"); if (b?.offsetHeight && m) m.style.transform = `translateY(${b.offsetTop + b.offsetHeight / 2 - 12}px)`; }
 // The picture's slow drift, and the button that stops it.
 let calmed = false;
-function calm(on) { calmed = on; root.classList.toggle("calm", on); const b = $('[data-do="still"]'); b.textContent = on ? "Move the picture" : "Stop the picture"; b.hidden = still.matches; }
+function calm(on) { calmed = on; root.classList.toggle("calm", on); const b = $('[data-do="still"]'); b.textContent = on ? "Move the picture" : "Stop the picture"; b.hidden = still.matches || shown === "city"; }
 
-// The picture behind: two layers, one fading in over the other.
+// The picture behind. Each has a layer of its own, fetched and decoded beforehand, and the one wanted fades in over whatever is showing, from
+// however far that had got. So the page's dark never shows through, and a change of mind halfway turns round instead of waiting its turn.
 const CAP = Object.fromEntries(FILMS.map(f => [f.id, f.when]));
-const picture = () => (page === "film" || page === "city" && film ? film.id : ways()[lit]?.pic);
-// The old one stays solid and keeps drifting underneath until the new one covers it, so the page's dark never shows through.
-let layer = 0, shown = "", fading = false;
+const live = () => !lazy && !!doors && front.used && !byId("ldStage");      // the city stands behind, to be seen where no picture covers it
+const picture = () => { const id = page === "film" || page === "city" && film ? film.id : ways()[lit]?.pic; return id === "city" && !live() ? "peak" : id; };
+const layers = new Map();   // address: its <img>
+let pile = [], shown = "";  // the ones on show, from the bottom up; the one wanted
+function layer(src) {
+  let i = layers.get(src);
+  if (!i) {
+    i = new Image(); i.alt = ""; i.decoding = "async"; i.fetchPriority = "high"; i.src = src;
+    layers.set(src, i); $(".fr-pics").append(i);
+    i.addEventListener("transitionend", e => { if (e.propertyName === "opacity") settle(i); });
+  }
+  return i;
+}
+const ready = i => i.decode().then(() => (i.ready = true));
+const forget = (src, i) => { i.remove(); layers.delete(src); };
 function back(id) {
-  const src = id && pic(id);
-  if (!id || src === shown) return; shown = src;
+  if (!id) return;
+  const src = id === "city" ? id : pic(id);
+  root.classList.toggle("live", live());
+  if (src === shown) return; shown = src;
   $(".fr-cap span").textContent = CAP[id] ? `Drawn by the model: ${CAP[id]}.${id === "open" ? " Pink roofs: water at the door." : ""}` : "";
-  if (!fading) fade(src);
+  calm(calmed);
+  if (id === "city") return lift(null);
+  const i = layer(src); if (!lazy) ahead();
+  if (i.ready) return lift(i);
+  ready(i).then(() => { if (shown === src) lift(i); }, () => { if (i.naturalWidth) return; forget(src, i); if (shown === src) shown = ""; });
 }
-function fade(src) {
-  const l = $$(".fr-back img"), a = l[layer ^ 1], b = l[layer];
-  fading = true;
-  const done = () => { b.className = ""; fading = false; if (shown !== src) fade(shown); };
-  const put = () => { a.onload = a.onerror = null; layer ^= 1; b.className = b.className ? "was" : ""; a.className = "on"; still.matches || !b.className ? done() : a.animate([{ opacity: 0 }, { opacity: 1 }], { duration: page === "film" ? 800 : 600, easing: "cubic-bezier(.4,0,.2,1)" }).finished.then(done, done); };
-  a.className = ""; a.onload = put; a.onerror = () => { a.onload = a.onerror = null; fading = false; }; a.src = src;
+// Puts one on show: on top if it is new, or by taking off what lies over it.
+function lift(i) {
+  let n = i ? pile.indexOf(i) : -1;
+  if (i && n < 0) { i.classList.toggle("first", !pile.length && !live()); i.classList.add("up"); n = pile.push(i) - 1; i.style.zIndex = n; void i.offsetWidth; }
+  if (i) i.classList.add("on");
+  for (const p of pile.slice(n + 1)) p.classList.remove("on");
 }
+const off = l => { for (const p of l) p.classList.remove("up", "on", "first"); };
+// One has finished: gone, or solid, and then nothing under it is needed.
+function settle(i) {
+  const n = pile.indexOf(i); if (n < 0) return;
+  off(i.classList.contains("on") ? pile.splice(0, n) : pile.splice(n, 1));
+  pile.forEach((p, k) => (p.style.zIndex = k));
+  for (const [s, p] of layers) if (layers.size > (lazy ? 3 : 14) && !pile.includes(p) && s !== shown) forget(s, p);
+}
+// The other choices' pictures, asked for right behind the first: about half a megabyte.
+let fetched = false;
+function ahead() { if (fetched || navigator.connection?.saveData) return; fetched = true; for (const w of Object.values(PC)) if (w.pic !== "city") ready(layer(pic(w.pic))).catch(() => {}); }
 function show(p, s) {
   const was = page; page = p; root.dataset.page = p;
   for (const e of $$(".fr-page")) e.hidden = e.dataset.p !== p;
@@ -190,7 +227,7 @@ function play(k, asStory = story) {
   $('.fr-ctl [data-do="next"]').disabled = !story && n === list.length - 1;
   back(film.id); v.hidden = true; v.pause();
   if (film.video) clip(film).then(u => { if (film !== me || page !== "film") return; v.src = u; v.hidden = false; if (!held) v.play().catch(() => hold(true)); if (!navigator.connection?.saveData) { const nx = FILMS[list[n + 1]]; if (nx?.video) clip(nx); } }, () => {});
-  const nx = FILMS[list[n + 1]]; if (nx) new Image().src = pic(nx.id);
+  const nx = FILMS[list[n + 1]]; if (nx) ready(layer(pic(nx.id))).catch(() => {});
   hold(still.matches);
   cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
 }
@@ -291,6 +328,7 @@ function raise() {
   front.up = front.used = true; resume = doors?.pause(); film = null;
   root.hidden = false; void root.offsetWidth; root.classList.remove("gone"); document.body.classList.add("fronted");
   if (byId("ldStage")) watch(); else { foot(""); tell(""); }
+  off(pile); pile = []; shown = "";     // (nothing left over from last time: the city is what lies behind)
   menu();
 }
 document.addEventListener("click", e => { const b = e.target.closest(".to-menu"); if (!b || front.up) return; from = b; raise(); history.pushState({ front: "menu" }, ""); show("menu"); });
