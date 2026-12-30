@@ -357,6 +357,7 @@ function twoMaps() {
   maps = { near: mk(), far: mk(), uNear: uniform(0), farDirty: true, n: 0, farAt: 0, nearAt: 0, nearFor: 0 };
   if (!params.has("oldshadows")) maps.near.shadow.filterNode = contactFilter;
   maps.near.shadow.autoUpdate = maps.far.shadow.autoUpdate = false;
+  maps.far.shadow.camera.layers.mask = camera.layers.mask;   // (three copies those of whichever camera draws first, and the water's mirror sees fewer)
   maps.near.shadow.camera.name = "sun near map"; maps.far.shadow.camera.name = "sun far map";   // for __prof.passes()
   sun.shadow.shadowNode = new TwoMapShadow(sun, maps.near, maps.far, maps.uNear);
   // Before a frame is drawn: the near map (when in use), the far map in its turn. By the clock past 60 frames a second, and not both in

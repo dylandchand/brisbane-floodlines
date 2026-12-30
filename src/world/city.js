@@ -27,7 +27,7 @@ import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inF
 import { findTwins, setBack, hiddenTo } from "./twinwalls.js";
 import { buildShopDetail, FRAMES, RISERS, SIGNS } from "./shopdetail.js";
 import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks, RELIEF_BLOCK } from "./facadeparts.js";
-import { hideBeyond, forgetFar } from "./farview.js";
+import { uLens, hideBeyond, forgetFar } from "./farview.js";
 import { releaseLater } from "../render/release.js";
 import { whole } from "./pace.js";
 
@@ -2298,7 +2298,7 @@ const uEye = uniform(new THREE.Vector3());
 function balconyMeshes(slabs) {
   forgetFar(o => o.userData.far === "balcony");
   if (!slabs.length) return null;
-  const near = smoothstep(650, 950, positionWorld.distance(uEye)).oneMinus(), far = smoothstep(650, 950, positionLocal.distance(uEye));
+  const near = smoothstep(650, 950, positionWorld.distance(uEye).div(uLens)).oneMinus(), far = smoothstep(650, 950, positionLocal.distance(uEye).div(uLens));
   const solid = new THREE.MeshStandardNodeMaterial({ color: 0xd9d6ce, roughness: 0.75 });
   solid.positionNode = sinkFar(far);
   const glass = reflectGlass(new THREE.MeshStandardNodeMaterial({ color: 0x9fb6bb, roughness: 0.08, metalness: 0.1, transparent: true, depthWrite: false }), 1);
@@ -2331,14 +2331,14 @@ function balconyMeshes(slabs) {
     S.computeBoundingSphere();
     S.castShadow = S.receiveShadow = true;
     S.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
-    S.userData.far = "balcony"; hideBeyond(S, 950);   // gone where they have sunk whole
+    S.userData.far = "balcony"; hideBeyond(S, 950, true);   // gone where they have sunk whole
     grp.add(S);
     if (G) {
       sinkAttr(G.geometry, sinkG);
       G.computeBoundingSphere();
       G.receiveShadow = true;
       G.onBeforeRender = S.onBeforeRender;
-      G.userData.far = "balcony"; hideBeyond(G, 950);
+      G.userData.far = "balcony"; hideBeyond(G, 950, true);
       grp.add(G);
     }
   }

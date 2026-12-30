@@ -12,7 +12,7 @@ import * as THREE from "three/webgpu";
 import { attribute, positionLocal, positionGeometry, positionWorld, normalWorld, uniform, smoothstep, fract, fwidth, abs, mix, float, vec3 } from "three/tsl";
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
-import { hideBeyond, forgetFar } from "./farview.js";
+import { uLens, hideBeyond, forgetFar } from "./farview.js";
 
 const uEye = uniform(new THREE.Vector3());
 let group = null;
@@ -58,7 +58,7 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
   const pos = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   // Fins and bands go before the facade's own detail fades (450–1,500 m): gone by 1,300 m. Measured from the vertex
   // after instancing (the meshes sit at the world origin, so that is its world position).
-  const far = smoothstep(900, GONE, positionLocal.distance(uEye));
+  const far = smoothstep(900, GONE, positionLocal.distance(uEye).div(uLens));
   const make = (all, mat, place, colour, sink, shadow = true, thin = true) => {
     const made = [];
     for (const list of blocks(all, e => [e[0], e[1]], RELIEF_BLOCK())) {
@@ -68,7 +68,7 @@ export function buildFacadeParts(scene, { fins, bands, screens }) {
       m.computeBoundingSphere();
       m.castShadow = shadow; m.receiveShadow = true;
       // Computers: gone where they have sunk whole (below), which looks the same: from the map they were 130 draws of nothing.
-      if (thin) { m.userData.far = "facade"; hideBeyond(m, quality === "low" ? PHONE_RELIEF : GONE); }
+      if (thin) { m.userData.far = "facade"; hideBeyond(m, quality === "low" ? PHONE_RELIEF : GONE, true); }
       m.onBeforeRender = (r, s, cam) => { if (cam.isPerspectiveCamera) uEye.value.copy(cam.position); };
       group.add(m);
       made.push([m, list]);
