@@ -34,8 +34,8 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: the real-streets plan's round 1; 22 Dec's fifteen jobs (Try it yourself: `?tryit`); weather, lamps the flood puts out, mud, birds, more hand-made buildings, level footpaths (`npm run cbd:even`), the way in (a menu, pictures first on phones), sandbags, life after dark; calm street water, the map's own light, 2011's street dressing. See the end of docs/history.md.
-- Before going live, on Dylan's go-ahead: render the loading still and film (now 2022's peak) for 2011, in the map's new light.
+- Live since 30 Dec 2026 (f8bfb1b, version cfedac13): everything on `main`. `?tryit` (Try it yourself) works there but isn't offered. The version before it, to go back to: 43f5d905.
+- Still to render, on Dylan's go-ahead: the loading still and film (now 2022's peak) for 2011, in the map's new light.
 - The order of work now: the first three minutes, from the menu to the story's end; then the real-streets plan (in `ideas/`, outside git).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
