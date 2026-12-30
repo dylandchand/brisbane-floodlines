@@ -264,6 +264,7 @@ function show(st) {
   $("tourBody").textContent = st.body();
   $("tourLim").hidden = !(story && (st.first || st.last));   // the model's limits, on the story's first and last cards
   $("tourLim").classList.toggle("last", !!st.last);
+  $("tour").classList.toggle("start", !!(story && st.first));
   $("tour").classList.toggle("end", !!(story && st.last));   // the story's ending: phones leave out its run and live lines
   nav(st);
   drawAct(st);

@@ -34,9 +34,9 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: the real-streets plan's round 1; the fifteen jobs of 22 Dec (Try it yourself is behind `?tryit`); then weather that touches the ground, lamps the flood puts out, mud and debris, birds, more hand-made buildings and the Shrine, level footpaths (`npm run cbd:even`; the model's ground is untouched), the way in (a menu, pictures first on phones), sandbags and closure tape, life after dark; then (30 Dec) calm street water, three new places, the map's own light, 2011's street dressing. Entries at the end of docs/history.md.
-- To do before going live, on Dylan's go-ahead: the loading still and film show the 2022 peak; render them for 2011, in the map's new light.
-- The order of work now: the first three minutes, from the menu to the end of the story, finished whole; then the real-streets plan (outside git, in `ideas/`).
+- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: the real-streets plan's round 1; 22 Dec's fifteen jobs (Try it yourself: `?tryit`); weather, lamps the flood puts out, mud, birds, more hand-made buildings, level footpaths (`npm run cbd:even`), the way in (a menu, pictures first on phones), sandbags, life after dark; calm street water, the map's own light, 2011's street dressing. See the end of docs/history.md.
+- Before going live, on Dylan's go-ahead: render the loading still and film (now 2022's peak) for 2011, in the map's new light.
+- The order of work now: the first three minutes, from the menu to the story's end; then the real-streets plan (in `ideas/`, outside git).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
 ## The shape of the thing
@@ -58,7 +58,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **The slope of an 8-bit field is mostly noise:** `fwidth` of the deepest-water byte drew the tide line as a comb. Take the slope from the ground, or over several texels.
 - **A two-sided material casts its shadow from both sides**, so it stripes itself: look its shadow up about 1.6 of the shadow map's squares out (`receivedShadowPositionNode` with `uShadowTexel`, as bridges.js does). A fixed distance fails on phones, whose squares are twice as big.
 - **The bounced light is read 1.4 m out from the side a face is wound to look to** (look/bounce.js, computers with WebGPU), even on a two-sided material: a deck wound face-down took its light from under itself and went brown. Check which way new flat surfaces face.
-- **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`), but hidden until near; one first shown after the others are in holds the opening back 1 s.
+- **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`), but hidden until near; one first shown after the others are in holds the opening back 1 s. `createRenderPipeline` without promises freezes the whole tab, menu too, while it compiles.
 - **`mx_noise` is written out in full at every call:** forty calls made the street water take 7 s to compile. Read a noise texture instead (`noise.js`).
 - **Never move a pattern by time × a speed that varies:** it shears, or jumps when the speed changes. Use the flow map's two layers, or a fixed beat.
 - **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
@@ -156,6 +156,7 @@ What each module is for. Its own header says more.
 | `src/world/weather.js` | The weather of the day from weather.json: `weatherAt`, `windAt`, `updateWeather` (eased by the replay's clock; hands the wind to wind.js), `drawn`, `drawnRain`, `rainWetAt`; drawing only |
 | `src/world/wind.js` | The wind's uniforms (`setWind`, `windNow`, `windTest`) and the sway the trees and lawn edges draw in their vertex shaders (`treeSway`, `leafSway`, `frondSway`, `lowSway`, `gustAt`) |
 | `src/world/warmup.js` | Shader warm-up while the loading card shows: near things built, the scene compiled into the main pass, mirror and probe, every output pipeline drawn (`warmUp`, `warmed`) |
+| `src/world/pace.js` | The city built in pieces, so the menu stays quick: generators, run by `whole(gen)` or `paced(gen, between)`; yield once a row, never a texel |
 | `src/world/prepare.js` | The split opening: the map view's shaders under the stage, street level's afterwards in spare frames (`openFirst`, `planStreet`, `prepareStreet`, `wantStreet`, `streetPart`, `prepState`) |
 | `src/world/gridlod.js` | The ground's and water's grid in chunks, each drawn fine near the camera and coarse (the 5 m cells, no cracks) beyond (`gridChunks`, `chunkMeshes`, `fitChunks`, `chooseChunks`) |
 | `src/world/farview.js` | Drawing less from afar: the grids' chunk choice once a frame (`onFar`), small things hidden past a distance (`hideBeyond`, `SMALL`), `holdFar` for the warm-up |

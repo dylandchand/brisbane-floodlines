@@ -73,6 +73,13 @@ function hook() {
     building = ro.material;
     try { return await N.getForRender(ro, turn); } finally { building = null; }
   };
+  // An object left out below has a record but no shader yet. When its shape or material was thrown away (the city built again, as by the
+  // height slider), three wrote the shader there and then to look for buffers of its own, outside any pass and so with one output of
+  // three; the text was kept, and the next pass to use it failed. It has no such buffers: nothing to look for.
+  const bare = ro => N.get(ro).nodeBuilderState === undefined;
+  const geos = renderer._geometries, dropG = geos.deleteNodeAttributes, binds = renderer._bindings, dropB = binds.deleteForRender;
+  geos.deleteNodeAttributes = function (ro) { if (!bare(ro)) dropG.call(this, ro); };
+  binds.deleteForRender = function (ro) { if (bare(ro)) this.delete(ro); else dropB.call(this, ro); };
   // (_renderObjectDirect, not _handleObjectFunction: each nested render, a mirror or a shadow map, sets that back to this.)
   renderer._handleObjectFunction = renderer._renderObjectDirect = function (object, material, sc, cam, lights, group, clip, passId) {
     if (calm && sc === scene) {
