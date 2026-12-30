@@ -1,5 +1,5 @@
 /* Try it yourself (tryit.js): one card where the headline sits, in the simple view's own type and buttons. */
-.trycard{position:absolute;left:var(--gap);top:var(--gap);width:400px;padding:14px 18px 18px;display:grid;gap:12px;max-height:calc(100dvh - var(--bar-h) - var(--gap) * 3 - 22px);overflow:auto;overscroll-behavior:contain;z-index:1}
+.trycard{position:absolute;left:var(--gap);top:var(--gap);width:var(--cw);padding:14px 18px 18px;display:grid;gap:12px;max-height:calc(100dvh - var(--bar-h) - var(--gap) * 3 - 22px);overflow:auto;overscroll-behavior:contain;z-index:1}
 .trycard .nh-hd{display:flex;align-items:center;justify-content:space-between;margin:0 -8px 0 0}
 .trycard h2{font:600 var(--fs-l)/1.2 var(--serif);letter-spacing:0}
 .try-body{display:grid;gap:12px;font-size:var(--fs-s);line-height:1.45}

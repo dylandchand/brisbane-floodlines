@@ -76,7 +76,7 @@ function wireDrop() {
 export function initHud() {
   wireDrawer();
   $("menuBtn").addEventListener("click", () => openDrawer());
-  $("aboutLink").addEventListener("click", () => openDrawer("#lim"));
+  $("aboutLink").addEventListener("click", () => openDrawer());
   $("creditLink").addEventListener("click", () => openDrawer("#data"));
   $("foldBtn").addEventListener("click", () => setFold(!$("panel").classList.contains("folded")));
   setFold(phone.matches);                       // phones start with the map in view

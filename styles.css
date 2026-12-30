@@ -10,17 +10,17 @@
 /* ---------- base ---------- */
 :root{color-scheme:light dark;--bg:light-dark(#fbfbf2,#0d1c24);--ink:light-dark(#13242e,#e6f0f3);--mute:light-dark(#4b5d66,#9fb4bd);--line:light-dark(#d9dccd,#22404c);--panel:light-dark(#f2f3e6,#12262f);--sea:#bfe3ee;--brown:#a8551b;--mag:#d6127e;--sky:light-dark(#dcebf0,#0f222b);
   --card:color-mix(in srgb,var(--bg) 93%,transparent);--shadow:0 1px 2px rgb(0 0 0/.16),0 4px 16px rgb(0 0 0/.12);
-  --gap:12px;--side:368px;--sheet-h:0px}
+  --gap:12px;--side:368px;--sheet-h:0px;--z:1;--cw:400px;--ring:light-dark(#1d6f93,#9fd0e2)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 /* light-dark() needs Safari 17.5, Chrome 123 or Firefox 120. Without it every colour above is empty and the cards have no background
    (iPhones that stop at iOS 16), so there the page is dark throughout, as its cards are. */
 @supports not (color:light-dark(#000,#fff)){:root{--bg:#0d1c24;--ink:#e6f0f3;--mute:#9fb4bd;--line:#22404c;--panel:#12262f;--sky:#0f222b}:root,:root[data-theme]{color-scheme:dark}.lbl.park{color:#a9d08e}.lbl.bridge{color:#f0b48a}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
-body{margin:0;background:var(--sky);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden}
+body{margin:0;background:var(--sky);color:var(--ink);font:calc(16px*var(--z))/1.5 Inter,system-ui,sans-serif;overflow:hidden}
 h1,h2,h3{font-weight:700;letter-spacing:-.015em;line-height:1.05;text-wrap:balance;margin:0}
 button,input,select{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--mag);outline-offset:2px}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 a{color:inherit;text-decoration-color:var(--brown);text-underline-offset:3px}
 button svg{stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
 /* a middle dot sits hard against the following word, so separators get explicit room */
@@ -42,36 +42,36 @@ html{touch-action:manipulation}
 .card{background:var(--card);backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2);border-radius:12px;box-shadow:var(--shadow);border:1px solid color-mix(in srgb,var(--line) 60%,transparent)}
 .pill{position:absolute;font-size:var(--fs-s);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);padding:6px 14px;border-radius:999px;pointer-events:none}
 .pill:empty{display:none}
-.icon{display:grid;place-items:center;width:40px;height:40px;border:0;background:transparent;border-radius:8px;cursor:pointer;flex:none}
-.icon svg{width:22px;height:22px}
+.icon{display:grid;place-items:center;width:calc(40px*var(--z));height:calc(40px*var(--z));border:0;background:transparent;border-radius:8px;cursor:pointer;flex:none}
+.icon svg{width:calc(22px*var(--z));height:calc(22px*var(--z))}
 .icon:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 
 /* brand, top left: the web map's search box */
 .brand{position:absolute;left:var(--gap);top:var(--gap);width:var(--side);display:flex;align-items:center;gap:6px;padding:6px 14px 6px 6px}
-.brand h1{font-size:20px}
-.brand p{margin:2px 0 0;font-size:13px;color:var(--mute);line-height:1.25}
+.brand h1{font-size:calc(20px*var(--z))}
+.brand p{margin:2px 0 0;font-size:calc(13px*var(--z));color:var(--mute);line-height:1.25}
 
 /* scenario chips, along the top */
 .scen{position:absolute;top:calc(var(--gap) + 9px);left:calc(var(--side) + var(--gap) * 2);right:calc(var(--gap) * 2 + 300px);display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 8px;pointer-events:none}
 .scen::-webkit-scrollbar{display:none}
-.chip{pointer-events:auto;flex:none;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);border:1px solid color-mix(in srgb,var(--line) 60%,transparent);border-radius:999px;padding:7px 14px;min-height:38px;cursor:pointer;font-size:14px;white-space:nowrap}
+.chip{pointer-events:auto;flex:none;background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);border:1px solid color-mix(in srgb,var(--line) 60%,transparent);border-radius:999px;padding:7px 14px;min-height:38px;cursor:pointer;font-size:calc(14px*var(--z));white-space:nowrap}
 .chip:hover{border-color:var(--ink)}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 
 /* simulation panel, down the left */
-.panel{position:absolute;left:var(--gap);top:calc(var(--gap) + 72px);width:var(--side);max-height:calc(100dvh - var(--gap) * 2 - 72px - 26px);overflow:auto;overscroll-behavior:contain;padding:14px 16px 16px;display:grid;gap:14px;scrollbar-width:thin}
+.panel{position:absolute;left:var(--gap);top:calc(var(--gap) + 76px*var(--z));width:var(--side);max-height:calc(100dvh - var(--gap) * 2 - 76px*var(--z) - 26px);overflow:hidden auto;overscroll-behavior:contain;padding:14px 16px 16px;display:grid;gap:14px;scrollbar-width:thin}
 .panel-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:-4px -6px -4px 0}
 .clock{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
-.clock b{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
-.clock span{color:var(--mute);font-size:14px}
+.clock b{font-size:calc(34px*var(--z));font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.02em;line-height:1}
+.clock span{color:var(--mute);font-size:calc(14px*var(--z))}
 .fold svg{transition:transform .2s}
 .panel.folded .fold svg{transform:rotate(180deg)}
 .panel.folded .panel-body{display:none}
 .panel-body{display:grid;gap:14px}
 .figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .fg{border-top:2px solid var(--ink);padding-top:6px}
-.fg b{display:block;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
-.fg span{font-size:12.5px;color:var(--mute);line-height:1.3;display:block}
+.fg b{display:block;font-size:calc(18px*var(--z));font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fg span{font-size:calc(12.5px*var(--z));color:var(--mute);line-height:1.3;display:block}
 .fg.hot b{color:var(--hot)}
 /* CBD scorecard: model vs Council's mapped extent (ui/scorecard.js) */
 .score{display:grid;gap:10px;margin-top:4px}
@@ -81,7 +81,7 @@ html{touch-action:manipulation}
 .sbar{display:flex;height:12px;border-radius:3px;overflow:hidden;background:var(--line)}
 .sbar i{flex:0 0 auto;flex-basis:0;min-width:0}
 .sbar i+i{box-shadow:inset 1px 0 0 var(--panel)}
-.skeys{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:12.5px}
+.skeys{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:calc(12.5px*var(--z))}
 .skeys li{display:flex;align-items:center;gap:6px}
 .skeys b{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
 .sw{display:inline-block;width:10px;height:10px;border-radius:2px;flex:none}
@@ -89,52 +89,52 @@ html{touch-action:manipulation}
 .dotk.ext{border-radius:2px;background:#c9c4b6;box-shadow:inset 0 0 0 2px #13242e}
 .timeline{margin:-2px 0 2px;border-radius:6px;position:relative}
 /* Hovering or dragging the timeline: the moment under the pointer, the river then and the buildings wet. */
-.tltip{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);padding:4px 8px 3px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:12px;line-height:1.3;white-space:nowrap;pointer-events:none;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.tltip{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);padding:4px 8px 3px;border-radius:6px;background:var(--ink);color:var(--bg);font-size:calc(12px*var(--z));line-height:1.3;white-space:nowrap;pointer-events:none;z-index:3;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .tltip b{font-weight:700}
 .tltip[hidden]{display:none}
 /* The first view opens paused: once the camera has landed, the Play buttons pulse until pressed. */
 @keyframes cue{0%{box-shadow:0 0 0 0 rgba(214,18,126,.55)}70%{box-shadow:0 0 0 10px rgba(214,18,126,0)}100%{box-shadow:0 0 0 0 rgba(214,18,126,0)}}
 body.cue:not(.arriving):not(.loading) #sPlay,body.cue:not(.arriving):not(.loading) #play{animation:cue 1.8s ease-out infinite}
 @media (prefers-reduced-motion:reduce){body.cue:not(.arriving):not(.loading) #sPlay,body.cue:not(.arriving):not(.loading) #play{animation:none;outline:2px solid #d6127e;outline-offset:2px}}
-.timeline:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-.timeline canvas{width:100%;height:58px;display:block;cursor:pointer;touch-action:none}
-.tlnext{margin:-8px 0 0;padding:2px 0;border:0;background:none;text-align:left;font-size:12.5px;line-height:1.35;color:var(--mute);cursor:pointer}
+.timeline:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.timeline canvas{width:100%;height:calc(58px*var(--z));display:block;cursor:pointer;touch-action:none}
+.tlnext{margin:-8px 0 0;padding:2px 0;border:0;background:none;text-align:left;font-size:calc(12.5px*var(--z));line-height:1.35;color:var(--mute);cursor:pointer}
 .tlnext b{color:var(--ink);font-weight:600}
 .tlnext:hover{color:var(--ink)}
 .tlnext[hidden]{display:none}
 .probe{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
-.probe b{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
-.probe span{font-size:12.5px;color:var(--mute);display:block}
+.probe b{font-size:calc(20px*var(--z));font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.probe span{font-size:calc(12.5px*var(--z));color:var(--mute);display:block}
 .probe canvas{width:100%;height:42px;display:block}
 .grp{display:grid;gap:6px}
-.grp>label,.lab{font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.grp>label,.lab{font-size:calc(14px*var(--z));font-weight:600;display:flex;justify-content:space-between;gap:8px}
 .lab output,.grp>label output,.crest output{font-weight:400;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 input[type=range]{width:100%;accent-color:var(--ink);height:28px;margin:0}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.seg button{background:var(--bg);border:0;border-left:1px solid var(--line);min-height:40px;cursor:pointer;font-size:14px;padding:6px 4px;white-space:nowrap}
+.seg button{background:var(--bg);border:0;border-left:1px solid var(--line);min-height:40px;cursor:pointer;font-size:calc(14px*var(--z));padding:6px 4px;white-space:nowrap}
 .seg button:first-child{border-left:0}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .row{display:flex;gap:8px;flex-wrap:wrap}
-.btn{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:40px;cursor:pointer;font-size:14px}
+.btn{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 14px;min-height:40px;cursor:pointer;font-size:calc(14px*var(--z))}
 .btn:hover{border-color:var(--ink)}
 .btn.main{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;flex:1 1 auto}
-.small{font-size:13px;color:var(--mute);margin:0}
+.small{font-size:calc(13px*var(--z));color:var(--mute);margin:0}
 .small output{font-variant-numeric:tabular-nums;color:var(--ink)}
 .panel hr{border:0;border-top:1px solid var(--line);margin:0}
 
 /* legend, top right */
 #legSlotMap{position:absolute;top:var(--gap);right:var(--gap);pointer-events:none}
 #legSlotMap>*{pointer-events:auto}
-.legend{display:grid;gap:8px;padding:10px 14px 12px;font-size:13px;color:var(--mute)}
-.legend .lab{color:var(--ink);font-size:13px}
-.ramp{display:grid;grid-template-columns:repeat(5,44px);row-gap:3px;font-size:12px;font-variant-numeric:tabular-nums}
+.legend{display:grid;gap:8px;padding:10px 14px 12px;font-size:calc(13px*var(--z));color:var(--mute)}
+.legend .lab{color:var(--ink);font-size:calc(13px*var(--z))}
+.ramp{display:grid;grid-template-columns:repeat(5,44px);row-gap:3px;font-size:calc(12px*var(--z));font-variant-numeric:tabular-nums}
 .ramp i{height:10px;display:block}
 .ramp i:first-child{border-radius:3px 0 0 3px}.ramp i:nth-child(5){border-radius:0 3px 3px 0}
 .ramp small{font-size:inherit;text-align:center;line-height:1}
 .keys{display:grid;gap:3px}
-.seg.mini button{min-height:30px;font-size:13px;padding:3px 10px}
+.seg.mini button{min-height:30px;font-size:calc(13px*var(--z));padding:3px 10px}
 .seg.scene{margin:12px 0 2px}
-.legnote{margin:0;font-size:12px;line-height:1.35;max-width:220px}
+.legnote{margin:0;font-size:calc(12px*var(--z));line-height:1.35;max-width:220px}
 .legend[data-mode=real] .ramp i:nth-child(1){background:#9dbec6}.legend[data-mode=real] .ramp i:nth-child(2){background:#7fa8b4}
 .legend[data-mode=real] .ramp i:nth-child(3){background:#62909f}.legend[data-mode=real] .ramp i:nth-child(4){background:#4b778b}
 .legend[data-mode=real] .ramp i:nth-child(5){background:#365f77}
@@ -151,7 +151,7 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .keysw{display:flex;align-items:flex-start;gap:0;cursor:pointer}
 .keysw input{margin:1px 7px 0 0;accent-color:#e07b12;flex:none}
 .keysw .dotk{flex:none;margin:2px 6px 0 0}
-.keysw small{display:block;color:var(--mute);font-size:11.5px;line-height:1.3}
+.keysw small{display:block;color:var(--mute);font-size:calc(11.5px*var(--z));line-height:1.3}
 .dotk.pipe{border-radius:1px;height:3px;width:14px;vertical-align:2px;background:linear-gradient(90deg,#6f7c83 0 33%,#2f7fc1 33% 66%,#0e3770 66%)}
 #legSlotPanel .legend{background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:14px 0 0}
 #legSlotPanel .legnote{max-width:none}
@@ -164,13 +164,13 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 .hint.done{display:none}   /* the visitor has moved the map: the advice has done its job */
 .tools{display:flex;align-items:center;gap:6px;padding:5px;flex-wrap:wrap;justify-content:center}
 .toolset{display:flex;gap:4px}
-.toolset button{display:flex;align-items:center;gap:7px;border:0;background:transparent;border-radius:8px;min-height:40px;padding:6px 12px 6px 9px;cursor:pointer;font-size:14px;white-space:nowrap}
+.toolset button{display:flex;align-items:center;gap:7px;border:0;background:transparent;border-radius:8px;min-height:40px;padding:6px 12px 6px 9px;cursor:pointer;font-size:calc(14px*var(--z));white-space:nowrap}
 .toolset button svg{width:20px;height:20px}
 .toolset button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .toolset button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.crest{display:grid;grid-template-columns:auto 150px auto;align-items:center;gap:10px;padding:0 6px 0 12px;border-left:1px solid var(--line);font-size:14px;font-weight:600}
+.crest{display:grid;grid-template-columns:auto 150px auto;align-items:center;gap:10px;padding:0 6px 0 12px;border-left:1px solid var(--line);font-size:calc(14px*var(--z));font-weight:600}
 .crest label{display:grid;line-height:1.2}
-.crest output{font-size:13px}
+.crest output{font-size:calc(13px*var(--z))}
 
 /* zoom and compass, bottom right */
 .mapctl{position:absolute;right:var(--gap);bottom:calc(var(--gap) + 22px);display:grid;gap:8px;justify-items:end}
@@ -185,20 +185,20 @@ body.silt .legend[data-mode=real] .ramp i:nth-child(5){background:#736440}
 
 /* landmark labels pinned to the scene (ui/labels.js) */
 .labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
-.lbl{position:absolute;left:0;top:0;font-size:12px;line-height:1;padding:3px 6px;border-radius:3px;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--bg) 82%,transparent);box-shadow:0 1px 2px rgb(0 0 0/.18)}
+.lbl{position:absolute;left:0;top:0;font-size:calc(12px*var(--z));line-height:1;padding:3px 6px;border-radius:3px;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--bg) 82%,transparent);box-shadow:0 1px 2px rgb(0 0 0/.18)}
 .lbl::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:6px;background:var(--ink);opacity:.55}
 .lbl.bridge{font-style:italic;color:light-dark(#8a4516,#f0b48a)}
 .lbl.suburb,.lbl.area,.lbl.park,.lbl.street{background:none;box-shadow:none;padding:0;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg),0 0 6px var(--bg)}
 .lbl.suburb::after,.lbl.area::after,.lbl.park::after,.lbl.street::after{display:none}
-.lbl.suburb{font-size:14px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
-.lbl.area{font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
-.lbl.park{font-size:12px;font-style:italic;font-weight:600;color:light-dark(#3f6b2c,#a9d08e)}
-.lbl.street{font-size:12px;font-weight:600;color:var(--ink);transform-origin:center}
+.lbl.suburb{font-size:calc(14px*var(--z));font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink)}
+.lbl.area{font-size:calc(12px*var(--z));font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.lbl.park{font-size:calc(12px*var(--z));font-style:italic;font-weight:600;color:light-dark(#3f6b2c,#a9d08e)}
+.lbl.street{font-size:calc(12px*var(--z));font-weight:600;color:var(--ink);transform-origin:center}
 /* Past flood lines (ui/floodlines.js): a tag over each flood's line on the nearest wall, its tick on the line */
 .fl-labels{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:1}
 .fl-labels[hidden]{display:none}
-.fl-lbl{position:absolute;left:0;top:0;font-size:12px;line-height:1.25;padding:3px 7px 4px;border-radius:3px;white-space:nowrap;color:#13242e;background:rgb(236 227 196/.92);box-shadow:0 1px 3px rgb(0 0 0/.3)}
-.fl-lbl small{display:block;font-size:12px;opacity:.85}
+.fl-lbl{position:absolute;left:0;top:0;font-size:calc(12px*var(--z));line-height:1.25;padding:3px 7px 4px;border-radius:3px;white-space:nowrap;color:#13242e;background:rgb(236 227 196/.92);box-shadow:0 1px 3px rgb(0 0 0/.3)}
+.fl-lbl small{display:block;font-size:calc(12px*var(--z));opacity:.85}
 .fl-lbl::after{content:"";position:absolute;left:var(--tick,6px);top:100%;width:1px;height:4px;background:#ece3c4}
 body.touring:not(.story) .labels{display:none}
 .labels.night{color-scheme:dark}   /* the theme's colours resolve dark here: light letters, dark halos over the night scene */
@@ -210,41 +210,41 @@ body.touring:not(.story) .labels{display:none}
 body:not(.walking) .bubble{display:none}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 /* attribution line, bottom right like a web map's */
-.attrib{position:absolute;right:var(--gap);bottom:4px;font-size:11.5px;color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.attrib{position:absolute;right:var(--gap);bottom:4px;font-size:calc(11.5px*var(--z));color:var(--mute);background:color-mix(in srgb,var(--bg) 70%,transparent);padding:1px 8px;border-radius:4px;white-space:nowrap;max-width:calc(100vw - var(--gap) * 2);overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .attrib button{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:2px;cursor:pointer}
 .attrib #perf:empty,.attrib #perf:empty+.sep{display:none}
 .attrib .credit-short{display:none}
 
 /* ---------- walk mode ---------- */
-.walkbtn,.roundbtn{width:44px;height:44px;border-radius:50%}
+.walkbtn,.roundbtn{width:calc(44px*var(--z));height:calc(44px*var(--z));border-radius:50%}
 .mapmore{display:contents}
 .morebtn{display:none}
 .morebtn .i-more{stroke-width:3.2}
 .morebtn .i-less,.morebtn[aria-expanded=true] .i-more{display:none}
 .morebtn[aria-expanded=true] .i-less{display:inline}
-.roundbtn svg{width:22px;height:22px}
+.roundbtn svg{width:calc(22px*var(--z));height:calc(22px*var(--z))}
 .card.roundbtn,.card.compass,.card.walkbtn{background:var(--card)}   /* .icon clears backgrounds; these sit on the map, which can be dark */
 .roundbtn[aria-pressed=true],.roundbtn[aria-expanded=true]{background:var(--ink);color:var(--bg)}
 #soundBtn .on,#wSound .on{display:none}#soundBtn[aria-pressed=true] .on,#wSound[aria-pressed=true] .on{display:inline}#soundBtn[aria-pressed=true] .off,#wSound[aria-pressed=true] .off{display:none}
 body.walking .panel{display:none}
 /* where you'll stand, while picking a spot */
-.standtip{position:absolute;left:0;top:0;max-width:260px;padding:9px 12px;display:grid;gap:4px;font-size:14px;line-height:1.35;pointer-events:none}
+.standtip{position:absolute;left:0;top:0;max-width:260px;padding:9px 12px;display:grid;gap:4px;font-size:calc(14px*var(--z));line-height:1.35;pointer-events:none}
 .standtip p span,.standtip .small{display:block;color:var(--mute);font-size:var(--fs-xs)}
 .standtip .btn{pointer-events:auto;margin-top:4px;min-height:38px}
 body.walking .standtip{display:none}
 /* settings: a small card beside the map controls */
 .settings{position:absolute;right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--gap) + 22px);width:300px;padding:14px 16px 16px;display:grid;gap:14px}
-.settings h3{font-size:16px}
-.switch{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:14px;font-weight:600;cursor:pointer}.switch[hidden]{display:none}
+.settings h3{font-size:calc(16px*var(--z))}
+.switch{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:start;font-size:calc(14px*var(--z));font-weight:600;cursor:pointer}.switch[hidden]{display:none}
 .switch input{appearance:none;width:36px;height:20px;border-radius:10px;background:color-mix(in srgb,var(--ink) 22%,transparent);position:relative;margin:1px 0 0;cursor:pointer;transition:background .15s}
 .switch input::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--bg);transition:transform .15s}
 .switch input:checked{background:var(--ink)}
 .switch input:checked::after{transform:translateX(16px)}
-.switch small{display:block;font-weight:400;font-size:13px;color:var(--mute);line-height:1.35}
+.switch small{display:block;font-weight:400;font-size:calc(13px*var(--z));color:var(--mute);line-height:1.35}
 .switch input:disabled{opacity:.45;cursor:default}
 .switch:has(input:disabled){cursor:default;color:var(--mute)}
 .s-whatif{margin-top:10px}
-.wi-cmp{margin:0;font-size:13px;line-height:1.4;border-left:2px solid var(--mag);padding-left:8px}
+.wi-cmp{margin:0;font-size:calc(13px*var(--z));line-height:1.4;border-left:2px solid var(--mag);padding-left:8px}
 .wi-cmp b{font-variant-numeric:tabular-nums}
 body.walking .settings,body.touring .settings{display:none}
 .walkbtn svg{width:24px;height:24px}
@@ -253,7 +253,7 @@ body.placing .map canvas{cursor:crosshair}
 body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlotMap{display:none}
 .walkui{position:absolute;inset:0;pointer-events:none}
 .walkui>*{pointer-events:auto}
-.person .fig{fill:color-mix(in srgb,var(--ink) 30%,transparent)}
+.person .fig{fill:color-mix(in srgb,var(--ink) 88%,transparent)}
 .person .wl{fill:#4a97cf;opacity:.6;transition:y .3s,height .3s}
 .person .wline{stroke:#2161a8;stroke-width:1.5;transition:y1 .3s,y2 .3s}
 /* watching the water come at a door (ui/watch.js): the readout where the gauge sits; no walking, so no stick,
@@ -267,21 +267,22 @@ body.walking .scen,body.walking .dock,body.walking .mapctl,body.walking #legSlot
 .wt-act{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .wt-act .btn{min-height:36px;padding:6px 14px}
 .wt-act #wtAgain{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.minimap canvas{width:180px;height:180px;border-radius:7px;cursor:pointer;display:block}
+.minimap canvas{width:calc(180px*var(--z));height:calc(180px*var(--z));border-radius:7px;cursor:pointer;display:block}
 /* guided tour: a story card where the tools sit, everything else steps back */
 .tourbtn{margin-left:auto;display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:5px 12px 5px 9px;font-weight:600;white-space:nowrap}
 .tourbtn svg{width:16px;height:16px;fill:currentColor;stroke-width:1.2}
 body.walking .tourbtn,body.touring .tourbtn{display:none}
 body.touring .scen,body.touring .dock,body.touring .mapctl{display:none}
 .tour{position:absolute;bottom:calc(var(--gap) + 22px);left:calc(var(--side) + var(--gap) * 2 + (100vw - var(--side) - var(--gap) * 3) / 2);transform:translateX(-50%);width:min(460px,calc(100vw - var(--side) - var(--gap) * 4));padding:12px 16px 14px;display:grid;gap:8px}
+.tour-mid{display:contents}   /* the card's words: a box of their own only where they may have to scroll (the story, on a computer) */
 .tour-hd{display:flex;align-items:center;gap:10px;margin:-4px -8px -2px 0}
-.tour-step{font-size:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.tour-step{font-size:calc(12px*var(--z));font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
 .dots{display:flex;gap:5px;margin-right:auto}
 .dots i{width:7px;height:7px;border-radius:50%;background:color-mix(in srgb,var(--ink) 18%,transparent)}
 .dots i.on{background:var(--mag)}
-.tour h2{font-size:22px}
-.tour p{margin:0;font-size:15px;line-height:1.45;text-wrap:pretty}
-.tour .tour-live{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;padding-left:10px;border-left:3px solid var(--mag)}
+.tour h2{font-size:calc(22px*var(--z))}
+.tour p{margin:0;font-size:calc(15px*var(--z));line-height:1.45;text-wrap:pretty}
+.tour .tour-live{font-size:calc(14px*var(--z));font-weight:600;font-variant-numeric:tabular-nums;padding-left:10px;border-left:3px solid var(--mag)}
 .tour-live:empty{display:none}
 .tour-run{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:10px;font-size:var(--fs-xs);color:var(--mute);font-variant-numeric:tabular-nums}
 .tour-run i{height:4px;border-radius:2px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
@@ -295,7 +296,7 @@ body.walking .tour{display:none}
 /* A stop's thing to do: a line saying what, then a control (a switch, a slider, a button). */
 .tour-act{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .tour-act[hidden]{display:none}
-.tour-act .act-q{margin:0;font-size:14px;font-weight:600;line-height:1.35}
+.tour-act .act-q{margin:0;font-size:calc(14px*var(--z));font-weight:600;line-height:1.35}
 .tour-act .act-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tour-act input[type=range]{flex:1 1 160px;min-width:0;accent-color:var(--mag)}
 .tour-act output{font-weight:700;font-variant-numeric:tabular-nums;min-width:4.5em}
@@ -305,7 +306,7 @@ body.walking .tour{display:none}
 body.story .panel{display:none}
 body.story .tour{left:50%;width:min(620px,calc(100vw - var(--gap) * 4))}
 body.story .story-only{display:inline}
-body.story .tour-close{width:auto;display:inline-flex;align-items:center;gap:4px;padding:0 6px 0 10px;font-size:13px;font-weight:600;white-space:nowrap}
+body.story .tour-close{width:auto;display:inline-flex;align-items:center;gap:4px;padding:0 6px 0 10px;font-size:calc(13px*var(--z));font-weight:600;white-space:nowrap}
 body.story .dots{flex:1 1 auto;gap:4px;min-width:0}
 .dots .ch{flex:1 1 0;min-width:10px;height:20px;padding:0;border:0;background:none;cursor:pointer;position:relative;border-radius:3px}
 .dots .ch::before{content:"";position:absolute;inset:7px 0;border-radius:3px;background:color-mix(in srgb,var(--ink) 16%,transparent);transition:background .2s}
@@ -313,7 +314,7 @@ body.story .dots{flex:1 1 auto;gap:4px;min-width:0}
 .dots .ch.on::before{background:var(--mag)}
 .dots .ch:hover::before{background:color-mix(in srgb,var(--ink) 42%,transparent)}
 .dots .ch.on:hover::before{background:var(--mag)}
-.dots .ch:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.dots .ch:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 
 .stick{display:none;position:absolute;left:24px;bottom:calc(var(--sheet-h) + 24px);width:120px;height:120px;border-radius:50%;background:color-mix(in srgb,var(--bg) 45%,transparent);border:2px solid color-mix(in srgb,var(--ink) 25%,transparent);touch-action:none}
 .stick i{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:var(--card);box-shadow:var(--shadow)}
@@ -326,12 +327,12 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .s-years{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .s-years button{display:grid;justify-items:start;padding:7px 12px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;text-align:left}
 .s-years button:hover{border-color:var(--ink)}
-.s-years b{font-size:24px;font-weight:800;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.s-years span{font-size:12.5px;color:var(--mute);line-height:1.2}
+.s-years b{font-size:calc(24px*var(--z));font-weight:800;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.s-years span{font-size:calc(12.5px*var(--z));color:var(--mute);line-height:1.2}
 .s-years button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .s-years button[aria-pressed=true] span{color:inherit;opacity:.75}
 .s-play{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.s-play .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;font-size:15px;font-weight:600;white-space:nowrap;padding-inline:10px}
+.s-play .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;font-size:calc(15px*var(--z));font-weight:600;white-space:nowrap;padding-inline:10px}
 .s-play .btn:disabled{opacity:.45;cursor:default}
 .s-play svg{width:16px;height:16px;fill:currentColor;stroke:none}
 #sPlay .i-play,#sPlay.paused .i-pause{display:none}#sPlay.paused .i-play{display:inline}
@@ -351,29 +352,29 @@ body.simple .full-only,body.simple .scen,body.simple .tourbtn{display:none!impor
 .roofnote b{display:flex;align-items:center;gap:6px}
 .roofnote::after{content:"";position:absolute;left:50%;top:100%;width:2px;height:22px;margin-left:-1px;background:var(--mag)}
 .roofnote.fading{opacity:0;pointer-events:none}
-body.walking .maptip,body.walking .roofnote{display:none}
+body:is(.walking,.fronted) :is(.maptip,.roofnote),body:not(.simple) .roofnote{display:none}
 .linkbtn{border:0;background:none;padding:0;font-size:inherit;color:var(--ink);font-weight:600;text-decoration:underline;text-decoration-color:var(--brown);text-underline-offset:3px;cursor:pointer}
 /* the map controls say what they do */
 .walkbtn,.compass,#placesBtn{position:relative}
 #placesBtn svg{width:22px;height:22px}
-.mlab{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);font-size:13px;font-weight:600;white-space:nowrap;color:var(--ink);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);padding:4px 10px;border-radius:999px;pointer-events:none}
+.mlab{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);font-size:calc(13px*var(--z));font-weight:600;white-space:nowrap;color:var(--ink);background:var(--card);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:var(--shadow);padding:4px 10px;border-radius:999px;pointer-events:none}
 .walkbtn[aria-pressed=true] .mlab{display:none}
 .nh-hd{display:flex;justify-content:space-between;align-items:center;margin:-4px -8px -4px 0}
-.nh-hd h3{font-size:18px}
+.nh-hd h3{font-size:calc(18px*var(--z))}
 .nav-touch{display:none}
 @media (pointer:coarse){.nav-mouse{display:none}ul.nav-touch{display:grid}span.nav-touch{display:inline}}
 /* find a place (ui/places.js): beside the map buttons */
 .places{position:absolute;right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--gap) + 22px);width:min(320px,calc(100vw - var(--side) - var(--gap) * 5 - 44px));max-height:min(520px,calc(100vh - 140px));padding:12px 14px;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px}
-.places input{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
-.places input:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.places input{font:inherit;font-size:calc(15px*var(--z));color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
+.places input:focus-visible{outline:2px solid var(--ring);outline-offset:1px}
 .placelist{list-style:none;margin:0 -6px;padding:0;overflow:auto;overscroll-behavior:contain}
-.placelist button{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:7px;padding:7px 8px;font-size:14.5px;cursor:pointer;color:var(--ink)}
+.placelist button{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:7px;padding:7px 8px;font-size:calc(14.5px*var(--z));cursor:pointer;color:var(--ink)}
 .placelist button:hover,.placelist button:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent)}
-.placelist small{color:var(--mute);font-size:12px;flex:none}
-.placelist .none{padding:8px;color:var(--mute);font-size:14px}
+.placelist small{color:var(--mute);font-size:calc(12px*var(--z));flex:none}
+.placelist .none{padding:8px;color:var(--mute);font-size:calc(14px*var(--z))}
 .places .small{margin:0}
 /* the water balance in the full view's panel (the building card is ui/inspect.css) */
-.in-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:13.5px}
+.in-rows{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:calc(13.5px*var(--z))}
 .in-rows:empty{display:none}
 .in-rows dt{color:var(--mute)}
 .in-rows dd{margin:0;font-variant-numeric:tabular-nums}
@@ -472,19 +473,20 @@ body.loading .dock{visibility:hidden}
 
 /* ---------- drawer: how it works, your own street, limits ---------- */
 .scrim{position:fixed;inset:0;z-index:2;background:rgb(5 15 20/.35)}
-.drawer{position:fixed;z-index:3;left:0;top:0;bottom:0;width:min(620px,100vw);overflow:auto;overscroll-behavior:contain;background:var(--bg);box-shadow:0 0 40px rgb(0 0 0/.25);padding:18px clamp(18px,3vw,32px) 40px;animation:slide .22s ease-out}
+.drawer{position:fixed;z-index:3;left:0;top:0;bottom:0;width:min(calc(620px*var(--z)),100vw);overflow:auto;overscroll-behavior:contain;background:var(--bg);box-shadow:0 0 40px rgb(0 0 0/.25);padding:18px clamp(18px,3vw,32px) 40px;animation:slide .22s ease-out}
 @keyframes slide{from{transform:translateX(-24px);opacity:0}}
 .drawer-hd{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.drawer-hd h2{font-size:28px}
+.drawer-hd h2{font-size:calc(28px*var(--z))}
 /* Limits opens partway down the drawer, which fills a phone's screen: the close button stays in its corner (left of a scroll bar). */
 #drawerClose{position:fixed;top:8px;left:calc(min(620px,100vw) - 62px);z-index:2;background:var(--bg)}
 .lede{color:var(--mute);margin:10px 0 14px;max-width:56ch}
 .drawer-nav{display:flex;gap:6px;flex-wrap:wrap;position:sticky;top:-18px;background:var(--bg);padding:10px 20px 10px 0;margin-bottom:6px;border-bottom:1px solid var(--line);z-index:1}
-.drawer-nav a{text-decoration:none;font-size:14px;border:1px solid var(--line);border-radius:999px;padding:5px 9px}
+.drawer-nav a{text-decoration:none;font-size:calc(14px*var(--z));border:1px solid var(--line);border-radius:999px;padding:5px 9px}
 .drawer-nav a:hover{border-color:var(--ink)}
+.drawer-nav a[aria-current]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sec{padding:22px 0;scroll-margin-top:50px}
 .sec+.sec{border-top:1px solid var(--line)}
-.sec h2{font-size:24px;margin-bottom:10px}
+.sec h2{font-size:calc(24px*var(--z));margin-bottom:10px}
 .sub{color:var(--mute);margin:0 0 14px;max-width:56ch}
 .howg,.realg{display:grid;gap:20px}
 .cell svg{width:100%;max-width:440px;height:auto;display:block}
@@ -496,22 +498,22 @@ body.loading .dock{visibility:hidden}
 .steps{margin:0;padding-left:1.3em;display:grid;gap:8px}
 .drop{border:2px dashed var(--line);border-radius:10px;padding:22px 18px;text-align:center;display:grid;gap:12px;justify-items:center;background:var(--panel)}
 .drop.over{border-color:var(--mag)}
-.drop input{max-width:100%;font-size:14px;color:var(--mute)}
+.drop input{max-width:100%;font-size:calc(14px*var(--z));color:var(--mute)}
 .drop input::file-selector-button{font:inherit;color:var(--bg);background:var(--ink);border:1px solid var(--ink);border-radius:8px;padding:8px 14px;min-height:44px;margin-right:10px;cursor:pointer;font-weight:600}
 .limg{display:grid;gap:18px}
 .lim ul{margin:0;padding-left:1.2em;display:grid;gap:8px}
 /* drawer: scores table and data credits */
 .tblwrap{overflow-x:auto;margin:0 0 14px}
-.tbl{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
-.tbl caption{caption-side:bottom;text-align:left;color:var(--mute);font-size:12.5px;padding-top:6px}
+.tbl{border-collapse:collapse;width:100%;font-size:calc(13.5px*var(--z));font-variant-numeric:tabular-nums}
+.tbl caption{caption-side:bottom;text-align:left;color:var(--mute);font-size:calc(12.5px*var(--z));padding-top:6px}
 .tbl caption code,.readout code{font-family:inherit;background:var(--panel);padding:1px 5px;border-radius:4px}
 .tbl th,.tbl td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;vertical-align:bottom}
-.tbl thead th{font-weight:600;font-size:12px;color:var(--mute);line-height:1.25}
+.tbl thead th{font-weight:600;font-size:calc(12px*var(--z));color:var(--mute);line-height:1.25}
 .tbl th[scope=row],.tbl thead th:first-child{text-align:left;white-space:nowrap}
 .tbl td:nth-child(3){font-weight:800}
 .tbl.plain td:nth-child(3){font-weight:400}
 .tbl.plain td{white-space:nowrap}
-.match h3{font-size:17px;margin:26px 0 8px}
+.match h3{font-size:calc(17px*var(--z));margin:26px 0 8px}
 .readout{margin:0 0 12px;padding-left:1.2em;display:grid;gap:8px;max-width:64ch}
 .credits{margin:0;padding:0;list-style:none;display:grid;gap:12px}
 .credits li{display:grid;grid-template-columns:11em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
@@ -520,12 +522,12 @@ body.loading .dock{visibility:hidden}
 .changes-list>li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;border-top:1px solid var(--line);padding-top:10px}
 .changes-list time{font-weight:800;font-variant-numeric:tabular-nums}
 .changes-list ul{margin:0;padding-left:1.1em;display:grid;gap:6px;max-width:64ch}
-.version{margin:18px 0 0;font-size:13px;color:var(--mute)}
-.lim h3{font-size:18px;margin-bottom:8px}
+.version{margin:18px 0 0;font-size:calc(13px*var(--z));color:var(--mute)}
+.lim h3{font-size:calc(18px*var(--z));margin-bottom:8px}
 
 /* drop anywhere */
 .veil{position:fixed;inset:0;z-index:4;display:grid;place-items:center;background:rgb(13 28 36/.45);pointer-events:none}
-.veil b{background:var(--bg);color:var(--ink);padding:18px 26px;border-radius:12px;border:2px dashed var(--mag);font-size:18px}
+.veil b{background:var(--bg);color:var(--ink);padding:18px 26px;border-radius:12px;border:2px dashed var(--mag);font-size:calc(18px*var(--z))}
 
 /* ---------- narrower laptops: the legend moves into the panel (hud.js), chips get the full top row ---------- */
 @media (max-width:1180px){
@@ -541,19 +543,19 @@ body.loading .dock{visibility:hidden}
 @media (max-width:720px){
   :root{--gap:8px}
   .brand{width:auto;right:var(--gap);padding:4px 12px 4px 4px}
-  .brand h1{font-size:18px;line-height:1.15}
-  .brand p{margin:0;font-size:12px}
+  .brand h1{font-size:calc(18px*var(--z));line-height:1.15}
+  .brand p{margin:0;font-size:calc(12px*var(--z))}
   .brand p>span{display:none}                          /* on a phone only the way back */
   .scen{top:calc(var(--gap) + 56px);left:0;right:0;padding-inline:var(--gap)}
-  .chip{min-height:34px;padding:5px 12px;font-size:13px}
+  .chip{min-height:34px;padding:5px 12px;font-size:calc(13px*var(--z))}
   .panel{left:0;right:0;bottom:0;top:auto;width:auto;max-height:62dvh;border-radius:16px 16px 0 0;border-bottom:0;padding:8px 14px calc(14px + env(safe-area-inset-bottom));gap:10px}
   .panel::before{content:"";justify-self:center;width:38px;height:4px;border-radius:2px;background:var(--line)}
-  .clock b{font-size:28px}
+  .clock b{font-size:calc(28px*var(--z))}
   .fold svg{transform:rotate(180deg)}
   .panel.folded .fold svg{transform:none}
-  .fg b,.probe b{font-size:18px}
+  .fg b,.probe b{font-size:calc(18px*var(--z))}
   .dock{left:var(--gap);right:calc(var(--gap) * 2 + 44px);bottom:calc(var(--sheet-h) + var(--gap) + 14px)}   /* room for the map credit under it */
-  .toolset button{font-size:13px;padding:6px 8px}
+  .toolset button{font-size:calc(13px*var(--z));padding:6px 8px}
   .toolset button svg{display:none}
   .crest{grid-template-columns:auto minmax(0,1fr) auto;border-left:0;border-top:1px solid var(--line);padding:6px 4px 2px;width:100%}
   .mapctl{bottom:calc(var(--sheet-h) + var(--gap))}
@@ -575,8 +577,8 @@ body.loading .dock{visibility:hidden}
   .tour{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:16px 16px 0 0;border-bottom:0;padding:10px 14px calc(14px + env(safe-area-inset-bottom))}
   body.story .tour-step{display:none}   /* the chapters say where you are */
   body.story .tour{left:0;width:auto}
-  .tour h2{font-size:20px}
-  .tour p{font-size:14px}
+  .tour h2{font-size:calc(20px*var(--z))}
+  .tour p{font-size:calc(14px*var(--z))}
   .minimap canvas{width:104px;height:104px}
   .detail{top:calc(var(--gap) + 56px);bottom:auto;left:var(--gap);right:var(--gap);transform:none;width:auto}
   /* the loading card: at the foot of the screen while it asks (the flight above it), in the middle otherwise */
@@ -632,7 +634,7 @@ body.loading .dock{visibility:hidden}
 
 /* Set beside another flood (ui/beside.js): the other flood's furthest reach, a purple line on the map */
 .beside .seg{flex-wrap:wrap}
-.beside-note{display:flex;gap:7px;align-items:flex-start;margin:0;font-size:13px;line-height:1.4;color:var(--mute)}
+.beside-note{display:flex;gap:7px;align-items:flex-start;margin:0;font-size:calc(13px*var(--z));line-height:1.4;color:var(--mute)}
 .beside-note b{color:var(--ink)}
 .beside-note .sw{margin-top:7px}
 .sw.bside{height:3px;width:14px;border-radius:2px;background:#6b3fa0}
@@ -652,7 +654,10 @@ body.film #view>:not(canvas){display:none!important}
    sentences that say what is happening, Inter for controls and numbers, five type sizes (12, 14, 16, 20, 26 px),
    and magenta only for buildings with water at the door. The simple view's own cards
    and the walk's are in src/ui/desk.css. */
-:root{--serif:"Source Serif 4",Georgia,serif;--fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:26px;--hot:#ff5fae;--top-h:0px;--bar-h:0px;--rail:64px}
+:root{--serif:"Source Serif 4",Georgia,serif;--fs-xs:12px;--fs-s:14px;--fs-m:16px;--fs-l:20px;--fs-xl:26px;--hot:#ff5fae;--top-h:0px;--bar-h:0px;--rail:calc(64px*var(--z))}
+/* Big monitors: the same five sizes and the cards that hold them, larger together; --z takes everything else along. */
+@media (min-width:1800px) and (min-height:860px){:root{--z:1.15;--cw:460px;--side:424px;--gap:14px;--fs-xs:14px;--fs-s:16px;--fs-m:18px;--fs-l:23px;--fs-xl:30px}}
+@media (min-width:2400px) and (min-height:1200px){:root{--z:1.3;--cw:520px;--side:480px;--gap:16px;--fs-xs:16px;--fs-s:18px;--fs-m:21px;--fs-l:26px;--fs-xl:34px}}
 .hud,.maptip,.roofnote,.tour{color-scheme:dark;color:var(--ink)}   /* the colour too: inherited text keeps the page theme's ink otherwise */
 .hud{--card:color-mix(in srgb,var(--bg) 95%,transparent)}
 .drawer h2{font-family:var(--serif);font-weight:600;letter-spacing:0}
@@ -677,7 +682,7 @@ body.story .tour-close{margin-left:auto;font-size:var(--fs-s);border:1px solid v
 .sn-box span{font-size:var(--fs-xs);color:#4b5d66;font-variant-numeric:tabular-nums}
 .sn-box small{font-size:var(--fs-xs);color:#4b5d66;white-space:normal;max-width:230px;line-height:1.3;margin-top:2px}
 /* What a depth means for a person (ui/depth.js), under the depth on the building card and the hover tag */
-.maptip span.mean{display:block;color:var(--mute);font-size:12px;line-height:1.3}
+.maptip span.mean{display:block;color:var(--mute);font-size:calc(12px*var(--z));line-height:1.3}
 /* One line of limits where people look: under the simple view's headline, and on the story's first and last cards */
 .limits{margin:0;font-size:var(--fs-xs);line-height:1.4;color:var(--mute)}
 .limits .linkbtn{font-size:inherit}
@@ -687,7 +692,12 @@ body.story .tour p.limits{font-size:var(--fs-xs);line-height:1.4}
 }
 
 @media (min-width:721px){
-  body.story .tour{left:var(--gap);bottom:calc(var(--gap) + 22px);transform:none;width:min(540px,calc(100vw - var(--gap) * 2 - 80px));padding:16px 20px 18px;gap:10px}
+  body.story .tour{left:var(--gap);bottom:calc(var(--gap) + 22px);transform:none;width:min(calc(var(--cw)*1.35),calc(100vw - var(--gap) * 2 - 80px));min-height:min(calc(400px*var(--z)),var(--room));max-height:var(--room);padding:16px 20px 18px;gap:10px;--room:calc(100dvh - var(--gap) * 2 - 74px);grid-template-rows:auto minmax(0,1fr)}   /* never up under the Menu button: the words scroll between the chapters and Next */
+  body.story .tour-hd{margin:0}
+  body.story .tour-mid{display:grid;align-content:start;gap:10px;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-inline:-6px;padding:0 6px 2px}
+  body.story .tour :is(.tour-hint,.more-row){font-size:var(--fs-s)}
+  body.story .tour.end :is(.tour-live,.tour-run){display:none}
+  body.story .tour.end .act-q{font-weight:400}
   .tour h2{font-size:var(--fs-xl);line-height:1.2}
   body.story .tour p{font-size:var(--fs-m);line-height:1.5}
   body.story .tour .tour-live{font-size:var(--fs-s)}
@@ -711,7 +721,7 @@ body.story .tour p.limits{font-size:var(--fs-xs);line-height:1.4}
    text, and the first card's hint on getting around; the ending's row of quiet links under its buttons. */
 .tour-more{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline}
 .tour-more[hidden]{display:none}
-body.story .tour .tour-more .tour-hint{flex:1 1 100%;font-size:var(--fs-s);color:var(--mute);line-height:1.4}
+body.story .tour .tour-more .tour-hint{flex:1 1 100%;color:var(--mute);line-height:1.4}
 .tour-more .more-row{margin:0;display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;font-size:var(--fs-s);line-height:1.35}
 .tour-more .more-l{color:var(--mute);font-weight:500}
 .tour-more .linkbtn.more{font-size:inherit;font-weight:600;text-align:left;line-height:inherit}
@@ -733,7 +743,7 @@ body.story .tour .tour-more .tour-hint{flex:1 1 100%;font-size:var(--fs-s);color
 .drybtn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .drybtn[hidden]{display:none}
 .drynote{z-index:3}
-.panel-top .drybtn{margin-left:auto;min-height:34px;padding:5px 11px;font-size:13px}
+.panel-top .drybtn{margin-left:auto;min-height:34px;padding:5px 11px;font-size:calc(13px*var(--z))}
 .panel-top .drybtn{flex:none}
 .panel-top .clock{min-width:0}
 @media (min-width:721px){body:not(.simple):not(.walking) .drynote{left:calc(var(--gap) * 2 + var(--side) + (100vw - var(--side) - var(--gap) * 3 - var(--rail)) / 2);max-width:min(480px,calc(100vw - var(--side) - 120px))}}

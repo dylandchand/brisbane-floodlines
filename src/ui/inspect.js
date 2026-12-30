@@ -167,7 +167,7 @@ function draw() {
 
   // Title and the line under it.
   let title, sub = "";
-  if (spot.title) { title = spot.title; sub = spot.kind || (near && !near.endsWith(spot.title) ? near : ""); }
+  if (spot.title) { title = spot.title; sub = (typeof spot.kind === "function" ? spot.kind() : spot.kind) || (near && !near.endsWith(spot.title) ? near : ""); }
   else if (hs) { title = hs.name || (cbd ? "A building" : "A house"); sub = street ? "on " + street : near || ""; }
   else if (river) { title = cbd ? "Brisbane River" : "The river"; sub = near || ""; }
   else { title = street || (cbd ? "This spot" : "This spot in the sample suburb"); sub = near || ""; }

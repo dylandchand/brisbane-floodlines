@@ -103,7 +103,7 @@ export function storyStations() {
   const metres = v => `${v.toFixed(2)} m`;
   const live = () => {
     const s = summary();
-    return `${when(S.time)}${SEP}river ${S.stage.toFixed(2)} m${SEP}${s.housesWet} buildings with water at the door`;
+    return `${when(S.time)}${SEP}river ${S.stage.toFixed(2)} m${SEP}${s.housesWet} building${s.housesWet === 1 ? "" : "s"} wet`;
   };
   const mark = k => m?.marks.find(x => x.kind === k && x.at);
   const first = mark("first"), drain = mark("drain"), road = mark("road"), rise = mark("rise"), miss = m?.missed;
@@ -444,7 +444,7 @@ export function storyStations() {
     act: (el, c) => {
       const q = html(el, `<p class="act-q">The river has passed major flood level at the City gauge (3.5 m) in 1974, 2011 and 2022. Ground that went under once can go under again.</p>`
         + `<div class="act-row"><button class="btn main" data-a="find">Find your street</button><button class="btn" data-a="walk">Walk the streets</button><button class="btn" data-a="next">Try the ${next} story</button></div>`
-        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report<span class="act-long"> for an address</span></a><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
+        + `<p class="act-links"><a class="linkbtn" href="https://floodwise.brisbane.qld.gov.au/" target="_blank" rel="noopener">Council's FloodWise report</a><button class="linkbtn" data-a="share">Copy a link<span class="act-long"> to this moment</span></button></p>`);
       q('[data-a="find"]').addEventListener("click", () => { c.explore(); openPlaces(true); });
       q('[data-a="walk"]').addEventListener("click", () => c.walkStreets());
       q('[data-a="next"]').addEventListener("click", () => c.story(next));

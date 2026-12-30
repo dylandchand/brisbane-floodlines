@@ -260,7 +260,7 @@ function show(st) {
   if (story) sceneNote(st.pin ? st.note?.() || "" : null);   // the marker gets a label while the stop shows it
   drawChapters();
   $("tourTitle").textContent = st.title;
-  $("tour").scrollTop = 0;                           // a phone held sideways scrolls the card (styles.css): each stop starts at its top
+  $("tour").scrollTop = $("tour").querySelector(".tour-mid").scrollTop = 0;   // a phone held sideways scrolls the card (styles.css): each stop starts at its top
   $("tourBody").textContent = st.body();
   $("tourLim").hidden = !(story && (st.first || st.last));   // the model's limits, on the story's first and last cards
   $("tourLim").classList.toggle("last", !!st.last);

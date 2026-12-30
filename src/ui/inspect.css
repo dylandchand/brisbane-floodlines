@@ -1,6 +1,6 @@
 /* The building card (ui/inspect.js): the answer in one look, then its details. Five text sizes, the site's own
    (styles.css --fs-xs to --fs-xl). Pink is the flood on screen, blue is water. */
-.inspect{position:absolute;left:0;top:0;width:372px;padding:14px 16px 12px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-s);line-height:1.4;will-change:transform;--water:#62a7c6;overflow:auto;overscroll-behavior:contain}
+.inspect{position:absolute;left:0;top:0;width:calc(372px*var(--z));padding:14px 16px 12px;display:flex;flex-direction:column;gap:12px;font-size:var(--fs-s);line-height:1.4;will-change:transform;--water:#62a7c6;overflow:auto;overscroll-behavior:contain}
 .inspect p{margin:0}
 .inspect>*{flex:none}
 body.inspecting .hint{display:none}
@@ -13,13 +13,13 @@ body.walking .inspect,body.touring:not(.story) .inspect{display:none}
 .ic-hd p{color:var(--mute);margin-top:2px}
 
 /* the number and its words on the left, the drawing on the right */
-.ic-ans{display:grid;grid-template-columns:minmax(0,1fr) 186px;gap:14px;align-items:end}
+.ic-ans{display:grid;grid-template-columns:minmax(0,1fr) calc(186px*var(--z));gap:14px;align-items:end}
 .ic-big b{display:block;font-size:var(--fs-xl);font-weight:700;line-height:1.1;letter-spacing:-.01em;color:var(--hot);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ic-big strong{display:block;font-size:var(--fs-m);font-weight:600;line-height:1.3;margin-top:2px}
 .ic-big span{display:block;color:var(--mute);margin-top:4px}
 .ic-big small{display:flex;align-items:baseline;gap:6px;font-size:inherit;color:var(--ink);margin-top:8px;font-variant-numeric:tabular-nums}
 .ic-big small i{flex:none;width:10px;height:10px;border-radius:2px;background:var(--water)}
-.ic-fig{display:block;width:186px;height:148px;font-size:var(--fs-xs);font-variant-numeric:tabular-nums;overflow:visible}
+.ic-fig{display:block;width:calc(186px*var(--z));height:calc(148px*var(--z));font-size:12px;font-variant-numeric:tabular-nums;overflow:visible}
 .f-man{fill:color-mix(in srgb,var(--ink) 88%,transparent)}
 .f-water{fill:var(--water);fill-opacity:.32}
 .f-now{fill:var(--water);fill-opacity:.55}
@@ -35,15 +35,14 @@ body.walking .inspect,body.touring:not(.story) .inspect{display:none}
 
 /* one main button, then the quiet ones */
 .ic-main{display:flex;align-items:center;justify-content:center;gap:9px;min-height:44px;font-size:var(--fs-m);flex:none!important}
-.ic-main svg{width:20px;height:20px}
+.ic-main svg{width:calc(20px*var(--z));height:calc(20px*var(--z))}
 .ic-row{display:flex;justify-content:space-between;gap:4px;margin:-6px -8px}
 .ic-q{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:var(--fs-s);font-weight:600;cursor:pointer;white-space:nowrap}
 .ic-q:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
 .ic-q:disabled{opacity:.5;cursor:default}
-.ic-q svg{width:17px;height:17px}
+.ic-q svg{width:calc(17px*var(--z));height:calc(17px*var(--z))}
 .ic-q[aria-expanded] svg{transition:transform .2s}
 .ic-q[aria-expanded=true] svg{transform:rotate(180deg)}
-.inspect :focus-visible{outline-color:var(--hot)}
 .ic-more:focus-visible{outline-offset:-2px}
 .ic-note{font-size:var(--fs-xs);color:var(--mute);border-top:1px solid var(--line);padding-top:9px}
 

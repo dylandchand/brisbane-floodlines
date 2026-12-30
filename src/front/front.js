@@ -10,7 +10,7 @@ import { front } from "./state.js";
 
 const still = matchMedia("(prefers-reduced-motion: reduce)"), tall = matchMedia("(max-aspect-ratio: 1/1)");
 // Four cuts of each picture: small for the gallery, tall for upright screens, wide for its film, and menu, with its subject to the right, clear of the words.
-const pic = (id, small) => { const cut = small ? "small" : tall.matches ? "tall" : page === "menu" && id !== "stand" ? "menu" : "wide"; return `front/${id}-${cut}${big(id, cut) ? "-big.avif" : ".webp"}`; };   // (the hotel in "stand" already sits right of the menu's words)
+const pic = (id, small) => { const cut = small ? "small" : tall.matches ? "tall" : page === "menu" && id !== "stand" && id !== "drain" ? "menu" : "wide"; return `front/${id}-${cut}${big(id, cut) ? "-big.avif" : ".webp"}`; };   // (what "stand" and "drain" show already sits right of the menu's words)
 // 1600 across is soft on a big monitor: those get the same pictures at 2560, unless the browser can't read them (`noBig`).
 let noBig = false;
 const big = (id, cut) => !noBig && /wide|menu/.test(cut) && !(id === "peak" && cut === "menu") && innerWidth * devicePixelRatio > 1700 && !navigator.connection?.saveData;
@@ -25,10 +25,10 @@ const YEARS = "The 1974, 2011 and 2022 floods, replayed on a 3D model of the cit
 const PC = {
   back: { t: "Carry on", d: "", pic: "city" },             // (the city itself, paused where it was left: see `live`)
   story: { t: "Follow the 2011 flood", d: "Start here. A guided story, about three minutes", pic: "stand" },
-  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${MADE ? "films" : "moments"}, 20 seconds each. Nothing to steer`, pic: "albert" },
+  films: { t: MADE ? "Watch short films" : "See it in pictures", d: `${Num(FILMS.length)} ${MADE ? "films" : "moments"}, about 20 seconds each. Nothing to steer`, pic: "albert" },
   walk: { t: "Walk the streets", d: "At street level, with water on the road. You steer", pic: "port" },
   map: { t: "Replay 1974, 2011 or 2022", d: "From above. Pick a flood and press Play", pic: "open" },
-  find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "y1974" },
+  find: { t: "Find a street or building", d: "How deep the water got, in the city centre and South Brisbane", pic: "drain" },
 };
 const PHONE = {
   back: { ...PC.back, pic: "peak" },
@@ -123,7 +123,8 @@ function build() {
     const b = v.target.closest(".fr-menu nav [data-way]");
     if (b) light(b.dataset.way, v.pointerType ? 50 : 0);
   }, { passive: true });
-  const fit = () => { mark(); const i = $(`[data-p="${page}"] .fr-in`); if (i) root.style.setProperty("--cut", `${Math.round(i.getBoundingClientRect().top)}px`); };   // phones: the picture ends where the words begin
+  const fit = () => { mark(); if (page === "menu" && shown) back(picture());   // (a window made larger takes the sharper picture)
+    const i = $(`[data-p="${page}"] .fr-in`); if (i) root.style.setProperty("--cut", `${Math.round(i.getBoundingClientRect().top)}px`); };   // phones: the picture ends where the words begin
   new ResizeObserver(fit).observe(root); for (const i of $$(".fr-in")) new ResizeObserver(fit).observe(i);
   tall.addEventListener("change", () => { shown = ""; back(picture()); });
   document.addEventListener("visibilitychange", () => { if (document.hidden && page === "film") hold(true); });
@@ -281,7 +282,7 @@ function act({ way, film: k, do: what }, b) {
     case "films": return go("films");
     case "play": return go("film", { at: STORY[0], story: true });
     case "back": return carry();
-    case "about": return openDrawer("#lim");
+    case "about": return openDrawer();
     default: want = [way === "city" ? "map" : way]; return lazy && !doors ? go("city") : into(...want);
   }
 }
