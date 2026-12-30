@@ -233,4 +233,4 @@ What each module is for. Its own header says more.
 ## Design
 - Look: survey flood map, Overpass font, land #fbfbf2, ink #13242e, depth blues, contour brown #a8551b for levees, magenta #d6127e for the probe and wet houses.
 - Even, consistent layouts; no template look. Keep the "what this does not prove" section on the page current.
-- Simple view: five text sizes only (`--fs-xs` … `--fs-xl`), one way to more, and anything put on the map is explained in the top card while it is there (`keyLines` in mode.js).
+- Simple view: five text sizes only (`--fs-xs` … `--fs-xl`; other px × `--z`), one way to more, and anything put on the map is explained in the top card while it is there (`keyLines` in mode.js).
