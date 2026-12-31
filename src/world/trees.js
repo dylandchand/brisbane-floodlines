@@ -14,7 +14,7 @@ import { rng } from "./layout.js";
 import { FAR_LAYER, isLite, camera, renderer, params } from "../render/engine.js";
 import { treeSway, leafSway, frondSway } from "./wind.js";
 import { uEye, uPix, uReach, KIND, STRIDE, packColour, packKind, leafMesh, cardGeometry, coreGeometry, lumpGeometry, leaves as sharedLeaves, coreMaterial, cover } from "./leaves.js";
-import { BARK, barkMaterial, loadBark, trunkGeometry, limbGeometry, limbFine } from "./bark.js";
+import { BARK, barkMaterial, loadBark, trunkGeometry, limbGeometry, limbFine, caneGeometry, caneArch } from "./bark.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 // A shade of a crown's colour. offsetHSL works in linear light, where a dark crown's lightness is a few hundredths, so
@@ -138,7 +138,7 @@ const CARDS = 60, SOME = 24, FEW = 12, BLOB1 = 10, BLOB0 = 5;
 // Phones: real leaves on the few trees nearest (`n` of them within `at` metres), in fewer and larger cards; what they may add up to in
 // instances (trunks, clumps, limbs, roots, fronds) sizes their buffers. The lumps farther off, and at the lowest level. ?leafy=0: none.
 export const phoneLeaves = { n: +(params.get("leafy") ?? 24), at: +(params.get("leafyat") ?? 75) };   // (n set live to time them)
-const LEAFY = phoneLeaves.n, PCARDS = 24, PCARD = 0.42, ROOM = { t: 110, c: 460, l: 260, r: 110, f: 40 };
+const LEAFY = phoneLeaves.n, PCARDS = 24, PCARD = 0.42, ROOM = { t: 110, c: 460, l: 260, r: 110, f: 40, s: 160 };
 // A crown the photo saw out over the road from a trunk on the footpath: the crown sits over the trunk's top, moved
 // toward that side by up to SIDE of its radius, and spreads out on that side by up to SPREAD of it (props.js caps the
 // trunk's lean at 8°, so the trunk can't carry the crown out there itself).
@@ -205,7 +205,8 @@ export function treeMaker(low) {
   const rx = rng(4471);                             // the spread clumps' own, so other trees' draws from rs don't shift
   const rf = rng(7719);                             // the figs' extra stems' own
   const rp = rng(5227);                             // the pines' tiers between tiers' own
-  const trunks = [], blobs = [], limbs = [], roots = [], fronds = [], clumps = [], trees = [], lifted = { n: 0, m: 0 }, tucked = { moved: 0, dropped: 0 };
+  const cr = rng(3391);                             // the bamboo's own
+  const trunks = [], blobs = [], limbs = [], roots = [], fronds = [], clumps = [], canes = [], trees = [], lifted = { n: 0, m: 0 }, tucked = { moved: 0, dropped: 0 };
   const top = new THREE.Vector3(), foot = new THREE.Vector3(), dir = new THREE.Vector3();
 
   // Base (x, y, z) on the ground, `lean` the trunk's rotation (a number: a turn about the vertical), height H,
@@ -216,14 +217,21 @@ export function treeMaker(low) {
   // minBase: how far the crown must clear the ground at the trunk (4.65 over a carriageway, 3 over a footpath: props.js).
   // For a fig: `stem` its trunk's radius where there is no room for its full one, `room(x, z, dx, dz, L, r)` how far a root r wide
   // can run that way before the kerb, up to L, and `at(x, z)` the ground where it ends; `paved`: beside a street, where roots are kept short and low.
+  // For bamboo: R how far its canes spread at the top, `face` the way its open side looks (0, 0: none), `kind` (bamboo.js), `straw` the colour of its old canes.
+  // `gone`: worked out and dropped, for a tree left out late: the draws of the trees after it stay as they were.
   // `slope`: how steep the ground is there. The foot goes down as far as it falls across it, or the sawn end shows on the low side.
-  function add({ x, y, z, lean, H, R, sy, cx, cz, tint, bark, flat = false, form = flat ? "umbrella" : "round", minBase = 0, stem = figTrunk(H), room = null, at = null, paved = false, slope = 0 }) {
+  function add(o) {
+    if (!o.gone) return build(o);
+    const all = [trunks, blobs, limbs, roots, fronds, clumps, canes, trees], n = all.map(l => l.length), was = [{ ...lifted }, { ...tucked }];
+    build(o); all.forEach((l, i) => { l.length = n[i]; }); Object.assign(lifted, was[0]); Object.assign(tucked, was[1]);
+  }
+  function build({ x, y, z, lean, H, R, sy, cx, cz, tint, bark, flat = false, form = flat ? "umbrella" : "round", minBase = 0, stem = figTrunk(H), room = null, at = null, paved = false, slope = 0, face = null, kind = "", straw = null }) {
     const q = typeof lean === "number" ? new THREE.Quaternion().setFromAxisAngle(UP, lean) : lean.clone();
     let sink = slope * (form === "fig" ? stem * FIG_FOOT : footOf(false, H));
     if (form === "fig" && at) for (let i = 0; i < 8; i++) sink = Math.max(sink, y - at(x + Math.cos(i * 0.785) * stem * FIG_FOOT, z + Math.sin(i * 0.785) * stem * FIG_FOOT));
     sink = Math.min(2.5, sink);
     foot.set(x, y - 0.15 - sink, z);
-    const t = { x: cx, y: y + H * 0.6, z: cz, fx: x, fy: y, fz: z, form, t0: trunks.length, b0: blobs.length, c0: clumps.length, l0: limbs.length, r0: roots.length, f0: fronds.length, need: minBase && form !== "palm" ? y + minBase : null };
+    const t = { x: cx, y: y + H * 0.6, z: cz, fx: x, fy: y, fz: z, form, t0: trunks.length, b0: blobs.length, c0: clumps.length, l0: limbs.length, r0: roots.length, f0: fronds.length, s0: canes.length, need: minBase && form !== "palm" ? y + minBase : null };
     trees.push(t);
     // The crown this tree's leaves belong to (centre and radii, from where its clumps and blobs end up: done()).
     const crownC = { x: 0, y: 0, z: 0, R: 1, Ry: 1 }, crownB = { x: 0, y: 0, z: 0, R: 1, Ry: 1 };
@@ -328,7 +336,7 @@ export function treeMaker(low) {
       for (let k = t.b0; k < blobs.length; k++) blobs[k][4] = crownB;
       fit(crownB, f => { for (let k = t.b0; k < blobs.length; k++) f(blobs[k]); });
       t.tn = trunks.length - t.t0; t.bn = blobs.length - t.b0; t.cn = clumps.length - t.c0;
-      t.ln = limbs.length - t.l0; t.rn = roots.length - t.r0; t.fn = fronds.length - t.f0;
+      t.ln = limbs.length - t.l0; t.rn = roots.length - t.r0; t.fn = fronds.length - t.f0; t.sn = canes.length - t.s0;
       // For the wind (wind.js): the tree's height from its foot to its highest leaves, and how freely it bends.
       let hi = t.y;
       for (let k = t.b0; k < blobs.length; k++) hi = Math.max(hi, blobs[k][0].y + blobs[k][2].y);
@@ -341,10 +349,38 @@ export function treeMaker(low) {
       for (let k = t.b0; k < blobs.length; k++) wide(blobs[k][0].x, blobs[k][0].z, 2 * Math.max(blobs[k][2].x, blobs[k][2].z) + 1.5);
       for (let k = t.c0; k < clumps.length; k++) wide(clumps[k][0].x, clumps[k][0].z, 2 * clumps[k][2].x + 1.5);
       for (let k = t.f0; k < fronds.length; k++) wide(fronds[k][0].x, fronds[k][0].z, 1.6 * fronds[k][2].x + 1.5);
-      t.flex = { fig: 0.4, conifer: 0.75, umbrella: 0.8, palm: 1.3, eucalypt: 1.1 }[form] ?? 1;
+      t.flex = { fig: 0.4, conifer: 0.75, umbrella: 0.8, palm: 1.3, eucalypt: 1.1, bamboo: 0.8 }[form] ?? 1;
     };
 
-    if (form === "palm" || form === "conifer") t.straight = true;
+    if (form === "palm" || form === "conifer" || form === "bamboo") t.straight = true;
+    if (form === "bamboo") {
+      // Canes from a foot some 1.5 m across, each leaning out its own way and toward the open side, arching over at the top. Leaves on the
+      // canes' upper halves beside the path, so one sees in among them, and nearly to the ground on the stand's outer side.
+      const nc = low ? (kind === "inner" ? 4 : 7) : kind === "inner" ? 5 : 11, [ox, oz] = face, tipV = new THREE.Vector3(), turn = new THREE.Quaternion(), wide = kind === "path" ? 0.6 : 0.8;
+      const at = [];
+      for (let i = 0; i < nc; i++) {
+        const a = cr() * 6.2832, rho = wide * Math.sqrt(cr()), px = x + Math.cos(a) * rho, pz = z + Math.sin(a) * rho;
+        let wx = Math.cos(a) * rho / wide * 0.7 + ox * 0.75 + (cr() - 0.5) * 0.6, wz = Math.sin(a) * rho / wide * 0.7 + oz * 0.75 + (cr() - 0.5) * 0.6; const w = Math.hypot(wx, wz) || 1; wx /= w; wz /= w;
+        const h = H * (0.7 + 0.3 * cr()), rc = 0.04 + 0.026 * cr(), lean_ = 0.03 + 0.1 * cr() * Math.min(1, w);
+        turn.setFromAxisAngle(UP, Math.atan2(-wz, wx)).multiply(tilt.setFromAxisAngle(ZED, -lean_));
+        const c = shade(cr() < 0.3 ? straw : bark, (cr() - 0.5) * 0.02, (cr() - 0.5) * 0.05), sag = rc * (0.8 + 0.5 * cr());
+        canes.push([new THREE.Vector3(px, y - 0.1 - sink, pz), turn.clone(), new THREE.Vector3(sag, h + sink, rc), c]);
+        at.push([px, pz, turn.clone(), sag, h + sink]);
+      }
+      const on = (i, u) => { const [px, pz, tq, sag, h] = at[i % nc]; return tipV.set(caneArch(u) * sag, u * h, 0).applyQuaternion(tq).add(dir.set(px, y - 0.1 - sink, pz)); };
+      const heads = kind === "inner" ? [0.93, 0.8, 0.96] : kind === "path" ? [0.95, 0.9, 0.76, 0.96, 0.62, 0.84] : [0.94, 0.88, 0.7, 0.54, 0.38, 0.24];
+      heads.forEach((u, i) => {
+        const p = on(i, u), rc = (kind === "inner" ? 2 : u > 0.88 ? 1.8 : 1.4) * (0.85 + 0.35 * cr());
+        // Low leaves hang off the outer side, not in among the canes.
+        const out = kind === "edge" ? 0.9 * (1 - u) + 0.2 : 0.2;
+        if (!plain) put(p.x + ox * out, p.y - 0.2, p.z + oz * out, rc, 1.15, -0.03 + 0.05 * u, 0, cr);
+      });
+      // From afar one tall lump; on phones, whose lumps are seen from the path too, a higher and rounder one beside it, reaching over it.
+      const m = on(0, 0.75).clone(), low_ = kind === "edge" ? 0.16 : low ? 0.6 : 0.42, mid = (low_ + 1) / 2, over = low && kind === "path" ? 0.9 : 0.5, wideB = low && kind !== "edge" ? 2.9 : R;
+      t.x = x + ox * 0.6; t.y = y + H * mid; t.z = z + oz * 0.6;
+      blobs.push([new THREE.Vector3((m.x + x) / 2 + ox * over, y + H * mid * 0.98, (m.z + z) / 2 + oz * over), cr() * 6.3, new THREE.Vector3(wideB, H * (1 - low_) * 0.52, wideB), tint]);
+      return done();
+    }
     if (form === "palm") {
       // A slim grey trunk to the crown, and two heads of drooping fronds at its top (the crown's photo radius is
       // the fronds' reach).
@@ -553,22 +589,25 @@ export function treeMaker(low) {
     const wind = (A, o, t) => { A[o] = t.fx; A[o + 1] = t.fy; A[o + 2] = t.fz; A[o + 3] = Math.round(t.H * 10) + t.flex / 2; };
     const woody = (list, at) => Object.assign(pack(list), { W: each(list, at, 4, wind), B: each(list, at, 4, (A, o, t, it, k) => { A[o] = BARK[t.form] ?? 0; A[o + 1] = it[2].x; A[o + 2] = it[2].y; A[o + 3] = (k * 0.618) % 1; }) });
     const leafy = (list, at) => { const kinds = new Uint8Array(list.length); each(list, at, 0, (A, o, t, it, k) => { kinds[k] = KIND[t.form] ?? 0; }); const D = packLeaves(list, kinds); for (const t of trees) { const [a, n] = at(t); for (let k = a; k < a + n; k++) wind(D, k * STRIDE + 12, t); } return { D }; };
-    const tsrc = woody(trunks, t => [t.t0, t.tn]), bsrc = leafy(blobs, t => [t.b0, t.bn]), csrc = leafy(clumps, t => [t.c0, t.cn]);
+    const ssrc = woody(canes, t => [t.s0, t.sn]), tsrc = woody(trunks, t => [t.t0, t.tn]), bsrc = leafy(blobs, t => [t.b0, t.bn]), csrc = leafy(clumps, t => [t.c0, t.cn]);
     // The cores near (they sway), and the far blobs (they don't; on phones every blob).
     const blobM = coreMaterial(std, low ? () => leafSway(0.25) : null, low ? () => ({ bend: vec3(0), tone: float(1) }) : lumpy([[3, 0.55]]), low ? 1 : 0.97);
     const part = (g, m, cap, src) => ({ mesh: leafMesh(g, m, cap), src });
     lod = { near: new Uint8Array(trees.length), last: null, first: true, bands: [] };
+    const cane = (seg, rings, cap = canes.length) => ({ mesh: lodMesh(caneGeometry(seg, rings), bark, cap), src: ssrc });
     if (low) {
       const t = { mesh: lodMesh(trunkGeometry(5), bark, trunks.length), src: tsrc }, tf = { mesh: far(lodMesh(farTrunkGeometry(), barkFar, trunks.length)), src: tsrc };
       const b = part(coreGeometry(11, 1), blobM, blobs.length, bsrc), bf = part(coreGeometry(11, 0), blobM, blobs.length, bsrc); far(bf.mesh);
       const tn = { mesh: lodMesh(trunkGeometry(10), bark, trunks.length), src: tsrc };
       const lump = part(lumpGeometry(11), coreMaterial(std, () => leafSway(0.25), () => ({ bend: vec3(0), tone: float(1) }), 1, true), blobs.length, bsrc);     // within CLOSE
       lod.bands = [[[tf, "t"], [bf, "b"]], [[tf, "t"], [bf, "b"]], [[t, "t"], [b, "b"]], [[tn, "t"], [lump, "b"]]];
+      if (canes.length) lod.bands[3].push([cane(4, [0, 0.5, 1]), "s"]);
       if (!plain) {
         const frondM = std({ roughness: 0.7, side: THREE.DoubleSide }); frondLook(frondM);
         const cards = part(cardGeometry(11, PCARDS, PCARDS, PCARD), sharedLeaves(), ROOM.c, csrc), core = part(coreGeometry(11, 1), coreMaterial(std, () => leafSway(0.4), () => ({ bend: vec3(0), tone: float(1) })), ROOM.c, csrc);
         const limb = { mesh: lodMesh(limbGeometry(4), bark, ROOM.l), src: woody(limbs, t => [t.l0, t.ln]) }, root = { mesh: lodMesh(rootGeometry(), bark, ROOM.r), src: woody(roots, t => [t.r0, t.rn]) }, frond = { mesh: lodMesh(frondGeometry(31), frondM, ROOM.f), src: woody(fronds, t => [t.f0, t.fn]) };
         lod.bands.push([[tn, "t"], [cards, "c"], [core, "c"], [limb, "l"], [root, "r"], [frond, "f"]]);
+        if (canes.length) lod.bands[4].push(lod.bands[3].at(-1));
         for (const l of [clumps, limbs, roots, fronds]) l.length = 0;   // packed: the lists themselves are some 60 MB, which phones haven't to spare
       }
     } else {
@@ -590,6 +629,7 @@ export function treeMaker(low) {
         [[t1, "t"], [l1, "l"], [root, "r"], [cards[1], "c"], [core0, "c"], [frond, "f"]],
         [[t2, "t"], [l2, "l"], [root, "r"], [cards[0], "c"], [core1, "c"], [frond, "f"]],
       ];
+      if (canes.length) { const far_ = cane(4, [0, 0.35, 0.7, 1]); far_.mesh.castShadow = false; lod.bands[2].push([far_, "s"]); lod.bands[3].push([far_, "s"]); lod.bands[4].push([cane(6, [0, 0.3, 0.52, 0.7, 0.86, 1]), "s"]); }
       lod.frond = frond;
     }
     lod.parts = [...new Set(lod.bands.flat().map(b => b[0]))];
@@ -644,7 +684,7 @@ export function treeMaker(low) {
     // Phones: the nearest few, while their parts fit.
     const leafy = new Set(); if (low && !plain && !lite) {
       const room = { ...ROOM }, by = []; for (let i = 0; i < trees.length; i++) { const t = trees[i], d2 = (t.x - p.x) ** 2 + (t.y - p.y) ** 2 + (t.z - p.z) ** 2; if (d2 < phoneLeaves.at * phoneLeaves.at) by.push([d2, i]); }
-      for (const [, i] of by.sort((a, b) => a[0] - b[0])) { const t = trees[i], u = { t: t.tn, c: t.cn, l: t.ln, r: t.rn, f: t.fn }; if (leafy.size >= phoneLeaves.n) break; if (Object.keys(u).some(k => u[k] > room[k])) continue; for (const k in u) room[k] -= u[k]; leafy.add(i); }
+      for (const [, i] of by.sort((a, b) => a[0] - b[0])) { const t = trees[i], u = { t: t.tn, c: t.cn, l: t.ln, r: t.rn, f: t.fn, s: t.sn }; if (leafy.size >= phoneLeaves.n) break; if (Object.keys(u).some(k => u[k] > room[k])) continue; for (const k in u) room[k] -= u[k]; leafy.add(i); }
     }
     for (let i = 0; i < trees.length; i++) {
       const t = trees[i], dx = t.x - p.x, dy = t.y - p.y, dz = t.z - p.z, d2 = dx * dx + dy * dy + dz * dz;
@@ -658,7 +698,7 @@ export function treeMaker(low) {
     lod.first = false;
     if (lod.close) loadBark();
     for (const q of lod.parts) q.n = 0;
-    const span = { t: ["t0", "tn"], b: ["b0", "bn"], c: ["c0", "cn"], l: ["l0", "ln"], r: ["r0", "rn"], f: ["f0", "fn"] };
+    const span = { t: ["t0", "tn"], b: ["b0", "bn"], c: ["c0", "cn"], l: ["l0", "ln"], r: ["r0", "rn"], f: ["f0", "fn"], s: ["s0", "sn"] };
     const jobs = lod.bands.map(b => b.map(([q, k]) => [q, ...span[k]]));
     // In the order inView wants, and nearest first among those that lie the same way, so leaves behind leaves are mostly not worked out.
     lod.way = way; lod.at = lod.last; lod.slack = move + 2;
@@ -741,7 +781,7 @@ export function treeMaker(low) {
       crown: blobs.slice(t.b0, t.b0 + t.bn).map(([q, , s]) => [q.x, q.y, q.z, s.x, s.y]) };
   });
   // Where every tree meets the ground: the foot's radius as drawn, and each root as its way (dx, dz), length and the height its end lies at.
-  const feet = () => trees.map(t => ({ x: t.fx, z: t.fz, y: t.fy, form: t.form, r: trunks[t.t0] ? trunks[t.t0][2].x * (t.form === "fig" ? FIG_FOOT / 0.82 : 1.35) : 0,
+  const feet = () => trees.map(t => ({ x: t.fx, z: t.fz, y: t.fy, form: t.form, r: t.tn ? trunks[t.t0][2].x * (t.form === "fig" ? FIG_FOOT / 0.82 : 1.35) : 0,
     roots: roots.slice(t.r0, t.r0 + t.rn).map(([p, q, s]) => { const v = new THREE.Vector3(1, 0, 0).applyQuaternion(q instanceof THREE.Quaternion ? q : new THREE.Quaternion().setFromAxisAngle(UP, q)); return [v.x, v.z, s.x, p.y + v.y * s.x]; }) }));
   return { add, meshes, update, state, near, feet };
 }

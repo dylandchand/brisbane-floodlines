@@ -13,7 +13,7 @@ import { mudAt, mudColour } from "./highwater.js";
 import { texture, uv, vec2, vec3, float, attribute, floor, fract, mix, select, smoothstep, max, distance, positionWorld, positionLocal, cameraPosition, normalWorldGeometry, normalize, cross, transformNormalToView, varying, Fn, texture3D, instanceColor } from "three/tsl";
 import { quality } from "../render/engine.js";
 
-export const BARK = { round: 0, umbrella: 0, column: 0, eucalypt: 1, fig: 2, palm: 3, conifer: 3 };
+export const BARK = { round: 0, umbrella: 0, column: 0, eucalypt: 1, fig: 2, palm: 3, conifer: 3, bamboo: 4 };
 let photo = null, loading = false;
 const tile = (data, n) => Object.assign(new THREE.DataTexture(data, n, n), { colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
   minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
@@ -45,14 +45,16 @@ export function barkMaterial(std, low, sway, noise) {
   const n = texture3D(noise(), rest.mul(vec3(0.9, 0.16, 0.9)).add(bk.w)), fine = texture3D(noise(), rest.mul(vec3(1.7, 0.55, 1.7)).add(bk.w.mul(1.7)));
   const near = float(1).sub(smoothstep(25, 70, distance(positionWorld, cameraPosition)));
   const is = k => kind.greaterThan(k - 0.5).and(kind.lessThan(k + 0.5));
-  const gum = is(1), fig = is(2), ring = is(3);
-  const k = select(gum, float(0.28), select(fig, float(0.7), select(ring, float(0.55), float(1))));
+  const gum = is(1), fig = is(2), ring = is(3), cane = is(4);
+  const k = select(gum, float(0.28), select(fig, float(0.7), select(ring, float(0.55), select(cane, float(0.14), float(1)))));
   const r0 = t.b.mul(2), photoTone = mix(float(1), r0.mul(r0), k);
   // Gum: patches of new bark (cream) and old (grey-brown), long up the trunk. Rough: broad furrows between ridges.
   const patch_ = smoothstep(0.47, 0.55, n.a), rough = mix(float(0.72), float(1.12), smoothstep(0.32, 0.62, fine.a));
   const rg = fract(along.div(0.115).add(fine.r.mul(0.5)).add(n.g.mul(0.8))), ringTone = mix(float(0.66), float(1.08), smoothstep(0, 0.22, rg).mul(smoothstep(0.86, 1, rg).oneMinus().mul(0.4).add(0.6)));
+  // A bamboo cane: smooth, with a pale ring over a dark line at each joint, about 38 cm apart.
+  const jt = fract(along.div(0.38).add(bk.w.mul(7))), joint = mix(vec3(1), mix(vec3(0.5, 0.48, 0.42), vec3(1.55, 1.45, 1.25), smoothstep(0.03, 0.045, jt)), smoothstep(0.1, 0.125, jt).oneMinus().mul(near));
   const band = mix(float(0.8), float(1.12), smoothstep(0.35, 0.65, fine.g)).mul(mix(float(0.78), float(1.08), smoothstep(0.36, 0.58, n.b)));   // stains running down, pale lichen
-  const tone = select(gum, mix(vec3(0.7, 0.66, 0.62), vec3(1.16, 1.12, 1.04), patch_), select(fig, vec3(band.mul(1.02), band, band.mul(0.97)), select(ring, vec3(mix(float(0.92), ringTone, near)), mix(vec3(1), vec3(1.05, 1, 0.94), n.r).mul(mix(float(0.95), rough, near)))));
+  const tone = select(gum, mix(vec3(0.7, 0.66, 0.62), vec3(1.16, 1.12, 1.04), patch_), select(fig, vec3(band.mul(1.02), band, band.mul(0.97)), select(ring, vec3(mix(float(0.92), ringTone, near)), select(cane, joint.mul(mix(float(0.86), float(1.1), n.a)), mix(vec3(1), vec3(1.05, 1, 0.94), n.r).mul(mix(float(0.95), rough, near))))));
   // Damp and dirt at the foot.
   const sw = attribute("sway", "vec4"), up = varying(positionLocal.y.sub(sw.y)), foot = mix(vec3(0.62, 0.64, 0.56), vec3(1), smoothstep(-0.1, 0.9, up.add(n.b.mul(0.5))));
   // (Mud where the flood stood, highwater.js. The bark's own colour is multiplied in after this, so the mud is divided by it.)
@@ -85,6 +87,11 @@ export function trunkGeometry(seg, fine = false) {
   tube(fine ? [[0, -0.02, 0, 1.62, 0.2], [0, 0.012, 0, 1.3, 0.16], [0, 0.04, 0, 1.08, 0.1], [0, 0.1, 0, 0.93, 0.06], [0.03, 0.3, 0.02, 0.82, 0.05], [-0.04, 0.6, 0.03, 0.72, 0.04], [0, 1, 0, 0.6]]
     : [[0, -0.02, 0, 1.35], [0, 0.03, 0, 1.12], [0, 0.12, 0, 0.92], [0, 0.4, 0, 0.78], [0, 1, 0, 0.6]], seg, o);
   return geo(o);
+}
+// A bamboo cane, straight below and arching over toward its tip, which lies CANE of its own radii out along +x.
+export const CANE = 44, caneArch = u => CANE * Math.pow(u, 2.3);
+export function caneGeometry(seg, rings) {
+  const o = blank(); tube(rings.map(u => [caneArch(u), u ? u : -0.015, 0, 1 - 0.12 * u - 0.68 * u * u * u]), seg, o); return geo(o);
 }
 export const limbGeometry = seg => { const o = blank(); tube([[0, 0, 0, 1], [0, 1, 0, 0.28]], seg, o); return geo(o); };
 // A limb near the viewer: bowed, with two forks and a few twigs. Across, everything is in units of its radius.

@@ -7,6 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { quality } from "../render/engine.js";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
+import { inGrove, groveClumps } from "./bamboo.js";
 import { W, cellX, cellZ, groundAt, slopeAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
@@ -235,9 +236,10 @@ export function* propPieces(scene, density = 1) {
     if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
-    if (gone || pavedGap(px, pz) || onRoad(px, pz)) continue;
-    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R), H) });
-    obstacles.push([px, pz, 0.05 + 0.0085 * H]);
+    if (pavedGap(px, pz) || onRoad(px, pz)) continue;
+    const out = !!gone || (S.scene === "cbd" && inGrove(px, pz));
+    trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R), H), gone: out });
+    if (!out) obstacles.push([px, pz, 0.05 + 0.0085 * H]);
   }
   // Surveyed crowns: height measured by the 2019 LiDAR where it saw the tree (tools/cbd/trees.mjs), else from
   // crown width (urban shade trees run about 2–2.5 times their crown radius plus a clear trunk); colour from the photo lifted out of its own shade and pulled a little toward the
@@ -286,9 +288,22 @@ export function* propPieces(scene, density = 1) {
     const Rd = drawnRadius(form, H, R), minBase = form === "palm" ? 0 : Math.max(crownClear(cx, cz, Rd, H), off > 0.05 ? crownClear(mx, mz, Rd, H) : 0);
     const bark = F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08);
     if (pavedGap(tx, tz) || onRoad(tx, tz)) continue;                  // (road paved between a ramp and its street, bridges.js)
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark, form, minBase, stem, room: rootRoom, at: standAt, paved: form === "fig" && (kerbAt(tx, tz) ?? 9) < 4.5, slope: slopeAt(tx, tz) });
+    const out = inGrove(tx, tz) || inGrove(cx, cz);                      // (the bamboo stands there, below)
+    trees.add({ gone: out, x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark, form, minBase, stem, room: rootRoom, at: standAt, paved: form === "fig" && (kerbAt(tx, tz) ?? 9) < 4.5, slope: slopeAt(tx, tz) });
+    if (out) continue;
     obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H, form === "fig" ? 2.4 * stem : 0]);   // the fourth: how far a fig's roots reach (trees.js)
     forms[form] = (forms[form] || 0) + 1;
+  }
+  // The Bamboo Grove (bamboo.js), clear of its benches.
+  if (S.scene === "cbd" && city.data) {
+    const rg = rng(6067), { width, height } = city.data.meta, seats = (city.data.footpath?.furniture || []).map(f => [f[0] - width / 2, f[1] - height / 2]).filter(([x, z]) => inGrove(x, z));
+    const GREEN = C("#747850"), STRAW = C("#a2946c"), LEAVES = C("#587338");
+    for (const { x, z, face, kind } of groveClumps((x, z) => seats.some(([a, b]) => Math.hypot(a - x, b - z) < 1.35))) { yield;
+      const y = standAt(x, z), H = (kind === "edge" ? 13.5 : 16.5) + 4 * rg(), tint = LEAVES.clone().offsetHSL((rg() - 0.5) * 0.03, 0, (rg() - 0.5) * 0.05);
+      trees.add({ x, y, z, lean: 0, H, R: 2.1, sy: 1, cx: x, cz: z, tint, bark: GREEN.clone().offsetHSL((rg() - 0.5) * 0.03, 0, (rg() - 0.5) * 0.06), straw: STRAW, form: "bamboo", face, kind, slope: slopeAt(x, z) });
+      obstacles.push([x, z, kind === "path" ? 0.65 : 0.85, 0]);
+      forms.bamboo = (forms.bamboo || 0) + 1;
+    }
   }
   yield; group.add(...trees.meshes(instanced, std)); yield;
 
