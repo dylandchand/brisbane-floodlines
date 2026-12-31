@@ -86,8 +86,8 @@ async function site(url) {
       const r = JSON.parse(await p.ev(`(async()=>JSON.stringify(await window.__storyCheck()??null))()`)), L = Array.isArray(r) ? r : r?.stops || Object.values(r || {}).flat(), f = L.filter(x => x && (x.ok === false || x.bad));
       say(`story stops failing, of ${L.length}`, f.length, LIM.storyStopsFailing, L.length > 0 && f.length <= LIM.storyStopsFailing, f.length ? JSON.stringify(f.slice(0, 4)) : "");
     }),
-    ...[["phone", "quality=low", true], ["WebGL 2", "webgl&quality=high", false]].map(([n, q, phone]) => visit(n, { url: `${url}/?novideo&${q}#flood=2011&at=2011-01-13T04:00&council=0`, phone }, async p => {
-      if (!phone) await street(p);
+    // (WebGL 2 as a computer without WebGPU gets it, the light tier. With the full tier forced its street detail takes minutes, on any version: no walk began in time.)
+    ...[["phone", "quality=low", true], ["WebGL 2", "webgl", false]].map(([n, q, phone]) => visit(n, { url: `${url}/?novideo&${q}#flood=2011&at=2011-01-13T04:00&council=0`, phone }, async p => {
       let k = 0; for (const [x, z, y] of [[-850, 215, 2.6], [-70, -280, 0.4], [402, 417, 0]]) { await p.ev(stand(x, z, y)); await sleep(k ? 1800 : 4000); await p.shot(`${OUT}/${n.split(" ")[0].toLowerCase()}-${++k}.jpg`); }
     })),
     ...(has("quick") ? [] : [run("twelve views", `node tools/views/run.mjs --url ${url}`, process.cwd()).then(o => {

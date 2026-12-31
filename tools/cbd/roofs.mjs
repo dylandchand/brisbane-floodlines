@@ -19,6 +19,7 @@ console.log(`roof surface: ${(have / 1e4).toFixed(1)} ha of 1 m squares with bui
 // The roof heights (m above the building's base) of the 1 m squares inside a footprint that hold building points,
 // and the share of its squares that do.
 import { fillRings, pointInRings, traceSquares } from "./raster.mjs";
+import { foldDoubles, trueHeights } from "./doubles.mjs";
 const q = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))];
 function measure(b) {
   const v = []; let n = 0, skip = partMask(b);
@@ -158,6 +159,8 @@ kept.forEach(b => {
 });
 console.log(`${stood} OSM parts stand on the roof of the outline drawn with them`);
 const out = [...kept, ...added];
+console.log(`${(await trueHeights(out)).length} heights taken again: read off a tower, or a roof, over them`);
+console.log(`${foldDoubles(out).hide.length} tiers left out: a building mapped in their place is drawn instead`);
 const hsum = out.filter(b => !b.part && !b.hidden && b.src === "lidar");
 console.log(`LiDAR heights: ${report.lidar} of ${kept.length}; ${report.kept} kept their OSM height (under ${MIN_COVER * 100}% roof cover: newer or missed);`);
 console.log(`  ${report.later.length} kept a taller OSM height (built after the flight?): ${report.later.join("; ")}`);

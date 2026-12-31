@@ -11,6 +11,7 @@ import { S, houseWet } from "../sim/solver.js";
 import { W, rng, pickFrom, evenAt } from "./layout.js";
 import { standAt } from "./kerb.js";
 import { cutPassages } from "./passages.js";
+import { postsUnder, postGeometry, canopyPosts } from "./canopies.js";
 import { hourNow, uNight, uMapLook } from "../render/sky.js";
 import { quality, scene, params, WALLS_AT } from "../render/engine.js";
 import { reflectGlass, onProbeDraw } from "../render/probe.js";
@@ -40,6 +41,7 @@ const SANDSTONE = ["#cdb38a", "#c4a77c", "#d5bf98", "#bca07a", "#d0b791"].map(C)
 const RENDER = ["#e4dccb", "#ddd2ba", "#e8e2d4", "#d6ccb6", "#e0d4b4"].map(C);
 const REDBRICK = ["#9a5a3f", "#a5674b", "#8c5039", "#a8705a"].map(C);
 const RESIDENT = ["#e6e3dc", "#dcd8ce", "#ece9e2", "#cfcac0", "#d8d0c0", "#c9c6c0", "#e2dccf"].map(C);
+const POST = C("#7d8488");
 const ROOF = C("#a5a197"), ROOF_TALL = C("#8e8c86");
 const SINK = 4;                                  // walls continue this far below the base, hiding slope gaps
 // Facade styles (the `facade` attribute's third value): plain walls, curtain-wall glass, punched windows, brick,
@@ -1270,10 +1272,15 @@ function roomsBehind(o) {
         // Someone in about one lit room in eight: a figure on a plane between the furniture and the back wall.
         const zp = zd.add(0.7).add(h4.mul(max(D.sub(zd).sub(1.2), 0))), tp = zp.div(dz), yp = y0.add(dy.mul(tp)), xp = x0.add(dx.mul(tp));
         const xc = W.mul(h2.mul(0.5).add(0.25)), aP = max(pix.mul(d0.add(tp)).mul(1.5), 0.004);
-        const torso = span(xc.sub(0.21), xc.add(0.21), xp, aP).mul(span(float(0), float(1.4), yp, aP));
-        const headM = smoothstep(0.11, aP.add(0.11), vec2(xp.sub(xc), yp.sub(1.58)).length()).oneMinus();
+        // (An outline with legs, a waist and sloping shoulders, in a shirt and dark trousers: as a block with a ball on it, it read as a bollard.)
+        const ax = abs(xp.sub(xc)).toVar(), sho = clamp(yp.sub(1.26).div(0.2), 0, 1);
+        const wide = mix(mix(float(0.13), float(0.165), smoothstep(0, 0.85, yp)), float(0.215), smoothstep(0.95, 1.25, yp)).mul(sho.mul(sho).mul(0.72).oneMinus());
+        const torso = smoothstep(wide, wide.add(aP), ax).oneMinus().mul(span(float(0), float(1.46), yp, aP)).mul(max(smoothstep(0.012, aP.add(0.03), ax), step(0.76, yp)));
+        const headM = smoothstep(1, aP.mul(9).add(1), vec2(ax.div(0.085), yp.sub(1.585).div(0.12)).length()).oneMinus();
+        const dress = mix(vec3(0.075, 0.08, 0.1), mix(vec3(0.46, 0.48, 0.52), vec3(0.13, 0.17, 0.25), step(0.5, fract(h4.mul(37.3)))), smoothstep(0.88, aP.add(0.89), yp));
+        const personC = mix(dress, mix(vec3(0.36, 0.25, 0.19), vec3(0.07, 0.055, 0.045), smoothstep(1.62, aP.add(1.63), yp)), step(1.46, yp));
         const person = max(torso, headM).mul(step(tp, t)).mul(step(mix(float(0.87), float(0.5), lobby), h4)).mul(step(zp, D));
-        col.assign(mix(col, vec3(0.05, 0.045, 0.04), person.mul(max(step(tp, td), furn.oneMinus()))));
+        col.assign(mix(col, personC, person.mul(max(step(tp, td), furn.oneMinus()))));
         // A lobby's planters near the glass: a dark pot with a leafy plant, at one side or both.
         If(lobby.greaterThan(0.5), () => {
           const zq = min(float(0.9).add(h2.mul(0.5)), D.mul(0.4)), tq = zq.div(dz), yq = y0.add(dy.mul(tq)), xq = x0.add(dx.mul(tq)), aQ = max(pix.mul(d0.add(tq)).mul(1.5), 0.004);
@@ -1547,12 +1554,13 @@ function garments(along, y, top, seed, a) {
 // each item 8–18 cm wide and a share of the shelf high, some with a pale label), dark gaps behind; even from afar.
 function goods(along, y, seed, a) {
   const yy = y.sub(0.12).div(0.4), si = floor(yy), sy = fract(yy), run = floor(along.div(0.45)), gs = hash11(run.mul(1.3).add(si.mul(7.7)).add(seed));
-  const cw = fract(gs.mul(13.1)).mul(0.1).add(0.08), ix = fract(along.div(cw)), ih = gs.mul(0.35).add(0.5);
+  const cw = fract(gs.mul(13.1)).mul(0.15).add(0.09), ix = fract(along.div(cw)), ih = gs.mul(0.4).add(0.4);
   const item = smoothstep(0.06, float(0.06).add(a.div(cw)), ix).mul(smoothstep(0.94, float(0.94).add(a.div(cw)), ix).oneMinus())
     .mul(smoothstep(0.08, 0.1, sy)).mul(smoothstep(ih, ih.add(a.div(0.4)), sy).oneMinus());
-  const c = mix(pickMuted(gs), vec3(0.45), 0.12);
-  const label = smoothstep(0.35, 0.37, sy.div(ih)).mul(smoothstep(0.62, 0.64, sy.div(ih)).oneMinus()).mul(step(0.5, fract(gs.mul(7.3))));
-  const detail = mix(mix(vec3(0.16, 0.16, 0.17), mix(c, vec3(0.88, 0.86, 0.8), label.mul(0.7)), item), vec3(0.33, 0.34, 0.36), smoothstep(0.06, 0.08, sy).oneMinus());
+  // Three runs in five are pale packets with a coloured label, as most groceries and medicines are: all in deep colours they read as books.
+  const pale = step(0.4, fract(gs.mul(3.7))), hue = mix(pickMuted(gs), vec3(0.45), 0.12), c = mix(hue, vec3(0.74, 0.73, 0.7), pale.mul(0.8));
+  const label = smoothstep(0.35, 0.37, sy.div(ih)).mul(smoothstep(0.62, 0.64, sy.div(ih)).oneMinus()).mul(step(0.3, fract(gs.mul(7.3))));
+  const detail = mix(mix(vec3(0.16, 0.16, 0.17), mix(c, mix(vec3(0.88, 0.86, 0.8), hue, pale), label.mul(0.75)), item), vec3(0.33, 0.34, 0.36), smoothstep(0.06, 0.08, sy).oneMinus());
   // Past the size where single items show: the shelves still do, as rows of small mixed goods with a dark gap over each; whole runs
   // in one colour read as a patchwork quilt from across the street.
   const bit = hash11(floor(along.div(0.15)).add(si.mul(5.3)).add(seed)), blur = smoothstep(0.03, 0.12, a), gap = smoothstep(ih.sub(0.1), ih.add(0.12), sy), rail = smoothstep(0.05, 0.14, sy).oneMinus();
@@ -1900,7 +1908,7 @@ export function* cityPieces(scene) {
   if (S.scene !== "cbd" || !data) return;
   const ox = data.meta.width / 2, oz = data.meta.height / 2, parts = [];
   uRoofTile.value.set(ox, oz, 1 / data.meta.width, 1 / data.meta.height);
-  roofs = new Map(); shown = new Map(); frontage = [];
+  roofs = new Map(); shown = new Map(); frontage = []; canopyPosts.length = 0;
   const doors = doorIndex(ox, oz), feet = footIndex(), slabs = [], refs = new Map(), rel = { fins: [], bands: [], screens: [] };
   // Which buildings have shopfronts of their own (styleFor's rule, drawn again with the same seed), for the plain ones between the named.
   const shops = yield* placeShops(data.buildings, { ox, oz, skip: k => LANDMARKS.has(k), awnings: data.footpath?.awnings, fronted: k => !!(styleFor(data.buildings[k], rng(7001 + k * 131)).flags & FLAG.shop) });
@@ -1980,6 +1988,16 @@ export function* cityPieces(scene) {
       roofMark(pg, pg.userData.coping[0], pg.userData.coping[1], COPING, ang);
       pg.setAttribute("street", flatAttr(pn, ref));
       parts.push(pg); offset += pn;
+    }
+    const posts = b.open ? postsUnder(b, data.buildings, { ox, oz, vex: W.vex }) : [];   // what holds an open roof up (canopies.js)
+    if (posts.length) {
+      const pg = postGeometry(posts, POST), pn = pg.attributes.position.count;
+      pg.setAttribute("facade", facadeAttr(pn, ref, top, FACADE.plain));
+      pg.setAttribute("facade2", facade2Attr(pg, { storey: STOREY[FACADE.plain], flags: 0 }, null));
+      pg.setAttribute("facade3", facade3Attr(pn, rhythm(FACADE.plain, {})));
+      pg.setAttribute("street", flatAttr(pn, ref));
+      parts.push(pg); offset += pn;
+      for (const p of posts) canopyPosts.push([p.x, p.z, p.r]);
     }
     if (shape) {
       const rg = shapedRoof(shape, ground, ox, oz, roof, wall);
@@ -2347,7 +2365,8 @@ function balconyMeshes(slabs) {
 
 // A wet-count building whose outline is drawn by its parts lights up those parts' roofs; one drawn with its parts
 // standing on it (withParts) lights its own roof and theirs; one split into tiers from the LiDAR
-// (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'.
+// (tools/cbd/roofs.mjs: parts with `of`, its index) lights its own roof and its tiers'. A building standing inside another's outline
+// (`within`, tools/cbd/doubles.mjs) has no ground of its own in the model, so it can't be counted: it lights up with the one round it.
 let drawnFor = new Map();
 // A landmark (landmarks.js, its own mesh) registers its roof run here; `attr` is that mesh's colour attribute.
 // The facade shaders in use (buildCity) and the meshes that draw with them (the city, the landmarks).
@@ -2387,6 +2406,8 @@ function linkParts() {
     const inside = parts.filter(p => { const r = data.buildings[p].rings[0], pt = new THREE.Vector2(r[0], r[1]); return outer.some(o => pointIn(pt, o)); });
     drawnFor.set(k, b.hidden ? inside : [...(roofs.has(k) ? [k] : []), ...inside]);
   });
+  const counted = new Set(S.houses.map(h => h.b));
+  data.buildings.forEach((b, k) => { if (b.within != null && !counted.has(k) && drawnFor.has(b.within)) drawnFor.get(b.within).push(...(drawnFor.get(k) || [])); });
 }
 
 // Building k's wall colour (linear) and glass share, as styled by buildCity: for the street look's bounced light.
@@ -2394,15 +2415,17 @@ export function wallColour(k) {
   const b = data.buildings[k], st = styleFor(b, rng(7001 + k * 131));
   return { wall: st.wall, glass: rhythm(st.style, b.of != null ? data.buildings[b.of] : b).gs || 0 };
 }
-// The drawn roof of building k (m above its base) at local metres (x east, y south): its highest tier there.
+// The building mapped inside building k's outline at local metres, or null: a tower in its block (buildings.json `within`).
+export const towerIn = (k, x, y) => data.buildings.find(t => t.within === k && inFlat(x, y, t.rings[0])) || null;
+// The drawn roof of building k (m above its base) at local metres (x east, y south): its highest tier there, or such a tower's.
 let tiersOf = null;
 export function topAt(k, x, y) {
   const bs = data.buildings, b = bs[k];
-  if (!tiersOf) { tiersOf = new Map(); bs.forEach((t, i) => { if (t.of != null) { if (!tiersOf.has(t.of)) tiersOf.set(t.of, []); tiersOf.get(t.of).push(i); } }); }
+  if (!tiersOf) { tiersOf = new Map(); bs.forEach((t, i) => { const o = t.of ?? t.within; if (o != null) { if (!tiersOf.has(o)) tiersOf.set(o, []); tiersOf.get(o).push(i); } }); }
   let h = b.h;
   for (const i of tiersOf.get(k) || []) {
     const t = bs[i];
-    if (t.h > h && t.rings.slice(0, t.n || 1).some(r => inFlat(x, y, r))) h = t.h;
+    const top = t.base + t.h - b.base; if (top > h && t.rings.slice(0, t.n || 1).some(r => inFlat(x, y, r))) h = top;
   }
   return h;
 }

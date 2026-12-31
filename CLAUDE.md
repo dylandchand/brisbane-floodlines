@@ -12,7 +12,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - **Notes:** this file holds only what every session needs, and stays under 40 KB. A finished piece of work gets an entry at the end of `docs/history.md` (what, why, how, measured, checked, not checked, left) and, only if it changes a rule, a lesson or the file map, an edit here.
 - **Limits:** anything guessed, made up or drawn for the look is said in the drawer's limits (index.html) and README. New data gets a credit in the drawer, README and `public/data/cbd/LICENCE.md`.
 - **No page setting or drawing change may alter the model's files** (`grid.bin`, `drains.json`, the `replay-*.bin` recordings) unless that is the job: they're scored against Council's maps, and re-recording takes hours.
-- Pin new dependencies to releases at least two weeks old. Node is 26.15.0 here (LTS to April 2029); Vite is 6.4.6 (Node 20 held it back; it can move now, as a job of its own), wrangler 4.171.1, three 0.187.0. npm 11 skips packages' install scripts it hasn't been told to allow: esbuild and workerd work without theirs.
+- New dependencies: releases at least two weeks old. Node is 26.15.0 here (LTS to April 2029); Vite is 6.4.6 (Node 20 held it back; it can move now, as a job of its own), wrangler 4.171.1, three 0.187.0. npm 11 skips packages' install scripts it hasn't been told to allow: esbuild and workerd work without theirs.
 - Commit, push and deploy only when asked. `npm run deploy` builds and publishes to Cloudflare Workers.
 - No Google Street View or Google 3D tracing; shop names in plain lettering, no logos.
 
@@ -21,6 +21,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `npm run dev` (5173), `npm run build` (to `dist/`), `npm run preview` (4173). Dropped into a worktree, give the dev server its own port.
 - `npm test` (solver, a few minutes), `npm run test:replay` (40 s), `node tests/tryit-test.mjs` (25 s). Longer, only when the model changes: `test:drains`, `test:cbd`, `test:record`. `tests/gpu/` runs the GPU solver in a browser.
 - **The view check:** `npm run views` takes the same twelve views (map and street, day and night, wet and dry, desktop and phone) and sets them beside the last accepted set. Run it before a merge. See `tools/views/`.
+- **The site walker** (`tools/walker/`, agent `site-walker`): `walk.mjs` goes round (`--beat`), `scan.mjs` asks the city's data, `survey.mjs` pictures it square by square. Reports only.
 - **The gate:** before a merge into `main`, `node data-raw/big.mjs node tools/gate/gate.mjs --time` measures the change against `tools/gate/limits.json` (private things, model files, tests, page errors, ms a frame, seconds to open). `/quality-round` runs it with the fresh-eyes and safety reviewers in `.claude/agents/`. Only Dylan loosens a limit.
 - **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which queues first come, first served (two at a time, a third when the card has room). Ask for several views in one run. Use `quiet: true` for timings only: it waits its turn, then runs alone.
 - Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?tryit` (Try it yourself), `?noshopdetail`, `?first=2022` (open on 2022), `?river=natural` (a brown-green river from the map), `?layout=bar` (the other first view, everything along the foot), `?pinkedge=0` (pink roofs alone), `?nomainwalk` (without the main walks' hand-made buildings; `?nomainwalk=gpo,fox` without those two), `?prof` (`__prof.report()`, `__prof.passes(6)`), `?street` (the street's own sounds, with sound on), `?bench&drive`, `?gputime`, `?boot`.
@@ -34,8 +35,8 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live: everything up to "One block in a closer look" (22 Dec 2026). On `main`, not live: the real-streets plan's round 1; 22 Dec's fifteen jobs (Try it yourself: `?tryit`); weather, lamps the flood puts out, mud, birds, more hand-made buildings, level footpaths (`npm run cbd:even`), the way in (a menu, pictures first on phones), sandbags, life after dark; calm street water, the map's own light, 2011's street dressing. See the end of docs/history.md.
-- Before going live, on Dylan's go-ahead: render the loading still and film (now 2022's peak) for 2011, in the map's new light.
+- Live since 30 Dec 2026: f8bfb1b, version cfedac13 (the one before it: 43f5d905). On `main`, not live: the site walker's four rounds of mends (31 Dec). `?tryit` works but isn't offered.
+- Still to render, on Dylan's go-ahead: the loading still and film (now 2022's peak) for 2011, in the map's new light.
 - The order of work now: the first three minutes, from the menu to the story's end; then the real-streets plan (in `ideas/`, outside git).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
 
@@ -48,7 +49,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Scores** against Council's maps, open land, CSI: 0.79 (2022), 0.85 (2011), 0.73 (1974).
 - **Quality:** the device tier is fixed at load (`quality`: `high` on desktops, `low` on phones and on computers without WebGPU, where `?quality=high` asks for the full tier), read only after `initEngine` (in a function, never at module load). Within it the level (high, medium, low, lite; `isLite()`) steps up and down by itself.
 - **Phones:** WebGL 2 on iPhones, FXAA not MSAA, one shadow map, a facade shader of their own (`phoneFacade`, with flat shopfronts by `phoneShop`), no probe or mirror, at most 80 fps, resting when still. The cost there is pixels, and memory: static geometry is freed once uploaded (`release.js`).
-- **Data pipeline** (inputs in `data-raw/`, never committed): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the trees' bark. `cbd:even` (after streets, landcover and the recordings) works out how far drawn footpaths stand off the model's ground (`evenAt`, `evenCells` in layout.js): run it again if the ground, streets or recordings change. Each script's header says what it reads and writes.
+- **Data pipeline** (inputs in `data-raw/`): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`, `rails`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the bark. `cbd:even` (how far drawn footpaths stand off the model's ground: `evenAt`, `evenCells` in layout.js) runs again if the ground, streets, landcover or recordings change. Each script's header says more.
 
 ## Lessons that cost time
 
@@ -110,6 +111,7 @@ What each module is for. Its own header says more.
 | `src/render/shaders.js` | Fewer shaders: a standard form for their text (`shareShaders`), mirror and probe drawn with the main pass's outputs (`shareReflections`) |
 | `src/render/release.js` | Phones: frees the CPU copy of static geometry once the GPU holds it (`releaseLater(geometry, keep)`) |
 | `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling helpers, seeded `rng`, `houseLots()` |
+| `src/world/canopies.js`, `indoors.js` | Open roofs' posts; is a point in a building |
 | `src/world/ground.js` | Terrain mesh at 2× grid resolution; TSL material reads a kind texture (road, channel, levee, roof); on the CBD the street layout (`streets.webp`: asphalt, kerbs, footpaths); wheel tracks, seams, patches, puddles, silt and the tide line |
 | `src/world/grounddetail.js` | Detail by surface within 36 m of the camera (slabs and pavers along the kerb, asphalt chips and seams, grass, leaf litter, lawn edges, bank rock and mud), and the paving of malls |
 | `src/world/lawnedge.js` | Grass tufts along lawn edges and the plants in garden beds near the viewer (shrubs from leaves.js, strappy plants along the front), rebuilt a few ms a frame (`buildLawnEdge`, `updateLawnEdge`); decorative |
@@ -127,6 +129,7 @@ What each module is for. Its own header says more.
 | `src/world/passages.js` | Streets that pass under a building: its outline cut along the passage, the piece over the street raised (`cutPassages`, `overhead`, `underPassage`); drawing and walker only |
 | `src/world/wharf.js` | Queen's Wharf's riverside after dark: lamps along its river-facing walls and the bank in front (`wharfLamps`, into the night light map) |
 | `src/world/bridges.js` | CBD bridges and viaducts from OSM bridge ways: chained, decks at measured heights (decks.json) or estimated, piers, fittings under decks over land (`deckLights`); `bridgeLabels` |
+| `src/world/tracks.js` | Railway tracks on the ground (rails.json), in the bridges' mesh |
 | `src/world/signature/*.js` | The named river bridges drawn by hand over their decks (Story, Captain Cook, Victoria, Goodwill, Kurilpa, Kangaroo Point, Neville Bonner): `SIGNATURES` in index.js; their piers for the walker in piers.js (`feet`, `handPiers`) |
 | `src/world/junctions.js` | Junctions laid out by hand where the data reads as a jumble (the Turbot Street viaduct over Creek Street and Wickham Terrace): `JUNCTIONS`, `fillLevel` (ground for build.mjs) |
 | `src/world/deckline.js` | `densify`: a bridge way cut into 5 m steps, shared by tools/cbd/decks.mjs and bridges.js so measured heights line up |

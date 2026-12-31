@@ -68,7 +68,19 @@ function parts(kind, p, s) {
       return [cyl(0.06, 4.4, 0x8e9497, 0, 0, 0, 8, 0.05), box(0.45, 0.05, 0.05, 0x8e9497, 0.22, 4.2), box(0.2, 0.08, 0.2, 0xd8d8d4, 0.45, 4.12), dome.translate(0.45, 4.12, 0)];
     }
     case 9: return [box(0.58, 0.98, 0.58, 0x355640, 0, 0.04), box(0.62, 0.05, 0.6, 0xe0b52c, 0.02, 1.02), cyl(0.1, 0.06, 0x1c1c1c, -0.27, 0, 0.22, 8), cyl(0.1, 0.06, 0x1c1c1c, -0.27, 0, -0.22, 8)];
-    case 10: return [box(0.14, 2.15, 0.8, 0x2b2f33), box(0.01, 1.3, 0.66, 0xd9d3c2, 0.071, 0.5), box(0.01, 1.3, 0.66, 0xd9d3c2, -0.071, 0.5), box(0.15, 0.22, 0.81, 0x1d5f7a, 0, 1.85)];
+    case 10: {   // a map of the city on both sides: streets, the river's bend, a park and where you are; only its look, not a real map
+      const out = [box(0.14, 2.15, 0.8, 0x2b2f33), box(0.01, 1.3, 0.66, 0xd9d3c2, 0.071, 0.5), box(0.01, 1.3, 0.66, 0xd9d3c2, -0.071, 0.5), box(0.15, 0.22, 0.81, 0x1d5f7a, 0, 1.85)];
+      for (const s of [1, -1]) {
+        const flat = (z, y, w, h, c, turn = 0, up = 0) => out.push(paint(new THREE.PlaneGeometry(w, h).rotateZ(turn).rotateY(s * Math.PI / 2).translate(s * (0.0795 + up), y, -s * z), c));
+        for (const y of [0.86, 1.01, 1.16, 1.31, 1.46, 1.61]) flat(0, y, 0.6, 0.014, 0xf6f3ea);
+        for (const z of [-0.24, -0.12, 0, 0.12, 0.24]) flat(z, 1.24, 0.014, 0.98, 0xf6f3ea);
+        flat(0.18, 1.085, 0.22, 0.12, 0x8fae78, 0, 0.001);
+        flat(-0.17, 1.42, 0.09, 0.44, 0x6fa3bd, 0.25, 0.002); flat(-0.06, 1.12, 0.09, 0.3, 0x6fa3bd, 0.62, 0.0022); flat(0.13, 0.95, 0.34, 0.09, 0x6fa3bd, -0.12, 0.0024);
+        flat(0.07, 1.38, 0.035, 0.035, 0xc22f2f, Math.PI / 4, 0.003);
+        for (const [y, w] of [[0.67, 0.5], [0.62, 0.42], [0.57, 0.46]]) flat((w - 0.56) / 2, y, w, 0.018, 0x5d5a52);
+      }
+      return out;
+    }
     case 11: {
       const out = [cyl(0.045, 2.7, DARK)];
       for (let k = 0; k < 3; k++) {

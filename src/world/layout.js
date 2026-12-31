@@ -59,6 +59,10 @@ export const evenAt = (x, z) => (S.scene === "cbd" && even?.length === S.NX * S.
 const fixed = (x, z, k) => { if (S.scene === "cbd") for (const f of fixes) if (x > f.x0 && x < f.x1 && z > f.z0 && z < f.z1) return f[k](x, z); return null; };
 export const groundAt = (x, z) => fixed(x, z, "stand") ?? ground(x, z);
 export const meshGround = (x, z) => fixed(x, z, "mesh") ?? ground(x, z);
+// How steep the ground one stands on is there (rise over run, over 2 m). The model's 5 m cells smear a cliff's foot over the path before it:
+// past STEEP nobody stands and nothing is set down.
+export const STEEP = 0.34;
+export const slopeAt = (x, z) => Math.hypot(groundAt(x + 1, z) - groundAt(x - 1, z), groundAt(x, z + 1) - groundAt(x, z - 1)) / 2;
 export const kindAt = (x, z, k) => sampleCells(x, z, c => (S.kind[c] === k ? 1 : 0));
 export const cellAt = (x, z) => {
   const i = Math.round(gridI(x)), j = Math.round(gridJ(z));

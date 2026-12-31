@@ -65,6 +65,7 @@ function build() {
   }
 }
 
+const AGAIN = 460, AIR = 16;                      // px between a street's own names (a little less once shown, so they don't blink), and round a suburb's
 export function updateLabels() {
   if (!layer) return;
   const on = S.scene === "cbd" && !document.body.classList.contains("walking");
@@ -72,7 +73,7 @@ export function updateLabels() {
   if (!on) return;
   if (builtFor !== city.data) build();
   layer.classList.toggle("night", uNight.value > 0.5);   // light letters with dark halos after dark, in either theme
-  const W2 = layer.clientWidth, H2 = layer.clientHeight, placed = cardRects().map(r => [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4]);   // the page's cards come first
+  const seen = new Map(), W2 = layer.clientWidth, H2 = layer.clientHeight, placed = cardRects().map(r => [r.left - 4, r.top - 4, r.right + 4, r.bottom + 4]);   // the page's cards come first
   for (const it of items) {
     v.set(it.p[0], it.p[1], it.p[2]);
     const d = v.distanceTo(camera.position);
@@ -92,12 +93,14 @@ export function updateLabels() {
         if (rot > Math.PI / 2) rot -= Math.PI; else if (rot < -Math.PI / 2) rot += Math.PI;
         const c = Math.abs(Math.cos(rot)), s = Math.abs(Math.sin(rot)), hw = (it.w * c + it.h * s) / 2 + 2, hh = (it.w * s + it.h * c) / 2 + 2;
         box = [x - hw, y - hh, x + hw, y + hh];
-      } else if (it.kind === "suburb" || it.kind === "area" || it.kind === "park") box = [x - it.w / 2 - 4, y - it.h / 2 - 4, x + it.w / 2 + 4, y + it.h / 2 + 4];
+      } else if (it.kind === "suburb" || it.kind === "area" || it.kind === "park") { const m = it.kind === "park" ? 4 : AIR; box = [x - it.w / 2 - m, y - it.h / 2 - m, x + it.w / 2 + m, y + it.h / 2 + m]; }
       else box = [x - it.w / 2 - 4, y - it.h - 8, x + it.w / 2 + 4, y];
       show = box[0] >= 0 && box[2] <= W2 && box[1] >= 0 && box[3] <= H2 && !placed.some(o => box[0] < o[2] && box[2] > o[0] && box[1] < o[3] && box[3] > o[1]);
+      // A long street has its name along it several times over: once in any one part of the screen is enough.
+      if (show && it.q) { const l = seen.get(it.name) || [], apart = it.on ? AGAIN * 0.85 : AGAIN; show = !l.some(o => Math.hypot(o[0] - x, o[1] - y) < apart); if (show) seen.set(it.name, [...l, [x, y]]); }
       if (show) placed.push(box);
     }
-    it.el.style.display = show ? "" : "none";
+    it.el.style.display = show ? "" : "none"; it.on = show;
     if (!show) continue;
     if (it.q) it.el.style.transform = `translate(${x - it.w / 2}px, ${y - it.h / 2}px) rotate(${rot}rad)`;
     else if (it.kind === "suburb" || it.kind === "area" || it.kind === "park") it.el.style.transform = `translate(${x - it.w / 2}px, ${y - it.h / 2}px)`;

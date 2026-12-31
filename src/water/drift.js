@@ -8,7 +8,7 @@
 //   strands   where the water is too shallow to float it, and lies there when the water has gone
 // Illustrative: the model's water carries nothing and isn't slowed by any of this; which things float where is a seeded draw.
 import { S, KIND } from "../sim/solver.js";
-import { W, rng, cellAt, inTile } from "../world/layout.js";
+import { W, rng, cellAt, inTile, slopeAt, STEEP } from "../world/layout.js";
 import { standAt } from "../world/kerb.js";
 import { vehicles } from "../world/vehicles.js";
 import { SHAPES } from "../world/carbody.js";
@@ -55,7 +55,7 @@ function odds(x, z) {
   water(x, z);
   if (at.h > 0.08) return 0.07 + 0.93 * ease(0.02, 0.4, Math.hypot(at.u, at.v));
   const was = wetTex?.image.data[c * 4 + 1] ?? 0;                // how deep it has been (field.js): 255 at 0.6 m
-  return at.h < 0 && was > 40 ? (d < 1.1 ? 0.4 : 0.05) : 0;
+  return at.h < 0 && was > 40 && slopeAt(x, z) < STEEP ? (d < 1.1 ? 0.4 : 0.05) : 0;   // (none is left lying on a steep bank)
 }
 // Close enough, and before you: nothing comes or goes there while you look.
 function seen(x, z) { const dx = x - camera.position.x, dz = z - camera.position.z, e = camera.matrixWorld.elements; return dx * dx + dz * dz < (range * 0.6) ** 2 && -(dx * e[8] + dz * e[10]) > -3; }
@@ -72,7 +72,7 @@ function tryOne(anywhere) {
   }
 }
 // The ground under a piece as it is walked on (the kerb's step too), again once it has moved a hand's breadth.
-function ground(it) { if (Math.abs(it.x - it.gx) + Math.abs(it.z - it.gz) > 0.15) { it.gx = it.x; it.gz = it.z; it.g = standAt(it.x, it.z) / W.vex; } }
+function ground(it) { if (Math.abs(it.x - it.gx) + Math.abs(it.z - it.gz) > 0.15) { it.gx = it.x; it.gz = it.z; it.g = standAt(it.x, it.z) / W.vex; it.steep = slopeAt(it.x, it.z) > STEEP; } }
 
 // ---------- moving ----------
 // Off a parked car's body: how far its side is from x, z (as `hit`).
@@ -152,7 +152,7 @@ function tick(dt, me, anywhere) {
     if (it.up < 1) it.up = Math.min(1, it.up + dt / 0.7);
     const dx = it.x - wx, dz = it.z - wz;
     // (One afloat is taken up again now and then, out of sight, or the current would sweep them all to the downstream side of you.)
-    if (dx * dx + dz * dz > (range + 4) ** 2 || !inTile(it.x, it.z, 3) || nearest(it.x, it.z) < -0.4 || (!it.held && r() < dt / 22 && (anywhere || !seen(it.x, it.z)))) { it.on = false; live--; }
+    if (dx * dx + dz * dz > (range + 4) ** 2 || !inTile(it.x, it.z, 3) || nearest(it.x, it.z) < -0.4 || ((!it.held || (it.aground && it.steep)) && r() < dt / (it.aground ? 2 : 22) && (anywhere || !seen(it.x, it.z)))) { it.on = false; live--; }
   }
   apart();
   for (let q = 0; q < (anywhere ? 6 : 4); q++) tryOne(anywhere);

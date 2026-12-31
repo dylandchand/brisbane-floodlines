@@ -45,6 +45,20 @@ const rawRoof = fs.readFileSync(new URL("roofs-1m.bin", RAW));
 const sm = median3x3(new Float32Array(rawRoof.buffer.slice(rawRoof.byteOffset, rawRoof.byteOffset + W1 * H1 * 4)));
 const list = JSON.parse(fs.readFileSync(new URL("buildings.json", OUT)));
 
+// Roofs that came out like crumpled paper, by eye (the site walker's survey, 31 Dec 2026): a pit where the light went through glass or a lift
+// overrun leaned into the roof round it. [a corner of the outline (local metres), its height, r]: dents and bumps narrower than 2r metres are
+// filled and shaved before the planes are sought; r 0 keeps the roof flat.
+const CRUMPLED = [
+  [952.2, 1109.8, 127.6, 6],   // the tower at (−49, 37) in the world
+  [225.8, 2031.3, 11.6, 5],   // Block D
+  [1333, 1672, 35.6, 5],   // P Block
+  [971.9, 2019.1, 9.2, 4],   // Otto Ristorante
+  [1241.1, 1538.8, 21, 5],   // E Block
+  [795, 451, 91.7, 0],   // the tower at (−205, −572)
+];
+const crumpled = new Map(CRUMPLED.map(([x, y, h, r]) => [list.findIndex(b => b.rings[0][0] === x && b.rings[0][1] === y && b.h === h), r]));
+if (crumpled.has(-1)) console.warn("a roof named in CRUMPLED is no longer in buildings.json");
+
 const CELL = 0.5, MIN_PLANE = +(process.env.MINP || 20), NEAR = +(process.env.NEAR || 0.3), BEND = 10 * Math.PI / 180;
 
 // ---- Which squares belong to which footprint ----
@@ -129,7 +143,7 @@ function clipPolys(polys, T) {
 // ---- One footprint's roof ----
 function roof(k) {
   const b = list[k], sq = squares(k);
-  if (sq.own.size < 30 || sq.cover < 0.6) return null;
+  if (sq.own.size < 30 || sq.cover < 0.6 || crumpled.get(k) === 0) return null;
   const th = mainAngle(b.rings[0]), cs = Math.cos(th), sn = Math.sin(th);
   const toU = (x, y) => [x * cs + y * sn, -x * sn + y * cs], toX = (u, v) => [u * cs - v * sn, u * sn + v * cs];
   const n = b.n || 1, ringsUV = b.rings.map(r => { const p = []; for (let i = 0; i < r.length; i += 2) p.push(toU(r[i], r[i + 1])); return p; });
@@ -174,6 +188,12 @@ function roof(k) {
       const zb = (a * (1 - ax) + bb * ax) * (1 - ay) + (cc * (1 - ax) + d * ax) * ay;
       if (Math.abs(zb - G[c]) < 0.4) G[c] = zb;             // not across a step
     }
+  }
+  if (crumpled.get(k)) {
+    // Greyscale closing, then opening, over a disc of r metres (the cells that hold a height only).
+    const R = Math.round(crumpled.get(k) / s), disc = []; for (let dj = -R; dj <= R; dj++) for (let di = -R; di <= R; di++) if (di * di + dj * dj <= R * R) disc.push([di, dj]);
+    const pass = pick => { const H = G.slice(); for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const c = j * NU + i; if (!valid[c]) continue; let m = H[c]; for (const [di, dj] of disc) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= NU || jj >= NV) continue; const e = jj * NU + ii; if (valid[e]) m = pick(m, H[e]); } G[c] = m; } };
+    pass(Math.max); pass(Math.min); pass(Math.min); pass(Math.max);
   }
   // ---- A simple roof first: shed, gable or hip (a pyramid is a hip with no ridge), fitted to the points. Most
   // pitched roofs here are one of these, and drawn as such they are clean planes with straight ridges and hips. ----

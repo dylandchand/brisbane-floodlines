@@ -3,9 +3,12 @@
 // it, and water rises past it. Kerb ramps' tactile pads are ground paint, drawn by streets.js.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
-import { standAt as groundAt } from "./kerb.js";
+import { standAt as groundAt, kerbAt } from "./kerb.js";
+import { groundAt as landAt, slopeAt, STEEP } from "./layout.js";
 import { city } from "./city.js";
 import { handAwning } from "./mainwalk/index.js";
+import { indoors } from "./indoors.js";
+import { deckOver } from "./bridges.js";
 import { awningLit, lampOn } from "./nightlight.js";
 import { setAwnings } from "./cover.js";
 import { uNight } from "../render/sky.js";
@@ -45,6 +48,33 @@ export function clearStops(footpath, trees) {
   return moved;
 }
 
+// Benches and bins mapped at the foot of a bank, which the model's 5 m cells smear over the path before it, stood tipped on the slope: they
+// are moved down it to where the ground is nearly level, at most 5 m and never onto the road, or left out. In the list itself, so what is
+// drawn, what stops the walker and what people walk round and sit on agree. Safe to repeat.
+function offBanks(list, ox, oz) {
+  if (!list) return;
+  for (let q = list.length - 1; q >= 0; q--) {
+    const f = list[q]; let x = f[0] - ox, z = f[1] - oz, n = 0;
+    if (slopeAt(x, z) < STEEP / 2) continue;
+    for (; n < 20 && slopeAt(x, z) >= STEEP / 3; n++) {
+      const gx = landAt(x + 1, z) - landAt(x - 1, z), gz = landAt(x, z + 1) - landAt(x, z - 1), L = Math.hypot(gx, gz) || 1;
+      x -= gx / L * 0.25; z -= gz / L * 0.25;
+    }
+    const k = kerbAt(x, z);
+    if (slopeAt(x, z) < STEEP / 2 && !(k !== null && k < 0.6)) { list[q] = [x + ox, z + oz, ...f.slice(2)]; continue; }
+    if (slopeAt(f[0] - ox, f[1] - oz) > STEEP) list.splice(q, 1);
+  }
+}
+
+// Stops and furniture that can't be drawn where the map has them: inside a building (a station platform is mapped as one, stop and all),
+// poking up through a deck, or, for tables and kiosks, on a bank. Out of the lists, as above.
+function outOfWalls(F, ox, oz) {
+  const inside = (x, y) => indoors(city.data.buildings, x, y), keep = (l, f) => { for (let q = (l?.length || 0) - 1; q >= 0; q--) if (!f(l[q])) l.splice(q, 1); };
+  keep(F.stops, ([x, y]) => { const u = deckOver(x - ox, y - oz) - groundAt(x - ox, y - oz); return !inside(x, y) && !(u > -1 && u < 2.9); });
+  keep(F.furniture, ([x, y]) => !inside(x, y));
+  keep(F.plaza, ([kind, x, y]) => !((kind === 1 || kind === 4) && slopeAt(x - ox, y - oz) > STEEP));
+}
+
 export function buildFootpath(scene) {
   forgetFar(o => o.userData.far === "footpath");
   if (group) { scene.remove(group); group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); group = null; }
@@ -53,6 +83,7 @@ export function buildFootpath(scene) {
   if (S.scene !== "cbd" || !F) return;
   group = new THREE.Group();
   const { width, height } = city.data.meta, ox = width / 2, oz = height / 2;
+  offBanks(F.furniture, ox, oz); outOfWalls(F, ox, oz);
   const std = o => new THREE.MeshStandardNodeMaterial({ roughness: 0.8, metalness: 0, ...o });
   // What the flood reaches wears its mud afterwards (highwater.js): plain things, and ones with a colour each (`tone`, set by make).
   const mud = o => muddy(std(o)), toned = o => { if (quality === "low") return std(o); const m = muddy(std(o), TONE); m.userData.tone = true; return m; };

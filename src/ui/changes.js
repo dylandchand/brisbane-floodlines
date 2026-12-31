@@ -4,6 +4,21 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
+  { date: "2026-12-31", items: [
+    "On phones the water in the streets mirrors the buildings round it, as it does on computers. It had shone pale blue in front of them.",
+    "Press a tower that stands in a bigger block and the card gives the tower's own name and height. The city's map boards have a map on them.",
+    "Hotels and towers that stand on a low, wide base are drawn that way, where the base had been as tall as the tower. 1 William Street has its sloping crown of panels, and no grey slab hanging in the sky beside it.",
+    "Flooded towers have whole pink roofs, where some were torn into spikes by a second roof at the same height.",
+    "The roofs over bus and train platforms, jetties and park shelters stand on posts, where they had hung in the air.",
+    "Railway tracks are drawn at Roma Street, South Brisbane and in the cutting by Creek Street, where there was bare ground.",
+    "Six roofs that looked like crumpled paper are whole again, and the river from above has no more dotted lines.",
+    "At the southern edge of the city the land beyond is plain ground, where it had been smeared black and white. Customs House's columns reach the ground.",
+    "From the map at night the moon no longer burns white on wet streets, and lawns are dim, where they had glowed green. In the rain, day or night, the bridges are evenly wet, without patches like a cow's hide.",
+    "Seen from above, the edge of the deep river is smooth along the banks, where it had teeth.",
+    "At the foot of the Kangaroo Point cliffs people and benches keep to the level path. Trees no longer stand in the traffic, nor lamps and bus shelters in walls and roofs.",
+    "A street's name is written once in each part of the map, and suburbs' names keep clear of each other.",
+    "Chemists and convenience stores have shelves of packets behind the glass, and the people in lobbies are in colour, where they had been black shapes.",
+  ] },
   { date: "2026-12-30", items: [
     "On a computer, a flooded street without power can be made out after dark, where it had been almost black.",
     "The note on the first pink roof no longer stops you dragging or zooming the map, and Escape closes a card you opened on foot without ending the walk.",
