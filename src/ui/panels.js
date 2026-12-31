@@ -578,6 +578,7 @@ export function showSample() {
 const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // Files whose format this code depends on carry a version in their address, so a browser holding an older copy
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
+const SMALL = { area: 45, h: 3.2 };
 const DATA_V = { "milestones.json": 3, "features.json": 3, "footpath.json": 5, "roofshapes.bin": 2, "buildings.json": 5 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. footpath 2: road signs and turn arrows; 3: plates on shared posts (`mounts`) and mall and square furniture (`plaza`, `beds`); 4: tree pits (`grates`); 5: café tables off the mall, umbrella colour + 10 for none. buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies); 3: shop names (`sn`); 4: their kinds (`sn` [x, y, name, kind]); 5: only shops sure of their front, with it (`sn` [x, y, name, kind, run, s0, s1])
 let cbdFiles = null;
 // streets.webp decoded on the CPU: the kerb distance (R) and railway corridors (B = 0) per 1 m, for the kerb step
@@ -613,6 +614,13 @@ async function fetchCbdFiles() {
   // Wall colours read off the aerial photo live in their own file (CC BY-NC, like the photo; buildings.json is ODbL):
   // put them back on their buildings (city.js styleFor reads `wc`).
   for (const [k, wc] of Object.entries(walls?.wc || {})) if (buildings[k] && buildings[k].wc == null) buildings[k].wc = wc;
+  // A kiosk, a ticket office or a toilet block nobody measured is one storey: guessed at 7 m as larger buildings are, a booth 4 m square was a brick
+  // tower. (Not slices of larger buildings the tile's edge cuts, nor parts of one.)
+  for (const b of buildings) if (b.src === "guess" && b.part == null && b.h > SMALL.h) {
+    const o = b.rings[0], n = o.length, cut = o.some((v, i) => v < 1 || v > (i % 2 ? meta.height : meta.width) - 1); let a = 0;
+    for (let i = 0, j = n - 2; i < n; j = i, i += 2) a += o[j] * o[i + 1] - o[i] * o[j + 1];
+    if (!cut && Math.abs(a / 2) < SMALL.area) b.h = SMALL.h;
+  }
   // Streets Beach's water and sand, traced off the photo, are in lagoon.json for the same reason (world/southbank.js).
   if (southbank) Object.assign(southbank, { lagoon: lagoon?.lagoon || [], lagoonLevel: lagoon?.lagoonLevel ?? null }, lagoon?.sand ? { sand: lagoon.sand } : {});
   clearStops(footpath, survey?.trees);

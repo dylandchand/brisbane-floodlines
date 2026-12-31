@@ -5,6 +5,10 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-31", items: [
+    "On a computer, streets in shade are easy to see on foot, as your eyes get used to the shade. Early in the morning, when Walk the streets starts, most of them had been nearly black. The early sky is paler, too.",
+    "People no longer glow at the hems and chin in the shade, and white clouds are white all through.",
+    "From the map, the river beside the Captain Cook Bridge has no more white stripes.",
+    "Small kiosks, ticket offices and toilet blocks are one storey, where some had been little brick towers.",
     "In the street a sunny day looks like one: deep shade beside bright sun, a bluer sky and white clouds, where it had been one pale grey under lilac ones.",
     "Most awnings hang from their buildings, with dark edges and undersides, where over half stood on posts and shone pale blue. Street trees are a darker green, and more cars are parked along the kerbs.",
     "On phones the water in the streets mirrors the buildings round it, as it does on computers. It had shone pale blue in front of them.",

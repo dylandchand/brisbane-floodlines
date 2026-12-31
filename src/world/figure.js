@@ -372,7 +372,7 @@ export function figure(level) {
 // ---------- the shader ----------
 export function figureMaterial(low = false) {
   const F = Array.from({ length: 11 }, (_, k) => attribute("f" + k, "vec4")), rig = attribute("rig", "vec4"), tag = attribute("tag", "vec4");
-  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 });
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.85, metalness: 0 }); mat.userData.person = true;   // (look/bounce.js)
   const vN = varyingProperty("vec3", "vFigN"), vC = varyingProperty("vec3", "vFigC"), vK = varyingProperty("vec4", "vFigK");
   mat.positionNode = Fn(() => {
     const p = attribute("position", "vec3").toVar(), n = attribute("normal", "vec3").toVar();
