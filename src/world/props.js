@@ -70,7 +70,8 @@ function standFig(x, z, H) {
   return { x: p.x, z: p.z, stem: Math.min(rT, Math.max(0.3, (p.k - KERB_TOP) / FIG_FOOT)) };
 }
 function rootRoom(x, z, dx, dz, L, r) {
-  for (let s = 0.4; s < L + 0.2; s += 0.2) { const k = kerbAt(x + dx * Math.min(s, L), z + dz * Math.min(s, L)); if (k !== null && k > -0.8 && k < KERB_TOP + r * (1 - 0.5 * s / L)) return Math.max(0, s - 0.2); }
+  let y = standAt(x, z);
+  for (let s = 0.4; s < L + 0.2; s += 0.2) { const px = x + dx * Math.min(s, L), pz = z + dz * Math.min(s, L), k = kerbAt(px, pz), was = y; y = standAt(px, pz); if (Math.abs(y - was) > 0.6) return Math.max(0, s - 0.3); /* (a wall) */ if (k !== null && k > -0.8 && k < KERB_TOP + r * (1 - 0.5 * s / L)) return Math.max(0, s - 0.2); }
   return L;
 }
 

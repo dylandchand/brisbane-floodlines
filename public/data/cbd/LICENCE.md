@@ -34,9 +34,10 @@ reproducing them from the sources). The other sources in them are credited as li
 | `footpath.json` | Awnings, bus stops, benches, signals, signs, plazas, tree pits | State LiDAR (awnings); Council parking signs |
 | `rails.json` | Railway tracks on the ground | |
 | `edges.json`, `doors.json`, `kerbside.json`, `kit.json` | Fences, walls, steps; door canopies and street numbers; crossovers and cycle lanes; footpath kit | State LiDAR; Council bicycle racks (`kit.json`) |
-| `evenground.bin` | How far the drawn footpaths stand off the model's ground | State LiDAR; the model's recorded floods |
+| `evenground.bin` | How far the drawn roads and footpaths stand off the model's ground | State LiDAR; the model's recorded floods |
+| `roadsides.json` | Retaining walls, barriers and guard rails beside roads, worked out from the ground's shape (not surveyed) | State LiDAR; the model's recorded floods |
 | `pits.json` | Drain inlets and covers, moved onto the OSM kerbs | Council stormwater network |
-| `decks.json`, `roofshapes.bin`, `roofplant.json`, `roofrelief.webp`, `roofrelief-2m.webp` | Bridge deck heights; roof shapes; roof plant; the roofs' relief (normals, occlusion, heights) | State LiDAR point cloud |
+| `decks.json`, `roofshapes.bin`, `roofplant.json`, `roofrelief.webp`, `roofrelief-2m.webp` | Bridge deck heights, and the roads and tracks that go on along a deck past the end of their bridge; roof shapes; roof plant; the roofs' relief (normals, occlusion, heights) | State LiDAR point cloud |
 | `southbank.json` | South Bank's Arbour, promenade, beach, ponds, woods and paths | State LiDAR (the river wall) |
 | `meta.json` | The tile, the river's centreline and distances | State LiDAR; the river study's bridge distances |
 | `backdrop.bin` | Ground, river and buildings beyond the tile | QldDem |

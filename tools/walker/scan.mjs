@@ -14,6 +14,7 @@
 //   in a doorway    a trunk, post, bench or bin right in front of a building's main door
 //   a guessed height   a small building nobody measured, drawn tall
 //   the wrong shop  a sign whose words don't suit the room behind it
+//   roads           six questions of their own: leaning, too steep, bumpy, an open drop, a step onto a bridge, a bridge too low (roads.mjs)
 //   names           a street's name twice in one part of the screen, or names over names, in 24 views from the air
 //
 // NUMBERS ONLY POINT; THE PICTURE DECIDES. Many a thing that is a little off by its numbers looks right to somebody standing there, and mending it
@@ -23,19 +24,19 @@
 // and runs scan.mjs --judge <run>. What looks fine is left alone and not raised again, unless it gets a quarter worse. Only what looks wrong
 // is mended; then scan.mjs --again <run> photographs the same places from the same spots and lays each beside its first picture (pairs-*.jpg).
 //
-// --beat greenery | street | buildings | names keeps to one kind of thing: several helpers, each with an eye for one.
+// --beat greenery | street | roads | buildings | names keeps to one kind of thing: several helpers, each with an eye for one.
 //
 // --plant puts one fault of each kind into the page first, and says which it missed (exits 1): run it after changing a question.
 //
 // When somebody finds a new kind of fault, add its question here, and its plant. Out: as walk.mjs (keep.mjs).
 import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process";
-import { createServer } from "vite"; import sharp from "sharp"; import { open, sleep } from "../views/browser.mjs"; import { keep } from "./keep.mjs";
+import { createServer } from "vite"; import sharp from "sharp"; import { open, sleep } from "../views/browser.mjs"; import { keep } from "./keep.mjs"; import * as roads from "./roads.mjs";
 
 const arg = (n, d) => { const i = process.argv.indexOf("--" + n); return i < 0 ? d : process.argv[i + 1]; };
 const G = process.cwd(), now = new Date(), two = n => String(n).padStart(2, "0"), PORT = +arg("port", 5191), t0 = Date.now();
 const RUN = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`, OUT = path.join("data-raw/walker", process.argv.includes("--plant") ? "planted" : RUN);
 const BEAT = arg("beat", null), LOOK = +arg("look", 30), AGAIN = arg("again", null), JUDGE = arg("judge", null), KNOWN = "data-raw/walker/known.json", D = "data-raw/walker";
-const beatOf = (kind, text) => kind === "names" ? "names" : /^(drawn twice|held by nothing|the wrong shop|a guessed height)$/.test(kind) ? "buildings" : /tree|root|trunk/.test(text) ? "greenery" : "street";
+const beatOf = (kind, text) => kind === "names" ? "names" : roads.KINDS.includes(kind) ? "roads" : /^(drawn twice|held by nothing|the wrong shop|a guessed height)$/.test(kind) ? "buildings" : /tree|root|trunk/.test(text) ? "greenery" : "street";
 // What somebody said of a run's pictures, kept with the finding.
 if (JUDGE) {
   const known = JSON.parse(fs.readFileSync(KNOWN, "utf8")), found = JSON.parse(fs.readFileSync(`${D}/${JUDGE}/findings.json`, "utf8")).found, n = { wrong: 0, fine: 0 };
@@ -58,7 +59,7 @@ let edge=null;for(let x=-600;x<600&&!edge;x+=1.7)for(let z=-600;z<600&&!edge;z+=
 const y=L.groundAt(...edge);window.__plantFeet=[{x:edge[0],z:edge[1],y,form:"fig",r:1,roots:[]},{x:spot[0],z:spot[1],y:L.groundAt(...spot),form:"fig",r:0.1,roots:[[1,0,2,L.groundAt(spot[0]+2,spot[1])+1]]}];
 const bench=F.furniture.find(f=>K.kerbAt(f[0]-ox,f[1]-oz)>0.5);P.obstacles.push([bench[0]-ox,bench[1]-oz,0.1]);B.push({h:9,base:5,src:"guess",rings:sq(spot[0]+ox-14,spot[1]+oz,5)});
 const dr=B.find(b=>b.door&&!b.hidden).door;P.obstacles.push([dr[0]+dr[2]*0.6-ox,dr[1]+dr[3]*0.6-oz,0.1]);
-const car=V.vehicles().find(c=>!c.mover&&!c.lane&&c.x!=null);V.vehicles().push({...car});B[k].sn=[...(B[k].sn||[]),[mx,my,"Planted Chemist",5]];return {spot,road,steep,k}})()`, KINDS = ["drawn twice", "held by nothing", "on a slope", "inside a wall", "through a roof", "in the road", "in one another", "over the kerb", "a root in the air", "in the same spot", "in a doorway", "a guessed height", "the wrong shop", "names"], PLANT = process.argv.includes("--plant");
+const car=V.vehicles().find(c=>!c.mover&&!c.lane&&c.x!=null);V.vehicles().push({...car});B[k].sn=[...(B[k].sn||[]),[mx,my,"Planted Chemist",5]];return {spot,road,steep,k}})()`, KINDS = ["drawn twice", "held by nothing", "on a slope", "inside a wall", "through a roof", "in the road", "in one another", "over the kerb", "a root in the air", "in the same spot", "in a doorway", "a guessed height", "the wrong shop", "names", ...roads.KINDS], PLANT = process.argv.includes("--plant");
 // Runs in the page. World metres; → [[kind, score, text, x, z, height over the ground]].
 const SCAN = `(async()=>{
 const [{city},L,K,P,{canopyPosts},V,PP,{LANDMARKS},{handCut},{inFlat}]=await Promise.all(["city","layout","kerb","props","canopies","vehicles","people","landmarks","mainwalk/index","shopwalls"].map(m=>import("/src/world/"+m+".js")));
@@ -110,6 +111,7 @@ B.forEach((b,k)=>{ if(!drawn(k)||hand(k))return;
 // shops: the words against the room (tools/cbd/shopnames.mjs KIND)
 const WORDS=[[/chemist|pharmac|newsagen|convenien|grocer|bottle|liquor|supermarket|7-eleven|nightowl/i,[2],"shelves"],[/\\bcaf[eé]\\b|coffee|espresso|baker/i,[3,4],"a café"],[/restaurant|sushi|pizz|grill|\\bpub\\b|tavern|ramen|kitchen/i,[3,4],"tables"],[/(?<!south )\\bbank\\b|travel|barber|\\bhair\\b|\\bnails?\\b|optic|massage|real estate/i,[5],"a counter and desks"]];
 B.forEach((b,k)=>{for(const s of b.sn||[]){const nm=s.find(v=>typeof v==="string"),kd=s[s.indexOf(nm)+1];for(const[re,ok,room]of WORDS)if(nm&&re.test(nm)&&typeof kd==="number"&&kd&&!ok.includes(kd)){say("the wrong shop",1,"“"+nm+"” doesn't have "+room+" behind its window (kind "+kd+")",s[0]-ox,s[1]-oz,3);break}}});
+${roads.ROADS}
 return {out,counted:{buildings:B.length,things:things.length,cars:cars.length}}})()`;
 // Names on the map, as they are on the screen now.
 const NAMES = `(()=>{const l=[...document.querySelectorAll(".lbl")].filter(e=>e.style.display!=="none"&&e.offsetParent).map(e=>{const r=e.getBoundingClientRect();return{t:e.textContent,k:e.className,x:r.x+r.width/2,y:r.y+r.height/2,r}}),bad=[];
@@ -149,7 +151,7 @@ try {
     }
     console.log(`${before.length} places again, ${Math.round((Date.now() - t0) / 1000)} s. ${OUT}; page errors: ${p.errors().length}`); await p.close(); await srv.close(); process.exit(0);
   }
-  if (PLANT) console.log(await p.ev(PLANTED));
+  if (PLANT) console.log(await p.ev(roads.PLANT), await p.ev(PLANTED));
   const { out, counted } = await p.ev(SCAN); console.log(counted);
   for (const [kind, score, text, x, z, h, much] of out) find(kind, score, text, { name: "the whole city", much, px: x, pz: z, x: Math.round(x), z: Math.round(z), h: Math.round(h), at, flood: 2011, link: `#flood=2011&at=${at}&view=${Math.round(x)},${Math.round(z)},${Math.round(90 + h * 2)},35,40&council=0` });
   const fly = (x, z, dist, el, az, y = 4) => p.ev(`(async()=>{const L=await import("/src/world/layout.js"),F=window.__flood,t=F.controls.target.clone().set(${x},L.groundAt(${x},${z})+${y},${z}),q=F.tour.orbitPose(t,${az},${el},${dist});F.camera.position.copy(q.pos);F.controls.target.copy(q.target);return 1})()`);
@@ -174,5 +176,5 @@ try {
   for (const e of p.errors()) find("page error", 3, e.slice(0, 220), { name: "the scan", x: 0, z: 0 });
 } finally { await p?.close(); await srv.close(); }
 const kinds = {}; for (const f of found) kinds[f.kind] = (kinds[f.kind] || 0) + 1; console.log(kinds);
-if (PLANT) { const missed = KINDS.filter(k => !kinds[k]); console.log(missed.length ? "MISSED: " + missed.join(", ") : `caught all ${KINDS.length} planted kinds`); process.exit(missed.length ? 1 : 0); }
+if (PLANT) { const asked = KINDS.filter(k => !BEAT || kinds[k] || beatOf(k, "") === BEAT), missed = asked.filter(k => !kinds[k]); console.log(missed.length ? "MISSED: " + missed.join(", ") : `caught all ${asked.length} planted kinds`); process.exit(missed.length ? 1 : 0); }
 await keep({ out: OUT, run: RUN, commit, t0, stops, found }); process.exit(0);

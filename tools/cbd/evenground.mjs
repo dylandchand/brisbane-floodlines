@@ -1,5 +1,5 @@
-// Even footpaths, for the drawing only: public/data/cbd/evenground.bin, how far the drawn ground stands off the model's
-// at each 5 m cell. Run: npm run cbd:even (after cbd:build, cbd:streets and the recordings).
+// Even footpaths, for the drawing only: data-raw/cbd/even-5m.bin, how far the drawn ground stands off the model's
+// at each 5 m cell, which roadbed.mjs takes on into public/data/cbd/evenground.bin with the roads. Run: npm run cbd:even (after cbd:build, cbd:streets and the recordings).
 //
 // The model's ground is the mean of the 1 m survey over 5 m cells. Where a planter, a raised forecourt a few metres wide or a
 // piece of building the survey kept as ground runs beside a street at a slant, the cells catch it by turns, and the footpath
@@ -109,14 +109,15 @@ export async function moments() {
   return out;
 }
 // How far the drawn water's edge moves, a point each metre of it, both ways round (a new pool counts by how far it lies from old water's
-// edge, a lost one likewise): [x, y, m] in local metres, only near the cells in `on`.
-export function moved(D0, D1, on) {
+// edge, a lost one likewise): [x, y, m, was it the old edge] in local metres, only near the cells in `on`.
+// `covered(x, y)`: water there in D1 lies under something drawn over it, so it isn't seen.
+export function moved(D0, D1, on, covered = null) {
   const near_ = new Uint8Array(N); for (let c = 0; c < N; c++) if (on[c]) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) near_[c + b * NX + a] = 1;
   const V = new Map(), look = (D, x, y) => { const a = (x + 0.5) / DX - 0.5, b = (y + 0.5) / DX - 0.5, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, c = j * NX + i; return (D[c] * (1 - u) + D[c + 1] * u) * (1 - v) + (D[c + NX] * (1 - u) + D[c + NX + 1] * u) * v > 0 ? 1 : 0; };
-  for (let c = 0; c < N; c++) if (near_[c] && kind[c] !== KIND.BUILDING) { const X = (c % NX) * DX, Y = ((c / NX) | 0) * DX; for (let b = 0; b < DX; b++) for (let a = 0; a < DX; a++) V.set((Y + b) * W + X + a, look(D0, X + a, Y + b) + 2 * look(D1, X + a, Y + b)); }
+  for (let c = 0; c < N; c++) if (near_[c] && kind[c] !== KIND.BUILDING) { const X = (c % NX) * DX, Y = ((c / NX) | 0) * DX; for (let b = 0; b < DX; b++) for (let a = 0; a < DX; a++) V.set((Y + b) * W + X + a, look(D0, X + a, Y + b) + 2 * (covered?.(X + a, Y + b) ? 0 : look(D1, X + a, Y + b))); }
   const edge = bit => { const o = new Set(); for (const [p, v] of V) if (v & bit) for (const q of [p - 1, p + 1, p - W, p + W]) { const n = V.get(q); if (n !== undefined && !(n & bit)) { o.add(p); break; } } return o; };
   const E0 = edge(1), E1 = edge(2), out = [];
-  for (const [A, B] of [[E1, E0], [E0, E1]]) for (const p of A) { let m = 20; if (B.has(p)) m = 0; else for (let r = 1; r < m; r++) for (let a = -r; a <= r; a++) for (const q of [p + a - r * W, p + a + r * W, p - r + a * W, p + r + a * W]) if (B.has(q)) m = Math.min(m, Math.hypot(a, r)); out.push([p % W, Math.floor(p / W), m]); }
+  for (const [A, B, was] of [[E1, E0, false], [E0, E1, true]]) for (const p of A) { let m = 20; if (B.has(p)) m = 0; else for (let r = 1; r < m; r++) for (let a = -r; a <= r; a++) for (const q of [p + a - r * W, p + a + r * W, p - r + a * W, p + r + a * W]) if (B.has(q)) m = Math.min(m, Math.hypot(a, r)); out.push([p % W, Math.floor(p / W), m, was]); }
   return out;
 }
 export async function floodedShare(log = () => {}) {
@@ -155,8 +156,8 @@ export async function floodedShare(log = () => {}) {
 if (process.argv[1]?.endsWith("evenground.mjs")) {
   const { share, first, cand, chosen, G, M, flat } = await floodedShare(console.log), out = new Int8Array(N); let n = 0, m = 0;
   for (let c = 0; c < N; c++) { const v = Math.max(-127, Math.min(127, Math.round(want[c] * Math.max(dryShare(c), share[c]) * 50))); out[c] = v; if (v) n++; if (Math.abs(v) >= 8) m++; }
-  const buf = zlib.gzipSync(out, { level: 9 }); fs.writeFileSync(new URL("evenground.bin", OUT), buf);
-  console.log(`evenground.bin: ${n} cells moved, ${m} by 16 cm or more, ${(buf.length / 1024).toFixed(1)} KB`, why);
+  const buf = zlib.gzipSync(out, { level: 9 }); fs.writeFileSync(new URL("../../data-raw/cbd/even-5m.bin", import.meta.url), buf);
+  console.log(`even-5m.bin: ${n} cells moved, ${m} by 16 cm or more, ${(buf.length / 1024).toFixed(1)} KB`, why);
   // What it comes to where water comes.
   const say = (t, on) => {
     const v = []; for (let c = 0; c < N; c++) if (on[c] && kind[c] !== KIND.BUILDING && out[c]) v.push(Math.abs(out[c]) / 50); v.sort((a, b) => a - b);

@@ -5,6 +5,8 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-31", items: [
+    "Roads are level enough to drive on. Some had climbed their own cuttings or waved like a sheet, as Turbot Street did. Where the ground drops or rises beside a road there is now a wall, a barrier or a railing.",
+    "Bridges pass over the streets below them again. Grey Street, Shafston Avenue, the busway and the railway at South Brisbane had come down too early and blocked the road underneath.",
     "On a computer, streets in shade are easy to see on foot, as your eyes get used to the shade. Early in the morning, when Walk the streets starts, most of them had been nearly black. The early sky is paler, too.",
     "The big trees' roots keep to the footpath, where they had lain across the road, and trees on slopes grow out of the ground, where some had hung above it. No lamp or bench stands inside a trunk.",
     "People no longer glow at the hems and chin in the shade, and white clouds are white all through.",
