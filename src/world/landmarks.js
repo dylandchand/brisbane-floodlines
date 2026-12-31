@@ -421,7 +421,23 @@ const BUILD = {
   william(K, b, bs, ks) {
     const tk = ks.find(k => bs[k].part), t = tk != null ? bs[tk] : b, d = t.base - b.base;
     const top = (x, y) => d + Math.min(226, Math.max(168, 383.41 + 0.78726 * x - 0.69206 * y));
-    K.prism(t.rings[0], -4, 226, { col: GLASS_BLUE, style: FACADE.glass, storey: 3.9, cap: C("#7d8386"), top: 226, topAt: top });
+    K.prism(t.rings[0], -4, 226, { col: GLASS_BLUE, style: FACADE.glass, storey: 3.9, cap: C("#8f989c"), top: 226, topAt: top });
+    // The crown is a screen, not a plate: here and there the LiDAR fell 10 m through it. Drawn as dark panels lying level across the slope
+    // in a pale frame; how many, and their colour, are a guess.
+    const r = t.rings[0], up = [0.7511, -0.6602], [cx, cy] = K.centre(r), PITCH = 4.4, GAP = 0.8, LIFT = 0.4, IN = 1.8, col = C("#566067");
+    const across = q => {                           // where the level line q metres up the slope from the middle meets the outline
+      const v = []; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+        const f = n => (r[n] - cx) * up[0] + (r[n + 1] - cy) * up[1] - q, a = f(i), b = f(j); if (a > 0 === b > 0) continue;
+        const k = a / (a - b); v.push(-(r[i] + (r[j] - r[i]) * k - cx) * up[1] + (r[i + 1] + (r[j + 1] - r[i + 1]) * k - cy) * up[0]);
+      }
+      return v.length > 1 ? [Math.min(...v) + IN, Math.max(...v) - IN] : null;
+    };
+    const at = (q, w, lift) => { const x = cx + up[0] * q - up[1] * w, y = cy + up[1] * q + up[0] * w; return K.P(x, y, top(x, y) + lift); };
+    for (let q = -40; q < 40; q += PITCH) {
+      const a = across(q), b = across(q + PITCH - GAP), m = across(q - IN), n = across(q + PITCH - GAP + IN); if (!a || !b || !m || !n || a[1] - a[0] < 3 || b[1] - b[0] < 3) continue;
+      const T = [at(q, a[0], LIFT), at(q, a[1], LIFT), at(q + PITCH - GAP, b[1], LIFT), at(q + PITCH - GAP, b[0], LIFT)], F = [at(q, a[0], 0), at(q, a[1], 0), at(q + PITCH - GAP, b[1], 0), at(q + PITCH - GAP, b[0], 0)];
+      K.piece(K.faces([T, ...T.map((p, i) => [p, T[(i + 1) % 4], F[(i + 1) % 4], F[i]])], at(q + PITCH / 2, 0, -3)), { col, roof: true, top: 226 });
+    }
     K.cyl(1001, 1361, 0.7, 0.25, top(1001, 1361) - 1, 261 - b.base, { col: C("#b7b9ba"), sides: 8 });
   },
 

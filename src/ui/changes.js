@@ -5,7 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-31", items: [
-    "Hotels and towers that stand on a low, wide base are drawn that way, where the base had been as tall as the tower. A grey slab no longer hangs in the sky beside 1 William Street.",
+    "Hotels and towers that stand on a low, wide base are drawn that way, where the base had been as tall as the tower. 1 William Street has its sloping crown of panels, and no grey slab hanging in the sky beside it.",
     "Flooded towers have whole pink roofs, where some were torn into spikes by a second roof at the same height.",
     "The roofs over bus and train platforms, jetties and park shelters stand on posts, where they had hung in the air.",
     "Seen from above, the edge of the deep river is smooth along the banks, where it had teeth.",
