@@ -13,6 +13,7 @@ const CHANGES = [
     "Railway tracks are drawn at Roma Street, South Brisbane and in the cutting by Creek Street, where there was bare ground.",
     "Six roofs that looked like crumpled paper are whole again, and the river from above has no more dotted lines.",
     "At the southern edge of the city the land beyond is plain ground, where it had been smeared black and white. Customs House's columns reach the ground.",
+    "From the map at night the moon no longer burns white on wet streets, and lawns are dim, where they had glowed green. In the rain, day or night, the bridges are evenly wet, without patches like a cow's hide.",
     "Seen from above, the edge of the deep river is smooth along the banks, where it had teeth.",
     "At the foot of the Kangaroo Point cliffs people and benches keep to the level path. Trees no longer stand in the traffic, nor lamps and bus shelters in walls and roofs.",
     "A street's name is written once in each part of the map, and suburbs' names keep clear of each other.",

@@ -1295,3 +1295,10 @@ New entries go below, oldest first.
   - *The gate's WebGL 2 visit* forced the full tier, which no visitor without WebGPU gets, and whose street detail isn't ready in 200 s on `main` either. It visits with `?webgl` alone now, the tier such a computer is given: ready in 17 s.
   - *The walker* counts another open browser as a busy moment, so a pause then isn't put down to the page.
   - *Checked:* every place before and after, from the air and on foot; the scan (0 new). *Not checked:* a real phone. *Left:* South Brisbane Station's arches half under the platform on the rail side; a shirt's hem that a stepping thigh cuts through close to; bare soil with a stepped edge on the bank at Stanley Place.
+- **The city at night and in the rain, from the map** (31 Dec 2026, branch `site-walker`, the fourth round). *How found:* the survey again at three other moments: from the air at 2 am on 28 Feb 2022, on foot in that day-before's rain, and on foot in the 1974 flood (158 pictures). The two sets on foot were clean but for what is left below.
+  - *The moon in wet paving* burnt white over whole blocks from the map: a smooth wet surface mirrors it at full strength. Past 80 to 220 m the ground and the decks count as rougher at night (0.64 at least). On foot nothing changes.
+  - *Wet bridge decks* had puddles with an edge each, a few metres across, which from the map read as a cow's hide by day as by night. Past 60 to 200 m they are one even sheen.
+  - *Lawns* at night lose 55% of their colour (ground.js).
+  - *A loose shirt* stands 1 cm further off the hips: less of a stepping thigh cuts through its hem. Some still does, at the back.
+  - *The first round's walk again, alone on the card* (15 stops): no pauses. The five it had listed came with a second browser open, so they are off the known list and would be reported if they came back.
+  - *Checked:* the same nine places at night, three by day in rain, six on foot at night. *Left:* a row of shops on Adelaide Street (298, −752) whose floor stands over a sloping footpath on a wedge of wall; a planter round a big fig on Alice Street (250, 182) smaller than its trunk.

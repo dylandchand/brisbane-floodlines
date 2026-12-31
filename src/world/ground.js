@@ -402,6 +402,8 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
   // × uNight, so the day is as before.
   const lumC = col.dot(vec3(0.2126, 0.7152, 0.0722));
   col = mix(col, col.div(lumC.sub(0.1).max(0).mul(3.5).add(1)), uNight.mul(bare));
+  // Lawns by moonlight lose most of their green, as eyes do: at full colour they glowed like a lit pitch.
+  col = mix(col, vec3(1.02, 1, 0.78).mul(lumC).mul(0.82), uNight.mul(wGrass).mul(0.55));
 
   col = col.toVar();                          // used by colour and the night light: computed once
   const m = new THREE.MeshStandardNodeMaterial();
@@ -435,7 +437,8 @@ function material(zlo, zhi, photo = null, cover = null, streets = null) {
     .add(take(0.11).mul(lampRGB(1, 0.76, 0.5)).mul(soft(nl.lamp).mul(LAMP_GAIN)))
     .add(take(0.11).mul(signalGlowAt(p.xz)).mul(glossy.mul(0.4).add(0.7)))
     .add(refl).mul(uNight).add(mirror);
-  m.roughnessNode = rough;
+  // From the map the moon mirrored in wet paving burnt white over whole blocks: seen from far off it is a rougher surface, and a sheen.
+  m.roughnessNode = mix(rough, rough.max(0.64), uNight.mul(smoothstep(80, 220, camD)));
   if (photo3) {                             // the surface's own slope, less where water lies on it
     const s = photo3.n.mul(pud.oneMinus()).mul(wetK.mul(-0.35).add(1)).mul(0.7).add(raindrops(p, pud, camD));
     m.normalNode = transformNormalToView(normalWorldGeometry.add(vec3(s.x, 0, s.y.negate())).normalize());

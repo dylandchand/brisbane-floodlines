@@ -1193,7 +1193,9 @@ function deckSurface(m) {
   }
   m.vertexColors = false;                  // (read above: with it on, the vertex colour is multiplied in a second time)
   // Where water lies in a film a few metres across, in the low places of a deck: a still, dark mirror of the sky.
-  const q = positionWorld.xz, film = quality === "low" ? float(0) : smoothstep(0.02, 0.3, noise2(q.mul(0.42)).x.add(noise2(q.yx.mul(1.3)).y.mul(0.45))).mul(wet.max(damp));
+  // (From the map one even sheen: the patches, each with an edge, read as a cow's hide, and the moon in them burnt white.)
+  const q = positionWorld.xz, off0 = smoothstep(60, 200, distance(cameraPosition, positionWorld)).toVar();
+  const film = quality === "low" ? float(0) : mix(smoothstep(0.02, 0.3, noise2(q.mul(0.42)).x.add(noise2(q.yx.mul(1.3)).y.mul(0.45))), float(0.25), off0).mul(wet.max(damp));
   // The concrete of walls, parapets and piers: a joint every 2.4 m, soft blotches, and streaks where rain runs down (darker while it
   // rains). Along the wall is x or z, whichever it runs with: the same all round a curve, where the face's own direction would jump.
   const n = normalWorldGeometry, y = positionWorld.y, wall = smoothstep(0.25, 0.45, n.y.abs()).oneMinus().mul(smoothstep(0.28, 0.34, lum)).toVar();
@@ -1206,7 +1208,8 @@ function deckSurface(m) {
   }
   col = col.mul(mark.mul(wall).oneMinus());
   m.colorNode = col.mul(wet.mul(0.42).add(damp.mul(0.46)).oneMinus()).mul(film.mul(0.3).oneMinus());
-  m.roughnessNode = mix(mix(mix(rough, float(0.32), wet), float(0.36), damp), float(0.07), film);
+  const sheen = mix(mix(mix(rough, float(0.32), wet), float(0.36), damp), float(0.07), film);
+  m.roughnessNode = mix(sheen, sheen.max(0.64), uNight.mul(off0));
 }
 
 // The walking surfaces for walk mode (walkDeck, read by camera/decks.js), from the decks as drawn: a strip per 5 m step
