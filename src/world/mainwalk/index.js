@@ -50,7 +50,7 @@ const SPECS = [
   { key: "wintergarden", at: [52, -319], awnings: [[45.5, -375.5], [36.4, -367.7], [31.4, -363.5], [27.9, -360.4], [23, -356.2], [6.7, -342.2], [-2.8, -334.1]], build: wintergarden, ...lower(winterAt), style: { ...front(winterAt.STREET), style: 1 } },
   { key: "banknsw", at: [-208, -135], build: banknsw, style: front({ wall: C("#cbb192"), storey: 5, flags: 4 }), recut: [[[-216.2, -143.8], [-216.6, -144.7]], [[-206.25, -152.24], [-207.5, -153.7]]] },
   { key: "naldham", at: [403, -237], build: naldham, style: front({ wall: C("#ebe1cb"), storey: 4.75, flags: 2 }) },
-  { key: "windmill", at: [-290.5, -717.5], build: windmill, middle: millAt.MIDDLE, tall: 17.9, style: front({ wall: C("#ded5c2"), storey: 3, flags: 4 }) },
+  { key: "windmill", at: [-290.5, -717.5], build: windmill, middle: millAt.MIDDLE, tall: 17.9, posts: millAt.posts, style: front({ wall: C("#a89c86"), storey: 3, flags: 4 }) },
   { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].

@@ -30,6 +30,7 @@
     "cbd:roofrelief": "node --max-old-space-size=8192 tools/cbd/roofrelief.mjs",
     "cbd:roofphoto": "node --max-old-space-size=8192 tools/cbd/roofphoto.mjs",
     "cbd:walls": "node --max-old-space-size=8192 tools/cbd/walls.mjs",
+    "cbd:shadetrees": "node tools/cbd/shadetrees.mjs",
     "cbd:trees": "node tools/cbd/trees.mjs",
     "cbd:decks": "node tools/cbd/decks.mjs && node tools/cbd/approaches.mjs",
     "cbd:footpath": "node tools/cbd/footpath.mjs",

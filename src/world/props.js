@@ -189,19 +189,21 @@ export function* propPieces(scene, density = 1) {
     const survey = city.data.survey?.trees;
     // Crowns found in the 2022 aerial photo (tools/cbd/survey.mjs): position, crown radius and colour. On the
     // low tier, small crowns are thinned. OSM trees are kept only where no crown was found within 5 m (shade).
-    const near = new Set();
+    // The last ones, from `shade` on, are crowns the towers' shade hid from the photo and the 2019 LiDAR measured (tools/cbd/shadetrees.mjs):
+    // drawn from random streams of their own, so no other tree changes, and they take the place of an OSM tree beside them.
+    const near = new Set(), lit = city.data.survey?.shade ?? Infinity, hid = new Set(), rs = rng(6283); let nth = 0;
     // A crown over a street has its trunk moved to the footpath (tools/cbd/trees.mjs: eighth and ninth entries).
     if (survey) for (let [x, y, rad, cr, cg, cb, th, tx, ty, fm = 0] of survey) { yield;
-      tx ??= x; ty ??= y;
-      near.add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
-      if (density < 1 && rad < 3 && r() > density) continue;
+      tx ??= x; ty ??= y; const shaded = nth++ >= lit;
+      (shaded ? hid : near).add(`${Math.round(x / 5)},${Math.round(y / 5)}`);
+      if (density < 1 && rad < 3 && (shaded ? rs() : r()) > density) continue;
       if (!southbankKeepsTree(x, y, tx, ty, rad, [cr, cg, cb])) continue;   // South Bank's lagoon, Arbour and Wheel (southbank.js)
-      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th, tx - width / 2, ty - height / 2, fm]);
+      if (inTile(x - width / 2, y - height / 2, 1)) surveyed.push([x - width / 2, y - height / 2, rad, cr, cg, cb, th, tx - width / 2, ty - height / 2, fm, shaded]);
     }
-    const covered = (x, y) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
+    const covered = (x, y, near_ = near) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (near_.has(`${Math.round(x / 5) + a},${Math.round(y / 5) + b}`)) return true; return false; };
     // Not on the river: OSM maps trees on the Queen's Wharf riverwalk, which the ground doesn't carry (the LiDAR saw
     // water there), so they stood on the river bed with only their crowns, often jacaranda purple, above the water.
-    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1) && kindAt(x - width / 2, y - height / 2, KIND.CHANNEL) < 0.5 && southbankKeepsTree(x, y)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"])]);
+    for (const [x, y] of city.data.features.trees) if ((!survey || !covered(x, y)) && inTile(x - width / 2, y - height / 2, 1) && kindAt(x - width / 2, y - height / 2, KIND.CHANNEL) < 0.5 && southbankKeepsTree(x, y)) treeSpots.push([x - width / 2, y - height / 2, pickFrom(r, ["brushbox", "jacaranda", "poinciana", "brushbox", "mango"]), 1, covered(x, y, hid)]);
     // OSM maps few of the CBD's street trees, so plant the footpaths along streets every 10–18 m, keeping
     // clear of mapped trees, buildings, the carriageway and the river. Lights go every 30 m on the kerb side.
     const mapped = new Set(city.data.features.trees.map(([x, y]) => `${Math.round(x / 6)},${Math.round(y / 6)}`));
@@ -223,7 +225,7 @@ export function* propPieces(scene, density = 1) {
   }
   // A trunk out on the carriageway, away from the kerb: a tree felled for a road since, or one the photo saw over an island the streets don't have.
   const onRoad = (x, z) => { const k = S.scene === "cbd" ? kerbAt(x, z) : null; return k !== null && k < -0.8; };
-  for (let [px, pz, type, scale = 1] of treeSpots) { yield;
+  for (let [px, pz, type, scale = 1, gone] of treeSpots) { yield;
     if (S.scene === "cbd") ({ x: px, z: pz } = standBack(px, pz, 0.6, 0.3));                 // (a few are mapped on the kerb line itself)
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
@@ -233,7 +235,7 @@ export function* propPieces(scene, density = 1) {
     if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
-    if (pavedGap(px, pz) || onRoad(px, pz)) continue;
+    if (gone || pavedGap(px, pz) || onRoad(px, pz)) continue;
     trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R), H) });
     obstacles.push([px, pz, 0.05 + 0.0085 * H]);
   }
@@ -257,7 +259,9 @@ export function* propPieces(scene, density = 1) {
   const FORMS = ["round", "palm", "conifer", "fig", "eucalypt", "umbrella", "column"];
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const forms = {}; treeForms.counts = forms;
-  for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) { yield;
+  const mine = r, mine2 = r2, own = rng(7411);
+  for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm, shaded] of surveyed) { yield;
+    const r = shaded ? own : mine, r2 = shaded ? own : mine2;
     const form = FORMS[fm] || "round", H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5));
     let stem;
     if (form === "fig") ({ x: tx, z: tz, stem } = standFig(tx, tz, H)); else ({ x: tx, z: tz } = standBack(tx, tz, 0.6, 0.3));

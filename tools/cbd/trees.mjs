@@ -1,5 +1,5 @@
 // Real tree heights from the State's 2019 Brisbane LiDAR point cloud (see lidar.mjs). Run after cbd:survey, which
-// finds the crowns in the 2022 aerial photo: npm run cbd:trees.
+// finds the crowns in the 2022 aerial photo, and cbd:shadetrees, which adds those the towers' shade hid: npm run cbd:trees.
 //
 // 1. Points classed as medium or high vegetation are kept as the highest per 1 m square, cached in
 //    data-raw/cbd/canopy-1m.bin; less the 2019 ground, that is the canopy height above the ground.
@@ -78,9 +78,10 @@ const ringTall = (x, y, R, h, frac) => {
   return all ? tall / all : 1;
 };
 const forms = new Map(), fcount = {};
+const hidden = new Set(survey.trees.slice(survey.shade ?? survey.trees.length));      // cbd:shadetrees: their colour is their neighbours', so it says nothing of their kind
 for (const t of survey.trees) {
   const [x, y, R, cr, cg, cb, h] = t; if (h == null) continue;
-  const k = h / R, mx = Math.max(cr, cg, cb), sat = mx ? (mx - Math.min(cr, cg, cb)) / mx : 0;
+  const k = h / R, mx = hidden.has(t) ? 255 : Math.max(cr, cg, cb), sat = hidden.has(t) ? 1 : mx ? (mx - Math.min(cr, cg, cb)) / mx : 0;
   let f = null;
   if (R <= 3.5 && h >= 9 && h >= 3.5 * R + 2 && ringTall(x, y, R, h, 0.5) < 0.12) f = "palm";
   else if (h >= 18 && k >= 3.5 && ringTall(x, y, R, h, 0.7) < 0.3) f = "conifer";
@@ -95,6 +96,7 @@ for (const t of survey.trees) {
   else if (R >= 7.5 && k <= 2.3 && h >= 12) f = "fig";
   else if (h >= 12 && k >= 3 && sat < 0.35) f = "eucalypt";
   else if (k <= 1.6 && R >= 4) f = "umbrella";
+  if (survey.palms?.some(i => survey.trees[i] === t)) f = "palm";
   if (f) { forms.set(t, FORM[f]); fcount[f] = (fcount[f] || 0) + 1; }
 }
 console.log(`forms: ${Object.entries(fcount).map(([f, n]) => `${n} ${f}`).join(", ")}; the rest round`);
