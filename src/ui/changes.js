@@ -5,6 +5,8 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2026-12-31", items: [
+    "In the street a sunny day looks like one: deep shade beside bright sun, a bluer sky and white clouds, where it had been one pale grey under lilac ones.",
+    "Most awnings hang from their buildings, with dark edges and undersides, where over half stood on posts and shone pale blue. Street trees are a darker green, and more cars are parked along the kerbs.",
     "On phones the water in the streets mirrors the buildings round it, as it does on computers. It had shone pale blue in front of them.",
     "Press a tower that stands in a bigger block and the card gives the tower's own name and height. The city's map boards have a map on them.",
     "Hotels and towers that stand on a low, wide base are drawn that way, where the base had been as tall as the tower. 1 William Street has its sloping crown of panels, and no grey slab hanging in the sky beside it.",

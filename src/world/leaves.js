@@ -22,8 +22,11 @@ import { quality, renderer, params } from "../render/engine.js";
 // Film mode, 0 to 1: duller, darker leaves, as a camera sees them in low light (in the morning photographs of the flood they are near black-green).
 const FILM = import.meta.env.DEV && params.has("film");
 export const uDullLeaf = uniform(0);
-const dull = c => FILM ? mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.62, 0.72, 0.58)), uDullLeaf.mul(0.75)) : c;
-import { uSun } from "../render/sky.js";
+const dull = c => FILM ? mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(0.62, 0.72, 0.58)), uDullLeaf.mul(0.75)) : c.mul(mix(ON_FOOT, vec3(1), uMapLook));
+// On foot leaves are darker and a cooler green than from the map: beside photographs of the same streets (31 Dec 2026) the city's figs and
+// tuckeroos stood nearly black-green against the sky, and ours a pale yellow-green.
+const ON_FOOT = vec3(0.66, 0.74, 0.62);
+import { uSun, uMapLook } from "../render/sky.js";
 import { leafSway } from "./wind.js";
 import { whole } from "./pace.js";
 

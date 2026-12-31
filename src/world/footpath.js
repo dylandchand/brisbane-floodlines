@@ -25,6 +25,8 @@ let group = null;
 export let plazaLamps = [];
 let bedsDrawn = null;   // the garden beds drawn (some are left out); plazaSolids keeps walkers off these
 // A whole-number hash in 0–1 (Hoskins' hash11), so an awning's posts don't depend on the order things are built in.
+// Awnings' outer edges, a colour a strip: mostly dark, as in photographs of the streets. Which has which is made up.
+const EDGES = ["#23282b", "#2b3134", "#1f3029", "#3a3f42", "#26303f", "#4c1f22", "#8f948f", "#cfc9ba"].map(c => new THREE.Color(c));
 const hashOf = x => { let q = (x * 0.1031) % 1; q *= q + 33.33; q *= q + q; return q % 1; };
 // Point in a flat ring [x0, y0, x1, y1, ...] (even-odd).
 const inRing = (r, x, y) => {
@@ -103,23 +105,23 @@ export function buildFootpath(scene) {
       covers.push({ x, z, ux: (x1 - x0) / (l || 1), uz: (y1 - y0) / (l || 1), nx, nz: ny, len: l / n + 0.02, depth, y: y - 0.3, edge: y - 0.7, hand });
     }
     if (hand) return;   // drawn with its building (mainwalk/)
-    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 10)), hd = Math.atan2(nx, ny), lit = awningLit(a);
+    const L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(L / 10)), hd = Math.atan2(nx, ny), lit = awningLit(a), edge = EDGES[Math.floor(hashOf(a * 2.7 + 5) * EDGES.length)];
     for (let k = 0; k < n; k++) {
       const s0 = k / n, s1 = (k + 1) / n, wx = x0 + (x1 - x0) * (s0 + s1) / 2 - ox, wz = y0 + (y1 - y0) * (s0 + s1) / 2 - oz;
       const len = L / n + 0.02, y = groundAt(wx + nx * depth / 2, wz + ny * depth / 2) + h;   // ground under its middle
       parts.soffit.push([new THREE.Vector3(wx + nx * depth / 2, y - 0.2, wz + ny * depth / 2), hd, new THREE.Vector3(len, 0.2, depth)]);
-      parts.fascia.push([new THREE.Vector3(wx + nx * (depth - 0.05), y - 0.45, wz + ny * (depth - 0.05)), hd, new THREE.Vector3(len, 0.5, 0.1)]);
+      parts.fascia.push([new THREE.Vector3(wx + nx * (depth - 0.05), y - 0.45, wz + ny * (depth - 0.05)), hd, new THREE.Vector3(len, 0.5, 0.1), edge]);
       // Downlights in the soffit every 2.4 m (the night light map, nightlight.js, throws their light on the pavement).
       const m = Math.max(1, Math.round(len / 2.4)), ux = (x1 - x0) / L, uz = (y1 - y0) / L;
       for (let i = 0; lit && i < m; i++) {
         const t = ((i + 0.5) / m - 0.5) * len;
         parts.lamp.push([new THREE.Vector3(wx + nx * depth / 2 + ux * t, y - 0.215, wz + ny * depth / 2 + uz * t), hd, new THREE.Vector3(0.22, 0.02, 0.22)]);
       }
-      // What holds it up. Deep awnings (3.2 m and more, and half of those from 2.4 m) stand on posts along the
-      // outer edge, about every 4 m, 0.3 m in from the fascia (a verandah on the kerb); the rest hang from the wall on
-      // tie rods every 3 m or so, from 1.6 m up the wall to the fascia. By rule, not seen: the LiDAR can't see posts
-      // under an awning, and OSM maps none. Each piece of a strip has its own.
-      const propped = depth >= 3.2 || (depth >= 2.4 && hashOf(a) < 0.5);
+      // What holds it up. Nearly all hang from the wall on tie rods every 3 m or so, from 1.6 m up the wall to the fascia, as in photographs
+      // of the city's streets; the deepest (4.2 m and more) and one in eight of those from 2.4 m stand on posts along the outer edge, about
+      // every 4 m, 0.3 m in from the fascia (a verandah on the kerb). (It was over half of them.) By rule, not seen: the LiDAR can't see
+      // posts under an awning, and OSM maps none. Each piece of a strip has its own.
+      const propped = depth >= 4.2 || (depth >= 2.4 && hashOf(a) < 0.125);
       const np = Math.max(1, Math.round(len / (propped ? 4 : 3)));
       for (let i = 0; i < np; i++) {
         const t = (np === 1 ? 0 : ((i + 0.5) / np - 0.5)) * len;
@@ -179,8 +181,9 @@ export function buildFootpath(scene) {
   };
   const BIG = new Set([parts.roof, parts.soffit, parts.fascia, parts.lamp, parts.kiosk, parts.kglass, parts.kband, parts.kroof, parts.mhead, parts.stage]);
   make(parts.roof, std({ color: 0xdfe2e4, roughness: 0.5, metalness: 0.3 }));
-  make(parts.soffit, std({ color: 0xc4c8c9, roughness: 0.7 }));
-  make(parts.fascia, std({ color: 0x59626a, roughness: 0.45, metalness: 0.3 }));
+  // (The undersides were nearly white and took the sky's blue: a street of pale blue glass.)
+  make(parts.soffit, std({ color: 0x8b8378, roughness: 0.85 }));
+  make(parts.fascia, toned({ color: 0xffffff, roughness: 0.6, metalness: 0 }));
   const down = std({ color: 0xe8e6e0, roughness: 0.4 });
   down.emissiveNode = vec3(1, 0.86, 0.66).mul(uNight.mul(4));
   make(parts.lamp, down, false);
