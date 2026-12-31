@@ -93,6 +93,10 @@ function frondGeometry(seed) {
   g.computeVertexNormals();
   return g;
 }
+// A fig's trunk radius by its height; its stems and their flared feet stand FIG_FOOT times as far out.
+export const figTrunk = H => Math.min(1.2, 0.2 + H * 0.028), FIG_FOOT = 1.65;
+// How far out any tree's foot stands as drawn.
+export const footOf = (fig, H) => fig ? figTrunk(H) * FIG_FOOT : 1.35 * Math.min(0.5, 0.05 + H * 0.0085);
 // A fig's buttress root: from the trunk (x 0) out along +x to the ground at x 1, its top falling from 1 to 0 in a
 // concave sweep, a rounded ridge in section (half as wide as it stands tall at the trunk, rounding off where it meets
 // the ground), its foot a little below the ground. Instances scale it (reach, height, width) and turn it about y.
@@ -120,6 +124,7 @@ function rootGeometry() {
   return g;
 }
 
+const BESIDE = [0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4], ZED = new THREE.Vector3(0, 0, 1), tilt = new THREE.Quaternion();   // (a root's turns away from the kerb)
 // Bands by distance from the camera: within CLOSE every card, the finer limbs and trunks; within NEAR two fifths of
 // the cards; within FAR1 a fifth, on the same clumps; past it one or two blobs a tree with a few big cards each, and a
 // four-sided trunk, on FAR_LAYER, which the sun's sharp near map leaves out while its square lies within FAR1 of the
@@ -209,9 +214,15 @@ export function treeMaker(low) {
   // fig (a buttressed trunk under a broad low dome), eucalypt (a pale trunk under an open, scattered crown),
   // palm (a slim trunk and a head of fronds) or conifer (a straight trunk to the top, with tiers of foliage).
   // minBase: how far the crown must clear the ground at the trunk (4.65 over a carriageway, 3 over a footpath: props.js).
-  function add({ x, y, z, lean, H, R, sy, cx, cz, tint, bark, flat = false, form = flat ? "umbrella" : "round", minBase = 0 }) {
+  // For a fig: `stem` its trunk's radius where there is no room for its full one, `room(x, z, dx, dz, L, r)` how far a root r wide
+  // can run that way before the kerb, up to L, and `at(x, z)` the ground where it ends; `paved`: beside a street, where roots are kept short and low.
+  // `slope`: how steep the ground is there. The foot goes down as far as it falls across it, or the sawn end shows on the low side.
+  function add({ x, y, z, lean, H, R, sy, cx, cz, tint, bark, flat = false, form = flat ? "umbrella" : "round", minBase = 0, stem = figTrunk(H), room = null, at = null, paved = false, slope = 0 }) {
     const q = typeof lean === "number" ? new THREE.Quaternion().setFromAxisAngle(UP, lean) : lean.clone();
-    foot.set(x, y - 0.15, z);
+    let sink = slope * (form === "fig" ? stem * FIG_FOOT : footOf(false, H));
+    if (form === "fig" && at) for (let i = 0; i < 8; i++) sink = Math.max(sink, y - at(x + Math.cos(i * 0.785) * stem * FIG_FOOT, z + Math.sin(i * 0.785) * stem * FIG_FOOT));
+    sink = Math.min(2.5, sink);
+    foot.set(x, y - 0.15 - sink, z);
     const t = { x: cx, y: y + H * 0.6, z: cz, fx: x, fy: y, fz: z, form, t0: trunks.length, b0: blobs.length, c0: clumps.length, l0: limbs.length, r0: roots.length, f0: fronds.length, need: minBase && form !== "palm" ? y + minBase : null };
     trees.push(t);
     // The crown this tree's leaves belong to (centre and radii, from where its clumps and blobs end up: done()).
@@ -445,8 +456,8 @@ export function treeMaker(low) {
     // down a longer crown, not on a small ball at the top of a bare pole.
     sy = Math.max(sy, Math.min(1.6, 0.2 * H / R));
     const cy = y + H - R * sy * 0.95;                                 // the crown's centre
-    const rT = fig ? Math.min(1.2, 0.2 + H * 0.028) : Math.min(0.5, 0.05 + H * 0.0085);   // 10 m: 0.3 m across at chest height
-    const Ht = Math.max(1.2, cy - y - R * sy * (fig ? 0.55 : 0.3));
+    const rT = fig ? stem : Math.min(0.5, 0.05 + H * 0.0085);   // 10 m: 0.3 m across at chest height
+    const Ht = Math.max(1.2, cy - y - R * sy * (fig ? 0.55 : 0.3)) + sink;
     const ti = trunks.length;
     trunks.push([foot.clone(), q, new THREE.Vector3(rT, Ht, rT), bark]);
     top.set(0, Ht, 0).applyQuaternion(q).add(foot);
@@ -512,12 +523,20 @@ export function treeMaker(low) {
       }
     }
     // A fig's buttress roots: rounded ridges of bark from the foot of the trunk, sweeping out and down into the
-    // ground (rootGeometry), a little darker than the trunk.
+    // ground (rootGeometry), a little darker than the trunk. One that would cross the kerb turns to run beside it, as a street
+    // tree's do, or stops short; each tips with the ground, so its end neither hangs over a slope nor sinks into it.
     if (fig) {
       const nr = 4 + Math.floor(rs() * 3), b0 = rs() * 6.3, rb = bark.clone().multiplyScalar(0.88);
       for (let i = 0; i < nr; i++) {
-        const ang = b0 + i * Math.PI * 2 / nr + (rs() - 0.5) * 0.5, L = rT * (2.2 + rs() * 1.6);
-        roots.push([new THREE.Vector3(x, y - 0.04, z), -ang, new THREE.Vector3(L * 1.15, rT * (1.75 + 0.3 * Math.sin(ang * 3.7)), rT * 0.8), rb]);
+        const ang = b0 + i * Math.PI * 2 / nr + (rs() - 0.5) * 0.5, L = rT * (2.2 + rs() * 1.6) * (paved ? 0.8 : 1.15);
+        let a = ang, len = L, tip = 0;
+        if (room) {
+          len = room(x, z, Math.cos(a), Math.sin(a), L, rT * 0.3);
+          for (const d of BESIDE) { if (len >= L) break; const l = room(x, z, Math.cos(ang + d), Math.sin(ang + d), L, rT * 0.3); if (l > len + 0.2) { len = l; a = ang + d; } }
+          if (len < rT * 1.3) continue;                    // (all inside the trunk's own foot)
+          tip = Math.max(-0.9, Math.min(0.9, Math.atan2(at(x + Math.cos(a) * len, z + Math.sin(a) * len) - y, len)));
+        }
+        roots.push([new THREE.Vector3(x, y - 0.04, z), new THREE.Quaternion().setFromAxisAngle(UP, -a).multiply(tilt.setFromAxisAngle(ZED, tip)), new THREE.Vector3(len, rT * (1.75 + 0.3 * Math.sin(ang * 3.7)) * (0.7 + 0.3 * len / L) * (paved ? 0.6 : 1), rT * (paved ? 0.62 : 0.8)), rb]);
       }
     }
     tuck();
@@ -721,5 +740,8 @@ export function treeMaker(low) {
     return { x: +t.x.toFixed(1), z: +t.z.toFixed(1), y: +t.y.toFixed(1), col: col?.getHexString(THREE.SRGBColorSpace), raw: col && [col.r, col.g, col.b], form: t.form, clumps: t.cn, limbs: t.ln, roots: t.rn,
       crown: blobs.slice(t.b0, t.b0 + t.bn).map(([q, , s]) => [q.x, q.y, q.z, s.x, s.y]) };
   });
-  return { add, meshes, update, state, near };
+  // Where every tree meets the ground: the foot's radius as drawn, and each root as its way (dx, dz), length and the height its end lies at.
+  const feet = () => trees.map(t => ({ x: t.fx, z: t.fz, y: t.fy, form: t.form, r: trunks[t.t0] ? trunks[t.t0][2].x * (t.form === "fig" ? FIG_FOOT / 0.82 : 1.35) : 0,
+    roots: roots.slice(t.r0, t.r0 + t.rn).map(([p, q, s]) => { const v = new THREE.Vector3(1, 0, 0).applyQuaternion(q instanceof THREE.Quaternion ? q : new THREE.Quaternion().setFromAxisAngle(UP, q)); return [v.x, v.z, s.x, p.y + v.y * s.x]; }) }));
+  return { add, meshes, update, state, near, feet };
 }

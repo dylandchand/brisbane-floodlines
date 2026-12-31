@@ -6,6 +6,7 @@
 const CHANGES = [
   { date: "2026-12-31", items: [
     "On a computer, streets in shade are easy to see on foot, as your eyes get used to the shade. Early in the morning, when Walk the streets starts, most of them had been nearly black. The early sky is paler, too.",
+    "The big trees' roots keep to the footpath, where they had lain across the road, and trees on slopes grow out of the ground, where some had hung above it. No lamp or bench stands inside a trunk.",
     "People no longer glow at the hems and chin in the shade, and white clouds are white all through.",
     "From the map, the river beside the Captain Cook Bridge has no more white stripes.",
     "Small kiosks, ticket offices and toilet blocks are one storey, where some had been little brick towers.",

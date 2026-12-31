@@ -4,7 +4,7 @@ import fs from "node:fs"; import sharp from "sharp";
 const KNOWN = "data-raw/walker/known.json";
 export async function keep({ out, run, commit, site = null, seed = null, t0, stops, found, sheets = true }) {
   const known = fs.existsSync(KNOWN) ? JSON.parse(fs.readFileSync(KNOWN, "utf8")) : {};
-  for (const f of found) { const k = known[f.key]; f.first = k?.first ?? run; f.times = (k?.times ?? 0) + 1; known[f.key] = { first: f.first, last: run, times: f.times, text: f.text }; }
+  for (const f of found) { const k = known[f.key]; f.first = k?.first ?? run; f.times = (k?.times ?? 0) + 1; known[f.key] = { ...k, first: f.first, last: run, times: f.times, text: f.text }; }
   fs.writeFileSync(KNOWN, JSON.stringify(known, null, 1));
   found.sort((a, b) => b.score - a.score || a.times - b.times);
   fs.writeFileSync(`${out}/findings.json`, JSON.stringify({ run, commit, site, seed, seconds: Math.round((Date.now() - t0) / 1000), stops, found }, null, 1));

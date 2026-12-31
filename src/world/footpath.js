@@ -8,6 +8,7 @@ import { groundAt as landAt, slopeAt, STEEP } from "./layout.js";
 import { city } from "./city.js";
 import { handAwning } from "./mainwalk/index.js";
 import { indoors } from "./indoors.js";
+import { footOf } from "./trees.js";
 import { deckOver } from "./bridges.js";
 import { awningLit, lampOn } from "./nightlight.js";
 import { setAwnings } from "./cover.js";
@@ -46,6 +47,18 @@ export function clearStops(footpath, trees) {
     const free = d => near.every(([a, b]) => Math.abs(a - d) > 2.5 || Math.abs(b) > 1.5);
     if (free(0)) continue;
     for (let d = 0.5; d <= 6; d += 0.5) { const k = free(d) ? d : free(-d) ? -d : 0; if (k) { s[0] = x + uy * k; s[1] = y - ux * k; moved++; break; } }
+  }
+  // Benches and bins the map has inside a big trunk's foot step straight out from it.
+  for (const t of trees || []) {
+    const H = t[6] ? Math.min(45, Math.max(3, t[6])) : Math.min(24, Math.max(4.5, 2.2 * t[2] + 2.5)), r = footOf(t[9] === 3, H) + 0.55, x = t[7] ?? t[0], y = t[8] ?? t[1];
+    for (const f of footpath?.furniture || []) { const dx = f[0] - x, dy = f[1] - y; if (Math.abs(dx) > r || Math.abs(dy) > r) continue; const d = Math.hypot(dx, dy); if (d < r) { const [ux, uy] = d > 0.05 ? [dx / d, dy / d] : [1, 0]; f[0] = x + ux * r; f[1] = y + uy * r; moved++; } }
+  }
+  // And a bin mapped inside a bench stands beside it.
+  const F = footpath?.furniture || [];
+  for (const b of F) if (b[4] === 2) for (const f of F) {
+    const dx = b[0] - f[0], dy = b[1] - f[1], d = Math.hypot(dx, dy);
+    if (f[4] === 2 || d > 0.75) continue;
+    const [ux, uy] = d > 0.05 ? [dx / d, dy / d] : [1, 0]; b[0] = f[0] + ux * 1.3; b[1] = f[1] + uy * 1.3; moved++;
   }
   return moved;
 }
