@@ -35,7 +35,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live since 31 Dec 2026: everything on `main` (2a8f8c6, version 9559f824; the one before it, to go back to: cfedac13). `?tryit` works there but isn't offered.
+- Live since 31 Dec 2026: everything on `main` (9490656, version 71676682; the one before it, to go back to: 9559f824). `?tryit` works there but isn't offered.
 - Still to render, on Dylan's go-ahead: the loading still and film (now 2022's peak) for 2011, in the map's new light.
 - The order of work now: the first three minutes, from the menu to the story's end; then the real-streets plan (in `ideas/`, outside git).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).

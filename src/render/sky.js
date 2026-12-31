@@ -490,8 +490,9 @@ const MAP = {
 const SHARE = Math.min(1, Math.max(0, +(params.get("maplook") ?? (FILM ? 0 : 1)) || 0));
 // The street's own light in sun, laid over the hour's the same way, whole on foot and none on the map. Set beside photographs of ten streets
 // (31 Dec 2026), a sunny street was one pale grey: its shade had well over half the sun's light. There the sun is stronger and the sky's
-// share smaller, so that shade is shade, and the sky overhead is a deeper blue (`fair`). Less of it as the sun goes down. ?streetlook=0 leaves it out.
-export const STREET = { sun: 1.32, sky: 0.62, env: 0.6, con: 0.2, sat: 1.06, hold: 0.02, exp: 1, low: 0.65 };
+// share smaller, so that shade is shade, and the sky overhead is a deeper blue (`fair`). None of it with the sun low, when the street
+// is dark enough and the sky pale (at 6 am, where the walk from the menu starts, it was a midday blue). ?streetlook=0 leaves it out.
+export const STREET = { sun: 1.32, sky: 0.62, env: 0.6, con: 0.2, sat: 1.06, hold: 0.02, exp: 1, low: 1 };
 const STREET_SHARE = FILM || params.get("streetlook") === "0" ? 0 : 1;
 export const uFair = uniform(0);          // 0 … 1: how much of a fine day's sky is drawn
 // How far the eye has opened on foot where no lamp or shop is lit (world/lampfail.js), 1 being not at all: the whole picture is that much brighter.
@@ -512,7 +513,7 @@ function mapLight() {
   eye.exp = h.exp * by(m.exp, day) * by(m.expLow, low) * by(m.expDull, day * h.cloud) * by(st.exp, s); renderer.toneMappingExposure = eye.exp * eye.v;
   look.sat.value = h.sat * by(m.sat, day) * by(m.moonSat, night) * by(st.sat, s);
   look.contrast.value = h.con + m.con * day + m.conDull * day * h.cloud + m.moonCon * night + st.con * s;
-  look.hold.value = h.hold + m.hold * day + st.hold * s; uFair.value = STREET_SHARE * h.day * h.up * (1 - h.cloud); look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);
+  look.hold.value = h.hold + m.hold * day + st.hold * s; uFair.value = STREET_SHARE * h.day * h.up * (1 - h.cloud) * (1 - 0.65 * h.low); look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);
   uHaze.value.copy(h.fog).lerp(rgb(m.fog), m.fogMix * fine).lerp(rgb(m.fogLow), m.fogLowMix * low).lerp(rgb(m.moonFog), 0.9 * night);
   uHazeLow.value.copy(h.fogLow).lerp(rgb(m.fogDown), m.fogMix * fine).lerp(rgb(m.moonDown), 0.9 * night);
   scene.fog.color.copy(uHaze.value); uDeckHaze.value.copy(uHaze.value);
