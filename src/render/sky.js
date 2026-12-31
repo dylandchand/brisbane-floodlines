@@ -27,6 +27,7 @@ const uSkyTop = uniform(1), uDark = uniform(0);   // the brightest the visible s
 const wx = { rain: 0, cloud: 0, haze: 0 };                            // rain 0–1 (60 mm/h), cloud 0–1 of the sky, haze 0–1
 const sunDir = SUN_DIR.clone(), lightDir = SUN_DIR.clone();
 let clockMs = null, baked = null, bakedMs = 0;
+const lerp = (a, b, t) => a + (b - a) * t;
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const C = h => new THREE.Color(h), lumOf = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 // Night is drawn as a readable dusk: light blue moonlight strong enough that streets, water and the magenta
@@ -125,7 +126,12 @@ function dress(s, horizon = false) {
     if (!horizon) return vec4(cloudDeck(base.xyz, d, uStill).add(uSunSpot.mul(max(dot(d, uSun), 0).pow(SPOT))), 1);   // (sunSpot, below)
     // The visible one also turns into the night sky as the light goes (uDark), so the hand-over to the night's own
     // background (applyLight) can't be seen; under a deck the haze takes less of it, or the clouds never reached the rooftops.
-    const c = cloudDeck(mix(base.xyz, nightBase(d), uDark), d).toVar();
+    // On a fine day the physical sky's clouds came out lilac (more red in them than green) and its blue paler than Brisbane's: where there is
+    // little blue it is cloud, and goes nearly white; where it is blue, it is deeper the higher one looks.
+    const day = base.xyz.toVar(), blue = day.z.sub(max(day.x, min(day.y, day.x.mul(1.08)))).div(max(day.z, 1e-3)).clamp(0, 1).toVar();
+    day.assign(mix(day, vec3(0.97, 1, 1.04).mul(dot(day, vec3(0.2126, 0.7152, 0.0722))), smoothstep(0.1, 0.4, blue).oneMinus().mul(uFair).mul(0.85)));
+    day.mulAssign(mix(vec3(1), vec3(0.46, 0.68, 0.8), smoothstep(0.1, 0.55, blue).mul(smoothstep(0.02, 0.5, d.y)).mul(uFair)));
+    const c = cloudDeck(mix(day, nightBase(d), uDark), d).toVar();
     // The physical sky is several times brighter than white round the sun: it set off the frame's bloom, which laid a
     // milky blue over every tree and tower standing against it. Held to uSkyTop here, and paler
     // the more it was held, as skies are toward the sun (not in the baked light).
@@ -482,6 +488,12 @@ const MAP = {
   moon: 0xaecbfa, moonGain: 1.3, moonSky: 0.9, moonFog: [0.07, 0.13, 0.225], moonDown: [0.045, 0.09, 0.165], bloom: 1.5, moonSat: 1.12, moonCon: 0.1, land: 0.62,
 };
 const SHARE = Math.min(1, Math.max(0, +(params.get("maplook") ?? (FILM ? 0 : 1)) || 0));
+// The street's own light in sun, laid over the hour's the same way, whole on foot and none on the map. Set beside photographs of ten streets
+// (31 Dec 2026), a sunny street was one pale grey: its shade had well over half the sun's light. There the sun is stronger and the sky's
+// share smaller, so that shade is shade, and the sky overhead is a deeper blue (`fair`). Less of it as the sun goes down. ?streetlook=0 leaves it out.
+export const STREET = { sun: 1.32, sky: 0.62, env: 0.6, con: 0.2, sat: 1.06, hold: 0.02, exp: 1, low: 0.65 };
+const STREET_SHARE = FILM || params.get("streetlook") === "0" ? 0 : 1;
+export const uFair = uniform(0);          // 0 … 1: how much of a fine day's sky is drawn
 // How far the eye has opened on foot where no lamp or shop is lit (world/lampfail.js), 1 being not at all: the whole picture is that much brighter.
 const eye = { v: 1, exp: 1 };
 export function openEye(v) { if (Math.abs(v - eye.v) > 0.002) { eye.v = v; renderer.toneMappingExposure = eye.exp * v; } }
@@ -491,16 +503,16 @@ export function setMapView(k) {
 }
 function mapLight() {
   const k = uMapLook.value, h = hour, m = MAP, by = (g, w) => 1 + (g - 1) * w, day = k * h.day, night = k * h.night, fine = day * h.up * (1 - h.cloud), low = fine * h.low, high = fine - low;
-  const rgb = c => tmpC.setRGB(...c);
+  const rgb = c => tmpC.setRGB(...c), s = STREET_SHARE * (1 - k) * h.day * h.up * (1 - h.cloud) * (1 - STREET.low * h.low), st = STREET;
   sun.color.copy(h.sun).lerp(tmpC.set(m.sun), m.sunMix * fine).lerp(tmpC.set(m.moon), 0.7 * night);
-  sun.intensity = h.sunI * by(m.sunGain, day) * by(m.moonGain, night);
+  sun.intensity = h.sunI * by(m.sunGain, day) * by(m.moonGain, night) * by(st.sun, s);
   hemi.color.copy(h.sky).lerp(tmpC.set(m.sky), m.skyMix * fine);
-  hemi.intensity = h.skyI * by(m.skyGain, high) * by(m.skyLow, low) * by(m.moonSky, night);
-  scene.environmentIntensity = envLevel = h.env * by(m.env, day);
-  eye.exp = h.exp * by(m.exp, day) * by(m.expLow, low) * by(m.expDull, day * h.cloud); renderer.toneMappingExposure = eye.exp * eye.v;
-  look.sat.value = h.sat * by(m.sat, day) * by(m.moonSat, night);
-  look.contrast.value = h.con + m.con * day + m.conDull * day * h.cloud + m.moonCon * night;
-  look.hold.value = h.hold + m.hold * day; look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);
+  hemi.intensity = h.skyI * by(m.skyGain, high) * by(m.skyLow, low) * by(m.moonSky, night) * by(st.sky, s);
+  scene.environmentIntensity = envLevel = h.env * by(m.env, day) * by(st.env, s);
+  eye.exp = h.exp * by(m.exp, day) * by(m.expLow, low) * by(m.expDull, day * h.cloud) * by(st.exp, s); renderer.toneMappingExposure = eye.exp * eye.v;
+  look.sat.value = h.sat * by(m.sat, day) * by(m.moonSat, night) * by(st.sat, s);
+  look.contrast.value = h.con + m.con * day + m.conDull * day * h.cloud + m.moonCon * night + st.con * s;
+  look.hold.value = h.hold + m.hold * day + st.hold * s; uFair.value = STREET_SHARE * h.day * h.up * (1 - h.cloud); look.vignette.value = h.vig + m.vig * k; look.bloom.value = h.bloom * by(m.bloom, night);
   uHaze.value.copy(h.fog).lerp(rgb(m.fog), m.fogMix * fine).lerp(rgb(m.fogLow), m.fogLowMix * low).lerp(rgb(m.moonFog), 0.9 * night);
   uHazeLow.value.copy(h.fogLow).lerp(rgb(m.fogDown), m.fogMix * fine).lerp(rgb(m.moonDown), 0.9 * night);
   scene.fog.color.copy(uHaze.value); uDeckHaze.value.copy(uHaze.value);
@@ -526,8 +538,11 @@ function applyLight() {
   scene.background = sky.visible ? null : NIGHT_BG;
   const bg = sky.visible ? null : (nightBg ||= nightSky());
   if (scene.backgroundNode !== bg) scene.backgroundNode = bg;
-  sky.cloudCoverage.value = 0.25 + 0.6 * Math.min(1, cloud * 1.3);
-  sky.cloudDensity.value = 0.35 + 0.5 * cloud;
+  // Fair weather: separate white heaps with an edge to them and blue between, about as much of the sky as the record says (they were sheets
+  // that ran into one another, thin enough to see the blue through).
+  const fair = STREET_SHARE * (1 - t);
+  sky.cloudCoverage.value = lerp(0.25 + 0.6 * Math.min(1, cloud * 1.3), 0.14 + 0.52 * cloud, fair);
+  sky.cloudDensity.value = lerp(0.35 + 0.5 * cloud, 1.2, fair); sky.cloudScale.value = lerp(0.0002, 0.0005, STREET_SHARE);
   sky.turbidity.value = 3.2 + 6 * t + 4 * haze;
   uDeck.value = t;
   // The deck's underside: pale grey where thin, slate where heavy (more so in rain), dimming with the day; after

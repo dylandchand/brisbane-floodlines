@@ -260,7 +260,10 @@ export function* streetPieces(scene) {
     return true;
   };
   // Parked in Council's parallel parking bays, about half of them taken, facing the way the kerb lane runs.
-  yield; for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true);
+  const free = [];
+  yield; for (const [x, z, dx, dz] of bays) if (r() < 0.55) place(x, z, Math.atan2(dx, dz), r() < 0.12 ? 1 : 0, pickFrom(r, CARS), true); else free.push([x, z, dx, dz]);
+  // … and most of the rest: in photographs of the city's streets a kerb one may park at is lined with cars. (Draws of its own.)
+  const more = rng(5113); for (const [x, z, dx, dz] of free) if (more() < 0.6) place(x, z, Math.atan2(dx, dz), more() < 0.12 ? 1 : 0, pickFrom(more, CARS), true);
   // Road bridges carry the traffic on over their decks (bridges.js measures the deck's top along each).
   const decks = []; F.bridges.forEach((b, i) => { const d = bridgeRoads[i]; if (d) decks.push({ ...b, p: d.p, y: d.y }); });
   yield; initTraffic(F.roads, city.data?.footpath?.slines, ox, oz, widthOf, fwdOf, decks, city.data?.footpath?.turns);
