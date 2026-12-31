@@ -41,20 +41,24 @@ const inRing = (r, x, y) => {
 // trunk. Done once on the data, before anything reads it, so the people waiting there and the walker's obstacles follow.
 export function clearStops(footpath, trees) {
   let moved = 0;
+  // The trees in squares of 10 m: each stop, bench and bin asks only the nine round it.
+  const at = (x, y) => Math.floor(x / 10) * 4096 + Math.floor(y / 10), squares = new Map();
+  for (const t of trees || []) { const k = at(t[7] ?? t[0], t[8] ?? t[1]); (squares.get(k) || squares.set(k, []).get(k)).push(t); }
+  const round = (x, y) => [-10, 0, 10].flatMap(i => [-10, 0, 10].flatMap(j => squares.get(at(x + i, y + j)) || []));
   for (const s of footpath?.stops || []) {
     const [x, y, ux, uy, shelter] = s; if (!shelter) continue;
-    const near = (trees || []).map(t => [(t[7] ?? t[0]) - x, (t[8] ?? t[1]) - y]).filter(([dx, dy]) => dx * dx + dy * dy < 100).map(([dx, dy]) => [dx * uy - dy * ux, dx * ux + dy * uy]);
+    const near = round(x, y).map(t => [(t[7] ?? t[0]) - x, (t[8] ?? t[1]) - y]).filter(([dx, dy]) => dx * dx + dy * dy < 100).map(([dx, dy]) => [dx * uy - dy * ux, dx * ux + dy * uy]);
     const free = d => near.every(([a, b]) => Math.abs(a - d) > 2.5 || Math.abs(b) > 1.5);
     if (free(0)) continue;
     for (let d = 0.5; d <= 6; d += 0.5) { const k = free(d) ? d : free(-d) ? -d : 0; if (k) { s[0] = x + uy * k; s[1] = y - ux * k; moved++; break; } }
   }
   // Benches and bins the map has inside a big trunk's foot step straight out from it.
-  for (const t of trees || []) {
-    const H = t[6] ? Math.min(45, Math.max(3, t[6])) : Math.min(24, Math.max(4.5, 2.2 * t[2] + 2.5)), r = footOf(t[9] === 3, H) + 0.55, x = t[7] ?? t[0], y = t[8] ?? t[1];
-    for (const f of footpath?.furniture || []) { const dx = f[0] - x, dy = f[1] - y; if (Math.abs(dx) > r || Math.abs(dy) > r) continue; const d = Math.hypot(dx, dy); if (d < r) { const [ux, uy] = d > 0.05 ? [dx / d, dy / d] : [1, 0]; f[0] = x + ux * r; f[1] = y + uy * r; moved++; } }
+  const F = footpath?.furniture || [];
+  for (const f of F) for (const t of round(f[0], f[1])) {
+    const H = t[6] ? Math.min(45, Math.max(3, t[6])) : Math.min(24, Math.max(4.5, 2.2 * t[2] + 2.5)), r = footOf(t[9] === 3, H) + 0.55, x = t[7] ?? t[0], y = t[8] ?? t[1], dx = f[0] - x, dy = f[1] - y, d = Math.hypot(dx, dy);
+    if (d < r) { const [ux, uy] = d > 0.05 ? [dx / d, dy / d] : [1, 0]; f[0] = x + ux * r; f[1] = y + uy * r; moved++; }
   }
   // And a bin mapped inside a bench stands beside it.
-  const F = footpath?.furniture || [];
   for (const b of F) if (b[4] === 2) for (const f of F) {
     const dx = b[0] - f[0], dy = b[1] - f[1], d = Math.hypot(dx, dy);
     if (f[4] === 2 || d > 0.75) continue;
