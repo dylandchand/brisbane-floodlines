@@ -45,15 +45,26 @@ export async function setEvenGround(buf) {
 // (Ready once the grid it belongs to is in.)
 const laid = () => {
   if (fine === null || S.scene !== "cbd") return false;
+  if (even !== null && even.length === S.NX * S.NY) return true;
   const NX = S.NX, NY = S.NY, mx = 2 * NX - 1; if (fine.length !== mx * (2 * NY - 1)) return false;
-  if (even === null) { even = new Float32Array(NX * NY); for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) even[c] = fine[2 * j * mx + 2 * i]; }
+  { even = new Float32Array(NX * NY); for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) even[c] = fine[2 * j * mx + 2 * i]; }
   return true;
 };
 function offset(gi, gj) {
   const mx = 2 * S.NX - 1, my = 2 * S.NY - 1, a = Math.max(0, Math.min(mx - 1, gi * 2)), b = Math.max(0, Math.min(my - 1, gj * 2)), i = Math.min(mx - 2, Math.floor(a)), j = Math.min(my - 2, Math.floor(b)), u = a - i, v = b - j, o = j * mx + i;
   return (fine[o] * (1 - u) + fine[o + 1] * u) * (1 - v) + (fine[o + mx] * (1 - u) + fine[o + mx + 1] * u) * v;
 }
-const ground = (x, z) => (sampleCells(x, z, groundCell) + (laid() ? offset(gridI(x), gridJ(z)) : 0)) * W.vex;
+// sampleCells and offset written out, the same sums in the same order: asked for a few hundred thousand times while the city is built, behind
+// the loading card.
+function ground(x, z) {
+  if (!laid()) return sampleCells(x, z, groundCell) * W.vex;
+  const NX = S.NX, NY = S.NY, e = fine, gi = x / S.DX + (NX - 1) / 2, gj = z / S.DX + (NY - 1) / 2;
+  const i0 = clampI(Math.floor(gi)), j0 = clampJ(Math.floor(gj)), i1 = i0 + 1 < NX ? i0 + 1 : NX - 1, j1 = j0 + 1 < NY ? j0 + 1 : NY - 1;
+  const fx = Math.max(0, Math.min(1, gi - i0)), fy = Math.max(0, Math.min(1, gj - j0));
+  const h = (groundCell(j0 * NX + i0) * (1 - fx) + groundCell(j0 * NX + i1) * fx) * (1 - fy) + (groundCell(j1 * NX + i0) * (1 - fx) + groundCell(j1 * NX + i1) * fx) * fy;
+  const mx = 2 * NX - 1, my = 2 * NY - 1, a = Math.max(0, Math.min(mx - 1, gi * 2)), b = Math.max(0, Math.min(my - 1, gj * 2)), i = Math.min(mx - 2, Math.floor(a)), j = Math.min(my - 2, Math.floor(b)), u = a - i, v = b - j, o = j * mx + i;
+  return (h + ((e[o] * (1 - u) + e[o + 1] * u) * (1 - v) + (e[o + mx] * (1 - u) + e[o + mx + 1] * u) * v)) * W.vex;
+}
 // Per cell, or null: the drawn water's depth is measured from the drawn ground (water/field.js).
 export const evenCells = () => (laid() ? even : null);
 // The high side of a wall beside a road, laid level with its top (world/ledges.js): `at(x, z)` is its height as drawn, or null.

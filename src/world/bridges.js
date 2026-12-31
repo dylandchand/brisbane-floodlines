@@ -164,7 +164,11 @@ export function* bridgePieces(scene) {
   const gAt = (x, y) => groundAt(x - ox, y - oz) / W.vex;
   const extended = [];
   // Where mapped streets run under this one, away from its ends: how far along it (m).
-  const crossesStreet = chain => { const p = chain.pts, at = [0], hits = []; for (let k = 2; k < p.length; k += 2) at.push(at.at(-1) + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1])); for (const r of features.roads || []) for (let i = 0; i + 3 < r.p.length; i += 2) { const ax = r.p[i], ay = r.p[i + 1], ex = r.p[i + 2] - ax, ey = r.p[i + 3] - ay;
+  // (Asked up to three times of a chain, against every road: the answer is kept while the chain is as it was, and a road whose box misses it is passed over.)
+  const box = p => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let k = 0; k < p.length; k += 2) { a = Math.min(a, p[k]); c = Math.max(c, p[k]); b = Math.min(b, p[k + 1]); d = Math.max(d, p[k + 1]); } return [a - 0.1, b - 0.1, c + 0.1, d + 0.1]; };
+  const roadBoxes = (features.roads || []).map(r => box(r.p)), crossed = new Map();
+  const crossesStreet = chain => { const m = crossed.get(chain); if (m && m.pts === chain.pts && m.n === chain.pts.length) return m.v; const v = streetsUnder(chain); crossed.set(chain, { pts: chain.pts, n: chain.pts.length, v }); return v; };
+  const streetsUnder = chain => { const p = chain.pts, at = [0], hits = [], B = box(p); for (let k = 2; k < p.length; k += 2) at.push(at.at(-1) + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1])); for (const [n, r] of (features.roads || []).entries()) if (roadBoxes[n][0] < B[2] && roadBoxes[n][2] > B[0] && roadBoxes[n][1] < B[3] && roadBoxes[n][3] > B[1]) for (let i = 0; i + 3 < r.p.length; i += 2) { const ax = r.p[i], ay = r.p[i + 1], ex = r.p[i + 2] - ax, ey = r.p[i + 3] - ay;
     for (let k = 0; k + 3 < p.length; k += 2) { const fx = p[k + 2] - p[k], fy = p[k + 3] - p[k + 1], d = ex * fy - ey * fx; if (Math.abs(d) < 1e-6) continue; const t = ((p[k] - ax) * fy - (p[k + 1] - ay) * fx) / d, u = ((p[k] - ax) * ey - (p[k + 1] - ay) * ex) / d; const q = at[k / 2] + u * Math.hypot(fx, fy); if (t < 0 || t > 1 || u < 0 || u > 1 || (i === 0 && t < 0.01) || (i + 4 === r.p.length && t > 0.99) || q < 1 || q > at.at(-1) - 1) continue; hits.push([q, gAt(ax + ex * t, ay + ey * t)]); } }
     return hits.length ? { hits, len: at.at(-1) } : null; };
   const flights = [];                    // stairs down from the ends that stay up

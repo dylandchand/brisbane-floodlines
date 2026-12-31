@@ -11,12 +11,12 @@ import { MIRROR_SKIP } from "../render/engine.js";
 const EDGE = 0.18;                       // m the strip reaches past the wall's line, under its coping
 const COLS = 8;                          // numbers a point: x, y, foot, top, width in, and the strip's height a third in, two thirds in, at its end
 let strips = null, mesh = null;          // strips: [{ a, b, q }], a and b points of a wall ({ x, z, w, nx, nz, h: four heights }), q the corners; and by 8 m squares
-const squares = new Map(), key = (i, j) => i * 4096 + j;
+const key = (i, j) => i * 4096 + j, SQ = 512, squares = new Array(SQ * SQ).fill(null);   // (8 m squares, 2 km either way: asked at every look at the ground, so a plain list)
 
 // The data's walls and rails, put among the mapped ones (edges.json), so that the walker, the people and the drifting things keep clear of
 // them, and the strips. → nothing; call before anything is built on the ground, once the ground is in.
 export function setRoadsides(R, edges, meta) {
-  strips = null; squares.clear(); ledges.at = null; if (!R || !edges || !meta) return;
+  strips = null; squares.fill(null); ledges.at = null; if (!R || !edges || !meta) return;
   const ox = meta.width / 2, oz = meta.height / 2; strips = [];
   if (!edges.sided) {                                                       // (the data stays between scenes)
     edges.sided = true; edges.walls ||= []; edges.fences ||= [];
@@ -45,14 +45,15 @@ export function setRoadsides(R, edges, meta) {
   for (const s of strips) {
     const X = [], Z = []; for (const p of [s.a, s.b]) for (const u of [-EDGE, p.w]) { X.push(p.x + p.nx * u); Z.push(p.z + p.nz * u); }
     s.q = [0, 2, 3, 1].flatMap(k => [X[k], Z[k]]);                          // outer a, outer b, inner b, inner a
-    for (let i = Math.floor(Math.min(...X) / 8); i <= Math.floor(Math.max(...X) / 8); i++) for (let j = Math.floor(Math.min(...Z) / 8); j <= Math.floor(Math.max(...Z) / 8); j++) { const k = key(i, j); (squares.get(k) || squares.set(k, []).get(k)).push(s); }
+    for (let i = Math.floor(Math.min(...X) / 8); i <= Math.floor(Math.max(...X) / 8); i++) for (let j = Math.floor(Math.min(...Z) / 8); j <= Math.floor(Math.max(...Z) / 8); j++) if (Math.abs(i) < SQ / 2 && Math.abs(j) < SQ / 2) (squares[(i + SQ / 2) * SQ + j + SQ / 2] ||= []).push(s);
   }
   ledges.at = stripAt;
 }
 // The highest strip over a place, m as drawn, or null.
 function stripAt(x, z) {
   if (S.scene !== "cbd") return null;
-  const l = squares.get(key(Math.floor(x / 8), Math.floor(z / 8))); if (!l) return null;
+  const i = Math.floor(x / 8) + SQ / 2, j = Math.floor(z / 8) + SQ / 2; if (i < 0 || j < 0 || i >= SQ || j >= SQ) return null;
+  const l = squares[i * SQ + j]; if (l === null) return null;
   let best = null;
   for (const s of l) {
     const { a, b, q } = s; let on = true, side = 0;
