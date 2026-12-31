@@ -7,7 +7,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { quality } from "../render/engine.js";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
-import { W, cellX, cellZ, groundAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
+import { W, cellX, cellZ, groundAt, slopeAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { southbankKeepsTree } from "./southbank.js";
@@ -15,7 +15,7 @@ import { vehiclePieces } from "./vehicles.js";
 import { deckOver, pavedGap } from "./bridges.js";
 import { underPassage } from "./passages.js";
 import { indoors, underRoof } from "./indoors.js";
-import { treeMaker, drawnRadius } from "./trees.js";
+import { treeMaker, drawnRadius, figTrunk, FIG_FOOT } from "./trees.js";
 import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { vec3, float, mix, positionWorld } from "three/tsl";
 import { lampOn, lampRGB } from "./nightlight.js";
@@ -31,6 +31,7 @@ export const updateTrees = (p, settled) => trees?.update(p, settled);
 export const treeForms = { counts: null };
 // For console checks: crowns lifted over streets, the clump and card counts near the camera (trees.js).
 export const treeState = () => trees?.state?.();
+export const treeFeet = () => trees?.feet?.() || [];     // every trunk and its roots, for the scan (tools/walker/scan.mjs)
 export const treesNear = (x, z, r) => trees?.near?.(x, z, r);
 
 // How far a crown centred at (cx, cz), radius R, of a tree H m tall must clear the ground: 4.65 m over the trunk's foot
@@ -47,6 +48,31 @@ function crownClear(cx, cz, R, H) {
     if (d < 6) foot = true;
   }
   return foot ? 3 : H < BUSH ? 0 : HEAD;
+}
+
+// A big fig by a street. The survey put every trunk it moved off the road 0.7 m behind the kerb, which a fig's foot, up to 2 m out, covers:
+// it steps back as far as its foot needs (2 m at most, not into a building or nearer another kerb), and where there isn't the room its
+// trunk is drawn slimmer. Its roots keep behind the kerb too (rootRoom, trees.js).
+const KERB_TOP = 0.2;
+function standBack(x, z, need, rT) {
+  let k = kerbAt(x, z);
+  if (k === null || k < -0.8) return { x, z, k: Infinity };
+  for (let i = 0; i < 8 && k < need; i++) {
+    const gx = kerbAt(x + 1, z) - kerbAt(x - 1, z), gz = kerbAt(x, z + 1) - kerbAt(x, z - 1), l = Math.hypot(gx, gz); if (l < 0.3) break;
+    const nx = x + gx / l * 0.25, nz = z + gz / l * 0.25, nk = kerbAt(nx, nz);
+    if (!(nk > k) || indoors(city.data.buildings, nx + gx / l * rT + city.data.meta.width / 2, nz + gz / l * rT + city.data.meta.height / 2, 0)) break;
+    x = nx; z = nz; k = nk;
+  }
+  return { x, z, k };
+}
+function standFig(x, z, H) {
+  const rT = figTrunk(H), p = standBack(x, z, rT * FIG_FOOT + KERB_TOP, rT);
+  return { x: p.x, z: p.z, stem: Math.min(rT, Math.max(0.3, (p.k - KERB_TOP) / FIG_FOOT)) };
+}
+function rootRoom(x, z, dx, dz, L, r) {
+  let y = standAt(x, z);
+  for (let s = 0.4; s < L + 0.2; s += 0.2) { const px = x + dx * Math.min(s, L), pz = z + dz * Math.min(s, L), k = kerbAt(px, pz), was = y; y = standAt(px, pz); if (Math.abs(y - was) > 0.6) return Math.max(0, s - 0.3); /* (a wall) */ if (k !== null && k > -0.8 && k < KERB_TOP + r * (1 - 0.5 * s / L)) return Math.max(0, s - 0.2); }
+  return L;
 }
 
 // Crowns in foliage colours. A crown's colour comes from the photo where it was surveyed, and the photo sees what lies
@@ -197,7 +223,8 @@ export function* propPieces(scene, density = 1) {
   }
   // A trunk out on the carriageway, away from the kerb: a tree felled for a road since, or one the photo saw over an island the streets don't have.
   const onRoad = (x, z) => { const k = S.scene === "cbd" ? kerbAt(x, z) : null; return k !== null && k < -0.8; };
-  for (const [px, pz, type, scale = 1] of treeSpots) { yield;
+  for (let [px, pz, type, scale = 1] of treeSpots) { yield;
+    if (S.scene === "cbd") ({ x: px, z: pz } = standBack(px, pz, 0.6, 0.3));                 // (a few are mapped on the kerb line itself)
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
     const y = standAt(px, pz), rot = r() * Math.PI * 2;
     const tint = C(pickFrom(r, T.cols)).offsetHSL(0, 0, (r() - 0.5) * 0.06);
@@ -231,8 +258,11 @@ export function* propPieces(scene, density = 1) {
   const lean = new THREE.Quaternion(), spin = new THREE.Quaternion(), axis = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const forms = {}; treeForms.counts = forms;
   for (let [cx, cz, R, cr, cg, cb, th, tx, tz, fm] of surveyed) { yield;
-    const H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5)), y = standAt(tx, tz), rot = r() * Math.PI * 2;
-    const form = FORMS[fm] || "round", F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
+    const form = FORMS[fm] || "round", H = th ? Math.min(45, Math.max(3, th)) : Math.min(24, Math.max(4.5, 2.2 * R + 2.5));
+    let stem;
+    if (form === "fig") ({ x: tx, z: tz, stem } = standFig(tx, tz, H)); else ({ x: tx, z: tz } = standBack(tx, tz, 0.6, 0.3));
+    const y = standAt(tx, tz), rot = r() * Math.PI * 2;
+    const F = FORM[form], sy = form === "umbrella" ? 0.45 : form === "fig" ? 0.6 : 0.72;
     const tint = foliageColour(new THREE.Color().setRGB(cr / 255, cg / 255, cb / 255, THREE.SRGBColorSpace).offsetHSL(0, 0.1, 0.08).lerp(LEAF, 0.15).lerp(F.leaf, F.mix).offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.08), F.leaf);
     // A trunk moved off the road leans a little toward its crown, as street trees lean toward the light over the
     // road: up to LEAN, half that for figs (palms and conifers stand straight). The photo's crown centre is passed on
@@ -252,8 +282,8 @@ export function* propPieces(scene, density = 1) {
     const Rd = drawnRadius(form, H, R), minBase = form === "palm" ? 0 : Math.max(crownClear(cx, cz, Rd, H), off > 0.05 ? crownClear(mx, mz, Rd, H) : 0);
     const bark = F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08);
     if (pavedGap(tx, tz) || onRoad(tx, tz)) continue;                  // (road paved between a ramp and its street, bridges.js)
-    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark, form, minBase });
-    obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H, form === "fig" ? 2.4 * Math.min(1.2, 0.2 + H * 0.028) : 0]);   // the fourth: how far a fig's roots reach (trees.js)
+    trees.add({ x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark, form, minBase, stem, room: rootRoom, at: standAt, paved: form === "fig" && (kerbAt(tx, tz) ?? 9) < 4.5, slope: slopeAt(tx, tz) });
+    obstacles.push([tx, tz, H < BUSH && !minBase && form !== "palm" ? Math.min(2, 0.9 * R) : 0.05 + 0.0085 * H, form === "fig" ? 2.4 * stem : 0]);   // the fourth: how far a fig's roots reach (trees.js)
     forms[form] = (forms[form] || 0) + 1;
   }
   yield; group.add(...trees.meshes(instanced, std)); yield;
@@ -266,6 +296,11 @@ export function* propPieces(scene, density = 1) {
   // would stand in the road, on a building or within 7 m of another.
   // (nor under a station's or a jetty's open roof, which the post or its arm would come up through)
   const roofed = (x, z) => S.scene === "cbd" && city.data && underRoof(city.data.buildings, x + city.data.meta.width / 2, z + city.data.meta.height / 2) < 12;
+  // Clear of every trunk's foot: a lamp whose place a tree has taken stands along the kerb from it.
+  const trunksAt = new Map(), sq = v => Math.floor(v / 4);
+  const seats = S.scene === "cbd" ? (city.data.footpath?.furniture || []).map(f => [f[0] - city.data.meta.width / 2, f[1] - city.data.meta.height / 2, 0.35, 0]) : [];   // (nor through a bench)
+  for (const o of [...obstacles, ...seats]) { const k = sq(o[0]) * 4096 + sq(o[1]); (trunksAt.get(k) || trunksAt.set(k, []).get(k)).push(o); }
+  const inTrunk = (x, z) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of trunksAt.get((sq(x) + a) * 4096 + sq(z) + b) || []) if (Math.hypot(o[0] - x, o[1] - z) < Math.max(o[2], (o[3] || 0) / 2.4 * FIG_FOOT) + 0.35) return true; return false; };
   const put = [], toKerb = (x, z, di, dj) => {
     const k0 = kerbAt(x, z);
     if (k0 == null) return [x, z, di, dj];
@@ -274,6 +309,11 @@ export function* propPieces(scene, density = 1) {
     if (k0 < 6) for (let i = 0, k = k0; i < 4; i++) { const n = slope(); if (!n) break; g = n; if (Math.abs(k - 0.9) < 0.25) break; x += g[0] * (0.9 - k); z += g[1] * (0.9 - k); k = kerbAt(x, z); }
     const ok = () => { const k = kerbAt(x, z); return k != null && k >= 0.5 && inTile(x, z, 2) && kindAt(x, z, KIND.BUILDING) < 0.05 && !indoors(city.data.buildings, x + city.data.meta.width / 2, z + city.data.meta.height / 2, 0); };
     if (!ok()) { [x, z] = from; g = null; if (!ok()) return null; }
+    if (inTrunk(x, z)) {
+      const [tx, tz] = g ? [-g[1], g[0]] : [-dj, di], [u, w] = [x, z]; let clear = false;
+      for (let s = 0.5; s <= 5 && !clear; s += 0.5) for (const e of [s, -s]) { x = u + tx * e; z = w + tz * e; if (!inTrunk(x, z) && ok()) { clear = true; break; } }
+      if (!clear) return null;
+    }
     if (put.some(([u, w]) => (u - x) ** 2 + (w - z) ** 2 < 49)) return null;
     put.push([x, z]);
     return g ? [x, z, -g[0], -g[1]] : [x, z, di, dj];

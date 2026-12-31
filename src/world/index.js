@@ -34,6 +34,7 @@ import { buildClosures } from "./closures.js";
 import { buildSandbags } from "./sandbags.js";
 import { buildBirds, updateBirds } from "./birds.js";
 import { buildEdges, edgePieces } from "./edges.js";
+import { buildLedges } from "./ledges.js";
 import { buildPits } from "./pits.js";
 import { buildKit, kitPieces } from "./kit.js";
 import { buildDoors, doorLamps } from "./doors.js";
@@ -161,7 +162,7 @@ function* worldSteps(probe) {
     bootWork(name, t0, ms);
     for (const o of scene.children) if (!had.has(o)) o.userData.part = name;
   }
-  yield* step("ground", function* () { ground = yield* groundPieces(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? coverMap() : null, streets: cbd ? streetMap() : null }); });
+  yield* step("ground", function* () { ground = yield* groundPieces(scene, { photo: cbd ? photoUrl() : null, landcover: cbd ? coverMap() : null, streets: cbd ? streetMap() : null }); }, () => { buildLedges(scene, ground); });
   plain = cbd && building ? ground.material : null;
   yield "ground";
   // The split opening (world/prepare.js) compiles each step's shaders while the next are built. The water's take longest, so it
@@ -237,7 +238,7 @@ export function refreshTerrain() { refreshGround(); paintWater(); }
 export function setVex(v, probe) {
   W.vex = v;
   resetKerb(scene); resetVehicles();
-  refreshGround();
+  refreshGround(); buildLedges(scene, ground);
   buildHouses(scene);
   buildCity(scene); inBlocks(scene, city.mesh);
   buildLandmarks(scene);

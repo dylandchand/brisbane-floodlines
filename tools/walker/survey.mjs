@@ -6,7 +6,7 @@
 //            street and at its houses; `turn` picks the side of the street and the way
 //   --half   every second square, so that two can go at once
 //
-// It judges nothing. Its pictures are laid out on sheets (sheet-1.jpg …), each with its place under it, for somebody to look through;
+// It measures one thing: a picture taken on foot whose lower half is too dark to make out, or burnt white. For the rest its pictures are laid out on sheets (sheet-1.jpg …), each with its place under it, for somebody to look through;
 // what they see goes in seen.json beside them, as for a walk (report.mjs). Page errors are written down.
 import fs from "node:fs"; import path from "node:path"; import { execFileSync } from "node:child_process"; import sharp from "sharp";
 import { createServer } from "vite"; import { open, sleep } from "../views/browser.mjs"; import { keep } from "./keep.mjs";
@@ -37,6 +37,13 @@ try {
     if (FOOT) { await p.ev(`(()=>{const F=window.__flood,w=F.walk.walker;if(w.active){w.x=${s.x};w.z=${s.z};w.yaw=${s.yaw};w.pitch=0}else F.hud.walkAt(${s.x},${s.z},${s.yaw},false,null);return 1})()`); await sleep(i ? 2300 : 6000); }
     else { await p.ev(`(async()=>{const L=await import("/src/world/layout.js"),F=window.__flood,t=F.controls.target.clone().set(${s.x},Math.max(2,L.groundAt(${s.x},${s.z}))+8,${s.z}),q=F.tour.orbitPose(t,${40 + TURN * 90},40,${CELL * 1.15});F.camera.position.copy(q.pos);F.controls.target.copy(q.target);return 1})()`); await sleep(i ? 1100 : 3000); }
     await p.shot(`${OUT}/${f}`);
+    // The street itself (the lower half): by day under 45 of 255 is gloom, at night under 14 is black; a quarter of it over 250 is burnt out.
+    if (FOOT) {
+      const { data } = await sharp(`${OUT}/${f}`).extract({ left: 0, top: 360, width: 1280, height: 360 }).resize(160, 45).greyscale().raw().toBuffer({ resolveWithObject: true }), hour = +AT.slice(11, 13), day = hour >= 6 && hour < 18;
+      const mean = Math.round(data.reduce((a, v) => a + v, 0) / data.length), burnt = Math.round(100 * data.filter(v => v > 250).length / data.length), w = { name: s.n || "a street", x, z, at: AT, flood: +YEAR, foot: true, shot: f };
+      if (mean < (day ? 45 : 14)) found.push({ key: `survey|too dark|${day ? "day" : "night"}|${Math.round(x / 10)},${Math.round(z / 10)}`, kind: "too dark", score: 2, much: day ? 45 - mean : 14 - mean, text: `The street is hard to make out at ${AT.slice(11)}: ${mean} of 255`, ...w });
+      if (burnt > 25) found.push({ key: `survey|burnt out|${Math.round(x / 10)},${Math.round(z / 10)}`, kind: "burnt out", score: 2, much: burnt, text: `${burnt}% of the street is burnt white`, ...w });
+    }
     stops.push({ flood: +YEAR, at: AT, x, z, name: s.n || "from the air", foot: FOOT || undefined, link: `#flood=${YEAR}&at=${AT}&view=${x},${z},${FOOT ? 60 : Math.round(CELL * 1.15)},40,${40 + TURN * 90}&council=0`, shots: [f] });
   }
   for (const e of p.errors()) found.push({ key: "survey|page error|" + e.slice(0, 40), kind: "page error", score: 3, text: e.slice(0, 220), name: "the survey", x: 0, z: 0 });

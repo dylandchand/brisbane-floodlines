@@ -173,9 +173,10 @@ function riverLook(p, lite, map = true) {
     return lite ? b : b.mul(smoothstep(-0.2, 0.4, noise1(vec2(sq.mul(0.004).add(sd).add(5.1), rv.n.mul(0.02)))));
   };
   const bands = !map ? float(0) : flowing(30, false, bandAt).mul(run.mul(0.7).add(0.3)).mul(fine.oneMinus()).mul(smoothstep(4, 9, fwN).oneMinus());
-  // pier wakes: broken foam trailing the pier (from afar softer, so a wake isn't a bright white smear)
+  // pier wakes: broken foam trailing the pier (from afar next to none: the expressway's row of piers along the bank striped the river white, like
+  // a zebra)
   const wakeN = flowing(6, false, (sq, sd) => noise1(vec2(sq.mul(0.06).add(sd), rv.n.mul(0.5))));
-  foam = max(foam, smoothstep(-0.1, 0.45, wakeN).mul(rv.wake).mul(smoothstep(0.2, 1.2, v)).mul(map ? mix(float(0.6), float(0.15), smoothstep(0.1, 0.6, fwN)) : float(0.6)));
+  foam = max(foam, smoothstep(-0.1, 0.45, wakeN).mul(rv.wake).mul(smoothstep(0.2, 1.2, v)).mul(map ? mix(float(0.6), float(0.05), smoothstep(0.07, 0.28, fwN)) : float(0.6)));
   if (FILM) foam = foam.mul(uRough.mul(1.6).add(1)).min(0.85);
   let pert = vec2(0), boil = float(0);
   if (!lite) {

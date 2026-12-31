@@ -76,6 +76,9 @@ class StreetHemisphereNode extends THREE.HemisphereLightNode {
       E.assign(max(E, open.mul(uNight).mul(uDuskFill)));   // after dark the city's own glow gets in everywhere: under a viaduct it was plain black
       // Against what an open field would see facing the same way.
       seen.assign(mix(float(1), max(clamp(v.div(max(n.y.mul(0.5).add(0.5), 0.15)), 0, 1), uNight.mul(uDuskSky)), k));
+      // What faces down got the open sky's whole share from the little v is lifted by: in a shaded street people's hems were white lines and
+      // their chins glowed. On them it is held to the sky overhead.
+      if (builder.material?.userData.person) seen.mulAssign(mix(float(1), clamp(a.x.add(a.z.mul(2 / 3)), 0.1, 1), clamp(n.y.negate().mul(2), 0, 1).mul(k)));
     });
     // Silty water in the full light of a sunlit wall was as bright as the paving: it takes less the more there is.
     if (builder.material?.userData.blockMirror) E.divAssign(E.dot(vec3(0.2126, 0.7152, 0.0722)).mul(k).mul(0.5).add(1));
@@ -116,6 +119,21 @@ export function skyAbove(x, y, z) {
     const s = 1 / (1 + solid * solid); sum += leaf > solid ? (s + 1 / (1 + leaf * leaf)) / 2 : s;
   }
   return sum / 12;
+}
+
+// Whether the sun (toward d) reaches a point, 0 … 1, along its ray over the same grid; each cell of leaves stops a quarter. Inside a building, -1.
+export function sunOn(x, y, z, d) {
+  if (!grid) return 1;
+  const { nx, nz, x0, z0, geo } = grid, bits = new Uint32Array(geo.buffer), flat = Math.max(Math.hypot(d.x, d.z), 1e-3), ux = d.x / flat, uz = d.z / flat, rise = d.y / flat;
+  let through = 1;
+  for (let r = 0; r < 400; r += CELL) {
+    const i = Math.floor((x + r * ux - x0) / CELL), j = Math.floor((z + r * uz - z0) / CELL); if (i < 0 || j < 0 || i >= nx || j >= nz) break;
+    const k = (j * nx + i) * 4, h = y + r * rise;
+    if (geo[k + 1] > h) return r ? 0 : -1;
+    if (h > geo[k + 2] - rise * CELL && h < geo[k + 2] + 1.6) return 0;
+    const b = bits[k + 3]; if (b && h > geo[k] + (b >> 8 & 255) / 4 && h < geo[k] + (b >> 16 & 255) / 4) through *= 0.75;
+  }
+  return through;
 }
 
 // ---- what is worked out when ----

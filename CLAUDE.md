@@ -21,7 +21,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - `npm run dev` (5173), `npm run build` (to `dist/`), `npm run preview` (4173). Dropped into a worktree, give the dev server its own port.
 - `npm test` (solver, a few minutes), `npm run test:replay` (40 s), `node tests/tryit-test.mjs` (25 s). Longer, only when the model changes: `test:drains`, `test:cbd`, `test:record`. `tests/gpu/` runs the GPU solver in a browser.
 - **The view check:** `npm run views` takes the same twelve views (map and street, day and night, wet and dry, desktop and phone) and sets them beside the last accepted set. Run it before a merge. See `tools/views/`.
-- **The site walker** (`tools/walker/`, agent `site-walker`): `walk.mjs` goes round (`--beat`), `scan.mjs` asks the city's data, `survey.mjs` pictures it square by square. Reports only.
+- **The site walker** (`tools/walker/`, agent `site-walker`): `walk.mjs` goes round, `scan.mjs` asks the city's data (mend only what looks wrong in its pictures), `survey.mjs` pictures it in squares.
 - **The gate:** before a merge into `main`, `node data-raw/big.mjs node tools/gate/gate.mjs --time` measures the change against `tools/gate/limits.json` (private things, model files, tests, page errors, ms a frame, seconds to open). `/quality-round` runs it with the fresh-eyes and safety reviewers in `.claude/agents/`. Only Dylan loosens a limit.
 - **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which queues first come, first served (two at a time, a third when the card has room). Ask for several views in one run. Use `quiet: true` for timings only: it waits its turn, then runs alone.
 - Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?streetlook=0`, `?tryit` (Try it yourself), `?noshopdetail`, `?first=2022` (open on 2022), `?river=natural` (a brown-green river from the map), `?layout=bar` (the other first view, everything along the foot), `?pinkedge=0` (pink roofs alone), `?nomainwalk` (without the main walks' hand-made buildings; `?nomainwalk=gpo,fox` without those two), `?prof` (`__prof.report()`, `__prof.passes(6)`), `?street` (the street's own sounds, with sound on), `?bench&drive`, `?gputime`, `?boot`.
@@ -35,7 +35,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live since 31 Dec 2026: everything on `main` (2a8f8c6, version 9559f824; the one before it, to go back to: cfedac13). `?tryit` works there but isn't offered.
+- Live since 31 Dec 2026: everything on `main` (9490656, version 71676682; the one before it, to go back to: 9559f824). `?tryit` works there but isn't offered.
 - Still to render, on Dylan's go-ahead: the loading still and film (now 2022's peak) for 2011, in the map's new light.
 - The order of work now: the first three minutes, from the menu to the story's end; then the real-streets plan (in `ideas/`, outside git).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
@@ -49,7 +49,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **Scores** against Council's maps, open land, CSI: 0.79 (2022), 0.85 (2011), 0.73 (1974).
 - **Quality:** the device tier is fixed at load (`quality`: `high` on desktops, `low` on phones and on computers without WebGPU, where `?quality=high` asks for the full tier), read only after `initEngine` (in a function, never at module load). Within it the level (high, medium, low, lite; `isLite()`) steps up and down by itself.
 - **Phones:** WebGL 2 on iPhones, FXAA not MSAA, one shadow map, a facade shader of their own (`phoneFacade`, with flat shopfronts by `phoneShop`), no probe or mirror, at most 80 fps, resting when still. The cost there is pixels, and memory: static geometry is freed once uploaded (`release.js`).
-- **Data pipeline** (inputs in `data-raw/`): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`, `rails`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the bark. `cbd:even` (how far drawn footpaths stand off the model's ground: `evenAt`, `evenCells` in layout.js) runs again if the ground, streets, landcover or recordings change. Each script's header says more.
+- **Data pipeline** (inputs in `data-raw/`): `cbd:fetch` → `cbd:build` → `cbd:roofs`, `cbd:decks`, `cbd:shops` → `cbd:streets`, `cbd:survey` → `cbd:landcover`, `cbd:trees`, `cbd:footpath` (then `edges`, `pits`, `kit`, `doors`, `kerbside`, `rails`) → `cbd:roofshapes`, `roofplant`, `roofphoto`, `roofrelief`, `phonemaps`; `tools/look/bark.mjs` packs the bark. `cbd:even` (how far drawn roads and footpaths stand off the model's ground: `evenAt`, `evenCells` in layout.js; roadbed.mjs lays the roads) runs again if the ground, streets, landcover or recordings change. Each script's header says more.
 
 ## Lessons that cost time
 
@@ -110,12 +110,12 @@ What each module is for. Its own header says more.
 | `src/render/upload.js` | Sending part of a buffer to the GPU: `sendFirst(a, n)`, `sendRange(a, lo, hi)` (update ranges) |
 | `src/render/shaders.js` | Fewer shaders: a standard form for their text (`shareShaders`), mirror and probe drawn with the main pass's outputs (`shareReflections`) |
 | `src/render/release.js` | Phones: frees the CPU copy of static geometry once the GPU holds it (`releaseLater(geometry, keep)`) |
-| `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling helpers, seeded `rng`, `houseLots()` |
+| `src/world/layout.js` | Grid↔world coordinates, `W.vex`, sampling, seeded `rng`, `houseLots()` |
 | `src/world/canopies.js`, `indoors.js` | Open roofs' posts; is a point in a building |
 | `src/world/ground.js` | Terrain mesh at 2× grid resolution; TSL material reads a kind texture (road, channel, levee, roof); on the CBD the street layout (`streets.webp`: asphalt, kerbs, footpaths); wheel tracks, seams, patches, puddles, silt and the tide line |
 | `src/world/grounddetail.js` | Detail by surface within 36 m of the camera (slabs and pavers along the kerb, asphalt chips and seams, grass, leaf litter, lawn edges, bank rock and mud), and the paving of malls |
 | `src/world/lawnedge.js` | Grass tufts along lawn edges and the plants in garden beds near the viewer (shrubs from leaves.js, strappy plants along the front), rebuilt a few ms a frame (`buildLawnEdge`, `updateLawnEdge`); decorative |
-| `src/world/houses.js` | Procedural houses per lot (walls, hip/gable roofs, windows, porch, tank, driveway, fence), instanced |
+| `src/world/houses.js` | Procedural houses per lot, instanced |
 | `src/world/props.js` | Trees by location, street lights, parked cars; all decorative |
 | `src/world/trees.js` | Trees, instanced: trunks, limbs and crowns of clumps; five distance bands over the same clumps to 600 m, one or two blobs a tree beyond; phones: blobs, but leaves on the nearest 24 (`?leafy=0` none), drawn where in view (`treeMaker` → `add`, `meshes`, `update`, `state`) |
 | `src/world/leaves.js` | Leaves for trees and beds: sprays drawn in code into one atlas, their cards, the ragged cores (`leaves`, `coreMaterial`, `cardGeometry`, `shrubMesh`) |
@@ -130,9 +130,11 @@ What each module is for. Its own header says more.
 | `src/world/wharf.js` | Queen's Wharf's riverside after dark: lamps along its river-facing walls and the bank in front (`wharfLamps`, into the night light map) |
 | `src/world/bridges.js` | CBD bridges and viaducts from OSM bridge ways: chained, decks at measured heights (decks.json) or estimated, piers, fittings under decks over land (`deckLights`); `bridgeLabels` |
 | `src/world/tracks.js` | Railway tracks on the ground (rails.json), in the bridges' mesh |
+| `src/world/approaches.js` | Roads still up on a deck past their bridge's mapped end become bridges (decks.json `on`, tools/cbd/approaches.mjs) |
+| `src/world/ledges.js` | Walls where a road's level changes (roadsides.json): the high side as a strip of ground (`ledges.at` in layout.js; edges.js draws the wall) |
 | `src/world/signature/*.js` | The named river bridges drawn by hand over their decks (Story, Captain Cook, Victoria, Goodwill, Kurilpa, Kangaroo Point, Neville Bonner): `SIGNATURES` in index.js; their piers for the walker in piers.js (`feet`, `handPiers`) |
 | `src/world/junctions.js` | Junctions laid out by hand where the data reads as a jumble (the Turbot Street viaduct over Creek Street and Wickham Terrace): `JUNCTIONS`, `fillLevel` (ground for build.mjs) |
-| `src/world/deckline.js` | `densify`: a bridge way cut into 5 m steps, shared by tools/cbd/decks.mjs and bridges.js so measured heights line up |
+| `src/world/deckline.js` | `densify`: a bridge way cut into 5 m steps, for the tools and bridges.js alike |
 | `src/world/streets.js` | CBD street detail from OSM (`features.json` roads with junction cuts and stop lines, typed crossings) and Council (`kerbmarks.json`): lane and centre lines, stop lines |
 | `src/world/vehicles.js` | Cars, utes and buses (CBD traffic and bays, the sample's parked cars), instanced; in a flood traffic leaves and parked cars float, then fill and settle; head |
 | `src/world/carbody.js`, `carpaint.js` | The vehicles' shapes, built from a table of measurements at three levels of detail (`SHAPES`, `buildShape`, `heightOf`), and their paint and glass |
@@ -141,13 +143,13 @@ What each module is for. Its own header says more.
 | `src/world/traffic.js` | Moving lane traffic: a driver's gap, stopping at red and for people, indicators, buses at mapped stops, turning back at flooded stretches; `carNear` |
 | `src/world/people.js` | Where the people on the footpaths near the viewer go and what they do: following the kerb, crossing at mapped crossings, sitting, queueing, watching the flood (`peopleList`) |
 | `src/world/figure.js` | The people's figure, sculpted in code: one mesh a level holding every garment and prop, shown by two bit masks (bit 23 of the first must stay unused), one material, joints worked out on the CPU (`figure`, `pose`) |
-| `src/world/birds.js` | Ibis on lawns and by bins, gulls over the river, flying foxes at dusk: three shapes, one material, records worked out on the CPU (`buildBirds`, `updateBirds`, `birdState`; `?nobirds`); computers only |
+| `src/world/birds.js` | Ibis on lawns and by bins, gulls over the river, flying foxes at dusk: three shapes, one material (`buildBirds`, `updateBirds`, `birdState`; `?nobirds`); computers only |
 | `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |
 | `src/world/looks.js`, `cafelife.js` | Who people are and what they wear for the hour's weather (`makeLook`, `worn`); which café tables are in use, opening hours, who serves (`tableWant`, `doorOpen`) |
 | `src/world/closures.js` | Closures at flooded streets' dry ends: tape, cones, board, lamps |
 | `src/world/sandbags.js`, `dressing.js` | Sandbags by a rule; the bags', tape's and cones' material, shapes |
 | `src/world/seen.js`, `afloat.js` | Street things put in from 2011 photos; benches the flood lifts |
-| `src/world/nightlight.js`, `nightsum.js` | The night light map: lamp pools, lit shopfronts and lobbies, awning downlights (`buildNightLight`, `nightLightAt(xz)`); its sums, done in `night-worker.js` |
+| `src/world/nightlight.js`, `nightsum.js` | The night light map: lamp pools, shopfronts, lobbies, awnings (`buildNightLight`, `nightLightAt(xz)`); its sums, done in `night-worker.js` |
 | `src/world/shopfronts.js`, `shopwalls.js` | Shops on their own shopfronts: walls cut at the shops' edges, names, the sign atlas (`placeShops`, `shopAttrs`, `nameAtlas`, `shopFrontage`, `wallRuns`) |
 | `src/world/twinwalls.js` | Walls two buildings share: one is set back 4 cm, or not drawn where the other covers it (`findTwins`, `setBack`) |
 | `src/world/shopdetail.js` | What stands out from the shopfronts near the viewer: frames, low walls, raised and hung signs, menus, cards, posters; one instanced mesh within 80 m (`buildShopDetail`), laid out by shopfronts.js's `doorSpan` and `signSpan` |
@@ -165,7 +167,7 @@ What each module is for. Its own header says more.
 | `src/world/prepare.js` | The split opening: the map view's shaders under the stage, street level's afterwards in spare frames (`openFirst`, `planStreet`, `prepareStreet`, `wantStreet`, `streetPart`, `prepState`) |
 | `src/world/gridlod.js` | The ground's and water's grid in chunks, each drawn fine near the camera and coarse (the 5 m cells, no cracks) beyond (`gridChunks`, `chunkMeshes`, `fitChunks`, `chooseChunks`) |
 | `src/world/farview.js` | Drawing less from afar: the grids' chunk choice once a frame (`onFar`), small things hidden past a distance (`hideBeyond`, `SMALL`, `uLens`), `holdFar` for the warm-up |
-| `src/world/nearby.js` | Drawing what is near: merged meshes in blocks (`inBlocks`), street things near the camera (`keepNear`) |
+| `src/world/nearby.js` | What is near: merged meshes in blocks (`inBlocks`), street things near the camera (`keepNear`) |
 | `src/water/field.js` | Per-cell float texture (surface height, depth, velocity); dry cells beside water borrow the highest wet neighbour so the surface meets the bank; `depthAt(xz)`: the signed depth, for lifting water beside kerbs and laying paint under it |
 | `src/water/surface.js` | Water grid at 2× resolution lifted on the GPU from the field; three materials: realistic (blue floodwater, silty brown with `?silt`; flow-map ripples, scum lines, floating specks, foam…) |
 | `src/water/standin.js` | What street water mirrors with no mirror drawn (phones, first seconds, lowest level): the city's heights marched along the ray (`standin`, `fillStandin`, `topOver`) |
@@ -174,16 +176,16 @@ What each module is for. Its own header says more.
 | `src/water/obstacles.js` | What a current does near the walker: wakes round posts, trunks, piers, stopped cars and people wading, foam along walls and shallow kerbs (`pushNode`, `updateObstacles`) |
 | `src/water/flotsam.js` | The floating pieces' shapes, one mesh a kind and one material for all (`KINDS`, `begin`, `put`, `end`; `?nodebris`) |
 | `src/water/drift.js` | Debris in flooded streets round the walker: carried by the model's current, kept off walls, things and cars, left where the water goes (`updateDrift`, `driftState`) |
-| `src/water/nearmap.js` | How far the nearest wall, fence, post or pier is, round the walker, as a 50 cm grid (`updateNearmap`, `nearest`) |
-| `src/water/wake.js` | Rings, churn and spray round a wading walker (`wakeNode` for the walk material, `updateWake` each frame) |
+| `src/water/nearmap.js` | How far the nearest wall, fence, post or pier is, round the walker, as a 50 cm grid (`nearest`) |
+| `src/water/wake.js` | Rings, churn and spray round a wading walker (`wakeNode`, `updateWake`) |
 | `src/water/river.js` | The river's drawn current: channel coordinates, speed share and pier wakes as textures (`buildRiver`, `riverAt(p)` in TSL), the speed from stage and slope (`riverSpeed`), its debris going round the piers (`riverFlow(x, z)`) |
 | `src/water/rain.js` | GPU rain streaks in a camera-following box, leaning with the wind, stopped by cover; sets `uRain` for the water's rings and `uMist` for the haze |
 | `src/water/splash.js` | Where rain lands near the walker: droplets on the ground and drips off awnings (`updateSplash`) |
 | `src/world/cover.js` | What keeps rain off: awnings and bridge decks as a window round the walker (`setAwnings`, `coverWindow`), carried in the signals' light texture (`shelterAt` in nightlight.js) |
 | `src/ui/panels.js` | Model controls, readouts, sparkline, tools, `loadFile`, `showSample`; page state in `app` |
-| `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk` (with the swoop down and up, `updateSwoop`), keys (W S walk, A D step aside, ← → Q E turn, Shift run), eased speed, head bob, kerb steps |
+| `src/camera/walk.js` | Walk mode: `walker` state, `enterWalk`/`exitWalk` (with the swoop, `updateSwoop`), keys (W S, A D aside, ← → Q E turn, Shift run) |
 | `src/camera/room.js` | Where a walk lands and faces, clear of walls (`openWay`, `roomy`) |
-| `src/camera/solids.js` | What stops the walker in the street: trunks, posts, furniture, kiosks, fences, piers and cars, bucketed by 10 m (`pushOffSolids`, `solidsState`) |
+| `src/camera/solids.js` | What stops the walker in the street: trunks, posts, furniture, kiosks, fences, piers and cars (`pushOffSolids`, `solidsState`) |
 | `src/camera/rim.js` | The railing round the tile's rim while walking (`updateRim`, `rimHalf`) |
 | `src/start.js`, `src/front/*.js` | The way in: start.js runs first and opens the menu (front.js, front.css; pictures or films listed in films.js), then loads main.js behind it, on phones only when asked; doors.js opens the city at a choice; state.js what the rest may ask; `?front=old` without it, `?lazy` as phones |
 | `src/ui/hud.js`, `drawer.js` | Map furniture: panel fold, legend placement, zoom, turn, compass, drop-anywhere; the About drawer, which opens without the city |
@@ -193,12 +195,12 @@ What each module is for. Its own header says more.
 | `src/ui/share.js` | Shared links: `readShare`, `takeSharedTime`, `sharedPose`, and the button that copies one |
 | `src/ui/story.js` | The CBD flood story: `storyStations()` builds the stops (moment, camera, pin, card) from the recording and milestones.json; `settle()` reads the drain's moment and depths, `roll` plays the water in while the camera moves |
 | `src/ui/storyshots.js` | Where the camera stands at each story stop, per flood, chosen by eye, and the story's opening moment (`shotFor`, `openMoment`) |
-| `src/camera/direct.js` | Directed shots for the story: an aerial that flies in and drifts, or a street shot (walking, camera held); a drag ends the move (`playShot`, `updateShot`, `endShot`, `walker.directed`). Console: `__shot({ eye, look })` tries one |
+| `src/camera/direct.js` | Directed shots for the story, from the air or the street; a drag ends the move (`playShot`, `updateShot`, `endShot`, `walker.directed`). Console: `__shot({ eye, look })` tries one |
 | `src/ui/firstflood.js` | Which flood the site opens on (`FIRST`, `firstMoment`) |
 | `src/audio/sound.js` | Procedural Web Audio (off by default, on while walking): rain from `S.rain`, running water from flow near the listener, footsteps and a city hum while walking |
 | `src/audio/street.js` | The street's own sounds behind `?street`: crossing ticks, passing cars, drips under cover, birds, crickets (`buildStreet`, `updateStreet`, `LEVEL`) |
 | `src/world/stand.js` | The figure and rings showing where you'll stand while picking a walk spot |
-| `src/world/plinth.js` | The tile as a model on a plinth: soil sides with water in section, a dark base, a floor that fades into the haze; scenery |
+| `src/world/plinth.js` | The tile as a model on a plinth: soil sides, water in section, a floor |
 | `src/world/backdrop.js` | The land beyond the tile (backdrop.bin, backdrop.webp): ground, river, suburbs, trees, the far ends of the Story and Captain Cook bridges; greyer from the map, where phones have the plinth |
 | `src/world/pipes.js` | CBD stormwater pipes (wide lines shaded by fill, Depth map only), rings on spilling drains and valved outlets |
 | `src/world/doubt.js` | The unsure edge: land the uncertainty runs disagree on (ranges.bin), dotted under Council's outline when the legend switch is on; `setDoubt`, `showDoubt`, `unsureAt` |
@@ -223,7 +225,7 @@ What each module is for. Its own header says more.
 | `src/ui/places.js` | Place names from places.json: `streetNear`, `placeNear`, `midpoint`, and the Find a place list (flies there and inspects) |
 | `src/ui/whatif.js` | What-if switches (simple and full views), the comparison line with the real flood at the same hour |
 | `src/ui/tryit.js`, `tryit.css` | "Try it yourself", behind `?tryit` until it is offered to visitors: change, run, answer, undo; example walls checked in the model first (`EXAMPLE`) |
-| `src/world/trymarks.js` | Ticks and warnings over the buildings such a run changed, and the drawn wall as bright blocks |
+| `src/world/trymarks.js` | Ticks and warnings over the buildings such a run changed, and the drawn wall |
 | `src/ui/beside.js` | Set beside another flood: the "Compare on the map" chips and the full view's buttons, the line about that flood's worst, the legend key |
 | `src/world/reach.js` | Another flood's furthest reach as a purple line in the ground and water materials (`setReach`, `reachOverlay`, `inReach`) |
 | `src/ui/explain.js` | The tag that follows the mouse over the map, and the once-only note on the first pink roof |

@@ -8,6 +8,7 @@
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { standAt } from "./kerb.js";
+import { W } from "./layout.js";
 import { city } from "./city.js";
 import { anzacStairs } from "./mainwalk/anzac.js";
 import { quality } from "../render/engine.js";
@@ -90,7 +91,7 @@ export function* edgePieces(scene) {
       // A gate on this line takes the panels within half its width (its piers are drawn below).
       const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
       if (gates.some(([gx, gy, , , kind, w]) => kind === 1 && Math.hypot(gx - ox - mx, gy - oz - mz) < w / 2 + 0.6)) continue;
-      panels.push({ s, x0, z0, x1, z1, y0: standAt(x0, z0) + base, y1: standAt(x1, z1) + base, h, last: k === n - 2 });
+      panels.push({ s, x0, z0, x1, z1, y0: f.y ? f.y[k] * W.vex : standAt(x0, z0) + base, y1: f.y ? f.y[k + 1] * W.vex : standAt(x1, z1) + base, h, last: k === n - 2 });
     }
   }
   const mats = fenceMaterials();
@@ -302,7 +303,11 @@ function wallGeometry(r) {
     if (k) along.push(along[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
     const [x, z, h] = P[k];
     L.push([x + nx * half, z + nz * half]); R.push([x - nx * half, z - nz * half]);
-    if (r.k === 2) {
+    if (r.k === 2 && r.q) {
+      // One worked out from the roads' levels (world/ledges.js): its foot and its top are known. `up`: a concrete barrier, or a coping under a railing.
+      const lowSide = r.s > 0 ? 1 : -1;
+      bot.push(Math.min(r.q[2 * k] * W.vex, standAt(x + nx * lowSide * 0.6, z + nz * lowSide * 0.6)) - 0.3); top.push(r.q[2 * k + 1] * W.vex + r.up);
+    } else if (r.k === 2) {
       // A retaining wall: its foot on the low side's ground, its top the high side's (a parapet at most 0.6 m
       // proud of it: the 5 m ground smooths the real step, so the measured height alone could stand far above it).
       const lowSide = r.s > 0 ? 1 : -1;   // the DEM's low side: right of the way's direction is +n (z south, like the data's y)

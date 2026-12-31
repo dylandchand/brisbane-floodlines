@@ -11,7 +11,7 @@
 import * as THREE from "three/webgpu";
 import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
-import { groundAt, meshGround, cellAt } from "./layout.js";
+import { W, groundAt, skinGround, cellAt, ledges } from "./layout.js";
 import { sendFirst } from "../render/upload.js";
 import { MIRROR_SKIP } from "../render/engine.js";
 import { depthAt } from "../water/field.js";
@@ -19,6 +19,7 @@ import { wantWear } from "./wearmaps.js";
 import { kerbFace } from "./roadpaint.js";
 
 export const KERB = 0.15;
+const SPAN = 0.8;                          // m of height across one metre: more is a wall, not a footpath
 const R = 140, MOVE = 30, FAR = 400;      // m: skin half-width, rebuild when the focus moves this far, map range
 let F = null;                                // { r, b, W, H, ramps: Map bucket → [x, z, tx, tz] }
 // The rise as drawn round the focus, for the water (surface.js): shallow water on the footpath is drawn over the
@@ -113,8 +114,8 @@ let grid = null;                                // scratch per grid point, reuse
 
 function* buildJob(cx, cz) {
   const ci = Math.round(cx + F.W / 2 - 0.5), cj = Math.round(cz + F.H / 2 - 0.5), n = 2 * R + 1;
-  grid ||= { X: new Float32Array(n * n), Z: new Float32Array(n * n), D: new Float32Array(n * n), Y: new Float32Array(n * n), G: new Float32Array(n * n), E: new Float32Array(n * n), DR: new Float32Array(n * n) };
-  const { X, Z, D, Y, G, E, DR } = grid;
+  grid ||= { X: new Float32Array(n * n), Z: new Float32Array(n * n), D: new Float32Array(n * n), Y: new Float32Array(n * n), G: new Float32Array(n * n), E: new Float32Array(n * n), DR: new Float32Array(n * n), L: new Uint8Array(n * n) };
+  const { X, Z, D, Y, G, E, DR, L } = grid;
   for (let b = 0; b < n; b++) {
     for (let a = 0; a < n; a++) {
       const i = ci - R + a, j = cj - R + b, k = b * n + a, x = i + 0.5 - F.W / 2, z = j + 0.5 - F.H / 2;
@@ -122,7 +123,7 @@ function* buildJob(cx, cz) {
       if (i < 0 || j < 0 || i >= F.W || j >= F.H) { D[k] = -1; E[k] = 0; DR[k] = -4; continue; }
       const d = F.r[j * F.W + i] / 255 * 16 - 4, edge = 1 - ss(R - 30, R - 2, Math.max(Math.abs(a - R), Math.abs(b - R)));
       D[k] = d < 10.8 ? d : 10.8 - d;                             // inside where 0 < d < 10.8
-      G[k] = meshGround(x, z); E[k] = edge; DR[k] = d;
+      const up = ledges.at?.(x, z); G[k] = skinGround(x, z); L[k] = up == null ? 0 : 1; E[k] = edge; DR[k] = d;
       Y[k] = G[k] + KERB * riseAt(x, z, d) * edge;
     }
     if (over()) yield;
@@ -156,7 +157,7 @@ function* buildJob(cx, cz) {
   // heights, which made the footpath slope up over its first metre; on the far cut it has none left.
   const lerp = (p, q) => {
     const t = p[3] / (p[3] - q[3]), c = p.map((s, m) => s + (q[m] - s) * t);
-    c[3] = 0; c[4] = meshGround(c[0], c[2]);
+    c[3] = 0; c[4] = skinGround(c[0], c[2]);
     c[1] = c[4] + KERB * riseAt(c[0], c[2], c[6] < 5 ? 1e-3 : 10.8) * c[5];
     return c;
   };
@@ -170,6 +171,7 @@ function* buildJob(cx, cz) {
   const tri = (ka, kb, kc) => {
     const ia = D[ka] > 0, ib = D[kb] > 0, ic = D[kc] > 0;
     if (!ia && !ib && !ic) return;
+    if (L[ka] + L[kb] + L[kc] > 0 && Math.max(G[ka], G[kb], G[kc]) - Math.min(G[ka], G[kb], G[kc]) > SPAN * W.vex) return;   // (over a wall beside a road, ledges.js: the footpath stops at it on both sides)
     if (ia && ib && ic) { growT(3 * (tv + 3)); putK(ka); putK(kb); putK(kc); return; }
     // Clip at the contour; it is the kerb line where d crosses 0 near the road (not the far fade at 10.8).
     const P = [v(ka), v(kb), v(kc)], ins = [ia, ib, ic], poly = [], cut = [];

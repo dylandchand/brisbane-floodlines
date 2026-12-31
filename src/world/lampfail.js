@@ -10,11 +10,12 @@ import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { sim } from "../sim/client.js";
 import { camera, params } from "../render/engine.js";
-import { uNight, openEye } from "../render/sky.js";
+import { uNight, openEye, dayLight } from "../render/sky.js";
 import { walker } from "../camera/walk.js";
 import { dimLamp, sendLamps, sendShops, lightRound } from "./nightlight.js";
 import { LOOK, uLook } from "../look/block.js";
-import { skyAbove } from "../look/bounce.js";
+import { skyAbove, sunOn } from "../look/bounce.js";
+import { groundAt } from "../world/layout.js";
 import { deadSignals } from "./streetlife.js";
 import { loading } from "../ui/loader.js";
 import { cut, powerOffAt } from "./power.js";
@@ -89,10 +90,32 @@ const spot = c => [((c % S.NX) + 0.5 - S.NX / 2) * S.DX, (Math.floor(c / S.NX) +
 const OPEN = 1, LIT = [0.01, 0.05], SKY = [0.35, 0.7], FILMING = import.meta.env.DEV && params.has("film");
 let eyes = 1, eyesTo = 1, eyesNext = 0;
 const less = (v, [a, b]) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return 1 - t * t * (3 - 2 * t); };     // 1 below a, 0 above b
+// By day too: a street wholly in shade, and most streets early in the morning, were near black under a bright sky (31 Dec 2026: at 6 am, when
+// the walk from the menu starts, half the streets' middle tone was under 46 of 255). The light on the street ahead is worked out at a dozen
+// places from the sun and the share of sky each sees, and where it is little the eye opens, up to DAY.max. A street in sun stays as it was.
+// `back`: the share of the sun in the open that comes back off walls and paving into the shade. Under cloud it opens about half as far: there
+// the shade is hardly darker than the open.
+const DAY = { ref: 1.55, pow: 0.6, max: 2.3, back: 0.15, cloud: 0.55 }, ahead = new THREE.Vector3();
+function dayEyes(p) {
+  const L = dayLight(), sun = L.sun * (0.35 + 0.65 * L.to.y); let sum = 0;
+  for (const a of [-0.45, 0, 0.45]) {
+    let last = Math.max(0, sunOn(p.x, p.y, p.z, L.to)), wall = false;
+    for (const r of [3, 9, 18, 30]) {
+      const x = p.x + r * Math.sin(faces + a), z = p.z + r * Math.cos(faces + a), s = wall ? -1 : sunOn(x, groundAt(x, z) + 1.2, z, L.to);
+      if (s < 0) wall = true; else last = s;             // (beyond a wall: what the wall itself gets)
+      sum += last / 12;
+    }
+  }
+  const light = L.sky * skyAbove(p.x, p.y, p.z) + (DAY.back + sum) * sun;
+  seenLight = light; return (Math.min(DAY.max, Math.max(1, (DAY.ref / Math.max(light, 1e-3)) ** DAY.pow)) - 1) * (1 - DAY.cloud * L.cloud);
+}
+let seenLight = 0, faces = 0;                            // the light last found; the way the walker looks
+export const eyeState = () => ({ eyes, eyesTo, light: seenLight, DAY });     // console checks
 function eyesOpen(dt) {
   if (!LOOK || FILMING) return;
   if ((eyesNext -= dt) <= 0) {
-    eyesNext = 0.25; eyesTo = 1;
+    eyesNext = 0.25; eyesTo = 1; camera.getWorldDirection(ahead); faces = Math.atan2(ahead.x, ahead.z);
+    if (walker.active && uNight.value < 1) eyesTo += dayEyes(camera.position) * uLook.value * (1 - uNight.value);
     if (walker.active && uNight.value > 0) { const p = camera.position; eyesTo += OPEN * uNight.value * uLook.value * less(lightRound(p.x, p.z), LIT) * less(skyAbove(p.x, p.y, p.z), SKY); }
   }
   eyes += (eyesTo - eyes) * (1 - Math.exp(-dt / 0.7));

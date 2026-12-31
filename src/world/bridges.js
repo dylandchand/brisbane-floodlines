@@ -163,8 +163,19 @@ export function* bridgePieces(scene) {
   yield; for (const r of features.roads || []) for (let k = 0; k < r.p.length; k += 2) grade.add(`${Math.round(r.p[k])},${Math.round(r.p[k + 1])}`);
   const gAt = (x, y) => groundAt(x - ox, y - oz) / W.vex;
   const extended = [];
+  // Where mapped streets run under this one, away from its ends: how far along it (m).
+  // (Asked up to three times of a chain, against every road: the answer is kept while the chain is as it was, and a road whose box misses it is passed over.)
+  const box = p => { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let k = 0; k < p.length; k += 2) { a = Math.min(a, p[k]); c = Math.max(c, p[k]); b = Math.min(b, p[k + 1]); d = Math.max(d, p[k + 1]); } return [a - 0.1, b - 0.1, c + 0.1, d + 0.1]; };
+  const roadBoxes = (features.roads || []).map(r => box(r.p)), crossed = new Map();
+  const crossesStreet = chain => { const m = crossed.get(chain); if (m && m.pts === chain.pts && m.n === chain.pts.length) return m.v; const v = streetsUnder(chain); crossed.set(chain, { pts: chain.pts, n: chain.pts.length, v }); return v; };
+  const streetsUnder = chain => { const p = chain.pts, at = [0], hits = [], B = box(p); for (let k = 2; k < p.length; k += 2) at.push(at.at(-1) + Math.hypot(p[k] - p[k - 2], p[k + 1] - p[k - 1])); for (const [n, r] of (features.roads || []).entries()) if (roadBoxes[n][0] < B[2] && roadBoxes[n][2] > B[0] && roadBoxes[n][1] < B[3] && roadBoxes[n][3] > B[1]) for (let i = 0; i + 3 < r.p.length; i += 2) { const ax = r.p[i], ay = r.p[i + 1], ex = r.p[i + 2] - ax, ey = r.p[i + 3] - ay;
+    for (let k = 0; k + 3 < p.length; k += 2) { const fx = p[k + 2] - p[k], fy = p[k + 3] - p[k + 1], d = ex * fy - ey * fx; if (Math.abs(d) < 1e-6) continue; const t = ((p[k] - ax) * fy - (p[k + 1] - ay) * fx) / d, u = ((p[k] - ax) * ey - (p[k + 1] - ay) * ex) / d; const q = at[k / 2] + u * Math.hypot(fx, fy); if (t < 0 || t > 1 || u < 0 || u > 1 || (i === 0 && t < 0.01) || (i + 4 === r.p.length && t > 0.99) || q < 1 || q > at.at(-1) - 1) continue; hits.push([q, gAt(ax + ex * t, ay + ey * t)]); } }
+    return hits.length ? { hits, len: at.at(-1) } : null; };
+  const flights = [];                    // stairs down from the ends that stay up
+  const besideBuilding = (x, y) => { for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (S.kind[cellOf(x + a * S.DX, y + b * S.DX)] === KIND.BUILDING) return true; return false; };
   for (const chain of chains(ways, grade)) { yield;
-    for (const end of [0, 1]) if (end ? chain.free1 : chain.free0) { const e = extendEnd(chain, end, features.roads || [], gAt); if (e) extended.push(e); }
+    for (const end of [0, 1]) if (end ? chain.free1 : chain.free0) { const e = landEnd(chain, end, gAt, (x, y) => S.kind[cellOf(x, y)] === KIND.BUILDING, besideBuilding, crossesStreet) || extendEnd(chain, end, features.roads || [], gAt); if (e) extended.push(e); }
+    if (chain.kind === "foot" && chain.z.every(v => v == null)) staysUp(chain, crossesStreet(chain), gAt, flights);
     const { xs, ys, s, z: mz } = densify(chain.pts, chain.z);
     const N = xs.length, len = s[N - 1];
     if (len < 8) continue;
@@ -204,7 +215,7 @@ export function* bridgePieces(scene) {
   for (const { chain, xs, ys, s, N, len, off, g, wet, runs, air: a, mz } of all) { yield;
     const low = [...chain.names].some(nm => LOW.test(nm)), land = low ? 0.6 : CLEAR[chain.kind], air = a ?? AIR_DEFAULT;
     const ge = g.map((v, k) => wet[k] ? Math.max(v, HAT) : v);
-    const need = g.map((v, k) => off[k] ? -Infinity : wet[k] ? HAT + (low ? 1.2 : land) : v + land);
+    const need = g.map((v, k) => off[k] ? -Infinity : wet[k] ? HAT + (low ? 1.2 : land) : v + (chain.overStreet ? 5 : land));
     const cross = new Uint8Array(N);
     for (const r of runs) {
       if (r.cross !== 1) continue;
@@ -240,10 +251,10 @@ export function* bridgePieces(scene) {
       // Where the survey kept a deck in its ground (along the river, below 8 m: tools/cbd/build.mjs), deck and
       // ground are one surface: keep the deck just over it.
       // A free end is an abutment: the deck comes down to the street there at no more than 10% (the squares nearest
-      // an end read the ramp beyond it).
+      // an end read the ramp beyond it). Not one measured more than 2.5 m up at its very end: it was brought down onto the road it crosses.
       for (let k = 0; k < N; k++) {
-        if (free0) deck[k] = Math.min(deck[k], ge[0] + 0.1 * s[k]);
-        if (free1) deck[k] = Math.min(deck[k], ge[N - 1] + 0.1 * (len - s[k]));
+        if (free0 && !(mz[0] - ge[0] > 2.5)) deck[k] = Math.min(deck[k], ge[0] + 0.1 * s[k]);
+        if (free1 && !(mz[N - 1] - ge[N - 1] > 2.5)) deck[k] = Math.min(deck[k], ge[N - 1] + 0.1 * (len - s[k]));
         deck[k] = Math.max(deck[k], g[k] + 0.15);
       }
     }
@@ -666,9 +677,10 @@ export function* bridgePieces(scene) {
     }
     g.merged = g.dropped = true; dropped.push([Math.round(g.xs[0]), Math.round(g.ys[0]), Math.round(g.len), g.kind, "into " + [...t.chain.names].join("/")]);
   }
-  // Stairs laid by hand (junctions.js HAND_STAIRS): from a raised walkway's end down to the ground.
+  // Stairs laid by hand (junctions.js HAND_STAIRS), and by rule where a footbridge has to stay up over a street (staysUp): from a raised walkway's end
+  // down to the ground.
   const handStairs = [];
-  for (const { at: [hx0, hy0], w, dir, rise = 0.17, tread = 0.3 } of HAND_STAIRS) { yield;
+  for (const { at: [hx0, hy0], w, dir, rise = 0.17, tread = 0.3 } of [...HAND_STAIRS, ...flights]) { yield;
     let best = null;
     for (const [si, g] of segs.entries()) {
       if (g.merged || g.kind === "rail") continue;
@@ -1154,7 +1166,7 @@ export function* bridgePieces(scene) {
     scene.add(lights);
   }
   bridgeSegs.length = 0;
-  yield; for (const g of segs) bridgeSegs.push({ names: [...g.chain.names].join(" / "), kind: g.kind, merged: !!g.merged, a: [g.xs[0], g.ys[0], g.deck[0]], b: [g.xs[g.N - 1], g.ys[g.N - 1], g.deck[g.N - 1]], N: g.N, paths: g.out.map(o => Math.max(...o) - g.w / 2), open: g.wall ? g.wall.map(o => o.length - o.reduce((s, v) => s + v, 0)) : null });
+  yield; for (const g of segs) bridgeSegs.push({ names: [...g.chain.names].join(" / "), kind: g.kind, up: !!g.chain.overStreet, merged: !!g.merged, a: [g.xs[0], g.ys[0], g.deck[0]], b: [g.xs[g.N - 1], g.ys[g.N - 1], g.deck[g.N - 1]], N: g.N, paths: g.out.map(o => Math.max(...o) - g.w / 2), open: g.wall ? g.wall.map(o => o.length - o.reduce((s, v) => s + v, 0)) : null });
   bridgeAudit.measured = nMeasured; bridgeAudit.extended = extended;
   labelBridges(features.bridges, decks, ox, oz);
   if (!parts.length) return;
@@ -1474,6 +1486,36 @@ function extendEnd(chain, end, roads, gAt) {
   if (end) { chain.pts = p.concat(add); chain.z = chain.z.concat(new Array(stop).fill(null)); }
   else { const rev = []; for (let t = stop; t >= 1; t--) rev.push(...line[t]); chain.pts = rev.concat(p); chain.z = new Array(stop).fill(null).concat(chain.z); }
   return [Math.round(ex), Math.round(ey), stop, +(g[stop] - g[0]).toFixed(1), chain.kind, [...chain.names].join("/")];
+}
+
+// An end measured well above the ground drawn under it, where the bank it lands on starts a few metres further on: the railway and the busway at
+// South Brisbane stand on banks 5 m high, and OSM ends their bridges at the kerb of the road below, so the decks came down onto that road. The deck
+// goes on, straight, to where the ground is within 60 cm of it (16 m at most). One that runs into a building at its own level (the railway under the
+// towers there) keeps that level: no longer a free end. Returns as extendEnd does, or null.
+// Nor can one that would have to climb steeper than a ramp to clear the street under it: it has stairs at its ends, and stays up.
+function staysUp(chain, over, gAt, flights) {
+  if (!over) return; const p = chain.pts, n = p.length, clears = (h, far) => over.hits.every(([s, g]) => h + SLOPE * far(s) > g + 2.8 + THICK);
+  if (chain.free0 && !clears(gAt(p[0], p[1]), s => s)) { chain.free0 = false; chain.overStreet = true; flights.push({ at: [p[0], p[1]], w: Math.min(3, chain.w) }); }
+  if (chain.free1 && !clears(gAt(p[n - 2], p[n - 1]), s => over.len - s)) { chain.free1 = false; chain.overStreet = true; flights.push({ at: [p[n - 2], p[n - 1]], w: Math.min(3, chain.w) }); }
+}
+function landEnd(chain, end, gAt, inside, beside, crosses) {
+  const p = chain.pts, z = chain.z, n = p.length, m = z.length; let k = end ? m - 1 : 0, far = 0;
+  while (k > 0 && k < m - 1 && z[k] == null && far < 10) { const j = end ? k - 1 : k + 1; far += Math.hypot(p[2 * k] - p[2 * j], p[2 * k + 1] - p[2 * j + 1]); k = j; }
+  if (z[k] == null) {
+    // Never measured: a footbridge over a road that starts at a building's wall starts at its first floor, not at the pavement (QUT's Gardens Point:
+    // they came down to 30 cm over the road between the blocks).
+    if (chain.kind === "foot" && z.every(v => v == null) && crosses(chain)) { if (beside(end ? p[n - 2] : p[0], end ? p[n - 1] : p[1])) { chain[end ? "free1" : "free0"] = false; chain.overStreet = true; } }
+    return null;
+  }
+  const ex = end ? p[n - 2] : p[0], ey = end ? p[n - 1] : p[1], qx = end ? p[n - 4] : p[2], qy = end ? p[n - 3] : p[3], L = Math.hypot(ex - qx, ey - qy) || 1, dx = (ex - qx) / L, dy = (ey - qy) / L, g0 = gAt(ex, ey);
+  if (z[k] - 0.1 * far - g0 < 1) return null;
+  for (let t = 1; t <= 16; t++) {
+    const x = ex + dx * t, y = ey + dy * t, g = gAt(x, y); if (g < z[k] - 0.6 || g > z[k] + 1.5) continue;
+    if (end) { chain.pts = p.concat(x, y); chain.z = z.concat(null); } else { chain.pts = [x, y].concat(p); chain.z = [null].concat(z); }
+    return [Math.round(ex), Math.round(ey), t, +(g - g0).toFixed(1), chain.kind, [...chain.names].join("/")];
+  }
+  if (z[k] - g0 > 3 && [0, 3, 6].some(t => inside(ex + dx * t, ey + dy * t))) chain[end ? "free1" : "free0"] = false;
+  return null;
 }
 
 const range = (a, b) => { const r = []; for (let k = a; a <= b ? k <= b : k >= b; k += a <= b ? 1 : -1) r.push(k); return r; };
