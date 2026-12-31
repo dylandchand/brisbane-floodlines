@@ -42,7 +42,7 @@ const away = p => distance(uEye, p).div(uReach);
 // The four sprays, by kind (the atlas's top row), and under each the same foliage as seen from farther off, a mass of
 // small leaves for the few, larger cards that stand in for many: 0 broad oval leaves (figs, brush box, most street trees), 1 long hanging sickle leaves
 // (eucalypts), 2 fine ferny leaves (poinciana, jacaranda: the umbrella crowns), 3 ropes of short needles (hoop pine).
-export const KIND = { round: 0, column: 0, fig: 0, palm: 0, eucalypt: 1, umbrella: 2, conifer: 3 };
+export const KIND = { round: 0, column: 0, fig: 0, palm: 0, eucalypt: 1, bamboo: 1, umbrella: 2, conifer: 3 };
 
 // A texel: R how light the leaf is there, G and B which way it is tilted (each leaf its own, 0.5 flat), A covered.
 let atlas = null;

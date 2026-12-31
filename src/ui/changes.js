@@ -4,6 +4,11 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
+  { date: "2027-01-01", items: [
+    "The Bamboo Grove stands in the City Botanic Gardens: canes lean in from both sides of its path and close overhead, and the 2011 flood comes up between them.",
+    "Streets between towers have their trees back. About 2,100 had been missed, because the photo they are read from is in deep shade there. Queen Street past the mall has a dozen more, and two fan palms.",
+    "The Old Windmill on Wickham Terrace looks like itself, with its tapering tower, gallery, lookout room and copper ball, where it had been a plain round block.",
+  ] },
   { date: "2026-12-31", items: [
     "Roads are level enough to drive on. Some had climbed their own cuttings or waved like a sheet, as Turbot Street did. Where the ground drops or rises beside a road there is now a wall, a barrier or a railing.",
     "Bridges pass over the streets below them again. Grey Street, Shafston Avenue, the busway and the railway at South Brisbane had come down too early and blocked the road underneath.",

@@ -25,7 +25,7 @@ const $ = id => document.getElementById(id);
 // Uncompressed sizes in public/data/cbd/ (December 2026), used when a response doesn't give its own length.
 const SIZE = {
   "meta.json": 4e3, "grid.bin": 672e3, "buildings.json": 407e3, "features.json": 241e3, "drains.json": 298e3,
-  "gauge.json": 20e3, "survey.json": 325e3, "kerbmarks.json": 73e3, "footpath.json": 272e3, "roofshapes.bin": 271e3, "decks.json": 26e3, "evenground.bin": 173e3, "roadsides.json": 160e3, "roofplant.json": 43e3, "southbank.json": 33e3, "weather.json": 16e3, "streets.webp": 1.55e6, "places.json": 13e3, "milestones.json": 14e3, "replay-2022.bin": 1.27e6, "replay-2011.bin": 1.79e6, "replay-1974.bin": 3.28e6,
+  "gauge.json": 20e3, "survey.json": 416e3, "kerbmarks.json": 73e3, "footpath.json": 272e3, "roofshapes.bin": 271e3, "decks.json": 26e3, "evenground.bin": 173e3, "roadsides.json": 160e3, "roofplant.json": 43e3, "southbank.json": 33e3, "weather.json": 16e3, "streets.webp": 1.55e6, "places.json": 13e3, "milestones.json": 14e3, "replay-2022.bin": 1.27e6, "replay-2011.bin": 1.79e6, "replay-1974.bin": 3.28e6,
   "replay-2022-sea80.bin": 1.86e6, "replay-2011-sea80.bin": 2.48e6,
 };
 const CITY = ["meta.json", "grid.bin", "buildings.json", "features.json", "drains.json", "gauge.json", "survey.json", "places.json", "milestones.json", "kerbmarks.json", "footpath.json", "roofshapes.bin", "decks.json", "evenground.bin", "roofplant.json", "weather.json", "southbank.json", "streets.webp"];

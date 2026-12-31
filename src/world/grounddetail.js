@@ -20,7 +20,7 @@
 // texture reads stay outside the branches that skip the work far from the camera (WGSL allows derivatives only in
 // uniform control flow). The noise is read once, in ground.js, and shared (`noise`).
 import { Fn, If, vec2, vec3, float, uint, floor, fract, abs, min, max, dot, length, smoothstep, step, mix, cos, sin, atan, round, select, cameraPosition, dFdx, dFdy } from "three/tsl";
-import { BED, HK, bedAt } from "./beds.js";
+import { BED, HK, NOBED, bedAt } from "./beds.js";
 export { BED, bedAt };
 
 const NEAR = 36;                          // m: asphalt, grass, litter, rock and mud detail stop here
@@ -134,7 +134,7 @@ export function groundDetail({ p, w, up = null, d = null, ang = null, calm = nul
     const stained = low ? float(1) : float(1).add(n9.y.mul(0.6).add(n3.y).mul(0.085)).add(n1.y.mul(0.05)).sub(smoothstep(0.3, 0.6, n1.x.add(n3.x.mul(0.5))).mul(0.07)).toVar();
 
     // The planted bed here (its width, 0 for none): outside the branches, as the lawn's edge moves with it.
-    const bedW = (ln && !low) ? select(uhashN(floor(p.xz.div(BED.cell)).add(BED.off), 0).lessThan(BED.share), uhashN(floor(p.xz.div(BED.cell)).add(BED.off), 1).mul(0.6).add(0.8), float(0)).toVar() : float(0);
+    const bedW = (ln && !low) ? select(uhashN(floor(p.xz.div(BED.cell)).add(BED.off), 0).lessThan(BED.share).and(length(p.xz.sub(vec2(NOBED.x, NOBED.z))).greaterThan(NOBED.r)), uhashN(floor(p.xz.div(BED.cell)).add(BED.off), 1).mul(0.6).add(0.8), float(0)).toVar() : float(0);
     // The lawn's own edge: where a bed runs along it, the grass stops at the bed's inner side.
     const le = ln ? ln.add(bedW).toVar() : null;
 
