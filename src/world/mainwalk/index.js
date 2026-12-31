@@ -27,13 +27,15 @@ import portoffice, * as portAt from "./portoffice.js";
 import wintergarden, * as winterAt from "./wintergarden.js";
 import banknsw from "./banknsw.js";
 import naldham from "./naldham.js";
+import windmill, * as millAt from "./windmill.js";
 
 // What city.js draws below `cut`: its styleFor's fields, an old building's front (heritage) with shopfronts (flag 1).
 const front = ({ wall, storey, flags = 1, bay = 3, ww = 0.4, wh = 0.56 }) => ({ wall, style: 3, storey, flags, doorW: 1.8, gs: ww * wh, bay, ww, wh, bal: 0 });
 const lower = m => ({ cut: m.CUT, style: front(m.STREET) });
 // at: a point inside the outline (world metres); also: points inside other outlines this one is drawn over; awnings: the
 // middles of footpath.json's street awnings that this one draws itself; recut: corners of a neighbour's mapped outline that
-// runs into this one, and what to put for them (the bus station by the Bank of New South Wales, 13 m into its front).
+// runs into this one, and what to put for them (the bus station by the Bank of New South Wales, 13 m into its front); middle: where the
+// outline's middle belongs, when the survey has the building beside its mapped place; tall: its height where the data only guessed it.
 const SPECS = [
   { key: "macarthur", at: [135, -422], build: macarthur, style: front({ wall: C("#d3b99b"), storey: 4, flags: 4 }) },
   { key: "tattersalls", at: [90, -385], also: [[88, -400]], build: tattersalls, ...lower(tatts) },
@@ -48,6 +50,7 @@ const SPECS = [
   { key: "wintergarden", at: [52, -319], awnings: [[45.5, -375.5], [36.4, -367.7], [31.4, -363.5], [27.9, -360.4], [23, -356.2], [6.7, -342.2], [-2.8, -334.1]], build: wintergarden, ...lower(winterAt), style: { ...front(winterAt.STREET), style: 1 } },
   { key: "banknsw", at: [-208, -135], build: banknsw, style: front({ wall: C("#cbb192"), storey: 5, flags: 4 }), recut: [[[-216.2, -143.8], [-216.6, -144.7]], [[-206.25, -152.24], [-207.5, -153.7]]] },
   { key: "naldham", at: [403, -237], build: naldham, style: front({ wall: C("#ebe1cb"), storey: 4.75, flags: 2 }) },
+  { key: "windmill", at: [-290.5, -717.5], build: windmill, middle: millAt.MIDDLE, tall: 17.9, style: front({ wall: C("#ded5c2"), storey: 3, flags: 4 }) },
   { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
@@ -76,6 +79,8 @@ export function findWalk(d) {
     if (k < 0) continue;
     const skip = [], [was, now] = sp.recut || [];
     if (was) for (const b of bs) { const r = b.rings[0], i = r.findIndex((v, i) => i % 2 === 0 && Math.hypot(v - ox - was[0][0], r[i + 1] - oz - was[0][1]) < 0.2); if (i >= 0) { r.splice(i, was.length * 2, ...now.flatMap(([x, z]) => [x + ox, z + oz])); break; } }
+    if (sp.middle) { const r = bs[k].rings[0]; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); z0 = Math.min(z0, r[i + 1]); z1 = Math.max(z1, r[i + 1]); } const dx = sp.middle[0] + ox - (x0 + x1) / 2, dz = sp.middle[1] + oz - (z0 + z1) / 2; for (let i = 0; i < r.length; i += 2) { r[i] += dx; r[i + 1] += dz; } }
+    if (sp.tall) bs[k].h = sp.tall;
     bs.forEach((t, i) => { if (t.of === k || (i !== k && (sp.also || []).some(([x, z]) => inside(x + ox, z + oz, t.rings[0])))) skip.push(i); });
     if (sp.cut == null) skip.push(k); else { cuts.set(k, sp.cut); }
     if (sp.style) hand.set(bs[k], sp.style);
