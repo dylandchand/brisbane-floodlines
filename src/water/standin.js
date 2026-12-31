@@ -6,7 +6,7 @@
 //   RGB  √ of the colour, linear light: a building's wall, a crown's leaves, a deck's concrete, else the ground
 //   A    √ of the top's height over LOW, as a share of SPAN (steps of 30 cm at a shopfront, 2 m on a tall tower)
 import * as THREE from "three/webgpu";
-import { Fn, vec2, vec3, float, uniform, texture, dot, smoothstep, mix, fract, step, If, select } from "three/tsl";
+import { Fn, vec2, vec3, float, uniform, texture, dot, smoothstep, mix, fract, step, max, If, select } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
 import { W, cellX, cellZ, groundCell } from "../world/layout.js";
 import { city, topAt, wallColour } from "../world/city.js";
@@ -55,7 +55,7 @@ export function* standinPieces() {
   for (const t of treesNear(0, 0, 1e4) || []) { yield; for (const [x, y, z, r, ry] of t.crown || []) stamp(x, z, r * 0.8, y + ry * 0.7, [0.06, 0.1, 0.03], true); }
   // (Decks over land only: a bridge over the river as a solid wall down to the water would shut off everything behind it.)
   const hx = NX * DX / 2, hz = NY * DX / 2;
-  yield; if (S.scene === "cbd") for (const [x, z, r, y] of deckDiscs(-hx, -hz, hx, hz)) stamp(x, z, r, y + 1.6, [0.3, 0.29, 0.26], false);
+  yield; if (S.scene === "cbd") for (const [x, z, r, y] of deckDiscs(-hx, -hz, hx, hz)) stamp(x, z, r, y + 1.6, [0.255, 0.3, 0.245], false);   // (a shade green, which is how what is open underneath is told from a wall)
   yield; for (let c = 0; c < n; c++) d[c * 4 + 3] = root((top[c] - LOW) / SPAN);
   tex.needsUpdate = true; tops = top;
 }
@@ -116,8 +116,9 @@ export function standin(p, y, d, fine = true, last = false) {
     for (const t of STEPS.filter((_, k) => fine || k % 2 === 1 || k === 8)) {
       const q = p.add(way.mul(t)), up = rise.mul(t), s = texture(tex, q.div(uCell).add(uGrid.mul(0.5)).div(uGrid)).level(0).toVar();
       const over = s.a.mul(s.a).mul(SPAN).add(LOW).sub(y).sub(up).toVar();
-      // (Close by, what hangs over the street, a crown or a deck, is open underneath.)
-      const hit = smoothstep(-0.6 - t * 0.045, 0.9 + t * 0.055, over).mul(t < 25 ? smoothstep(1.4, 2.8, up) : float(1)).mul(left).toVar();
+      // (Close by, what hangs over the street, a crown or a deck, is open underneath; a wall isn't, or a low look at the water before a
+      // shop went on through it to the sky, and on phones, which look less often on the way, the street lay white.)
+      const hit = smoothstep(-0.6 - t * 0.045, 0.9 + t * 0.055, over).mul(t < 25 ? max(smoothstep(1.4, 2.8, up), step(s.g, s.r.mul(1.055))) : float(1)).mul(left).toVar();
       const met = mix(float(from), float(t), was.negate().div(over.sub(was).max(0.5)).clamp(0, 1)), h = rise.mul(met).toVar();
       const storey = fract(h.div(3.6)), glassy = smoothstep(0.25, 0.45, storey).mul(smoothstep(0.85, 1, storey).oneMinus()).mul(t < 90 ? 0.28 : 0.1);
       const at = p.add(way.mul(met)), lamp = smoothstep(0.12, 0.62, noise1(vec2(at.x.sub(at.y.mul(0.6)).mul(0.42), h.mul(0.09).add(at.y.mul(0.05))))).mul(uNight).mul(0.075);

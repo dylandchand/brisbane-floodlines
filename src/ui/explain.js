@@ -9,7 +9,7 @@ import * as THREE from "three/webgpu";
 import { S, KIND, houseWet, riverLevel } from "../sim/solver.js";
 import { camera, renderer } from "../render/engine.js";
 import { W, cellX, cellZ, groundCell } from "../world/layout.js";
-import { city } from "../world/city.js";
+import { city, towerIn, topAt } from "../world/city.js";
 import * as world from "../world/index.js";
 import { app } from "./panels.js";
 import { depthWords, meaning, speedAt } from "./depth.js";
@@ -64,7 +64,7 @@ export function initExplain() {
 function describe(hit) {
   const c = hit.j * S.NX + hit.i, hs = hit.house;
   if (hs) {
-    const b = city.data?.buildings?.[hs.b], st = b?.name ? null : streetNear(hit.x, hit.z, 45);
+    const D = city.data, b = (D && towerIn(hs.b, hit.x + D.meta.width / 2, hit.z + D.meta.height / 2)) || D?.buildings?.[hs.b], st = b?.name ? null : streetNear(hit.x, hit.z, 45);
     const name = b?.name || (st ? `Building on ${st}` : "Building");
     let d = 0;
     for (const k of hs.ring) d = Math.max(d, S.h[k]);
@@ -119,7 +119,7 @@ function roofAnchor(hs) {
   const b = city.data?.buildings?.[hs.b];
   for (const c of hs.cells) {
     x += cellX(c % S.NX); z += cellZ((c / S.NX) | 0);
-    top = Math.max(top, b ? b.base * W.vex + (b.top ?? b.h) : groundCell(c) * W.vex + 5);
+    top = Math.max(top, b ? b.base * W.vex + topAt(hs.b, (c % S.NX + 0.5) * S.DX, (((c / S.NX) | 0) + 0.5) * S.DX) : groundCell(c) * W.vex + 5);
   }
   return v.set(x / hs.cells.length, top, z / hs.cells.length);
 }

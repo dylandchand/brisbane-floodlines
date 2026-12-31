@@ -179,7 +179,7 @@ async function wander(base, flood) {
 
 // ---- the story ----
 const press = (p, sel, text) => p.ev(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sel)})].find(b=>b.offsetParent&&${text ? `b.textContent.trim()===${JSON.stringify(text)}` : "true"});if(!b)return false;b.click();return true})()`);
-const small = f => sharp(f).resize(64, 36, { fit: "fill" }).blur(1).greyscale().raw().toBuffer();
+const small = f => sharp(fs.readFileSync(f)).resize(64, 36, { fit: "fill" }).blur(1).greyscale().raw().toBuffer();
 async function story(base, flood) {
   const seen = new Set(), LAST = "data-raw/walker/story"; let p, where = { flood, name: `the ${flood} story` }; fs.mkdirSync(LAST, { recursive: true });
   try {

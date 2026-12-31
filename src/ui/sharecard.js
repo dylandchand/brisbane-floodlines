@@ -11,7 +11,7 @@ import { camera, controls, view, renderer, render, afterRender } from "../render
 import { orbitPose } from "../camera/tour.js";
 import { newFrame } from "../render/prof.js";
 import { W, cellX, cellZ, groundCell } from "../world/layout.js";
-import { city } from "../world/city.js";
+import { city, towerIn, topAt } from "../world/city.js";
 import { app } from "./panels.js";
 import { spotFlood } from "./spots.js";
 import { answer, WET, REAL } from "./answer.js";
@@ -67,13 +67,15 @@ function wrap(g, text, max, lines) {
   return out;
 }
 
+// The tower pressed, where one stands inside a bigger outline (the card names it too).
+const towerAt = ({ house, x, z }) => (house.b != null && city.data ? towerIn(house.b, x + city.data.meta.width / 2, z + city.data.meta.height / 2) : null);
 // The picture, as a canvas.
 async function compose(spot) {
-  const hs = spot.house, b = city.data?.buildings[hs.b];
+  const hs = spot.house, b = towerAt(spot) || city.data?.buildings[hs.b];
   await Promise.all([`600 64px ${SERIF}`, `600 30px ${SANS}`, `700 104px ${SANS}`, `400 28px ${SANS}`].map(f => document.fonts.load(f).catch(() => {})));
   // The view as it is if the building stands well inside it and not far off; else, for this one picture, the
   // building framed from the same heading, 34° up (the camera goes back at once).
-  const roof = b ? (b.base ?? 0) + (b.top ?? b.h) : groundCell(hs.j * S.NX + hs.i) + 8;   // the roof, where the pin goes
+  const roof = b ? Math.max((b.base ?? 0) + (b.top ?? b.h), city.data.buildings[hs.b].base + topAt(hs.b, (hs.i + 0.5) * S.DX, (hs.j + 0.5) * S.DX)) : groundCell(hs.j * S.NX + hs.i) + 8;   // the roof, where the pin goes
   const at = new THREE.Vector3(cellX(hs.i), roof * W.vex, cellZ(hs.j));
   let p = at.clone().project(camera), restore = null;
   // (A tall screen, a phone, only ever gives a band across its middle: there it is always framed.)
@@ -100,7 +102,7 @@ async function compose(spot) {
   // The words first, so the picture gives way to a long name: its height is what they leave.
   const named = !!(hs.name || b?.name), street = streetNear(cellX(hs.i), cellZ(hs.j), 45);
   g.font = `600 64px ${SERIF}`;
-  const title = wrap(g, named ? hs.name || b.name : street ? `A building on ${street}` : "A building", CW - 128, 2);
+  const title = wrap(g, named ? (b?.within != null && b.name) || hs.name || b.name : street ? `A building on ${street}` : "A building", CW - 128, 2);
   const sub = named && street;
   const FW = 500, FH = 350;                          // the drawing
   const PH = CH - (6 + 70 + 72 * (title.length - 1) + (sub ? 44 : 0) + 34 + FH + 50 + 24 + 56);
@@ -189,7 +191,7 @@ export async function shareBuilding(spot, btn) {
     const r = sim.recording, d = r && new Date(r.header.clock0 + sim.playTime * 1000 + 10 * 3600e3);
     const when = d ? `-${r.header.event}-${d.toISOString().slice(5, 16).replace(/[-T:]/g, "")}` : "";   // flood, then MMDDhhmm
     const file = new File([blob], `floodlines-${slug}${when}.jpg`, { type: "image/jpeg" });
-    const { url } = shareLink({ building: spot.house.b });
+    const { url } = shareLink({ building: towerAt(spot) ? city.data.buildings.indexOf(towerAt(spot)) : spot.house.b });
     const text = `${name}: ${rows.map(r => `${r.key} ${r.f && r.f.peak >= 0.05 ? `${r.f.peak.toFixed(2)} m` : "dry"}`).join(" · ")} at the deepest point along its walls, in Brisbane Floodlines' model.`;
     if (import.meta.env.DEV) { window.__shareCard = { canvas, blob, url, text, file: file.name }; if (window.__shareDry) return; }   // console checks: make, don't send
     if (navigator.canShare?.({ files: [file] })) {

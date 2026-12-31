@@ -1,6 +1,6 @@
 // Posts under the open roofs. OpenStreetMap maps a bus station's, a jetty's or a park's roof as an outline with a height and says
 // nothing of what holds it up, so each was a slab in the air. Steel posts are put under those that stand on the ground, a guess: at the
-// outline's corners and between them, half a metre in, or behind the kerb where the roof reaches over a road; none on a road, against or
+// outline's corners and between them, half a metre in (further apart round a station's long roofs, or they make a forest), or behind the kerb where the roof reaches over a road; none on a road, against or
 // inside a building (which may well carry the roof), in a doorway or under the tallest, whose heights are less sure. City.js draws them in the city's own mesh; the walker and the people go round them.
 import * as THREE from "three/webgpu";
 import { groundAt } from "./layout.js";
@@ -9,7 +9,7 @@ import { inFlat } from "./shopwalls.js";
 import { edgeOf } from "./indoors.js";
 
 export const canopyPosts = [];                   // [x, z, r] in world metres
-const SLAB = 0.6, IN = 0.5, GAP = 7, TALLEST = 14.5, LOWEST = 2, SIDES = 8;
+const SLAB = 0.6, IN = 0.5, GAP = 7, WIDE = 13, LONG = 120, TALLEST = 14.5, LOWEST = 2, SIDES = 8;
 
 // Places along a ring moved IN metres inward (local metres): every real corner, and evenly between them.
 function along(ring) {
@@ -17,11 +17,12 @@ function along(ring) {
   if (P.length > 1 && Math.hypot(P[0][0] - P.at(-1)[0], P[0][1] - P.at(-1)[1]) < 0.05) P.pop();
   const n = P.length; if (n < 3) return [];
   const dir = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+  const gap = P.reduce((s, p, i) => s + Math.hypot(p[0] - P[(i + 1) % n][0], p[1] - P[(i + 1) % n][1]), 0) > LONG ? WIDE : GAP;
   const at = P.map((p, i) => {
     const u = dir(P[(i + n - 1) % n], p), v = dir(p, P[(i + 1) % n]), turn = Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]));
     return { p, corner: turn > 0.6, u, v };
   });
-  // Runs from corner to corner, cut into even lengths of at most GAP.
+  // Runs from corner to corner, cut into even lengths of at most `gap`.
   const first = at.findIndex(q => q.corner), start = Math.max(0, first), out = [], walk = [];
   for (let i = 0; i <= n; i++) walk.push(at[(start + i) % n]);
   const put = (x, y, [tx, ty], [sx, sy]) => {      // inward along both edges' normals, whichever side is inside
@@ -31,7 +32,7 @@ function along(ring) {
   for (let i = 1; i <= n; i++) if (i === n || walk[i].corner) {
     let L = 0; for (let k = from; k < i; k++) L += Math.hypot(walk[k + 1].p[0] - walk[k].p[0], walk[k + 1].p[1] - walk[k].p[1]);
     if (walk[from].corner || from === 0) put(...walk[from].p, walk[from].u, walk[from].v);
-    const parts = Math.ceil(L / GAP), each = L / parts; let done = 0, next = each;
+    const parts = Math.ceil(L / gap), each = L / parts; let done = 0, next = each;
     for (let k = from; k < i; k++) {
       const a = walk[k].p, b = walk[k + 1].p, l = Math.hypot(b[0] - a[0], b[1] - a[1]);
       while (next < done + l - 1e-6 && next < L - each / 2) { const t = (next - done) / l, d = dir(a, b); put(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, d, d); next += each; }

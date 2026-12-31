@@ -25,7 +25,7 @@ import { SCENARIOS } from "../sim/terrain.js";
 import { walkDoor } from "./walkhud.js";
 import { directed } from "../camera/direct.js";
 import { watchHere, linesHere, canWatch, hasLines } from "./watch.js";
-import { city } from "../world/city.js";
+import { city, towerIn } from "../world/city.js";
 import * as world from "../world/index.js";
 import { esc } from "./esc.js";
 import { depthWords, meaning } from "./depth.js";
@@ -146,7 +146,8 @@ addEventListener("pointerdown", () => { lastPointer = performance.now(); }, true
 
 // Open the card on building k (its index in buildings.json), at its middle.
 export function inspectBuilding(k) {
-  const hs = S.houses?.find(h => h.b === k);
+  const hs = S.houses?.find(h => h.b === k), o = hs ? null : S.houses?.find(h => h.b === spotBuilding(k)?.within);
+  if (o) { const r = spotBuilding(k).rings[0], n = r.length / 2; let x = -city.data.meta.width / 2, z = -city.data.meta.height / 2; for (let i = 0; i < r.length; i += 2) { x += r[i] / n; z += r[i + 1] / n; } inspect({ i: o.i, j: o.j, x, z, house: o }); }
   if (hs) inspect({ i: hs.i, j: hs.j, x: cellX(hs.i), z: cellZ(hs.j), house: hs });
 }
 
@@ -168,7 +169,7 @@ function draw() {
   // Title and the line under it.
   let title, sub = "";
   if (spot.title) { title = spot.title; sub = (typeof spot.kind === "function" ? spot.kind() : spot.kind) || (near && !near.endsWith(spot.title) ? near : ""); }
-  else if (hs) { title = hs.name || (cbd ? "A building" : "A house"); sub = street ? "on " + street : near || ""; }
+  else if (hs) { title = (cbd && spotTower(hs)?.name) || hs.name || (cbd ? "A building" : "A house"); sub = street ? "on " + street : near || ""; }
   else if (river) { title = cbd ? "Brisbane River" : "The river"; sub = near || ""; }
   else { title = street || (cbd ? "This spot" : "This spot in the sample suburb"); sub = near || ""; }
   text("inT", title); text("inSub", sub); $("inSub").hidden = !sub;
@@ -222,6 +223,8 @@ function draw() {
 }
 
 const spotBuilding = k => city.data?.buildings[k] || null;
+// The tower pressed, where it is mapped inside a bigger outline: its name and height are the ones to give. The water is the outline's.
+const spotTower = hs => (hs?.b != null && city.data && spot ? towerIn(hs.b, spot.x + city.data.meta.width / 2, spot.z + city.data.meta.height / 2) : null);
 
 function drawDetails(cells, hs, c, cbd, bits, a) {
   const { now, peak, fast } = waterNow(cells), rows = [];
@@ -230,7 +233,7 @@ function drawDetails(cells, hs, c, cbd, bits, a) {
   const ground = cells.reduce((g, k) => Math.min(g, groundCell(k)), Infinity);
   const rv = riverLevel(S.stage, cells[0]), vs = ground - rv;   // the river's surface along its slope, abreast of here
   rows.push([hs ? "Lowest ground" : "Ground", `${m2(ground)} above sea level, ${Math.abs(vs) < 0.05 ? "level with" : `${m2(Math.abs(vs))} ${vs > 0 ? "above" : "below"}`} the river beside it now (${m2(rv)})`]);
-  const b = cbd && hs?.b != null ? spotBuilding(hs.b) : null;
+  const b = cbd && hs?.b != null ? spotTower(hs) || spotBuilding(hs.b) : null;
   if (b) rows.push(["Building", `${Math.round(b.top ?? b.h)} m tall${b.src === "guess" ? " (height guessed)" : ""}`]);
   html("inRows", rows.map(([k, val]) => `<dt>${k}</dt><dd>${esc(val)}</dd>`).join(""));
 

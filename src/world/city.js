@@ -2415,15 +2415,17 @@ export function wallColour(k) {
   const b = data.buildings[k], st = styleFor(b, rng(7001 + k * 131));
   return { wall: st.wall, glass: rhythm(st.style, b.of != null ? data.buildings[b.of] : b).gs || 0 };
 }
-// The drawn roof of building k (m above its base) at local metres (x east, y south): its highest tier there.
+// The building mapped inside building k's outline at local metres, or null: a tower in its block (buildings.json `within`).
+export const towerIn = (k, x, y) => data.buildings.find(t => t.within === k && inFlat(x, y, t.rings[0])) || null;
+// The drawn roof of building k (m above its base) at local metres (x east, y south): its highest tier there, or such a tower's.
 let tiersOf = null;
 export function topAt(k, x, y) {
   const bs = data.buildings, b = bs[k];
-  if (!tiersOf) { tiersOf = new Map(); bs.forEach((t, i) => { if (t.of != null) { if (!tiersOf.has(t.of)) tiersOf.set(t.of, []); tiersOf.get(t.of).push(i); } }); }
+  if (!tiersOf) { tiersOf = new Map(); bs.forEach((t, i) => { const o = t.of ?? t.within; if (o != null) { if (!tiersOf.has(o)) tiersOf.set(o, []); tiersOf.get(o).push(i); } }); }
   let h = b.h;
   for (const i of tiersOf.get(k) || []) {
     const t = bs[i];
-    if (t.h > h && t.rings.slice(0, t.n || 1).some(r => inFlat(x, y, r))) h = t.h;
+    const top = t.base + t.h - b.base; if (top > h && t.rings.slice(0, t.n || 1).some(r => inFlat(x, y, r))) h = top;
   }
   return h;
 }
