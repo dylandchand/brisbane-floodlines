@@ -120,7 +120,11 @@ function groundMaterial() {
   const seam = noise1(vec2(p.x.add(p.z).div(9), p.y.div(1.3))).mul(0.5).add(noise1(vec2(p.x.sub(p.z).div(3.5), p.y.div(3))).mul(0.5));
   const rock = mix(mix(color("#6f6353"), color("#4a4338"), smoothstep(-0.35, 0.45, seam)), color("#46512f"), smoothstep(0.1, 0.5, noise1(p.xz.div(7).add(p.y.div(5)))));
   const steep = smoothstep(0.7, 0.86, normalWorldGeometry.y).oneMinus();
-  const h = haze(mix(mix(land, rock, steep).mul(grit), wcol, pond));
+  // On foot at the rim the photo's white roofs and black shadows lay over the ground as smears: within 300 m its light and dark are drawn
+  // two thirds of the way to one mid tone, and most of its colour is kept.
+  const lum = dot(land, vec3(0.2126, 0.7152, 0.0722)).max(0.015), close = smoothstep(90, 300, p.sub(cameraPosition).length()).oneMinus().mul(uShow);
+  const even = land.mul(pow(float(0.15).div(lum), close.mul(0.68)));
+  const h = haze(mix(mix(even, rock, steep).mul(grit), wcol, pond));
   m.colorNode = h.color;
   m.emissiveNode = h.emissive;
   m.roughnessNode = mix(float(0.95), float(0.62), pond);

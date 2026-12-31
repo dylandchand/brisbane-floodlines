@@ -142,7 +142,9 @@ function riverLook(p, lite, map = true) {
   if (NO_RIVER || S.scene !== "cbd") return zero;
   const rv = riverAt(p), on = rv.on, v = uRiverV.mul(rv.k), across = vec2(rv.dir.y.negate(), rv.dir.x);
   const run = smoothstep(0.3, 1.8, v);
-  const fwN = fwidth(rv.n).add(fwidth(rv.s)).mul(0.5).max(0.001);      // metres a pixel
+  // Metres a pixel, from the place itself: the channel's coordinates come from a texture, whose steps made this flicker from one block of
+  // pixels to the next, and the lines below came out as rows of dots.
+  const fwN = fwidth(p.x).add(fwidth(p.y)).mul(0.5).max(0.001);
   // Two layers carried downstream and cross-faded, each a new random field every cycle (so the river doesn't run
   // on a treadmill); `sharp` keeps each layer alone for half its life, so lines don't show double.
   const flowing = (T, sharp, fn) => {
@@ -160,10 +162,10 @@ function riverLook(p, lite, map = true) {
     return lite ? l.mul(smoothstep(0.1, 0.45, m)) : l.mul(smoothstep(0.1, 0.55, noise1(vec2(sq.mul(0.012).add(sd).add(3.3), rv.n.mul(0.07)))));
   };
   // The fine lines are for a close look only: from the map, lines a metre wide kept to a pixel read as white
-  // scratches ruled across the river. They give way, as a pixel grows past 8–30 cm, to `bands`: the same current
+  // scratches ruled across the river. They give way, as a pixel grows past 6–14 cm, to `bands`: the same current
   // seen from a height, broad soft streaks 10–20 m across and hundreds of metres long, a shade lighter and rougher
   // than the water beside them, never white.
-  const fine = map ? smoothstep(0.08, 0.3, fwN).oneMinus() : smoothstep(1.5, 5, fwidth(rv.n)).oneMinus();
+  const fine = map ? smoothstep(0.06, 0.14, fwN).oneMinus() : smoothstep(1.5, 5, fwidth(rv.n)).oneMinus();
   let foam = flowing(12, true, line).mul(run).mul(0.32).mul(fine);
   const bandAt = (sq, sd) => {
     const m = noise1(vec2(sq.mul(0.0025).add(sd), rv.n.mul(0.006))).mul(1.2);

@@ -24,7 +24,7 @@
 // which remembers each finding by kind and place, so that one met again counts up and isn't told as new. Then
 // tools/walker/report.mjs writes the page to read.
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import { execFileSync } from "node:child_process";
-import { createServer } from "vite"; import sharp from "sharp"; import { open, sleep } from "../views/browser.mjs"; import { keep } from "./keep.mjs";
+import { createServer } from "vite"; import sharp from "sharp"; import { open, sleep, others } from "../views/browser.mjs"; import { keep } from "./keep.mjs";
 
 const arg = (n, d = null) => { const i = process.argv.indexOf("--" + n); return i < 0 ? d : process.argv[i + 1]; };
 const G = process.cwd(), now = new Date(), two = n => String(n).padStart(2, "0"), day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
@@ -49,8 +49,9 @@ function find(kind, score, text, where = {}, more = {}) {
 }
 
 // How busy the whole computer was between two looks, 0 … 1: a pause while it is busy says nothing about the site.
-const ticks = () => os.cpus().reduce((s, c) => { const t = Object.values(c.times).reduce((a, b) => a + b); return [s[0] + t - c.times.idle, s[1] + t]; }, [0, 0]);
-const load = (a, b) => (b[0] - a[0]) / Math.max(1, b[1] - a[1]);
+// Another browser on the same graphics card counts as all of it: two walkers at once found five pauses that neither met alone (31 Dec 2026).
+const ticks = () => os.cpus().reduce((s, c) => { const t = Object.values(c.times).reduce((a, b) => a + b); return [s[0] + t - c.times.idle, s[1] + t]; }, [0, 0]).concat(others());
+const load = (a, b) => a[2] || b[2] ? 1 : (b[0] - a[0]) / Math.max(1, b[1] - a[1]);
 
 async function look(file) {        // the middle's brightness and how much it varies, 0 … 255, away from the cards
   const { width: w, height: h } = await sharp(file).metadata();

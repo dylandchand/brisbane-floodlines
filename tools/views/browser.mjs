@@ -43,13 +43,16 @@ function line() {
   }).sort();
 }
 
+// Whether another program has a browser open beside this one's: what is timed then says nothing about the site.
+export const others = () => [...PLACES, "quiet"].some(n => { const h = holder(n); return h && h !== process.pid; });
+
 // Wait for a turn; returns the function that gives it back.
 let tickets = 0;
 export async function turn({ quiet = false } = {}) {
   fs.mkdirSync(QUEUE, { recursive: true });
   const name = [String(Date.now()).padStart(15, "0"), process.pid, tickets++].join("-"), ticket = path.join(QUEUE, name), mine = [];
   fs.writeFileSync(ticket, quiet ? "quiet" : "");
-  const free = () => { drop(ticket); for (const n of mine.splice(0)) drop(file(n)); };
+  const free = () => { process.off("exit", free); drop(ticket); for (const n of mine.splice(0)) drop(file(n)); };
   process.once("exit", free);
   for (let said = 0; ; ) {
     const now = new Date(); try { fs.utimesSync(ticket, now, now); } catch { fs.writeFileSync(ticket, quiet ? "quiet" : ""); }

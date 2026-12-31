@@ -17,7 +17,7 @@ import { WALLS_AT } from "../render/engine.js";
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S } from "../sim/solver.js";
-import { W } from "./layout.js";
+import { W, groundAt } from "./layout.js";
 import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
 import { releaseLater } from "../render/release.js";
 import { findWalk, buildHand, buildFine, buildShrine } from "./mainwalk/index.js";
@@ -226,6 +226,9 @@ function kit(ground) {
             if (n % every) continue;
             const t = (n * o.bay - u0) * du, x = ax + tx * t + nx * 0.15, y = ay + ty * t + ny * 0.15;
             for (const [c0, c1] of o.cols) {
+              // The lowest stands on a pedestal down to the ground there: on a sloping street it hung in the air.
+              const foot = groundAt(x - ox, y - oz) - ground - 0.3, w = (o.colR || 0.38) * 1.35;
+              if (c0 < 3 && foot < c0) { const Q = K.frame([x, y], [tx, ty]); K.box(Q, -w, -w, w, w, foot, c0, { col: o.trim, cap: o.trim, capRoof: false }); K.box(Q, -w - 0.08, -w - 0.08, w + 0.08, w + 0.08, c0 - 0.18, c0, { col: o.trim, cap: o.trim, capRoof: false }); }
               K.cyl(x, y, o.colR || 0.38, (o.colR || 0.38) * 0.88, c0, c1, { col: o.trim, sides: 10 });
               K.box(K.frame([x, y], [tx, ty]), -0.6, -0.6, 0.6, 0.6, c1 - 0.05, c1 + 0.45, { col: o.trim, cap: o.trim, capRoof: false });   // capital
             }
