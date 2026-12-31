@@ -3,7 +3,7 @@
 // (footpath.json), the malls' kiosks, planters and café tables (footpath.js plazaSolids), the street kit (kit.js),
 // fences, walls and stair handrails (edges.json), the Wheel's legs, the Piazza's stage and the Arbour's blades (southbank.js), bridge piers
 // on land (bridges.js, and the named bridges' own: signature/piers.js), the posts and columns of the hand-made
-// buildings on the main walks (mainwalk/), parked and moving cars and buses (vehicles.js, their live poses), and high banks of
+// buildings on the main walks (mainwalk/), those under open roofs (canopies.js), parked and moving cars and buses (vehicles.js, their live poses), and high banks of
 // sandbags while they are there (sandbags.js, through bagged.js).
 //
 // All read-only from those modules. Things are discs [x, z, r], line segments with a half thickness (fences, walls,
@@ -20,6 +20,7 @@ import { kitSolids } from "../world/kit.js";
 import { landPiers } from "../world/bridges.js";
 import { handPiers, pierCount } from "../world/signature/piers.js";
 import { handPosts } from "../world/mainwalk/index.js";
+import { canopyPosts } from "../world/canopies.js";
 import { anzacSolids } from "../world/mainwalk/anzac.js";
 import { vehicles } from "../world/vehicles.js";
 import { SHAPES } from "../world/carbody.js";
@@ -50,7 +51,7 @@ const poly = ring => {                                     // ring: flat [x, z, 
 
 function build() {
   const d = city.data;
-  const k = `${S.scene}|${d?.buildings?.length}|${obstacles.length}|${landPiers.length}|${pierCount()}|${handPosts.length}|${d?.footpath?.plaza?.length}|${!!d?.edges}|${!!d?.kit}`;
+  const k = `${S.scene}|${d?.buildings?.length}|${obstacles.length}|${landPiers.length}|${pierCount()}|${handPosts.length}|${canopyPosts.length}|${d?.footpath?.plaza?.length}|${!!d?.edges}|${!!d?.kit}`;
   if (k === built) return;
   built = k; discs = []; segs = []; polys = []; grid = new Map();
   // Trunks and lamp poles are in world metres already; a trunk's radius is its foot (the flare) at least, a fig's as far as its
@@ -123,6 +124,7 @@ function build() {
   }
   for (const r of handPiers()) poly(r);
   for (const [x, z, r] of handPosts) disc(x, z, r);
+  for (const [x, z, r] of canopyPosts) disc(x, z, r);
 }
 
 // ---------- pushing out ----------

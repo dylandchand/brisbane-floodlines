@@ -73,8 +73,9 @@ import { obstacles as propObstacles } from "./props.js";
 import { edgeSolids } from "./edges.js";
 import { kitSolids } from "./kit.js";
 import { handPosts } from "./mainwalk/index.js";
+import { canopyPosts } from "./canopies.js";
 import { bags } from "./bagged.js";
-import { cellX, cellZ, gridI, gridJ, inTile } from "./layout.js";
+import { cellX, cellZ, gridI, gridJ, inTile, slopeAt, STEEP } from "./layout.js";
 import { fieldTex } from "../water/field.js";
 import { whole } from "./pace.js";
 
@@ -139,12 +140,12 @@ const K = (x, z) => samp(F.r, x, z) / 255 * 16 - 4;      // behind the kerb line
 // It does run on under buildings (they hide it), so it is cut back to 0.35 m clear of their walls.
 const B = (x, z) => samp(CL, x, z) / 10;                   // clear of buildings (m, to 25)
 // Nor under a road deck too low to stand under (a ramp's foot on its fill, where the street layout's footpath runs
-// on beside where the carriageway it doesn't know about lies): cached per 2 m square.
+// on beside where the carriageway it doesn't know about lies), nor on a bank (the foot of the cliffs): cached per 2 m square.
 let lowDecks = new Map();
 function lowDeck(x, z) {
   const key = Math.floor(x / 2) * 65536 + Math.floor(z / 2);
   let v = lowDecks.get(key);
-  if (v === undefined) { v = deckOver(x, z) - standAt(x, z) < 2.4 || pavedGap(x, z); lowDecks.set(key, v); }
+  if (v === undefined) { v = deckOver(x, z) - standAt(x, z) < 2.4 || pavedGap(x, z) || slopeAt(x, z) > STEEP; lowDecks.set(key, v); }
   return v;
 }
 const G = (x, z) => lowDeck(x, z) ? -1 : Math.min(4 - samp(F.g, x, z, 255) / 255 * 8, B(x, z) - 0.35);
@@ -185,7 +186,7 @@ export function* peoplePieces(scene) {
   F = d.kerb; Wd = d.meta.width; Hd = d.meta.height;
   // Clear of buildings and of the malls' and squares' furniture (kiosks, planters, café tables, the stage, beds), and
   // round the trunks, posts, bins, benches and bus shelters on the footpaths.
-  const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}:${handPosts.length}`;
+  const key = `${(d.buildings || []).length}:${propObstacles.length}:${d.footpath?.plaza?.length}:${handPosts.length}:${canopyPosts.length}`;
   if (clFor !== d.buildings || CL?.key !== key) {
     CL = yield* clearance([...(d.buildings || []), ...[...plazaSolids(d.footpath), ...southbankSolids(), ...edgeSolids(), ...kitSolids()].map(r => ({ rings: [r] }))], footDots(d.footpath));
     CL.key = key; clFor = d.buildings; lowDecks = new Map();
@@ -391,6 +392,7 @@ function footDots(F) {
   const out = [];
   for (const [x, z, r, roots] of propObstacles) out.push([x + Wd / 2, z + Hd / 2, Math.max(r, roots || 0)]);   // (a fig's roots reach well past its trunk)
   for (const [x, z, r] of handPosts) out.push([x + Wd / 2, z + Hd / 2, r]);   // awning posts and columns of the hand-made buildings
+  for (const [x, z, r] of canopyPosts) out.push([x + Wd / 2, z + Hd / 2, r]);
   if (!F) return out;
   for (const sg of F.signals || []) out.push([sg[0], sg[1], 0.12]);
   for (const ps of F.psigns || []) out.push([ps[0], ps[1], 0.05]);

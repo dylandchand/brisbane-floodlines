@@ -4,6 +4,15 @@
 // `main`. Add a line at the top of the newest day (or a new day) with every change of that kind; once a day is over
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
+  { date: "2026-12-31", items: [
+    "Hotels and towers that stand on a low, wide base are drawn that way, where the base had been as tall as the tower. A grey slab no longer hangs in the sky beside 1 William Street.",
+    "Flooded towers have whole pink roofs, where some were torn into spikes by a second roof at the same height.",
+    "The roofs over bus and train platforms, jetties and park shelters stand on posts, where they had hung in the air.",
+    "Seen from above, the edge of the deep river is smooth along the banks, where it had teeth.",
+    "At the foot of the Kangaroo Point cliffs people and benches keep to the level path. Trees no longer stand in the traffic, nor lamps and bus shelters in walls and roofs.",
+    "A street's name is written once in each part of the map, and suburbs' names keep clear of each other.",
+    "Chemists and convenience stores have shelves of packets behind the glass, and the people in lobbies are in colour, where they had been black shapes.",
+  ] },
   { date: "2026-12-30", items: [
     "On a computer, a flooded street without power can be made out after dark, where it had been almost black.",
     "The note on the first pink roof no longer stops you dragging or zooming the map, and Escape closes a card you opened on foot without ending the walk.",

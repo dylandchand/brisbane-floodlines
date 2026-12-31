@@ -15,7 +15,9 @@
 //   A (RGBA16F)  s along the smoothed centreline, downstream positive (as a multiple of 32 m plus the rest, so
 //                half floats keep it to 2 cm and bilinear filtering stays exact), n across it (m), lee (0–1)
 //   B (RGBA8)    speed share (0 … 1.25, ×0.8), wake (0–1), flow direction x and z (×0.5 + 0.5)
-// The water material reads them through `riverAt(p)`; the floating debris (below) reads the same values on the CPU.
+// The water material reads them through `riverAt(p)`; the floating debris (below) reads the same values on the CPU, but for one: the
+// river's cells are 5 m squares, and where a flood covers the bank their edge showed as teeth between the river's colour and the
+// flood's. So the drawn speed share goes by a smoothed distance to the bank, and dies away over the 10 m outside it.
 import * as THREE from "three/webgpu";
 import { texture, vec2, uniform, normalize, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
@@ -104,6 +106,17 @@ function edt(f, W_, H_) {
   return out;
 }
 
+// A running mean over 2r + 1 texels, along and across, three times over (near enough a round blur); edges repeat.
+function* blur(f, W_, H_, r) {
+  const g = new Float32Array(Math.max(W_, H_)), w = 2 * r + 1;
+  const line = (o, step, n) => {
+    for (let i = 0; i < n; i++) g[i] = f[o + i * step];
+    let sum = g[0] * (r + 1); for (let i = 1; i <= r; i++) sum += g[Math.min(n - 1, i)];
+    for (let i = 0; i < n; i++) { f[o + i * step] = sum / w; sum += g[Math.min(n - 1, i + r + 1)] - g[Math.max(0, i - r)]; }
+  };
+  for (let t = 0; t < 3; t++) { for (let y = 0; y < H_; y++) line(y * W_, 1, W_); yield; for (let x = 0; x < W_; x++) line(x, W_, H_); yield; }
+}
+
 export const buildRiver = (...a) => whole(riverPieces(...a));
 export function* riverPieces() {
   if (!NO_DEBRIS) readyFlotsam();
@@ -116,19 +129,17 @@ export function* riverPieces() {
   const ox = width / 2, oz = height / 2;   // world = local − origin
   uBox.value.set(-ox, -oz, width, height);
   // the river: texels over held (channel) cells
-  const wet = new Uint8Array(N), f = new Float32Array(N);
+  const wet = new Uint8Array(N), f = new Float32Array(N), land = new Float32Array(N);
   for (let b = 0; b < TH; b++, yield) for (let a = 0; a < TW; a++) {
     const i = Math.min(S.NX - 1, Math.floor((a + 0.5) * RES / S.DX)), j = Math.min(S.NY - 1, Math.floor((b + 0.5) * RES / S.DX));
     wet[b * TW + a] = S.kind[j * S.NX + i] === KIND.CHANNEL ? 1 : 0;
-    f[b * TW + a] = wet[b * TW + a] ? 1e20 : 0;
+    f[b * TW + a] = wet[b * TW + a] ? 1e20 : 0; land[b * TW + a] = wet[b * TW + a] ? 0 : 1e20;
   }
   yield; const d2 = edt(f, TW, TH); yield;                       // to the nearest bank texel (the tile's edges aren't banks)
-  // near the river (3 texels round it): where along and across the centreline
-  const near = new Uint8Array(N);
-  for (let b = 0; b < TH; b++, yield) for (let a = 0; a < TW; a++) if (wet[b * TW + a])
-    for (let db = -3; db <= 3; db++) for (let da = -3; da <= 3; da++) {
-      const aa = a + da, bb = b + db; if (aa >= 0 && bb >= 0 && aa < TW && bb < TH) near[bb * TW + aa] = 1;
-    }
+  // near the river (7 texels round it): where along and across the centreline
+  const out2 = edt(land, TW, TH), near = new Uint8Array(N), off = new Float32Array(N); yield;   // off: m to the bank, less than 0 on land
+  for (let c = 0; c < N; c++) { near[c] = out2[c] <= 49 ? 1 : 0; off[c] = (Math.min(24, Math.sqrt(d2[c])) - Math.min(24, Math.sqrt(out2[c]))) * RES; }
+  yield; yield* blur(off, TW, TH, 3);
   yield; const line = smoothLine(meta.river.pts), L = line.length;
   // candidates per 20 m block: points within the nearest's distance + the block's diagonal
   const BK = 8, BW = Math.ceil(TW / BK), BH = Math.ceil(TH / BK), cand = new Array(BW * BH);
@@ -169,16 +180,15 @@ export function* riverPieces() {
   if (!(sMax > sMin)) { clearDebris(); return; }
   const s0 = Math.floor(sMin / 32) * 32 - 64;      // keep s small: from just upstream of the tile
   // speed share and lee
-  yield; const k = new Float32Array(N), lee = new Float32Array(N), wake = new Float32Array(N);
+  yield; const k = new Float32Array(N), lee = new Float32Array(N), wake = new Float32Array(N), drawn = new Float32Array(N);
   for (let c = 0; c < N; c++) {
     if (!near[c]) continue;
     s[c] -= s0;
-    if (!wet[c]) continue;
-    const dB = Math.sqrt(d2[c]) * RES;
-    const base = 0.15 + 0.85 * Math.sqrt(Math.min(1, dB / 60));
-    const bend = 1 + 0.35 * Math.max(-0.6, Math.min(0.6, -kapA[c] * n[c] * 1.5));
+    const dB = Math.sqrt(d2[c]) * RES, bend = 1 + 0.35 * Math.max(-0.6, Math.min(0.6, -kapA[c] * n[c] * 1.5));
     lee[c] = smooth(0.1, 0.3, lagA[c] * n[c]) * (1 - smooth(20, 90, dB));
-    k[c] = Math.min(1.25, base * bend * (1 - 0.6 * lee[c]));
+    const share = d => Math.min(1.25, (0.15 + 0.85 * Math.sqrt(Math.min(1, d / 60))) * bend * (1 - 0.6 * lee[c]));
+    if (wet[c]) k[c] = share(dB);
+    drawn[c] = dB > 45 ? k[c] : share(Math.max(0, off[c])) * (1 - smooth(0, 10, -off[c]));
   }
   // wakes behind piers: a widening trail downstream, a collar round the pier
   const piers = [];
@@ -203,7 +213,7 @@ export function* riverPieces() {
   for (let c = 0; c < N; c++) {
     const hi = Math.floor(s[c] / 32) * 32;
     A[c * 4] = half(hi); A[c * 4 + 1] = half(s[c] - hi); A[c * 4 + 2] = half(n[c]); A[c * 4 + 3] = half(lee[c]);
-    B[c * 4] = Math.round(k[c] / 1.25 * 255); B[c * 4 + 1] = Math.round(wake[c] * 255);
+    B[c * 4] = Math.round(drawn[c] / 1.25 * 255); B[c * 4 + 1] = Math.round(wake[c] * 255);
     B[c * 4 + 2] = Math.round((dx[c] * 0.5 + 0.5) * 255); B[c * 4 + 3] = Math.round((dz[c] * 0.5 + 0.5) * 255);
   }
   texA = new THREE.DataTexture(A, TW, TH, THREE.RGBAFormat, THREE.HalfFloatType);

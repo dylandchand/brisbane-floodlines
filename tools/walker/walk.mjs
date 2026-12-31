@@ -1,13 +1,18 @@
 // The site walker: goes round the site by itself and writes down what looks wrong. It reports; it changes nothing.
 //
-//   node tools/walker/walk.mjs [--seed 20261230] [--spots 5] [--flights 3] [--only doors,2011] [--site https://…]
+//   node tools/walker/walk.mjs [--beat streets] [--seed 20261230] [--spots 5] [--flights 3] [--only doors,2011] [--site https://…]
 //
-// Two ways round, one browser at a time, through the queue every test browser uses (tools/views/browser.mjs):
-//   doors    every choice on the opening menu, pressed with the mouse, on a computer and on a phone. With --site, at that
+// Several walkers, each with a beat of its own, one after another (one browser at a time, through the queue every test browser uses:
+// tools/views/browser.mjs). Without --beat: the menu, the streets and the air, as one round.
+//   menu     every choice on the opening menu, pressed with the mouse, on a computer and on a phone. With --site, at that
 //            address (the live one) and nothing else.
-//   wander   in each of the three floods, --spots places on foot and --flights views from the air at moments of its own
-//            choosing. The seed (the date, when left out) settles them all, so a run can be repeated exactly.
-// At every stop it uses the site as a visitor would (walks, turns, drags, zooms, presses) and measures what came of it:
+//   streets  in each of the three floods, --spots places on foot; air: --flights views from the air; at moments of its own choosing.
+//            --part city, south, north or east keeps to one part of the tile. The seed (the date, when left out) settles them all, so a run can be repeated exactly.
+//   story    each flood's story from its first card to its last, by its own buttons. Always the same stops, so each picture is set
+//            beside the last run's (data-raw/walker/story/) and one that has changed is said.
+//   replay   each flood played from its start: the clock runs, the water comes, nothing stops, and the time bar goes where it is pressed.
+//   phone    the map and the streets of each flood on a phone's screen.
+// (The sixth, scan.mjs, asks the whole city's numbers instead of looking.) At every stop it uses the site as a visitor would (walks, turns, drags, zooms, presses) and measures what came of it:
 // page errors, long pauses, a drag or a press that did nothing, being shut in, a picture too dark to read or with nothing
 // in it, a depth card that disagrees with the model, words cut off or off the screen. How things look it can't judge:
 // it leaves two pictures a stop, on sheets, for whoever reads them (.claude/agents/site-walker.md).
@@ -19,11 +24,13 @@
 // which remembers each finding by kind and place, so that one met again counts up and isn't told as new. Then
 // tools/walker/report.mjs writes the page to read.
 import fs from "node:fs"; import path from "node:path"; import os from "node:os"; import { execFileSync } from "node:child_process";
-import { createServer } from "vite"; import sharp from "sharp"; import { open, sleep } from "../views/browser.mjs";
+import { createServer } from "vite"; import sharp from "sharp"; import { open, sleep } from "../views/browser.mjs"; import { keep } from "./keep.mjs";
 
 const arg = (n, d = null) => { const i = process.argv.indexOf("--" + n); return i < 0 ? d : process.argv[i + 1]; };
 const G = process.cwd(), now = new Date(), two = n => String(n).padStart(2, "0"), day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`;
 const SITE = arg("site"), SEED = +arg("seed", day), PLANT = process.argv.includes("--plant"), SPOTS = PLANT ? 1 : +arg("spots", 5), FLIGHTS = PLANT ? 1 : +arg("flights", 3), PORT = +arg("port", 5190), only = PLANT ? ["2011"] : arg("only")?.split(",");
+const BEAT = PLANT ? "round" : arg("beat", "round"), BEATS = { round: ["menu", "streets", "air"], all: ["menu", "streets", "air", "story", "replay", "phone"] }, does = n => (BEATS[BEAT] || BEAT.split(",")).includes(n);
+const PART = { city: [-450, -650, 650, 150], south: [-1000, 0, -150, 1050], north: [-1000, -1050, 1000, -500], east: [350, -300, 1000, 1050] }[arg("part", "")] || [-1000, -1050, 1000, 1050];
 const wants = n => only ? only.includes(n) : SITE ? n === "doors" : true;
 const RUN = `${day}-${two(now.getHours())}${two(now.getMinutes())}`, OUT = path.join("data-raw/walker", PLANT ? "planted" : RUN); fs.mkdirSync(OUT, { recursive: true });
 const commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
@@ -110,7 +117,7 @@ const STATE = `[document.body.className,location.hash,...[...document.querySelec
 // ---- wander ----
 // Places on foot: half of them with water you can stand in at that moment, where there is any.
 const PLACE = (wet, a, b) => `(async()=>{const {S,KIND}=await import("/src/sim/solver.js"),{streetNear,placeNear}=await import("/src/ui/places.js"),F=window.__flood,ok=[];
-for(let j=12;j<S.NY-12;j++)for(let i=12;i<S.NX-12;i++){const c=j*S.NX+i,k=S.kind[c],h=S.h[c];if((k===KIND.ROAD||k===KIND.GROUND||(k===KIND.PARK&&(i+j)%4===0))&&(${wet}?h>0.08&&h<1:h<0.02))ok.push(c)}
+for(let j=12;j<S.NY-12;j++)for(let i=12;i<S.NX-12;i++){const c=j*S.NX+i,k=S.kind[c],h=S.h[c];if((k===KIND.ROAD||k===KIND.GROUND||(k===KIND.PARK&&(i+j)%4===0))&&(${wet}?h>0.08&&h<1:h<0.02)&&(i+0.5-S.NX/2)*S.DX>${PART[0]}&&(j+0.5-S.NY/2)*S.DX>${PART[1]}&&(i+0.5-S.NX/2)*S.DX<${PART[2]}&&(j+0.5-S.NY/2)*S.DX<${PART[3]})ok.push(c)}
 if(!ok.length)return null;const c=ok[Math.floor(${a}*ok.length)],x=(c%S.NX+0.5-S.NX/2)*S.DX,z=(Math.floor(c/S.NX)+0.5-S.NY/2)*S.DX;
 F.hud.walkAt(x,z,${b}*6.283,false,null);return {x:Math.round(x),z:Math.round(z),name:String(streetNear(x,z,40)?.n??streetNear(x,z,40)??placeNear(x,z)??"")}})()`;
 const HERE = `(()=>{const F=window.__flood,w=F.walk.walker,S=F.S,i=Math.floor(w.x/S.DX+S.NX/2),j=Math.floor(w.z/S.DX+S.NY/2);return {on:w.active,x:w.x,z:w.z,yaw:w.yaw,depth:w.depth,swim:w.swimming,deck:w.deck!=null,h:S.h[j*S.NX+i],eye:F.camera.position.y-w.feet,card:document.getElementById("gDepth").textContent,flow:document.getElementById("gFlow").textContent}})()`;
@@ -128,7 +135,7 @@ async function wander(base, flood) {
     if (!await p.ready(120)) { find("opening", 3, "the city wasn't ready after 120 s", where); return; }
     await p.until("!!window.__boot.steps.some(s=>/street ready/.test(s[0]))", 60);
     await p.ev(`(document.getElementById("navHelp").hidden=true,1)`); errors(p, where, seen); if (PLANT) await p.ev(FAULTS);
-    for (const [n, s] of feet.entries()) {
+    for (const [n, s] of does("streets") ? feet.entries() : []) {
       const at0 = await p.ev(seek(s.t)), at = await p.ev(PLACE(s.wet, s.a, s.b)) || await p.ev(PLACE(false, s.a, s.b)); if (!at) continue;
       where = { flood, at: at0, x: at.x, z: at.z, name: at.name || "a street without a name", foot: true }; await sleep(n ? 2600 : 6000);
       const h0 = await p.ev(HERE), id = `${flood}-foot-${n + 1}`, shots = [`${id}-a.jpg`, `${id}-b.jpg`];
@@ -150,7 +157,7 @@ async function wander(base, flood) {
       for (const f of shots) { const v = await look(`${OUT}/${f}`); if (v.mid < LIMIT.dark && v.spread < 60) find("dark", 2, `too dark to make out (middle ${v.mid} of 255)`, where, { shot: f }); else if (v.spread < LIMIT.flat) find("nothing in view", 1, `the picture is one flat colour (a wall right in front?)`, where, { shot: f }); }
       await words(p, where); errors(p, where, seen); stops.push({ ...where, card: `${h1.card}, ${h1.flow}`, gap, shots });
     }
-    for (const [n, s] of air.entries()) {
+    for (const [n, s] of does("air") ? air.entries() : []) {
       const at0 = await p.ev(seek(s.t)); where = { flood, at: at0, x: Math.round(s.x), z: Math.round(s.z), name: "from the air", link: `#flood=${flood}&at=${at0}&view=${[s.x, s.z, s.d, s.el, s.az].map(v => Math.round(v)).join(",")}&council=0` };
       await p.ev(`(()=>{const F=window.__flood,t=F.controls.target.clone().set(${s.x},4,${s.z}),q=F.tour.orbitPose(t,${s.az},${s.el},${s.d});F.camera.position.copy(q.pos);F.controls.target.copy(q.target);return 1})()`); await sleep(2500);
       const id = `${flood}-air-${n + 1}`, shots = [`${id}.jpg`], cam = () => p.ev("window.__flood.camera.position.toArray()"), far = (u, v) => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]), X = Math.round(1600 * s.px), Y = Math.round(900 * s.py);
@@ -170,6 +177,81 @@ async function wander(base, flood) {
   } catch (e) { find("the walker", 1, `couldn't go on: ${e.message}`.slice(0, 200), where); } finally { if (p) { errors(p, where, seen); await p.close(); } }
 }
 
+// ---- the story ----
+const press = (p, sel, text) => p.ev(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(sel)})].find(b=>b.offsetParent&&${text ? `b.textContent.trim()===${JSON.stringify(text)}` : "true"});if(!b)return false;b.click();return true})()`);
+const small = f => sharp(f).resize(64, 36, { fit: "fill" }).blur(1).greyscale().raw().toBuffer();
+async function story(base, flood) {
+  const seen = new Set(), LAST = "data-raw/walker/story"; let p, where = { flood, name: `the ${flood} story` }; fs.mkdirSync(LAST, { recursive: true });
+  try {
+    p = await open({ url: `${base}/?novideo&quality=high#flood=${flood}&council=0`, w: 1600, h: 900, limit: 290, before: HELP });
+    if (!await p.ready(120)) { find("opening", 3, "the city wasn't ready after 120 s", where); return; }
+    await p.until("!!window.__boot.steps.some(s=>/street ready/.test(s[0]))", 60);
+    if (!await p.ev(`(async()=>!!await window.__storyOpen(${flood},0))()`)) { find("story", 3, "the story didn't open", where); return; }
+    const total = await p.ev(`+document.getElementById("tourStep").textContent.split(" of ")[1]`);
+    for (let k = 1; k <= total; k++) {
+      if (k > 1 && !await press(p, "#tourNav .btn.main")) { find("story", 3, `no way on from stop ${k - 1}`, where); break; }
+      await p.ev("window.__walker.start()"); const l0 = ticks(); await sleep(1500);
+      const still = await p.until(`!document.getElementById("tour").classList.contains("playing")`, 45), gap = await p.ev("window.__walker.stop()"), busy = load(l0, ticks()); await sleep(1200);
+      const card = await p.ev(`(()=>{const F=window.__flood,R=F.sim.recording;return {step:document.getElementById("tourStep").textContent,title:document.getElementById("tourTitle").textContent,body:document.getElementById("tourBody").textContent,at:new Date(R.header.clock0+F.sim.playTime*1000+36e6).toISOString().slice(0,16)}})()`);
+      where = { flood, at: card.at, name: `story stop ${k}: ${card.title}` }; const f = `story-${flood}-${two(k)}.jpg`; await p.shot(`${OUT}/${f}`);
+      if (!still) find("story", 2, "the stop never came to rest in 45 s", where);
+      if (!card.step.startsWith(`${k} of`)) find("story", 3, `the button led to “${card.step}”, not stop ${k}`, where);
+      if (card.body.length < 20 || /undefined|NaN|null/.test(card.title + card.body)) find("story", 3, `the card's words are wrong: “${card.body.slice(0, 80)}”`, where);
+      if (gap > LIMIT.pause * 1.5 && busy < LIMIT.busy) find("pause", 2, `the picture stood still for ${(gap / 1000).toFixed(2)} s on the way there (computer ${Math.round(busy * 100)}% busy)`, where, { gap, busy });
+      const v = await look(`${OUT}/${f}`); if (v.mid < LIMIT.dark && v.spread < 60) find("dark", 2, `too dark to make out (middle ${v.mid} of 255)`, where, { shot: f });
+      if (fs.existsSync(`${LAST}/${f}`)) { const [a, b] = await Promise.all([small(`${LAST}/${f}`), small(`${OUT}/${f}`)]); let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]) / a.length; if (d > 9) find("changed", 1, `looks different from the last run (${d.toFixed(0)} of 255 on average)`, where, { shot: f }); }
+      fs.copyFileSync(`${OUT}/${f}`, `${LAST}/${f}`); await words(p, where); errors(p, where, seen); stops.push({ ...where, gap, shots: [f] });
+    }
+  } catch (e) { find("the walker", 1, `couldn't go on: ${e.message}`.slice(0, 200), where); } finally { if (p) { errors(p, where, seen); await p.close(); } }
+}
+
+// ---- the replay ----
+async function replay(base, flood) {
+  const seen = new Set(), NOW = `(()=>{const F=window.__flood,R=F.sim.recording;let w=0;const S=F.S;for(let i=0;i<S.h.length;i+=7)if(S.h[i]>0.05)w++;return {t:F.sim.playTime,of:R.duration,on:F.app.playing,wet:w,at:new Date(R.header.clock0+F.sim.playTime*1000+36e6).toISOString().slice(0,16)}})()`; let p, where = { flood, name: `playing the ${flood} flood` };
+  try {
+    p = await open({ url: `${base}/?novideo&quality=high#flood=${flood}&council=0`, w: 1600, h: 900, limit: 200, before: HELP });
+    if (!await p.ready(120)) { find("opening", 3, "the city wasn't ready after 120 s", where); return; }
+    await p.until("!!window.__boot.steps.some(s=>/street ready/.test(s[0]))", 60); await p.ev(`(document.getElementById("navHelp").hidden=true,window.__flood.sim.seek(0))`); await sleep(800);
+    if (!(await p.ev(NOW)).on && !await press(p, "#sPlay")) find("replay", 3, "there is no Play button to press", where);
+    const first = await p.ev(NOW); let was = first, most = 0;
+    for (let k = 1; k <= 8; k++) {
+      await p.ev("window.__walker.start()"); const l0 = ticks(); await sleep(4000); const gap = await p.ev("window.__walker.stop()"), busy = load(l0, ticks()), is = await p.ev(NOW); most = Math.max(most, is.wet);
+      where = { flood, at: is.at, name: `playing the ${flood} flood` };
+      if (is.t <= was.t && is.t < is.of - 60) find("replay", 3, "the clock stood still while it played", where);
+      if (gap > LIMIT.pause && busy < LIMIT.busy) find("pause", 2, `the picture stood still for ${(gap / 1000).toFixed(2)} s while the flood played (computer ${Math.round(busy * 100)}% busy)`, where, { gap, busy });
+      if (k % 3 === 1) { const f = `replay-${flood}-${k}.jpg`; await p.shot(`${OUT}/${f}`); stops.push({ ...where, gap, shots: [f] }); await words(p, where); }
+      was = is;
+    }
+    // Two thirds along the time bar, by the mouse: near the peak, with more water than at the start.
+    const r = await p.ev(`(()=>{const e=[...document.querySelectorAll("canvas,svg,[role=slider]")].filter(e=>e.offsetParent!==null||e instanceof SVGElement).map(e=>[e,e.getBoundingClientRect()]).find(([e,r])=>r.width>300&&r.height>8&&r.height<90&&r.top>innerHeight-170);return e?[e[1].x+e[1].width*0.66,e[1].y+e[1].height*0.6]:null})()`);
+    if (!r) find("replay", 2, "no time bar was found to press", where);
+    else { await p.mouse("mousePressed", ...r); await p.mouse("mouseReleased", ...r); await sleep(2500); const is = await p.ev(NOW); where = { flood, at: is.at, name: `the time bar, ${flood}` };
+      if (Math.abs(is.t / is.of - 0.66) > 0.12) find("replay", 2, `the time bar pressed at two thirds went to ${Math.round(is.t / is.of * 100)}%`, where);
+      if (is.wet <= first.wet) find("replay", 3, "no more water there than at the start", where);
+      const f = `replay-${flood}-bar.jpg`; await p.shot(`${OUT}/${f}`); stops.push({ ...where, shots: [f] }); }
+  } catch (e) { find("the walker", 1, `couldn't go on: ${e.message}`.slice(0, 200), where); } finally { if (p) { errors(p, where, seen); await p.close(); } }
+}
+
+// ---- on a phone ----
+async function pocket(base, flood) {
+  const seen = new Set(), at = Array.from({ length: 3 }, (_, i) => ({ t: 0.2 + rnd() * 0.7, wet: i % 2 === 0, a: rnd(), b: rnd(), x: rnd() * 900 - 450, z: rnd() * 900 - 450, d: 300 + rnd() * 900, az: rnd() * 360 - 180 })); let p, where = { flood, name: `the ${flood} flood on a phone` };
+  try {
+    p = await open({ url: `${base}/?novideo#flood=${flood}&council=0`, phone: true, limit: 280, before: HELP });
+    if (!await p.ready(120)) { find("opening", 3, "the city wasn't ready after 120 s on a phone", where); return; }
+    await p.until("!!window.__boot.steps.some(s=>/street ready/.test(s[0]))", 60); await p.ev(`(document.getElementById("navHelp").hidden=true,1)`);
+    for (const [n, s] of at.entries()) {
+      const time = await p.ev(seek(s.t)); where = { flood, at: time, x: Math.round(s.x), z: Math.round(s.z), name: "from the air, phone", link: `#flood=${flood}&at=${time}&view=${[s.x, s.z, s.d, 32, s.az].map(Math.round).join(",")}&council=0` };
+      await p.ev(`(()=>{const F=window.__flood,t=F.controls.target.clone().set(${s.x},4,${s.z}),q=F.tour.orbitPose(t,${s.az},32,${s.d});F.camera.position.copy(q.pos);F.controls.target.copy(q.target);return 1})()`); await sleep(2500);
+      let f = `phone-${flood}-air-${n + 1}.jpg`; await p.shot(`${OUT}/${f}`); await words(p, where); stops.push({ ...where, shots: [f] });
+      const spot = await p.ev(PLACE(s.wet, s.a, s.b)) || await p.ev(PLACE(false, s.a, s.b)); if (!spot) continue; await sleep(5000);
+      where = { flood, at: time, x: spot.x, z: spot.z, name: `${spot.name || "a street without a name"}, phone`, foot: true, link: `#flood=${flood}&at=${time}&view=${spot.x},${spot.z},220,50,0&council=0` }; const h = await p.ev(HERE);
+      if (!h.on) { find("walk", 3, "standing here didn't start a walk", where); continue; }
+      f = `phone-${flood}-foot-${n + 1}.jpg`; await p.shot(`${OUT}/${f}`); const v = await look(`${OUT}/${f}`); if (v.mid < LIMIT.dark && v.spread < 60) find("dark", 2, `too dark to make out (middle ${v.mid} of 255)`, where, { shot: f });
+      await words(p, where); errors(p, where, seen); stops.push({ ...where, card: h.card, shots: [f] });
+    }
+  } catch (e) { find("the walker", 1, `couldn't go on: ${e.message}`.slice(0, 200), where); } finally { if (p) { errors(p, where, seen); await p.close(); } }
+}
+
 // ---- the run ----
 const t0 = Date.now(); let srv = null, base = SITE?.replace(/\/$/, "");
 if (!base) {
@@ -178,8 +260,9 @@ if (!base) {
   await srv.listen(); base = `http://localhost:${PORT}`;
 }
 console.log(`The walker: ${SITE || "this folder's code, " + commit}, seed ${SEED}`);
-if (wants("doors")) { await doors(base, false); await doors(base, true); }
-if (!SITE) for (const f of [2011, 2022, 1974]) if (wants(String(f))) await wander(base, f);
+if (wants("doors") && does("menu")) { await doors(base, false); await doors(base, true); }
+const rounds = [[wander, does("streets") || does("air")], [story, does("story")], [replay, does("replay")], [pocket, does("phone")]];
+if (!SITE) for (const [go, on] of rounds) if (on) for (const f of [2011, 2022, 1974]) if (wants(String(f))) await go(base, f);
 await srv?.close();
 
 if (PLANT) {
@@ -187,23 +270,5 @@ if (PLANT) {
   console.log(missed.length ? "MISSED: " + missed.join(", ") : `caught all ${EXPECT.length} planted kinds of fault`); process.exit(missed.length ? 1 : 0);
 }
 
-// What was known before, and what is new.
-const KNOWN = "data-raw/walker/known.json", known = fs.existsSync(KNOWN) ? JSON.parse(fs.readFileSync(KNOWN, "utf8")) : {};
-for (const f of found) { const k = known[f.key]; f.first = k?.first ?? RUN; f.times = (k?.times ?? 0) + 1; known[f.key] = { first: f.first, last: RUN, times: f.times, text: f.text }; }
-fs.writeFileSync(KNOWN, JSON.stringify(known, null, 1));
-found.sort((a, b) => b.score - a.score || a.times - b.times);
-fs.writeFileSync(`${OUT}/findings.json`, JSON.stringify({ run: RUN, commit, site: SITE, seed: SEED, seconds: Math.round((Date.now() - t0) / 1000), stops, found }, null, 1));
-
-// Sheets of six pictures, numbered as in stops, to look through.
-const all = stops.flatMap((s, i) => s.shots.map(f => ({ f, t: `${i + 1}  ${s.flood ?? ""} ${s.at?.replace("T", " ") ?? ""}  ${s.name}  ${s.card ?? ""}` }))), W = 800, H = 450;
-for (let k = 0; k * 6 < all.length; k++) {
-  const part = all.slice(k * 6, k * 6 + 6), cells = [];
-  for (const [i, { f, t }] of part.entries()) {
-    const left = i % 2 * (W + 6), y = Math.floor(i / 2) * (H + 6);
-    cells.push({ input: await sharp(`${OUT}/${f}`).resize(W, H, { fit: "contain", background: "#111" }).toBuffer(), left, top: y });
-    cells.push({ input: Buffer.from(`<svg width="${W}" height="24"><rect width="${W}" height="24" fill="#000b"/><text x="8" y="17" font-family="Arial" font-size="14" fill="#fff">${t.replace(/[<&]/g, " ").slice(0, 110)}</text></svg>`), left, top: y + H - 24 });
-  }
-  await sharp({ create: { width: W * 2 + 6, height: Math.ceil(part.length / 2) * (H + 6), channels: 3, background: "#000" } }).composite(cells).jpeg({ quality: 82 }).toFile(`${OUT}/sheet-${k + 1}.jpg`);
-}
-console.log(`${stops.length} stops, ${found.length} findings (${found.filter(f => f.times === 1).length} new), ${Math.round((Date.now() - t0) / 1000)} s. ${OUT}`);
+await keep({ out: OUT, run: RUN, commit, site: SITE, seed: SEED, t0, stops, found });
 process.exit(0);
