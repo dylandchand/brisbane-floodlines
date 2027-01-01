@@ -13,6 +13,7 @@ import { hideBeyond, forgetFar } from "../farview.js";
 import { releaseLater } from "../../render/release.js";
 import { kit, C } from "./kit.js";
 import { buildAnzac } from "./anzac.js";
+import { buildLaneSign } from "../fishlane.js";
 import macarthur from "./macarthur.js";
 import tattersalls, * as tatts from "./tattersalls.js";
 import regent, * as regentAt from "./regent.js";
@@ -106,6 +107,12 @@ export function buildHand(L, b, W, meta) {
 export function buildShrine() {
   const g = buildAnzac(quality === "low");
   if (g?.fine) fine.push({ key: "anzac", g: g.fine });
+  return g ? [g.main] : [];
+}
+// Nor for the name over Fish Lane (fishlane.js).
+export function buildSign() {
+  const g = buildLaneSign(quality === "low");
+  if (g?.fine) fine.push({ key: "fish lane sign", g: g.fine });
   return g ? [g.main] : [];
 }
 

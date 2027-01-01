@@ -20,7 +20,7 @@ import { S } from "../sim/solver.js";
 import { W, groundAt } from "./layout.js";
 import { facadeMaterial, facadeMats, useFacade, shopAttrs, addRoof, rhythm } from "./city.js";
 import { releaseLater } from "../render/release.js";
-import { findWalk, buildHand, buildFine, buildShrine } from "./mainwalk/index.js";
+import { findWalk, buildHand, buildFine, buildShrine, buildSign } from "./mainwalk/index.js";
 import { whole } from "./pace.js";
 
 // Indices into buildings.json drawn here instead of by city.js: each landmark's outline(s), and their tiers and parts.
@@ -657,7 +657,7 @@ export function* landmarkPieces(scene) {
     spans.push({ L, start: offset, count: roofN });
     for (const g of [...K.roof, ...K.rest]) { geoms.push(g); offset += g.attributes.position.count; }
   }
-  yield; geoms.push(...buildShrine()); yield;
+  yield; geoms.push(...buildShrine(), ...buildSign()); yield;
   if (!geoms.length) return;
   const merged = mergeGeometries(geoms); yield;
   for (const g of geoms) g.dispose();

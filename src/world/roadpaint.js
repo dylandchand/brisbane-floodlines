@@ -2,7 +2,7 @@
 // wears away in specks and the road shows through; rain and floodwater darken it; silt lies over it once the water has gone. Clean white
 // lines on a muddy street, and yellow slabs with nothing on them, were the first thing to look false at eye level.
 import * as THREE from "three/webgpu";
-import { attribute, positionLocal, positionWorld, vec2, vec3, float, color, mix, smoothstep, fract, length, fwidth, max, vertexIndex, varying, select } from "three/tsl";
+import { attribute, positionLocal, positionWorld, vec2, vec3, float, color, mix, smoothstep, fract, length, fwidth, max, vertexIndex, varying, select, step, sin, floor, abs } from "three/tsl";
 import { wetAt, depthAt } from "../water/field.js";
 import { uSilt, uWalk } from "../water/surface.js";
 import { noise2 } from "../water/noise.js";
@@ -54,6 +54,31 @@ export function streetPaint() {
   const under = smoothstep(0.004, 0.035, depthAt(p)).mul(uSilt).mul(uWalk);
   const col = mix(w.col, vec3(0.05, 0.045, 0.036), under).toVar();
   m.colorNode = col; m.emissiveNode = lamplit(col); m.roughnessNode = w.rough;
+  return m;
+}
+
+// Fish Lane's own surface (fishlane.js): `uv` in metres, along the lane and across it. Up to u = 150 brown paving laid in rows, with a blue
+// stream winding down it; past that only the lines of blue hexagons, a pale ribbon of them winding through, and the asphalt between.
+export function laneArt() {
+  const m = new THREE.MeshStandardNodeMaterial({ metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const q = attribute("uv", "vec2"), p = positionWorld.xz, hexes = step(150, q.x), fw = max(fwidth(q.x), fwidth(q.y)).max(1e-4).toVar(), big = turned(p, 0.9, 0.55), small = turned(p, 5.3, 2.1), specks = turned(p, 36, 1.1);
+  m.positionNode = positionLocal.sub(vec3(0, smoothstep(0.0, 0.015, depthAt(positionLocal.xz)).mul(0.038), 0));   // (as streetPaint)
+  // A winding band: how far inside it a place is (m), its edge softened over a pixel.
+  const band = (u, v, a, b, w) => w.sub(v.sub(sin(u.mul(a)).mul(0.72)).sub(sin(u.mul(b).add(1.3)).mul(0.42)).abs());
+  const stream = smoothstep(fw.negate(), fw, band(q.x, q.y, 0.74, 0.37, sin(q.x.mul(0.9).add(2)).mul(0.16).add(0.62)));
+  // Pavers 0.4 m deep in rows across the lane, each row shifted; joints that fade once they are finer than a pixel.
+  const row = q.x.div(0.4), k = floor(row), along = q.y.div(0.8).add(fract(k.mul(0.618))), tone = fract(sin(k.mul(12.99).add(floor(along).mul(78.23))).mul(437.58));
+  const joint = max(fract(row).sub(0.5).abs().sub(0.5).mul(0.4), fract(along).sub(0.5).abs().sub(0.5).mul(0.8)).negate(), gap = smoothstep(float(0.004), float(0.004).add(fw), joint).oneMinus().mul(smoothstep(0.006, 0.03, fw).oneMinus());
+  const stone = mix(mix(color("#8f6d5b"), color("#a8856f"), tone), mix(color("#8ba3b1"), color("#a2b7c1"), tone), stream).mul(specks.x.mul(0.3).add(small.y.mul(0.16)).add(1)).mul(gap.mul(0.42).oneMinus());
+  // Hexagons 0.34 m across, lines 4.5 cm wide.
+  const g = q.div(0.34), R = vec2(1, 1.7320508), H = R.mul(0.5), a = fract(g.div(R)).mul(R).sub(H), b = fract(g.sub(H).div(R)).mul(R).sub(H), c = select(a.dot(a).lessThan(b.dot(b)), a, b).toVar(), mid = g.sub(c).mul(0.34);
+  const d = abs(c), side = max(d.x, d.x.mul(0.5).add(d.y.mul(0.8660254))).oneMinus().sub(0.5).mul(0.34), line = mix(smoothstep(float(0.0225).add(fw.mul(0.6)), float(0.0225).sub(fw.mul(0.6)).max(0), side), float(0.24), smoothstep(0.05, 0.14, fw));
+  const pale = step(0, band(mid.x, mid.y, 0.42, 0.23, sin(mid.x.mul(0.31)).mul(0.14).add(0.42))), blue = mix(color("#234c97"), color("#7cc3de"), pale);
+  const inside = smoothstep(2.1, 2.3, mid.y.abs()).oneMinus(), worn = smoothstep(0.25, 0.7, specks.x.mul(0.6).add(small.x.mul(0.4)).add(big.x.mul(0.6)));
+  const w = weathered(mix(stone, blue, hexes).mul(smoothstep(-0.1, 0.55, big.y.add(small.y.mul(0.5))).mul(0.2).oneMinus()), 0.82, big.x);
+  const under = smoothstep(0.004, 0.035, depthAt(p)).mul(uSilt).mul(uWalk), col = mix(w.col, vec3(0.05, 0.045, 0.036), under).toVar();
+  m.colorNode = col; m.emissiveNode = lamplit(col); m.roughnessNode = w.rough;
+  m.opacityNode = mix(float(1), line.mul(inside).mul(worn.mul(0.6).oneMinus()).mul(under.oneMinus()), hexes);
   return m;
 }
 
