@@ -319,7 +319,7 @@ export function initWalkHud() {
   world.rebuilds.addEventListener("before", () => { pendingWalk++; setPlacing(false); if (walker.active) stop(false); });   // the new tile sets its own scale
   addEventListener("keydown", e => {                // capture phase: runs before hud.js closes the drawer
     if (e.key !== "Escape" || !$("drawer").hidden) return;   // Esc with the drawer open only closes the drawer
-    if (!placing && ["moreCard", "navHelp"].some(id => $(id)?.hidden === false)) return;   // … and with a card open over the walk, only that (mode.js)
+    if (!placing && ["moreCard", "navHelp", "settings"].some(id => $(id)?.hidden === false)) return;   // … and with a card open over the walk, only that (mode.js, settings.js)
     if (!placing && (!walker.active || walker.directed)) return;   // a story shot on foot: Esc is the story's (ui/tour.js)
     // Esc with the mouse looking (pointer lock) only lets the mouse go: the browser ends the lock on the same key,
     // and the keydown can come either side of it.
@@ -332,6 +332,10 @@ export function initWalkHud() {
   const cv = renderer.domElement;
   let down = null, dragging = null;
   // A click (not a drag) with a mouse while walking: the mouse looks round without holding a button, until Esc.
+  // Asked for raw: what the hand did, without the system's own speeding up of quick moves, so the same move always turns you the
+  // same amount. A browser or system that can't refuses (NotSupportedError) and is asked again without; older ones just lock.
+  const lock = raw => { try { return raw ? cv.requestPointerLock({ unadjustedMovement: true }) : cv.requestPointerLock(); } catch { /* not allowed here (a frame, a sandbox) */ } };
+  const lockMouse = () => lock(true)?.catch?.(err => { if (err?.name === "NotSupportedError" && walker.active) lock(false)?.catch?.(() => {}); });
   document.addEventListener("pointerlockchange", () => {
     const on = document.pointerLockElement === cv;
     if (!on) unlocked = performance.now();
@@ -343,20 +347,18 @@ export function initWalkHud() {
     if (walker.active) { dragging = { x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch {} }
   });
   cv.addEventListener("pointermove", e => {
-    if (document.pointerLockElement === cv) { if (walker.active) look(e.movementX, e.movementY); return; }
+    if (document.pointerLockElement === cv) { if (walker.active) look(e.movementX, e.movementY, true); return; }
     if (placing && e.pointerType === "mouse") {
       if (e.buttons) { aimEv = null; showSpot(null); } else aimEv = { clientX: e.clientX, clientY: e.clientY };
     }
     if (!dragging) return;
-    look(e.clientX - dragging.x, e.clientY - dragging.y);
+    look(e.clientX - dragging.x, e.clientY - dragging.y, e.pointerType !== "touch");
     dragging = { x: e.clientX, y: e.clientY };
   });
   cv.addEventListener("pointerleave", () => { if (placing && aimEv) { aimEv = null; showSpot(null); } });
   cv.addEventListener("pointerup", e => {
     dragging = null;
-    if (walker.active && !walker.flying && !walker.directed && e.pointerType === "mouse" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && !document.pointerLockElement) {
-      try { const r = cv.requestPointerLock(); r?.catch?.(() => {}); } catch { /* not allowed here (a frame, a sandbox) */ }
-    }
+    if (walker.active && !walker.flying && !walker.directed && e.pointerType === "mouse" && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 && !document.pointerLockElement) lockMouse();
     if (placing && down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6) {
       const hit = world.aimAt(e), s = resolve(hit);
       if (s && e.pointerType === "mouse") start(s.x, s.z, undefined, true, s.level);

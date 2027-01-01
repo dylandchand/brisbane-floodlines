@@ -431,15 +431,31 @@ const shift = new THREE.Vector3();
 // clock, not by the frame: at 8% a frame (until 30 Dec 2026) a drag trailed the mouse by 0.2 s at 60 frames a second and by more
 // on a slower computer.
 // Let go of, the map runs on from the speed it had and slows over COAST: what is still to go is stretched to suit, so its speed doesn't jump.
-const FOLLOW = 0.035, COAST = 0.12, ZOOM_FOLLOW = 0.06;
-const wheel = { left: 0, x: 0, y: 0 };
-let holding = false, coasting = false;
+// A fast flick of the mouse runs on for longer, up to FLICK: from FAST[0] window heights a second (slower lets go as it always did) to FAST[1].
+const FOLLOW = 0.035, COAST = 0.12, FLICK = 0.25, FAST = [1, 2], ZOOM_FOLLOW = 0.06;
+// Low over the streets the same drag turns the view less, down to half: what is close goes by quickest. (Camera heights in metres.)
+const LOW = 25, HIGH = 160, LOW_TURN = 0.5;
+const wheel = { left: 0, x: 0, y: 0 }, finger = matchMedia("(pointer: coarse)"), calm = matchMedia("(prefers-reduced-motion: reduce)");   // (phones and tablets keep the glide and the turning they had)
+let holding = false, coast = 0;                    // coast: the glide's length after letting go (s), 0 while following the hand
+// How fast the hand is moving the map, in window heights a second, seen from how far the map went since the last frame. What is
+// still to go says too little: OrbitControls also moves on by itself at every pointer move, so at 60 frames a second a third is left.
+const hand = { speed: 0, theta: 0, phi: 0, x: 0, z: 0 };
+function feelHand(dt) {
+  const s = controls._spherical, t = controls.target, turn = s.theta - hand.theta, tall = 2 * s.radius * Math.tan(camera.fov * Math.PI / 360);
+  const went = Math.hypot(Math.atan2(Math.sin(turn), Math.cos(turn)), s.phi - hand.phi) / (2 * Math.PI * controls.rotateSpeed) + Math.hypot(t.x - hand.x, t.z - hand.z) / tall;
+  hand.speed = holding && dt > 0 ? hand.speed + (went / dt - hand.speed) * (1 - Math.exp(-dt / 0.03)) : 0;
+  hand.theta = s.theta; hand.phi = s.phi; hand.x = t.x; hand.z = t.z;
+}
 function glide(dt) {
   const held = controls.state !== -1;
-  if (held) coasting = false;
-  else if (holding) { coasting = true; const k = COAST / FOLLOW; controls._sphericalDelta.theta *= k; controls._sphericalDelta.phi *= k; controls._panOffset.multiplyScalar(k); }
+  if (held) { coast = 0; feelHand(dt); }
+  else if (holding) {
+    coast = finger.matches || calm.matches ? COAST : COAST + (FLICK - COAST) * THREE.MathUtils.smoothstep(hand.speed, ...FAST);
+    const k = coast / FOLLOW; controls._sphericalDelta.theta *= k; controls._sphericalDelta.phi *= k; controls._panOffset.multiplyScalar(k);
+  }
   holding = held;
-  controls.dampingFactor = 1 - Math.exp(-dt / (coasting ? COAST : FOLLOW));
+  controls.rotateSpeed = finger.matches ? 1 : LOW_TURN + (1 - LOW_TURN) * THREE.MathUtils.smoothstep(camera.position.y, LOW, HIGH);
+  controls.dampingFactor = 1 - Math.exp(-dt / (coast || FOLLOW));
   if (!wheel.left) return;
   if (!controls.enabled) { wheel.left = 0; return; }
   const part = Math.abs(wheel.left) < 0.0005 ? wheel.left : wheel.left * (1 - Math.exp(-dt / ZOOM_FOLLOW));
