@@ -69,7 +69,29 @@ function ground(x, z) {
 export const evenCells = () => (laid() ? even : null);
 // The high side of a wall beside a road, laid level with its top (world/ledges.js): `at(x, z)` is its height as drawn, or null.
 // `mouths`: the tunnels' fronts there ([{ x, y, d, e, o, f }], local metres: the middle, the way in, half its width, half its openings' and their floor).
-export const ledges = { at: null, mouths: [] };
+// `ramps`: the ramps down into car parks (roadsides.json `ramps`), world metres; `inRamp`: how far a place lies outside the nearest one's cut
+// and the level lead before it, m (negative inside; 99: none near).
+// `doors`: the car park entrances in walls [x, z, nx, nz, half width]; `byEntrance`: a place straight in front of one.
+export const ledges = { at: null, mouths: [], ramps: [], doors: [] };
+export const byEntrance = (x, z, out = 7, side = 0.8) => ledges.doors.some(d => { const dx = x - d[0], dz = z - d[1], u = dx * d[2] + dz * d[3]; return u > -1 && u < out && Math.abs(dz * d[2] - dx * d[3]) < d[4] + side; });
+export function inRamp(x, z, lead = 3) {
+  let best = 99;
+  for (const r of ledges.ramps) {
+    const dx = x - r.x, dz = z - r.z; if (r.bank || Math.abs(dx) > 45 || Math.abs(dz) > 45) continue;
+    const u = dx * r.d[0] + dz * r.d[1], v = Math.abs(dz * r.d[0] - dx * r.d[1]), a = Math.max(u - 0.15, -r.len - lead - u), b = v - r.e, o = a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b); if (o < best) best = o;
+  }
+  return best;
+}
+// For a place in a ramp, the nearest one just outside it: the street as it goes on there, for what is cut at the ramp's edge (kerb.js).
+export function outOfRamp(x, z, lead = 3) {
+  for (const r of ledges.ramps) {
+    const dx = x - r.x, dz = z - r.z; if (r.bank || Math.abs(dx) > 45 || Math.abs(dz) > 45) continue;
+    let u = dx * r.d[0] + dz * r.d[1], v = dz * r.d[0] - dx * r.d[1]; const by = [0.15 - u, u + r.len + lead, r.e - v, r.e + v], k = by.indexOf(Math.min(...by)); if (by[k] < -0.06) continue;
+    if (k === 0) u = 0.23; else if (k === 1) u = -r.len - lead - 0.08; else v = k === 2 ? r.e + 0.08 : -r.e - 0.08;
+    return [r.x + r.d[0] * u - r.d[1] * v, r.z + r.d[1] * u + r.d[0] * v];
+  }
+  return [x, z];
+}
 const raised = (x, z, g) => { const y = ledges.at?.(x, z); return y != null && y > g ? y : g; };
 // How far the drawn ground was moved at a point, m (0 where it is the model's).
 export const evenAt = (x, z) => { if (!laid() || fixed(x, z, "stand") != null) return 0; const g = ground(x, z), y = raised(x, z, g); return offset(gridI(x), gridJ(z)) * W.vex + y - g; };

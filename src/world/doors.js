@@ -1,6 +1,5 @@
 // Where buildings meet the street (doors.json, tools/cbd/doors.mjs): entry canopies over main doors, street numbers
-// beside them, and car park entrances in the walls OSM puts them on (a dark opening, the roller shutter's housing
-// over it and a striped clearance band). Built in code and merged per 250 m block: one draw call a block for the
+// beside them, and the frames and signs of car park entrances (carparks.js). Built in code and merged per 250 m block: one draw call a block for the
 // canopies and car parks, one for the number plaques (lettered from a canvas atlas). Where each is comes from OSM and
 // buildings.json; canopies' presence, sizes and looks are a rule. Scenery.
 import * as THREE from "three/webgpu";
@@ -14,6 +13,7 @@ import { blocks } from "./facadeparts.js";
 import { canvas2d } from "../render/canvas2d.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { uNight } from "../render/sky.js";
+import { carparkPieces, openings } from "./carparks.js";
 import { vec3 } from "three/tsl";
 
 let group = null, atlas = null;
@@ -45,13 +45,6 @@ function canopy(w, d, kind, rods) {
   }
   return out;
 }
-function carpark(w) {
-  const out = [box(0.02, 2.55, w, 0x141617, 0.015, 0, 0), box(0.28, 0.32, w + 0.3, 0x5e6468, 0.14, 2.55, 0)];
-  // The clearance band over it, yellow and black.
-  const n = Math.round(w / 0.5);
-  for (let k = 0; k < n; k++) out.push(box(0.03, 0.18, w / n, k % 2 ? 0x1b1b1b : 0xe2b322, 0.3, 2.62, (k + 0.5) / n * w - w / 2));
-  return out;
-}
 
 export function buildDoors(scene) {
   forgetFar(o => o.userData.far === "doors");
@@ -81,11 +74,13 @@ export function buildDoors(scene) {
       glows.push(new THREE.PlaneGeometry(0.3, 0.3).rotateX(Math.PI / 2).translate(lx, y + 3.215, lz));
     }
   }
-  for (let i = 0; i < D.carparks.length; i += 5) {
-    const [x0, y0, nx, nz, w] = D.carparks.slice(i, i + 5), x = x0 - ox, z = y0 - oz;
-    list.push({ x, z, m: frame(x, z, nx, nz, Math.min(standAt(x + nx * 0.5, z + nz * 0.5), standAt(x + nx * 2, z + nz * 2))), geos: carpark(w) });
-  }
+  const parks = carparkPieces(D, city.data.edges?.ramps, ox, oz, box, frame); list.push(...parks.list);
   group = new THREE.Group(); group.name = "doors";
+  const hall = parks.quads.length ? openings() : null;
+  for (const b of blocks(parks.quads, e => [e.x, e.z], 250)) {
+    const m = new THREE.Mesh(mergeGeometries(b.map(e => e.g.applyMatrix4(e.m))), hall); b.forEach(e => e.g.dispose());
+    m.receiveShadow = true; m.userData.far = "doors"; group.add(m); hideBeyond(m, low ? 140 : 320);
+  }
   const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.2 });
   for (const b of blocks(list, e => [e.x, e.z], 250)) {
     const geos = [];

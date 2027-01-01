@@ -11,7 +11,7 @@
 import * as THREE from "three/webgpu";
 import { textureLoad, ivec2, vec2, uniform, clamp, floor, mix, float, smoothstep } from "three/tsl";
 import { S, KIND } from "../sim/solver.js";
-import { W, groundAt, skinGround, cellAt, ledges } from "./layout.js";
+import { W, groundAt, skinGround, cellAt, ledges, inRamp, outOfRamp } from "./layout.js";
 import { sendFirst } from "../render/upload.js";
 import { MIRROR_SKIP } from "../render/engine.js";
 import { depthAt } from "../water/field.js";
@@ -80,6 +80,7 @@ function riseAt(x, z, d) {
   if (d <= 0) return 0;
   const p = Math.floor(z + F.H / 2) * F.W + Math.floor(x + F.W / 2);
   if (!(F.b[p] > 20)) return 0;                                    // railway corridors (and off the tile)
+  if (ledges.ramps.length && inRamp(x, z) < 0) return 0;            // a car park's ramp has its own floor
   const c = cellAt(x, z); if (c >= 0 && S.kind[c] === KIND.CHANNEL) return 0;
   let f = 1 - ss(6, 11, d);
   if (d < 1.6) {
@@ -115,7 +116,7 @@ let grid = null;                                // scratch per grid point, reuse
 function* buildJob(cx, cz) {
   const ci = Math.round(cx + F.W / 2 - 0.5), cj = Math.round(cz + F.H / 2 - 0.5), n = 2 * R + 1;
   grid ||= { X: new Float32Array(n * n), Z: new Float32Array(n * n), D: new Float32Array(n * n), Y: new Float32Array(n * n), G: new Float32Array(n * n), E: new Float32Array(n * n), DR: new Float32Array(n * n), L: new Uint8Array(n * n) };
-  const { X, Z, D, Y, G, E, DR, L } = grid;
+  const { X, Z, D, Y, G, E, DR, L } = grid, near = ledges.ramps.some(r => Math.hypot(r.x - cx, r.z - cz) < R * 1.5 + 40);
   for (let b = 0; b < n; b++) {
     for (let a = 0; a < n; a++) {
       const i = ci - R + a, j = cj - R + b, k = b * n + a, x = i + 0.5 - F.W / 2, z = j + 0.5 - F.H / 2;
@@ -123,8 +124,9 @@ function* buildJob(cx, cz) {
       if (i < 0 || j < 0 || i >= F.W || j >= F.H) { D[k] = -1; E[k] = 0; DR[k] = -4; continue; }
       const d = F.r[j * F.W + i] / 255 * 16 - 4, edge = 1 - ss(R - 30, R - 2, Math.max(Math.abs(a - R), Math.abs(b - R)));
       D[k] = d < 10.8 ? d : 10.8 - d;                             // inside where 0 < d < 10.8
-      const up = ledges.at?.(x, z); G[k] = skinGround(x, z); L[k] = up == null ? 0 : 1; E[k] = edge; DR[k] = d;
-      Y[k] = G[k] + KERB * riseAt(x, z, d) * edge;
+      const cut = near ? inRamp(x, z) : 9; D[k] = Math.min(D[k], cut);      // (it stops at a car park's ramp, at the height it has beside it)
+      const up = ledges.at?.(x, z), [gx, gz] = cut < 0 && cut > -2 ? outOfRamp(x, z) : [x, z]; G[k] = skinGround(gx, gz); L[k] = up == null ? 0 : 1; E[k] = edge; DR[k] = d;
+      Y[k] = G[k] + KERB * riseAt(gx, gz, d) * edge;
     }
     if (over()) yield;
   }
@@ -144,10 +146,11 @@ function* buildJob(cx, cz) {
   // Smooth normals from the ground's slope (over 2 m, near the ground mesh's own 2.5 m spacing), so the skin
   // shades as the ground beside it does (per-triangle normals showed every 1 m triangle as a facet).
   const at = (a, b) => G[Math.max(0, Math.min(n - 1, b)) * n + Math.max(0, Math.min(n - 1, a))];
+  const walls = L.includes(1), beside = (a, b, g) => { const h = at(a, b); return walls && Math.abs(h - g) > SPAN * W.vex ? g : h; };      // (the slope stops at a wall: read across it, the paving there took the look of a steep bank)
   const put = (x, y, z, a, b) => {                               // a, b: the grid point the normal comes from
-    const o = 3 * tv++;
+    const o = 3 * tv++, g = at(a, b);
     TP[o] = x; TP[o + 1] = y; TP[o + 2] = z;
-    const gx = (at(a + 1, b) - at(a - 1, b)) / 2, gz = (at(a, b + 1) - at(a, b - 1)) / 2, l = Math.hypot(gx, 1, gz);
+    const gx = (beside(a + 1, b, g) - beside(a - 1, b, g)) / 2, gz = (beside(a, b + 1, g) - beside(a, b - 1, g)) / 2, l = Math.hypot(gx, 1, gz);
     TN[o] = -gx / l; TN[o + 1] = 1 / l; TN[o + 2] = -gz / l;
   };
   const putK = k => put(X[k], Y[k], Z[k], k % n, (k / n) | 0);
@@ -157,8 +160,8 @@ function* buildJob(cx, cz) {
   // heights, which made the footpath slope up over its first metre; on the far cut it has none left.
   const lerp = (p, q) => {
     const t = p[3] / (p[3] - q[3]), c = p.map((s, m) => s + (q[m] - s) * t);
-    c[3] = 0; c[4] = skinGround(c[0], c[2]);
-    c[1] = c[4] + KERB * riseAt(c[0], c[2], c[6] < 5 ? 1e-3 : 10.8) * c[5];
+    c[3] = 0; c[7] = near && inRamp(c[0], c[2]) < 0.3; const [x, z] = c[7] ? outOfRamp(c[0], c[2]) : [c[0], c[2]]; c[4] = skinGround(x, z);
+    c[1] = c[4] + KERB * riseAt(x, z, c[7] ? c[6] : c[6] < 5 ? 1e-3 : 10.8) * c[5];
     return c;
   };
   // The kerb face down to 4 cm below the road, two triangles per cut, normals as computeVertexNormals gave them.
@@ -171,7 +174,11 @@ function* buildJob(cx, cz) {
   const tri = (ka, kb, kc) => {
     const ia = D[ka] > 0, ib = D[kb] > 0, ic = D[kc] > 0;
     if (!ia && !ib && !ic) return;
-    if (L[ka] + L[kb] + L[kc] > 0 && Math.max(G[ka], G[kb], G[kc]) - Math.min(G[ka], G[kb], G[kc]) > SPAN * W.vex) return;   // (over a wall beside a road, ledges.js: the footpath stops at it on both sides)
+    // (Over a wall beside a road, ledges.js, the footpath stops: the lower one runs in under the wall, level, so no bare ground shows at its foot.)
+    if (L[ka] + L[kb] + L[kc] > 0 && Math.max(G[ka], G[kb], G[kc]) - Math.min(G[ka], G[kb], G[kc]) > SPAN * W.vex) {
+      const t = [ka, kb, kc], lo = t.filter(k => !L[k]); if (!ia || !ib || !ic || !lo.length || Math.max(...lo.map(k => G[k])) > Math.min(...t.filter(k => L[k]).map(k => G[k]))) return;
+      const y = lo.reduce((s, k) => s + Y[k], 0) / lo.length; growT(3 * (tv + 3)); for (const k of t) put(X[k], L[k] ? y : Y[k], Z[k], lo[0] % n, (lo[0] / n) | 0); return;
+    }
     if (ia && ib && ic) { growT(3 * (tv + 3)); putK(ka); putK(kb); putK(kc); return; }
     // Clip at the contour; it is the kerb line where d crosses 0 near the road (not the far fade at 10.8).
     const P = [v(ka), v(kb), v(kc)], ins = [ia, ib, ic], poly = [], cut = [];
@@ -183,7 +190,7 @@ function* buildJob(cx, cz) {
     growT(3 * (tv + 3 * poly.length));
     for (let m = 1; m + 1 < poly.length; m++) { putW(poly[0]); putW(poly[m]); putW(poly[m + 1]); }
     // A face where the cut stands up (the far cut at 10.8 m has no rise left, so it gets none).
-    if (cut.length === 2 && (cut[0][1] - cut[0][4] > 0.01 || cut[1][1] - cut[1][4] > 0.01)) wall(cut[0], cut[1]);
+    if (cut.length === 2 && !(cut[0][7] && cut[1][7]) && (cut[0][1] - cut[0][4] > 0.01 || cut[1][1] - cut[1][4] > 0.01)) wall(cut[0], cut[1]);
   };
   for (let b = 0; b < n - 1; b++) {
     for (let a = 0; a < n - 1; a++) {

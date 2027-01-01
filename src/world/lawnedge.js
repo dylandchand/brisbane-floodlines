@@ -17,7 +17,7 @@
 import { canvas2d } from "../render/canvas2d.js";
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
-import { W, sampleCells, groundCell, meshGround } from "./layout.js";
+import { W, sampleCells, groundCell, meshGround, inRamp, byEntrance } from "./layout.js";
 import { raiseAt } from "./kerb.js";
 import { quality, isLite } from "../render/engine.js";
 import { sendFirst } from "../render/upload.js";
@@ -189,7 +189,7 @@ function* build(fx, fz, out) {
         // half metre in, and thinner where the ground is soil and litter under trees.
         let pr = dl > 0.06 ? 0 : dl > -0.35 ? 0.9 : 0.9 * (1 - smooth(-0.35, -0.9, dl));
         pr *= 1 - 0.85 * smooth(0.25, 0.75, soil);
-        if (hash(ci, cj, 3) >= pr) continue;
+        if (hash(ci, cj, 3) >= pr || inRamp(x, z) < 0.25) continue;
         // Shorter far off (gone at RANGE), taller at the edge where the mower misses; leaning a little out of the lawn.
         const hgt = (0.06 + 0.06 * hash(ci, cj, 4)) * (dl > -0.35 ? 1 : 0.7) * (1 - smooth(RANGE - 5, RANGE, d));
         if (hgt < 0.008) continue;
@@ -230,7 +230,7 @@ function* buildBeds(cx, cy, cz, st) {
         const x = tx + (a + 0.3 + 0.4 * hash(ci, cj, 1)) / 2, z = tz + (b + 0.3 + 0.4 * hash(ci, cj, 2)) / 2;
         const w = bedAt(x, z); if (!w) continue;
         const dl = at(x, z); if (dl === null || dl > -0.12 || dl < -w + 0.15) continue;
-        if (hash(ci, cj, 3) > 0.92) continue;
+        if (hash(ci, cj, 3) > 0.92 || inRamp(x, z) < 0.4 || byEntrance(x, z)) continue;
         const y = meshHeight(x, z, cache);
         if (Math.hypot(x - cx, y - cy, z - cz) > R) continue;
         // Each bed (its 9 m square) has its own plants: one along the front, one behind; a few beds of shrubs only.

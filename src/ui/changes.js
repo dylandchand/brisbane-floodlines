@@ -5,6 +5,7 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2027-01-01", items: [
+    "Car parks have proper entrances, at 36 places: a ramp between walls and railings, or an opening in the building, with a blue sign, a height bar and rows of parked cars inside. The ramps had been dips in the paving. Where the flood gets in, the lights inside are out.",
     "People on foot keep out of the floodwater. They leave before it comes, run if they are late, and go in at the nearest door if it has cut them off. Before, many strolled along in it as if nothing had happened.",
     "Out of your depth beside a wall or a cliff, you float on the water, and the card gives its full depth there. In places you had been under it, with the street looking dry round you.",
     "No tree or shrub grows up through a bridge, a ramp or the Riverside Expressway.",

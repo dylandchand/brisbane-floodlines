@@ -129,11 +129,11 @@ What each module is for. Its own header says more.
 | `src/world/mainwalk/*.js` | Sixteen buildings modelled by hand, listed in `SPECS`, index.js (`recut` moves mapped corners), the drawing kit in kit.js, one module a building with its sources; anzac.js the Shrine in Anzac Square, with the drawn ground put right round it (`fixes` in layout.js: `groundAt` is what one stands on, `meshGround` the drawn mesh) |
 | `src/world/fishlane.js` | Fish Lane: sign, paint (`laneArt` in roadpaint.js), posts, strings of lights |
 | `src/world/passages.js` | Streets that pass under a building: its outline cut along the passage, the piece over the street raised (`cutPassages`, `overhead`, `underPassage`); drawing and walker only |
-| `src/world/wharf.js` | Queen's Wharf's riverside after dark: lamps along its river-facing walls and the bank in front (`wharfLamps`, into the night light map) |
+| `src/world/wharf.js` | Queen's Wharf's riverside lamps after dark (`wharfLamps`, into the night light map) |
 | `src/world/bridges.js` | CBD bridges and viaducts from OSM bridge ways: chained, decks at measured heights (decks.json) or estimated, piers, fittings under decks over land (`deckLights`); `bridgeLabels` |
 | `src/world/tracks.js` | Railway tracks on the ground (rails.json), in the bridges' mesh |
 | `src/world/approaches.js` | Roads still up on a deck past their bridge's mapped end become bridges (decks.json `on`, tools/cbd/approaches.mjs); roads end at tunnel fronts |
-| `src/world/ledges.js` | Walls where a road's level changes (roadsides.json): the high side as a strip of ground (`ledges.at` in layout.js; edges.js draws the wall) |
+| `src/world/ledges.js`, `carparks.js` | Walls where a road's level changes, and car park ramps (roadsides.json): the high side as a strip of ground (`ledges.at`; edges.js draws the wall); car park entrances |
 | `src/world/signature/*.js` | The named river bridges drawn by hand over their decks (Story, Captain Cook, Victoria, Goodwill, Kurilpa, Kangaroo Point, Neville Bonner): `SIGNATURES` in index.js; their piers for the walker in piers.js (`feet`, `handPiers`) |
 | `src/world/junctions.js` | Junctions laid out by hand where the data reads as a jumble (the Turbot Street viaduct over Creek Street and Wickham Terrace): `JUNCTIONS`, `fillLevel` (ground for build.mjs) |
 | `src/world/deckline.js` | `densify`: a bridge way cut into 5 m steps, for the tools and bridges.js alike |

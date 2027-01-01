@@ -15,7 +15,8 @@ import { quality } from "../render/engine.js";
 import { hideBeyond, forgetFar, onFar } from "./farview.js";
 import { blocks } from "./facadeparts.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, vec2, If, Fn } from "three/tsl";
+import { vec3, float, uv, attribute, fract, abs, min, max, smoothstep, mix, fwidth, floor, sin, select, step, vec2, If, Fn } from "three/tsl";
+import { uRainWet } from "../water/field.js";
 import { noise2 } from "../water/noise.js";
 import { whole } from "./pace.js";
 
@@ -293,7 +294,7 @@ function stairs(st, ox, oz) {
 // A wall along a run of [x, z, h] points (world metres): two faces, a top, end caps. uv: u along the run (m), v up
 // the wall from its foot (m); `pat` picks the pattern.
 function wallGeometry(r) {
-  const P = r.pts; if (P.length < 2) return null; if (r.mouth) return mouthGeometry(r);
+  const P = r.pts; if (P.length < 2) return null; if (r.mouth) return mouthGeometry(r); if (r.ramp) return rampGeometry(r);
   const n = P.length, half = (r.t || 0.3) / 2, pos = [], uvs = [], col = [], pat = [], idx = [];
   const c = new THREE.Color(r.rubble ? RUBBLE : KIND_COL[r.k] ?? WALL_COL[r.m] ?? WALL_COL[1]), pt = r.rubble ? 6 : r.k === 3 ? 4 : r.k === 4 ? 5 : PATTERN[r.m] ?? 1;
   const L = [], R = [], top = [], bot = [], along = [0];
@@ -384,6 +385,23 @@ function mouthGeometry(r) {
   return g;
 }
 
+// A car park's ramp (roadsides.json `ramps`, tools/cbd/ramps.mjs): its floor and the front its opening is in
+// (carparks.js stands the opening before it). In wallGeometry's own attributes.
+function rampGeometry(r) {
+  const m = r.ramp, e = W.vex, pos = [], uvs = [], col = [], pat = [], [dx, dz] = m.d, tx = -dz, tz = dx, { width, height } = city.data.meta, cx = m.x - width / 2, cz = m.y - height / 2, at = (u, v, y) => [cx + dx * u + tx * v, y * e, cz + dz * u + tz * v];
+  const gray = new THREE.Color(0xa6a298), slab = new THREE.Color(0x85827b);
+  const quad = (q, n, c, p, uv) => { const [a, b, d] = q, x = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], y = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], f = (x[1] * y[2] - x[2] * y[1]) * n[0] + (x[2] * y[0] - x[0] * y[2]) * n[1] + (x[0] * y[1] - x[1] * y[0]) * n[2];
+    for (const i of f > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(q[i][0], q[i][1], q[i][2]); uvs.push(...uv[i]); col.push(c.r, c.g, c.b); pat.push(p); } };
+  // The front, closed (what shows in its opening is drawn on it), a hand thicker than its parapet is deep.
+  const a = -m.e - 0.15, b = m.e + 0.15, lo = m.foot - 0.5, hi = m.brow + (m.house ? 0 : 1), F = -0.05, B = 0.35, wall = (q, n, u0, u1) => quad(q, n, gray, 1, [[u0, 0.3], [u1, 0.3], [u1, hi - lo], [u0, hi - lo]]);
+  wall([at(F, a, lo), at(F, b, lo), at(F, b, hi), at(F, a, hi)], [-dx, 0, -dz], 50 + a, 50 + b); wall([at(B, a, lo), at(B, b, lo), at(B, b, hi), at(B, a, hi)], [dx, 0, dz], 50 + a, 50 + b);
+  for (const [v, s] of [[a, -1], [b, 1]]) wall([at(F, v, lo), at(B, v, lo), at(B, v, hi), at(F, v, hi)], [tx * s, 0, tz * s], 0.6, 1); quad([at(F, a, hi), at(F, b, hi), at(B, b, hi), at(B, a, hi)], [0, 1, 0], gray, 5, [[0, 1], [1, 1], [1, 1], [0, 1]]);
+  // The floor, a finger over the ground beside it.
+  const Y = 0.02, fl = m.floor; for (let k = 0; k + 4 < fl.length; k += 4) { const [u, a0, a1, a2, w, b0, b1, b2] = fl.slice(k, k + 8), two = m.e > 2.6, x = v => 20 + (two ? Math.abs(v) - m.e / 2 : v); if (u > -m.len - 0.01) for (const [v0, v1, p0, p1, q0, q1] of [[-m.e, 0, a0, a1, b0, b1], [0, m.e, a1, a2, b1, b2]]) quad([at(u, v0, p0 + Y), at(u, v1, p1 + Y), at(w, v1, q1 + Y), at(w, v0, q0 + Y)], [0, 1, 0], slab, 7, [[u + 60, x(v0)], [u + 60, x(v1)], [w + 60, x(v1)], [w + 60, x(v0)]]); }
+  const g = new THREE.BufferGeometry(); for (const [n, v, k] of [["position", pos, 3], ["uv", uvs, 2], ["color", col, 3], ["pat", pat, 1]]) g.setAttribute(n, new THREE.Float32BufferAttribute(v, k)); g.computeVertexNormals();
+  return g;
+}
+
 // The steel rail along the top of a rough stone wall: a pipe on short posts every 2.4 m, as wallGeometry's own attributes.
 function topRail(r) {
   const n = r.pts.length, tops = r.pts.map(([x, z, h]) => standAt(x, z) + h), parts = [], c = new THREE.Color(KIND_COL[4]);
@@ -442,8 +460,11 @@ function wallMaterial() {
       const stoneCol = hue.mul(smoothstep(0, 0.5, e).mul(0.25).add(0.8));
       return base.mul(mix(vec3(0.96), mix(vec3(1.12, 1.1, 1.06), stoneCol, gap), near));
     })();
-    return select(pat.lessThan(1.5), conc, select(pat.lessThan(2.5), stone, select(pat.lessThan(3.5), brick, select(pat.lessThan(4.5), hedge, select(pat.lessThan(5.5), steel, rubble)))));
+    // a ramp's floor: cast in bays, grooved across for grip, darker where the wheels run; wet when it rains
+    const run = v.sub(20), tyre = smoothstep(0.12, 0.34, abs(abs(run).sub(0.8))).oneMinus().mul(0.14), ramp = base.mul(float(0.9).add(hash(floor(u.div(3)), float(7)).mul(0.12))).mul(joint(u, 0.15, float(0.022)).mul(0.24).oneMinus()).mul(joint(u, 3, float(0.014)).mul(0.4).oneMinus()).mul(tyre.oneMinus()).mul(noise2(vec2(u.mul(0.6), v.mul(0.6))).x.mul(0.12).add(1)).mul(uRainWet.mul(0.42).oneMinus());
+    return select(pat.greaterThan(6.5), ramp, select(pat.lessThan(1.5), conc, select(pat.lessThan(2.5), stone, select(pat.lessThan(3.5), brick, select(pat.lessThan(4.5), hedge, select(pat.lessThan(5.5), steel, rubble))))));
   })();
+  m.roughnessNode = float(0.88).sub(step(6.5, attribute("pat", "float")).mul(uRainWet).mul(0.45));
   return m;
 }
 
@@ -532,6 +553,8 @@ export function edgeSolids() {
   const out = [];
   const band = (x0, y0, x1, y1, w) => { const L = Math.hypot(x1 - x0, y1 - y0) || 1, nx = -(y1 - y0) / L * w, ny = (x1 - x0) / L * w; out.push([x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny]); };
   for (const w of E.walls || []) for (let k = 0; k < w.p.length / 3 - 1; k++) band(w.p[3 * k], w.p[3 * k + 1], w.p[3 * k + 3], w.p[3 * k + 4], Math.max(0.5, w.t / 2 + 0.2));
+  // (Nobody strolls down a car park's ramp.)
+  for (const r of E.ramps || []) { const [dx, dy] = r.d, at = (u, v) => [r.x + dx * u - dy * v, r.y + dy * u + dx * v]; if (r.floor.length) out.push([...at(-r.len - 0.5, -r.e), ...at(-r.len - 0.5, r.e), ...at(0, r.e), ...at(0, -r.e)]); }
   const gates = E.gates || [];
   const inGate = (x, y) => { for (let k = 0; k < gates.length; k += 6) if (gates[k + 4] === 1 && Math.hypot(gates[k] - x, gates[k + 1] - y) < gates[k + 5] / 2 + 0.6) return true; return false; };
   for (const f of E.fences || []) for (let k = 0; k < f.p.length / 2 - 1; k++) {

@@ -37,7 +37,7 @@ import { buildEdges, edgePieces } from "./edges.js";
 import { buildLedges } from "./ledges.js";
 import { buildPits } from "./pits.js";
 import { buildKit, kitPieces } from "./kit.js";
-import { buildDoors, doorLamps } from "./doors.js";
+import { buildDoors, doorLamps } from "./doors.js"; import { carparkLamps, updateCarparks } from "./carparks.js";
 import { buildCycle, setCyclePaint } from "./cycle.js";
 import { buildPeople, peoplePieces, updatePeople } from "./people.js";
 import { updateOwnShadow } from "./ownshadow.js";
@@ -227,7 +227,7 @@ function releasePaint() {
 // The light map for after dark, from the lamps, lit shop and lobby windows, awnings and deck fittings just built.
 function nightLight() {
   const m = city.data?.meta, cbd = S.scene === "cbd";
-  const all = cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...wharfLamps, ...doorLamps] : lamps;
+  const all = cbd ? [...lamps, ...plazaLamps, ...southbankLamps, ...wharfLamps, ...carparkLamps, ...doorLamps] : lamps;
   buildLampFail(all, k => k < all.length - (cbd ? doorLamps.length : 0), cbd ? city.data?.footpath?.signals : null, m ? [m.width / 2, m.height / 2] : [0, 0]);   // (a lamp over a door is its building's)
   buildNightLight({ lamps: all, frontage: cbd ? city.frontage : [], awnings: cbd ? city.data?.footpath?.awnings : null, signals: cbd ? city.data?.footpath?.signals : null, origin: m ? [m.width / 2, m.height / 2] : [0, 0], deckLights, fires: cbd ? anzacFires() : [] });
 }
@@ -272,7 +272,7 @@ export function setVex(v, probe) {
   rebuilds.dispatchEvent(new Event("after"));
 }
 
-export function updateWater() { if (building) return; paintWater(); updatePower(); updateLampFail(); updatePlinth(); updateBackdropWater(); }
+export function updateWater() { if (building) return; paintWater(); updatePower(); updateCarparks(); updateLampFail(); updatePlinth(); updateBackdropWater(); }
 export function updateHouses() { paintRoofs(roofFlags); paintCity(roofFlags); }
 // Magenta wet roofs are a map annotation; walk mode turns them off so the street looks like a street.
 let roofFlags = true;

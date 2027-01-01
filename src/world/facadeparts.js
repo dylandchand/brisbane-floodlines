@@ -13,6 +13,7 @@ import { attribute, positionLocal, positionGeometry, positionWorld, normalWorld,
 import { uNight } from "../render/sky.js";
 import { quality } from "../render/engine.js";
 import { uLens, hideBeyond, forgetFar } from "./farview.js";
+import { groundAt } from "./layout.js";
 
 const uEye = uniform(new THREE.Vector3());
 let group = null;
@@ -49,6 +50,19 @@ export function sinkAttr(geo, rows) {
 // 0.8 M triangles at the phone's opening view for relief a tenth of a pixel wide on its screen.
 export const PHONE_RELIEF = 900;
 const GONE = 1300;
+// What stands off a wall stops either side of a car park's entrance in it (doors.json `carparks`; `ox`, `oz`: the tile's half width and height).
+export function openAt(rel, C, ox, oz) {
+  const E = []; for (let k = 0; k < (C?.length || 0); k += 5) { const x = C[k] - ox, z = C[k + 1] - oz; E.push([x, z, C[k + 2], C[k + 3], C[k + 4] / 2 + 0.25, groundAt(x + C[k + 2], z + C[k + 3])]); }
+  // The entrance's middle along the piece, from the piece's own; null: not on this wall, or not at its height.
+  const on = ([x, z, nx, nz, , g], e, y0, y1) => e[4] * nx + e[5] * nz > 0.95 && Math.abs((e[0] - x) * nx + (e[1] - z) * nz) < 0.6 && y1 > g - 0.5 && y0 < g + 3.3 ? (x - e[0]) * e[2] + (z - e[1]) * e[3] : null;
+  rel.fins = rel.fins.filter(e => !E.some(d => { const a = on(d, e, e[6], e[7]); return a !== null && Math.abs(a) < d[4]; }));
+  for (const d of E) rel.bands = rel.bands.flatMap(e => {
+    const a = on(d, e, e[7], e[8]), h = e[6] / 2; if (a === null || Math.abs(a) > h + d[4]) return [e];
+    return [[-h, a - d[4]], [a + d[4], h]].filter(([p, q]) => q - p > 0.2).map(([p, q]) => [e[0] + e[2] * (p + q) / 2, e[1] + e[3] * (p + q) / 2, ...e.slice(2, 6), q - p, ...e.slice(7)]);
+  });
+  return rel;
+}
+
 export function buildFacadeParts(scene, { fins, bands, screens }) {
   forgetFar(o => o.userData.far === "facade");
   if (group) { scene.remove(group); group.children.forEach(c => { c.geometry.dispose(); c.dispose?.(); }); group = null; }
