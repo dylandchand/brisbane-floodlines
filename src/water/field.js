@@ -222,6 +222,7 @@ function updateWet() {
 // The ground as drawn (layout.js's groundCell) for every cell, filled once per water update: calling it per cell
 // returned a boxed number each time, about 0.7 MB of garbage an update while a flood plays.
 let GR = new Float64Array(0);
+export const fieldGround = c => GR[c];              // cell c's ground (m) as the water is drawn over it
 function fillGround(n) {
   if (GR.length !== n) GR = new Float64Array(n);
   const { z, kind } = S;

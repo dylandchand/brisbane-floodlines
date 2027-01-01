@@ -143,7 +143,7 @@ What each module is for. Its own header says more.
 | `src/world/footpath.js` | CBD footpath detail (`footpath.json`): awnings where the 2019 LiDAR saw them, bus shelters and poles, benches, bins; furniture in the malls and squares (`plaza`: kiosks with counters…) |
 | `src/world/streetlife.js` | CBD traffic signals (posts, mast arms, vehicle and pedestrian lanterns, cycling by junction: `signalState`), street name blades and Council's parking signs lettered from canvas atlases |
 | `src/world/traffic.js` | Moving lane traffic: a driver's gap, stopping at red and for people, indicators, buses at mapped stops, turning back at flooded stretches; `carNear` |
-| `src/world/people.js` | Where the people on the footpaths near the viewer go and what they do: following the kerb, crossing at mapped crossings, sitting, queueing, watching the flood (`peopleList`) |
+| `src/world/people.js`, `floodahead.js` | Where the people on the footpaths near the viewer go and what they do (`peopleList`); when the water will reach each spot and when to leave it (`lookAhead`, `wayOut`) |
 | `src/world/figure.js` | The people's figure, sculpted in code: one mesh a level holding every garment and prop, shown by two bit masks (bit 23 of the first must stay unused), one material, joints worked out on the CPU (`figure`, `pose`) |
 | `src/world/birds.js` | Ibis on lawns and by bins, gulls over the river, flying foxes at dusk: three shapes, one material (`buildBirds`, `updateBirds`, `birdState`; `?nobirds`); computers only |
 | `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |

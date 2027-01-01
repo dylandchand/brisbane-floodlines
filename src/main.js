@@ -19,7 +19,7 @@ import { updateHands } from "./world/clockhands.js";
 import * as world from "./world/index.js";
 import { decideLook } from "./look/block.js";
 import { setTrafficClock } from "./world/traffic.js";
-import { setPeopleClock } from "./world/people.js";
+import { setPeopleClock, setFlood } from "./world/people.js";
 import { app, initUI, readouts, sampleProbe, applyPaint, setPlaying, onTap, prefetchCbd } from "./ui/panels.js";
 import { initInspect, inspect, updateInspect } from "./ui/inspect.js";
 import { updateNote } from "./ui/note.js";
@@ -199,6 +199,7 @@ function tick(now) {
   lap("sky");
   setTrafficClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);   // how busy the streets are
   setPeopleClock(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);
+  setFlood(sim.recording, app.replayKey, app.playing ? speed : 0, sim.dry);                       // what the water does next, for the people in its way
   updateHands(S.scene === "cbd" && app.replay ? app.replay.clock0 + S.time * 1000 : null);       // the city's clocks tell the flood's time
   updateTimeline();
   updateMode();
