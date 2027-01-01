@@ -1,7 +1,8 @@
-// Display and sound settings: quality level, tilt-shift, sound and volume. Quality, tilt-shift and volume are
-// remembered in localStorage. Sound starts off and only the visitor turns it on (the sound button, Settings, or
-// More in the simple view): nothing on the page starts making noise by itself, walking in included.
-import { settings, setQuality, renderLevel } from "../render/engine.js";
+// Display and sound settings: quality level, tilt-shift, sound and volume, and on foot the head's movement, the mouse's
+// speed and the width of the view (the last two not where the pointer is a finger). All but sound are remembered in
+// localStorage. Sound starts off and only the visitor turns it on (the sound button, Settings, or More in the simple
+// view): nothing on the page starts making noise by itself, walking in included.
+import { settings, setQuality, renderLevel, quality } from "../render/engine.js";
 import { setSound, setVolume, soundOn, updateSound } from "../audio/sound.js";
 import { setPhoto } from "../world/index.js";
 import { feel, setWalkFeel } from "../camera/walk.js";
@@ -12,8 +13,17 @@ const KEY = "flood-a-street:settings";        // the project's old name; kept so
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
+// bob only once the visitor has set it: kept with every save, it would have outlived a later change of the system's own
+// "reduce motion", which decides until then (walk.js).
+let bobSet = false;
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, clock: settings.clock, weather: settings.weather, silt: settings.silt, bob: feel.bob, volume: +$("vol").value })); } catch { /* private mode */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ quality: settings.quality, tilt: settings.tilt, drape: settings.photo, clock: settings.clock, weather: settings.weather, silt: settings.silt, bob: bobSet ? feel.bob : undefined, mouse: +$("mouseSpd").value, view: +$("viewW").value, volume: +$("vol").value })); } catch { /* private mode */ }
+}
+// On foot, from the two sliders. Each step of the mouse's is an eighth faster or slower, to a third or three times; the middle is 1.
+function showFeel() {
+  const m = +$("mouseSpd").value, v = +$("viewW").value, normal = +$("viewW").defaultValue, say = (d, less, more) => (d < 0 ? less : d ? more : "normal");
+  feel.mouse = 3 ** (m / 9); feel.fov = v;
+  $("mouseO").textContent = say(m, "slower", "faster"); $("viewO").textContent = say(v - normal, "narrower", "wider");
 }
 
 function showQuality() {
@@ -42,8 +52,11 @@ export function initSettings() {
   if (typeof saved.clock === "boolean") settings.clock = saved.clock;
   if (typeof saved.weather === "boolean") settings.weather = saved.weather;
   if (typeof saved.silt === "boolean") settings.silt = saved.silt;
-  if (typeof saved.bob === "boolean") setWalkFeel(saved.bob);   // else on, unless reduced motion (walk.js)
-  $("bobChk").checked = feel.bob;
+  if (typeof saved.bob === "boolean") { bobSet = true; setWalkFeel(saved.bob); }   // else on, unless reduced motion (walk.js)
+  if (Number.isFinite(saved.mouse)) $("mouseSpd").value = saved.mouse;   // (a slider keeps what it is given within its ends)
+  if (Number.isFinite(saved.view)) $("viewW").value = saved.view;
+  showFeel();
+  $("bobChk").checked = feel.bob; $("bobBreath").hidden = quality === "low";   // (no breath there: walk.js)
   $("clockChk").checked = settings.clock;
   $("weatherChk").checked = settings.weather;
   $("siltChk").checked = settings.silt;
@@ -62,7 +75,8 @@ export function initSettings() {
   $("clockChk").addEventListener("change", e => { settings.clock = e.target.checked; save(); });
   $("weatherChk").addEventListener("change", e => { settings.weather = e.target.checked; save(); });
   $("siltChk").addEventListener("change", e => { settings.silt = e.target.checked; save(); });
-  $("bobChk").addEventListener("change", e => { setWalkFeel(e.target.checked); save(); });
+  $("bobChk").addEventListener("change", e => { bobSet = true; setWalkFeel(e.target.checked); save(); });
+  for (const id of ["mouseSpd", "viewW"]) $(id).addEventListener("input", () => { showFeel(); save(); });
   $("photoChk").addEventListener("change", e => { setPhoto(e.target.checked); save(); });
   $("soundChk").addEventListener("change", e => sound(e.target.checked));
   $("vol").addEventListener("input", e => { setVolume(+e.target.value); if (!soundOn() && +e.target.value > 0) sound(true); save(); });

@@ -440,7 +440,16 @@
     <label class="switch"><input type="checkbox" id="weatherChk" checked><span>Weather of the day <small>The cloud and rain Brisbane Airport reported at that hour, the rain scaled to the city's daily gauge. Only drawn: the model has no rain in the city.</small></span></label>
     <label class="switch"><input type="checkbox" id="siltChk"><span>Brown river in flood <small>Once the river passes minor flood level (1.7 m at the City gauge), floodwater is brown from the map too, as it really was.</small></span></label>
     <label class="switch"><input type="checkbox" id="linesChk" checked><span>Past flood lines <small>Up close, a cream line on the walls where each flood reached: the model's highest water there, not surveyed marks.</small></span></label>
-    <label class="switch"><input type="checkbox" id="bobChk" checked><span>Head movement while walking <small>Your view rises and falls a little with each step.</small></span></label>
+    <label class="switch"><input type="checkbox" id="bobChk" checked><span>Head movement while walking <small>Your view rises and falls a little with each step<span id="bobBreath">, and with your breath when you stand still</span>.</small></span></label>
+    <div class="grp nav-mouse">
+      <label for="mouseSpd">Mouse speed on foot <output id="mouseO">normal</output></label>
+      <input type="range" id="mouseSpd" min="-9" max="9" step="1" value="0">
+    </div>
+    <div class="grp nav-mouse">
+      <label for="viewW">Width of view on foot <output id="viewO">normal</output></label>
+      <input type="range" id="viewW" min="50" max="75" step="1" value="62">
+      <p class="small">Wider shows more of the street at once. Narrower makes things look nearer.</p>
+    </div>
     <label class="switch"><input type="checkbox" id="tiltChk" checked><span>Miniature focus <small>Blurs the top and bottom of the map view, like a photo of a small model.</small></span></label>
   </section>
 

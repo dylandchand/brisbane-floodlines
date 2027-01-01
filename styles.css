@@ -250,7 +250,7 @@ body.walking .standtip{display:none}
 .s-whatif{margin-top:10px}
 .wi-cmp{margin:0;font-size:calc(13px*var(--z));line-height:1.4;border-left:2px solid var(--mag);padding-left:8px}
 .wi-cmp b{font-variant-numeric:tabular-nums}
-body.walking .settings,body.touring .settings{display:none}
+body.touring .settings{display:none}
 .walkbtn svg{width:24px;height:24px}
 .walkbtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 body.placing .map canvas{cursor:crosshair}

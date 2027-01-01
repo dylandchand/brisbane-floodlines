@@ -3,11 +3,11 @@
 //   rain    a broad hiss and a brighter patter band, as loud as the rain drawn (the model's, or the weather record's);
 //           soft in the street, fainter from the map
 //   steps   walking only: a scuff on dry ground, a splash when wading (longer and louder the deeper), a slow
-//           stroke when swimming, one per stride of the walker's own movement
+//           stroke when swimming, each at the walker's own footfall (walk.js `stride`), as the head is at its lowest
 // There were also beds of running water (a low rush and a gurgle whose pitch wandered) and a city hum; as
 // filtered noise they sounded like wind, which drew attention from the flood, so they were taken out (19 Dec 2026).
 // It is illustrative: loudness follows the model, but the sound itself is not modelled.
-import { walker } from "../camera/walk.js";
+import { walker, stride } from "../camera/walk.js";
 import { drawnRain } from "../world/weather.js";
 import { params } from "../render/engine.js";
 import { buildStreet, updateStreet } from "./street.js";
@@ -66,20 +66,17 @@ function footstep(depth, swimming) {
   s.start(t, Math.random() * 2.4, attack + dur + 0.05);
 }
 
-let lastX = null, lastZ = 0, stride = 0;
+// The one count of steps is the walker's (a jump on the mini-map adds none); heard: the last of them sounded.
+let heard = NaN;
 function steps() {
-  if (!walker.active || walker.flying) { lastX = null; return; }
-  if (lastX === null) { lastX = walker.x; lastZ = walker.z; stride = 0; return; }
-  const d = Math.hypot(walker.x - lastX, walker.z - lastZ);
-  lastX = walker.x; lastZ = walker.z;
-  if (d > 5) return;                                  // a jump on the mini-map, not a step
-  stride += d;
-  if (stride >= (walker.swimming ? 1.6 : 0.78)) { stride = 0; footstep(walker.depth, walker.swimming); }
+  const due = walker.active && !walker.flying && stride.steps > heard;
+  heard = stride.steps;
+  if (due) footstep(walker.depth, walker.swimming);
 }
 
 // Steps every frame; loudness ten times a second, plenty for something that changes over seconds.
 export function updateSound(dt) {
-  if (!on || !ctx) return;
+  if (!on || !ctx) { heard = NaN; return; }
   steps();
   clock += dt;
   if (clock < 0.1) return;
