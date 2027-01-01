@@ -11,11 +11,12 @@
 // the shop's kind and a chance of its own: no front was photographed or measured, no menu, poster or card says anything
 // about the real shop, and the colours are not any brand's.
 import * as THREE from "three/webgpu";
-import { attribute, positionGeometry, normalGeometry, positionWorld, cameraPosition, cameraViewMatrix, varying, vec2, vec3, vec4, float, floor, mod, fract, step, mix, abs, max, min, clamp, dot, smoothstep, fwidth, dFdx, dFdy, texture, Fn, If, Discard } from "three/tsl";
+import { attribute, positionGeometry, normalGeometry, positionWorld, cameraPosition, cameraViewMatrix, varying, vec2, vec3, vec4, float, floor, mod, fract, step, mix, abs, max, min, clamp, dot, smoothstep, fwidth, dFdx, dFdy, texture, Fn, If, Discard, sin, cos } from "three/tsl";
 import { quality, params, MIRROR_SKIP } from "../render/engine.js";
 import { uNight } from "../render/sky.js";
 import { sendFirst } from "../render/upload.js";
 import { onFar } from "./farview.js";
+import { gustAt, uWindBend, uWindDir, uWindFlut, uWindTime } from "./wind.js";
 import { nightLightAt, lampRGB } from "./nightlight.js";
 import { powerOff } from "./power.js";
 import { surfaceAt } from "../water/field.js";
@@ -25,8 +26,8 @@ import { PIER, DOORS, TRANSOM, doorSpan, signSpan, frontHash } from "./shopfront
 
 // Colours shared with the painted fronts (city.js). Fascias mostly dark or neutral: a street of saturated panels read as toys.
 const C = s => new THREE.Color(s);
-export const SIGNS = ["#1c1f22", "#1c1f22", "#26282c", "#2a2420", "#e8e3d6", "#e8e3d6", "#24324a", "#5e1e22", "#22392b"].map(C);
-export const FRAMES = ["#23272a", "#23272a", "#2d3134", "#8f9497", "#c9c7c0", "#5a4a34", "#4a3323", "#1f3029"].map(C);
+export const SIGNS = ["#1f1e1d", "#1f1e1d", "#2a2927", "#2a2420", "#e8e3d6", "#e8e3d6", "#24324a", "#5e1e22", "#22392b"].map(C);
+export const FRAMES = ["#282624", "#282624", "#33312f", "#8f9497", "#c9c7c0", "#5a4a34", "#4a3323", "#1f3029"].map(C);
 export const RISERS = ["#2b2e30", "#3a3d3e", "#77746c", "#b8b2a5", "#20312c", "#4a2d24", "#5b6468"].map(C);
 const INK = C("#efeae0"), INK_DARK = C("#1c1f22"), ACCENTS = ["#e2a417", "#c4262e", "#3a8fd0"].map(C);
 const STEEL = C("#8b8f92"), DARK = C("#1a1c1e"), WARM = C("#ffe2b4"), WHITE = C("#e9e6de");
@@ -64,12 +65,13 @@ export function buildShopDetail(scene, runs, atlas) {
 // floor, z out from the wall. A row: (x, y, z, yaw) (sx, sy, sz, mode) (r, g, b, glow) (what it carries) (ink r, g, b, far).
 //   carries: NAME, VINYL: name index, face width and height in name cells; PRINT: the cell in the printed atlas, and 1 if it
 //            is only there while the shop is open. far: how the box goes with distance: 0 sinks into the wall from TRIM, 1 from
-//            REACH, 2 shrinks away (signs hung out from the wall).
+//            REACH, 2 shrinks away (signs hung out from the wall), and over 2 by
+//            how far above its middle it hangs from (m): it swings there in the wind.
 function furnish({ c }) {
   const out = [], fw = c.c1 - c.c0, { nx, nz, c0, c: plane } = c.face, yaw = Math.atan2(nx, nz), h0 = c.h0, { head, lo, hi } = signSpan(h0);
   const [dl, dr] = doorSpan(c.type, c.q, fw), sill = DOORS.sill[c.type], paneW = DOORS.pane[c.type], hasT = head >= TRANSOM + 0.4;
   const h = n => frontHash(c, n, n * 3.7);              // this front's own chances
-  const sign = pick(SIGNS, frontHash(c, 7.3)), pale = sign.r * 0.3 + sign.g * 0.59 + sign.b * 0.11 >= 0.4, sh2 = frontHash(c, 3.1, 17.7);
+  const sign = c.quiet && frontHash(c, 8.9, 12.3) <= 0.6 ? pick(FRAMES, frontHash(c, 4.3, 2.9)) : pick(SIGNS, frontHash(c, 7.3)), pale = sign.r * 0.3 + sign.g * 0.59 + sign.b * 0.11 >= 0.4, sh2 = frontHash(c, 3.1, 17.7);
   const ink = sh2 >= 0.72 ? pick(ACCENTS, (sh2 * 7) % 1) : pale ? INK_DARK : INK;
   const frame = pick(FRAMES, frontHash(c, 4.3, 2.9)), riser = pick(RISERS, frontHash(c, 9.7, 5.1)), name = c.value % 1024 - 1, nmW = Math.max(0.05, (c.w || 60) / 60);
   const at = (u, z) => [-nz * (c0 + u) + nx * (plane + z), nx * (c0 + u) + nz * (plane + z)];
@@ -78,7 +80,7 @@ function furnish({ c }) {
     if (u1 - u0 < 0.004 || y1 - y0 < 0.004) return;
     const [x, z] = at((u0 + u1) / 2, (z0 + z1) / 2), t = !!o.turn, k = o.ink || INK, carry = o.carry || [0, 0, 0, 0];
     out.push(x, c.floor + (y0 + y1) / 2, z, t ? yaw + Math.PI / 2 : yaw, t ? z1 - z0 : u1 - u0, y1 - y0, t ? u1 - u0 : z1 - z0, o.mode || PLAIN,
-      col.r, col.g, col.b, o.glow || 0, carry[0], carry[1], carry[2], carry[3], k.r, k.g, k.b, o.far || 0);
+      col.r, col.g, col.b, o.glow || 0, carry[0], carry[1], carry[2], carry[3], k.r, k.g, k.b, (o.far || 0) + (o.hang ? o.hang - (y0 + y1) / 2 : 0));
   };
   // The name on a face w × h m: the lettering as large as fits (no larger than \`most\` of its natural size).
   const lettering = (w, tall, fill = 0.9, most = 1) => { const s = Math.min(w * 0.88 / (nmW * 7.8), tall * fill / 0.8, most); return [name, w / (7.8 * s), tall / (0.8 * s), 0]; };
@@ -105,11 +107,11 @@ function furnish({ c }) {
 
   // The fascia: a box standing off the wall with a thin rim and a shadow line under it.
   const deep = 0.12 + 0.1 * h(1.3), f0 = 0.06, f1 = fw - 0.06, tall = hi - lo;
-  add(f0, f1, lo + 0.02, hi, 0, deep, sign, { mode: NAME, ink, carry: name >= 0 ? lettering(f1 - f0, tall - 0.02, 0.91) : [0, 99, 99, 0], glow: 0.1, far: 1 });
+  add(f0, f1, lo + 0.02, hi, 0, deep, sign, name >= 0 ? { mode: NAME, ink, carry: lettering(f1 - f0, tall - 0.02, 0.91), glow: 0.1, far: 1 } : { far: 1 });
   add(f0 - 0.02, f1 + 0.02, hi - 0.01, hi + 0.045, 0, deep + 0.04, h(2.1) < 0.5 ? frame : sign, { far: 1 });
   // Some are lit from outside: small shades on arms over the sign (cafés and dining most).
   const eats = c.kind === 3 || c.kind === 4;
-  if (c.lid > c.floor + hi + 0.6 && h(5.3) < (eats ? 0.55 : 0.2)) {
+  if (!c.quiet && c.lid > c.floor + hi + 0.6 && h(5.3) < (eats ? 0.55 : 0.2)) {
     const n = Math.max(2, Math.round(fw / 2.2));
     for (let i = 0; i < n; i++) {
       const u = fw * (i + 0.5) / n;
@@ -124,13 +126,13 @@ function furnish({ c }) {
     const right = h(8.9) < 0.5, u = right ? fw - 0.35 : 0.35, under = c.lid < 1e3 ? c.lid - c.floor + 0.33 : 0;   // the soffit's level (shopfronts.js lids)
     if (under > 2.72 && c.deep >= 1.5) {
       const tallB = Math.min(0.42, under - 2.32 - 0.08), w = Math.min(1.7, c.deep - 0.5), z0 = Math.max(0.3, (c.deep - w) / 2), y1 = under - Math.min(0.35, under - 2.3 - tallB);
-      add(u - 0.05, u + 0.05, y1 - tallB, y1, z0, z0 + w, sign, { turn: 1, mode: NAME, ink, carry: lettering(w, tallB), glow: 0.35, far: 2 });
-      for (const z of [z0 + 0.15, z0 + w - 0.15]) add(u - 0.008, u + 0.008, y1, under + 0.02, z - 0.008, z + 0.008, STEEL, { far: 2 });
+      add(u - 0.05, u + 0.05, y1 - tallB, y1, z0, z0 + w, sign, { turn: 1, mode: NAME, ink, carry: lettering(w, tallB), glow: 0.35, far: 2, hang: under + 0.02 });
+      for (const z of [z0 + 0.15, z0 + w - 0.15]) add(u - 0.008, u + 0.008, y1, under + 0.02, z - 0.008, z + 0.008, STEEL, { far: 2, hang: under + 0.02 });
     } else if (!under && lo > 2.75) {
       const w = 0.78, tallB = 0.5, y1 = Math.max(lo - 0.08, 2.4 + tallB);
-      add(u - 0.035, u + 0.035, y1 - tallB, y1, 0.22, 0.22 + w, sign, { turn: 1, mode: NAME, ink, carry: lettering(w, tallB), glow: 0.35, far: 2 });
+      add(u - 0.035, u + 0.035, y1 - tallB, y1, 0.22, 0.22 + w, sign, { turn: 1, mode: NAME, ink, carry: lettering(w, tallB), glow: 0.35, far: 2, hang: y1 + 0.045 });
       add(u - 0.015, u + 0.015, y1 + 0.03, y1 + 0.06, 0, 0.3 + w, DARK, { far: 2 });
-      for (const z of [0.34, 0.1 + w]) add(u - 0.006, u + 0.006, y1 - 0.01, y1 + 0.03, z, z + 0.012, DARK, { far: 2 });
+      for (const z of [0.34, 0.1 + w]) add(u - 0.006, u + 0.006, y1 - 0.01, y1 + 0.03, z, z + 0.012, DARK, { far: 2, hang: y1 + 0.045 });
     }
   }
 
@@ -138,7 +140,7 @@ function furnish({ c }) {
   const segs = [[PIER, dl], [dr, fw - PIER]].filter(([a, b]) => b - a > 0.9).sort((p, q) => q[1] - q[0] - p[1] + p[0]);
   const byDoor = ([a, b], w, gap = 0.16) => (b === dl ? [b - gap - w, b - gap] : [a + gap, a + gap + w]);   // against the entrance
   let taken = null;                                      // the stretch whose pane by the door already carries something
-  if (segs.length) {
+  if (segs.length && !c.quiet) {
     const g = segs[segs.length - 1];
     if (eats && h(11.3) < 0.85) {                        // a menu in a lit case beside the door
       const [a, b] = byDoor(g, 0.44), y = 1.12; taken = g;
@@ -211,7 +213,12 @@ function material() {
   const shut = step(1.5, B.w).mul(step(B.w, 2.5)).mul(step(0.5, D.y)).mul(powerOff(A.xyz, turn(vec3(0, 0, 1))));
   const local = positionGeometry.mul(B.xyz).mul(max(hung.mul(gone), shut).oneMinus());
   const sink = B.z.add(0.18).mul(gone).mul(hung.oneMinus());
-  m.positionNode = A.xyz.add(turn(local.sub(vec3(0, 0, sink))));
+  // A hung sign swings along the wall from where it hangs, its rods with it: a lean with the wind and its own slow beat, more in a gust (the
+  // beats are fixed and only the size follows the wind; wind.js makes both small under reduced motion).
+  const swing = max(E.w.sub(2), 0).toVar(), along = mix(turn(vec3(1, 0, 0)), turn(vec3(0, 0, 1)), step(0.5, B.w)), drop = swing.sub(local.y).mul(step(0.001, swing));
+  const phase = A.x.mul(1.7).add(A.z.mul(2.3)), gust = gustAt(A.x, A.z);
+  const lean = dot(uWindDir, along.xz).mul(uWindBend).mul(2.6).add(sin(uWindTime.mul(4.3).add(phase)).mul(0.7).add(sin(uWindTime.mul(2.7).add(phase.mul(1.9))).mul(0.45)).mul(uWindFlut).mul(0.9)).mul(gust);
+  m.positionNode = A.xyz.add(turn(local.sub(vec3(0, 0, sink)))).add(along.mul(drop.mul(sin(lean)))).add(vec3(0, drop.mul(cos(lean).oneMinus()), 0));
   const n = varying(turn(normalGeometry), "vSdN");
   m.normalNode = cameraViewMatrix.mul(vec4(n.normalize(), 0)).xyz.normalize();
 

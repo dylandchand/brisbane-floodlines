@@ -18,9 +18,10 @@ import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { floatBenches } from "./afloat.js";
 import { shrubMesh } from "./leaves.js";
 import { muddy } from "./highwater.js";
+import { gustAt, uWindBend, uWindDir, uWindFlut, uWindTime } from "./wind.js";
 import { laneStrings } from "./fishlane.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, vertexColor, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
+import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, vertexColor, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn, sin } from "three/tsl";
 const TONE = attribute("tone", "vec3"), VCOL = vertexColor().rgb;   // one of each: things that share their nodes share a shader (highwater.js muddy)
 let group = null;
 // Light pole heads in the malls and squares, [x, head height, z, ground, strength] like props.js's lamps (strength 0.5), for the night light map.
@@ -266,7 +267,7 @@ export function buildFootpath(scene) {
   make(parts.ttop, mud({ color: 0xd9d6cf, roughness: 0.5, metalness: 0.3 }), false, cyl(20));
   make(parts.chair, toned({ color: 0xffffff, roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide }), false, chairGeometry());
   make(parts.upole, mud({ color: 0xcfcac0, roughness: 0.5, metalness: 0.4 }), false, cyl(6));
-  make(parts.canopy, std({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide }), true, umbrellaGeometry());
+  make(parts.canopy, umbrellaCloth(std({ color: 0xffffff, roughness: 0.8, side: THREE.DoubleSide })), true, umbrellaGeometry());
   make(parts.plinth, mud({ color: 0xa9a294, roughness: 0.9 }));
   make(parts.bronze, std({ color: 0x5b4630, roughness: 0.35, metalness: 0.8 }), true, new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0));
   make(parts.steel, mud({ color: 0x9aa0a4, roughness: 0.35, metalness: 0.8 }));
@@ -510,6 +511,13 @@ function binGeometry() {
     for (const e of [-1, 1]) put(0.09, 0.19, 0.012, e * 0.2, 0.835, s * 0.272, "#8d9498");
   }
   return (binGeo = mergeGeometries(parts));
+}
+// The cloth stirs: the whole canopy gives a little with the wind, and a ripple runs round its edge.
+function umbrellaCloth(m) {
+  const P = positionLocal, edge = positionGeometry.xz.dot(positionGeometry.xz).min(1.2), at = P.x.mul(0.9).add(P.z.mul(1.3)), gust = gustAt(P.x, P.z);
+  const give = uWindBend.mul(1.4).add(sin(uWindTime.mul(1.9).add(at.mul(0.3))).mul(uWindFlut).mul(0.3)).mul(gust);
+  m.positionNode = P.add(vec3(uWindDir.x.mul(give), sin(uWindTime.mul(4.7).add(at.mul(4))).add(sin(uWindTime.mul(7.3).sub(at.mul(6.1))).mul(0.4)).mul(uWindFlut).mul(0.6).mul(edge).mul(gust), uWindDir.y.mul(give)));
+  return m;
 }
 // A café umbrella of radius 1 and height 1: eight panels sagging between their ribs, a drop round the edge, a cap over the vent.
 let umbrellaGeo = null;

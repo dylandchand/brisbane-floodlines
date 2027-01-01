@@ -7,10 +7,10 @@
 // Why live and not shipped: a file of how much sky each street point sees is the easy half, and it would be a download; the
 // sunlight coming back changes with the hour and needs the rays traced here anyway, and tracing them gives the sky for free.
 import * as THREE from "three/webgpu";
-import { vec3, vec4, float, uniform, If, texture3D, positionWorld, normalWorld, normalWorldGeometry, max, min, mix, clamp, fract, smoothstep } from "three/tsl";
+import { vec3, vec4, float, uniform, If, texture3D, positionWorld, normalWorld, normalWorldGeometry, max, min, mix, clamp, fract, smoothstep, roughness } from "three/tsl";
 import { S } from "../sim/solver.js";
 import { city } from "../world/city.js";
-import { sunNow, uNight } from "../render/sky.js";
+import { sunNow, uNight, uFair } from "../render/sky.js";
 import { camera, isLite } from "../render/engine.js";
 import { LOOK, uLook, lookView } from "./block.js";
 import { loadMaterials } from "./materials.js";
@@ -72,7 +72,7 @@ class StreetHemisphereNode extends THREE.HemisphereLightNode {
       // (Never quite dark: under a wide deck or deep in a lane the eye opens up, which one exposure for the frame can't do.)
       const v0 = clamp(a.x.add(a.yzw.dot(n).mul(2 / 3)), 0, 1), v = v0.add(v0.oneMinus().pow(4).mul(0.16)).toVar();
       const lit = b.mul(uTint).mul(Math.PI).mul(max(d.dot(n).mul(2 / 3).add(1), 0.12)).mul(uGain);
-      E.assign(mix(open, this.colorNode.mul(vec3(1, 0.985, 0.95)).mul(v).mul(uFill).add(lit), k));
+      E.assign(mix(open, this.colorNode.mul(mix(vec3(1, 0.985, 0.95), vec3(1.085, 0.985, 0.865), uFair)).mul(v).mul(uFill).add(lit), k));
       E.assign(max(E, open.mul(uNight).mul(uDuskFill)));   // after dark the city's own glow gets in everywhere: under a viaduct it was plain black
       // Against what an open field would see facing the same way.
       seen.assign(mix(float(1), max(clamp(v.div(max(n.y.mul(0.5).add(0.5), 0.15)), 0, 1), uNight.mul(uDuskSky)), k));
@@ -93,11 +93,18 @@ const indirect = THREE.PhysicalLightingModel.prototype.indirect;
 THREE.PhysicalLightingModel.prototype.indirect = function (builder) {
   const c = builder.context;
   if (c.blockSky) {
-    if (c.iblIrradiance) c.iblIrradiance.mulAssign(c.blockSky);
+    // (Under a blue sky a little of the blue goes too: the eye sees shade as grey, and white shopfronts in it were pale blue.)
+    if (c.iblIrradiance) c.iblIrradiance.mulAssign(vec3(c.blockSky).mul(mix(vec3(1), vec3(1.1, 0.99, 0.88), uFair.mul(uLook))));
     const u = builder.material?.userData;
     if (u?.blockMirror) c.radiance.mulAssign(c.blockSky);
+    // Dark paint, asphalt and steel in the shade read as navy: what they gave back was the whole deep blue sky, seen or not. In the look a
+    // dull surface gives back only the sky it can see, and nearer grey.
+    else if (!builder.material?.envNode) {
+      const day = uLook.mul(uNight.mul(0.8).oneMinus()).toVar();
+      c.radiance.assign(mix(c.radiance, vec3(1.02, 1, 0.97).mul(c.radiance.dot(vec3(0.2126, 0.7152, 0.0722))), day.mul(0.85)).mul(mix(float(1), c.blockSky.clamp(0.4, 1), smoothstep(0.3, 0.55, roughness).mul(day).mul(0.6))));
+    }
     // Glass mirrors a sky the scene draws a deep blue, and over dark panes it read as navy paint: nearer grey in the look.
-    if (u?.glassShare) c.radiance.assign(mix(c.radiance, vec3(0.94, 1, 1.05).mul(c.radiance.dot(vec3(0.2126, 0.7152, 0.0722))), uLook.mul(0.7)));
+    if (u?.glassShare) c.radiance.assign(mix(c.radiance, vec3(0.94, 1, 1.05).mul(c.radiance.dot(vec3(0.2126, 0.7152, 0.0722))), uLook.mul(u.glassNear ? mix(float(0.7), float(0.15), u.glassNear) : 0.7)));
   }
   return indirect.call(this, builder);
 };

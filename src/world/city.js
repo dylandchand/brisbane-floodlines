@@ -513,7 +513,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const sign = span(signLo, signHi, ym, yA).mul(span(float(0.06), fw.sub(0.06), xf, wA)).mul(shop).mul(ground);
   const sh = hash(tcol.mul(7.3).add(bid)), sh2 = hash(tcol.mul(3.1).add(bid).add(17.7));
   const pick = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
-  const signCol = pick(SIGNS, sh);
+  let signCol = pick(SIGNS, sh);
   const pale = step(0.4, dot(signCol, vec3(0.3, 0.59, 0.11)));
   const inkCol = mix(mix(v3(INK), v3(INK_DARK), pale), pick(ACCENTS, fract(sh2.mul(7))), step(0.72, sh2));
   const frameCol = pick(FRAMES, hash(tcol.mul(4.3).add(bid).add(2.9))), riserCol = pick(RISERS, hash(tcol.mul(9.7).add(bid).add(5.1)));
@@ -539,6 +539,17 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     const wide = fw.sub(0.36), sc = clamp(min(wide.div(max(nmW, 0.05).mul(7.8)), signHi.sub(signLo).mul(0.91 / 0.8)), 0.05, 1);
     const nx = float(0.5).sub(xf.sub(fw.mul(0.5)).div(sc.mul(7.8))), ny = float(0.5).add(ym.sub(signLo.add(signHi).mul(0.5)).div(sc.mul(0.8)));
     letters = signName({ names, has: step(0.5, sign).mul(step(0.5, nm)), idx: nm.sub(1), x: nx, y: ny, dx: vec2(dFdx(nx), dFdx(ny)), dy: vec2(dFdy(nx), dFdy(ny)) }).mul(sign);
+  }
+  // A front that says nothing (shopfronts.js QUIET): three in five in one colour, fascia and all; most with roller blinds part way down, a
+  // little differently each side of the door, or frosted film to above head height with a clear line through it.
+  let blinds = float(0), frost = float(0), bare = float(0);   // (bare: no cards hung in a window that is covered)
+  if (nm && !plain) {
+    const quiet = step(nm, 0.5).mul(planned).mul(shop).mul(ground), qs = hash(tcol.mul(5.7).add(bid).add(31.1)), glassOnly = quiet.mul(doorIn(xf).oneMinus());
+    signCol = mix(signCol, frameCol, quiet.mul(step(hash(tcol.mul(8.9).add(bid).add(12.3)), 0.6))).toVar();
+    bare = quiet.mul(step(qs, 0.74));
+    const foot = mix(headY, sillY, hash(tcol.mul(2.3).add(step(dr, xf).mul(7.1)).add(bid)).mul(0.5).add(0.28));
+    blinds = smoothstep(foot, foot.add(yA), ym).mul(step(qs, 0.38)).mul(glassOnly).toVar();
+    frost = smoothstep(float(1.78), yA.add(1.78), ym).oneMinus().mul(span(float(1.38), float(1.44), ym, yA).oneMinus()).mul(step(0.38, qs)).mul(step(qs, 0.74)).mul(glassOnly).toVar();
   }
   const bU = u.div(2.4), lobby = band(0.03, 0.9, fy, dF).mul(band(0.03, 0.97, fract(bU), fwidth(bU)));
   const groundWin = mix(lobby.mul(isGlass.add(isPunch).add(isFlats)).add(bays.mul(isBrick.add(isPark))).add(hwin.mul(isHer)), shopWin, shop);
@@ -675,11 +686,17 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // Floodwater has been at this building's door: its power is off (power.js), nothing in it is lit or open.
   const powered = powerOff(p, n).oneMinus().toVar();
   const seeIn = plain ? float(0).toVar() : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).mul(powered).toVar();
+  // Glass mirrors by the angle it is seen at: about 8% of the street head-on, 16% at 60°, 40% at 75° (a pane's two surfaces, Fresnel).
+  // So looking straight in the room shows, and looking along a shopfront the sky and the houses opposite lie over it.
+  const f1 = float(1).sub(abs(dot(cameraPosition.sub(p).normalize(), n))).toVar(), f2 = f1.mul(f1), f5 = f2.mul(f2).mul(f1).toVar();
+  const slant = smoothstep(0.15, 0.6, f1).mul(seeIn).toVar(), through = float(1).sub(f5.mul(3).add(uNight.oneMinus().mul(0.25).add(0.06)).min(0.85).mul(seeIn)).toVar();
   const glassDoor = (quality === "low" ? float(0) : door.mul(isHer.oneMinus()).mul(ground).mul(fade).mul(side)).toVar(), winR = max(win, glassDoor).toVar();
   col = mix(col, mix(frameCol, riserCol, smoothstep(sillY, sillY.add(yA), ym).oneMinus().mul(doorIn(xf).oneMinus())), joinery.mul(fade).mul(side).mul(winOpen.oneMinus()));
   if (entry) col = mix(col, entry.xyz, entry.w);
   const paneSeen = pane.mul(mix(float(1), float(0.22), seeIn));
   col = mix(col, paneSeen.mul(dep.z), win);
+  const covered = max(blinds, frost).mul(win).toVar();
+  if (!plain) col = mix(col, mix(vec3(0.5, 0.53, 0.53), pick([C("#b9b1a0"), C("#8d8f90"), C("#cfccc4"), C("#5c5b58")], hash(tcol.mul(6.7).add(bid).add(2.2))).mul(hash(floor(ym.div(0.05))).mul(0.05).add(0.95)), blinds).mul(dep.z.mul(0.5).add(0.5)), covered);
   col = mix(col, trim, bars.mul(her).mul(ground.mul(shop).oneMinus()));   // (a shopfront has its own frames)
   // Louvres across the louvred storeys (plant floors, car-park screens): blades 0.17 m apart in aluminium grey with
   // dark gaps, between slim posts at the bays; an even tone once a blade is under a few pixels.
@@ -755,11 +772,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // blinds) and the rooms behind open windows, dimly, as the street sees them under the glass's reflection (less at
   // a slant, where the glass mirrors more: Schlick's term on the facade's normal). Within 70 m the room itself
   // (roomsBehind), farther an even glow that keeps lit floors a touch lighter than the rest.
-  const f1 = float(1).sub(abs(dot(cameraPosition.sub(p).normalize(), n))), f2 = f1.mul(f1);
   const dayUp = upper.mul(max(step(0.3, tenant).mul(blind.oneMinus()).mul(isFlats.oneMinus()).mul(isPark.oneMinus()).mul(louv.oneMinus()), opened))
-    .mul(float(1).sub(f2.mul(f2).mul(f1))).mul(uNight.oneMinus()).mul(fade).mul(powered).toVar();
+    .mul(float(1).sub(f5)).mul(uNight.oneMinus()).mul(fade).mul(powered).toVar();
+  // (Behind a blind or frosted film the room is only its light, dim through cloth.)
   const room = plain ? vec3(1)
-    : roomsBehind({ p, n, open: max(litOn.mul(uNight), openDay).clamp(0, 1), kind: kindAll, fid, f0, fw, dl, dr, inset: byDoor(DOORS.recess), depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, max(openDay, dayUp.mul(smoothstep(45, 70, dist).oneMinus()))))).toVar() });
+    : mix(float(1), mix(vec3(0.5, 0.52, 0.5), vec3(0.2, 0.17, 0.12), blinds), covered).mul(through).mul(mix(roomsBehind({ p, n, bare: bare.toVar(), open: max(litOn.mul(uNight), openDay).clamp(0, 1), kind: kindAll, fid, f0, fw, dl, dr, inset: byDoor(DOORS.recess), depth: roomD.toVar(), u: u.toVar(), ym: ym.toVar(), sH: sH.toVar(), row: row.toVar(), bid: bid.toVar(), ground: ground.toVar(), shop: shop.toVar(), isHer, isFlats, isGlass, isPunch, isBrick, isPark, hb: hb.toVar(), band, span, hash, show: roomOn.mul(winR).mul(max(max(litOn, closedShop).mul(uNight), step(0.001, max(openDay, dayUp.mul(smoothstep(45, 70, dist).oneMinus()))))).toVar() }), vec3(0.8), covered));
   // A lit crown (FLAG.crown, towers of 60 m and up, articulate): a line of light round the top of the parapet, cool
   // white, pale blue or amber by building. Seen from across the city, so it isn't faded with the facade's detail;
   // instead it widens to at least a pixel and a half far off, dimmed to keep its brightness, so it can't break up.
@@ -789,13 +806,13 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
     const flat = m.normalNode ?? normalView;
     m.normalNode = flat.add(cameraViewMatrix.mul(vec4(vec3(n.z.negate(), 0, n.x).mul(s.x).add(vec3(0, 1, 0).mul(s.y)), 0)).xyz).normalize();
   }
-  m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(seeIn, max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus()).mul(lines.z.oneMinus());
+  m.metalnessNode = mix(float(0.04), mix(mix(float(0.2), float(0.55), isGlass), float(0), max(max(seeIn, covered), max(max(blind, curtain).mul(0.7), opened))), winR).mul(paint.oneMinus()).mul(lines.z.oneMinus());
   m.roughnessNode = mix(m.roughnessNode, float(0.9), lines.z).sub(soaked.mul(0.3));
   // How much of this pixel is glass that mirrors the street, 0–1: panes on curtain walls (and on any wall whose
   // measured glass share is high) fully, other panes half, walls and signs not. The street's reflection (the lighting
   // work, render/probe.js reflectGlass) reads it; anything that changes which walls are glass should set it here.
-  const glassShare = winR.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).mul(mix(float(1), float(0.3), seeIn)).mul(opened.oneMinus()).mul(lines.z.oneMinus()).mul(paint.oneMinus()).toVar();
-  m.userData.glassShare = glassShare;
+  const glassShare = winR.mul(mix(float(0.5), float(1), max(isGlass, smoothstep(0.55, 0.85, gs)))).mul(sign.oneMinus()).mul(mix(float(1), float(0.3), seeIn)).max(slant.mul(winR)).mul(sign.oneMinus()).mul(opened.oneMinus()).mul(lines.z.oneMinus()).mul(paint.oneMinus()).toVar();
+  m.userData.glassShare = glassShare; if (!plain) m.userData.glassNear = seeIn;
   // Glass beyond the street probe's reach (render/probe.js): each pane tilted a fraction of a degree its own way, and
   // curtain-wall panels bowed a little (pillowing), so reflections break at the mullions as real glazing does; and the
   // towers round it mirrored at a slant from a skyline drawn by rule (probe.js neighbours), seeded by this building.
@@ -805,7 +822,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const bend = vec3(n.z.negate().mul(ta), tb, n.x.mul(ta)).mul(tiltOK).toVar();
   const cityW = winR.mul(seeIn.oneMinus()).mul(opened.oneMinus()).mul(smoothstep(900, 1800, dist).oneMinus()).toVar();
   if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
-  return reflectGlass(m, glassShare, { bend, city: cityW, seed: bid, ground: base });
+  return reflectGlass(m, glassShare, { bend, city: cityW, seed: bid, ground: base, near: seeIn, both: mix(float(1), mix(float(3.5), float(6), slant), seeIn) });
 }
 
 // ---- Roofs ----
@@ -1190,7 +1207,7 @@ function roomsBehind(o) {
     const V = p.sub(cameraPosition).normalize().toVar(), pix = max(length(fwidth(V)), 1e-4).toVar(), d0 = p.sub(cameraPosition).length().toVar();
     const u = o.u.toVar(), y0in = ym.toVar(), sHv = sH.toVar(), rowV = row.toVar(), bidV = bid.toVar(), gr = ground.toVar(), sp = shop.toVar();
     const her = isHer.toVar(), fl = isFlats.toVar(), gl = isGlass.toVar(), pu = isPunch.toVar(), br = isBrick.toVar(), pk = isPark.toVar(), hbv = hb.toVar();
-    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar(), openIn = step(0.3, o.open).toVar(), dB = o.depth.toVar(), fid = o.fid.toVar(), f0 = o.f0.toVar(), fw = o.fw.toVar(), dl = o.dl.toVar(), dr = o.dr.toVar(), inset = o.inset.toVar();
+    const nx = n.x.toVar(), nz = n.z.toVar(), kindIn = o.kind.toVar(), openIn = step(0.3, o.open).toVar(), dB = o.depth.toVar(), fid = o.fid.toVar(), f0 = o.f0.toVar(), fw = o.fw.toVar(), dl = o.dl.toVar(), dr = o.dr.toVar(), inset = o.inset.toVar(), bare = o.bare.toVar();
     const out = vec3(1).toVar(), showV = show.toVar();
     If(showV.greaterThan(0.002), () => {
       const dx = V.x.mul(nz.negate()).add(V.z.mul(nx)).toVar(), dy = V.y.toVar(), dz = max(V.x.mul(nx).add(V.z.mul(nz)).negate(), 0.02).toVar();
@@ -1219,7 +1236,7 @@ function roomsBehind(o) {
       const deep = hz.div(D).toVar(), vf = mix(float(0.5), float(1), clamp(hy.div(H), 0, 1)).mul(mix(float(1), float(0.7), deep)).toVar();
       const col = vec3(0).toVar();
       If(kShop.greaterThan(0.5), () => {
-        col.assign(shopRoom({ x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, kind: kindIn, dl, dr, inset, open: openIn, band, span, hash }));
+        col.assign(shopRoom({ bare, x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, kind: kindIn, dl, dr, inset, open: openIn, band, span, hash }));
       }).Else(() => {
         // Ceiling and floor.
         const cX = hx.div(2.4), cZ = hz.div(2.4), a24 = aa.div(2.4);
@@ -1284,8 +1301,9 @@ function roomsBehind(o) {
         // A lobby's planters near the glass: a dark pot with a leafy plant, at one side or both.
         If(lobby.greaterThan(0.5), () => {
           const zq = min(float(0.9).add(h2.mul(0.5)), D.mul(0.4)), tq = zq.div(dz), yq = y0.add(dy.mul(tq)), xq = x0.add(dx.mul(tq)), aQ = max(pix.mul(d0.add(tq)).mul(1.5), 0.004);
+          const reach = min(float(1.5), W.mul(0.3));   // clear of the side wall, which cut their leaves off in a straight line
           const pl = s2 => {
-            const lq = xq.sub(W.mul(s2)), pot = span(float(-0.32), float(0.32), lq, aQ).mul(span(float(0), float(0.6), yq, aQ));
+            const lq = xq.sub(s2 < 0.5 ? reach : W.sub(reach)), pot = span(float(-0.32), float(0.32), lq, aQ).mul(span(float(0), float(0.6), yq, aQ));
             // Long leaves fanned out of the pot and bending over with their length, a darker row behind. (A lobed blob read as a cloud.)
             const by = yq.sub(0.5).max(0.001), rq = vec2(lq, by).length(), up = atan(lq, by), bent = up.mul(rq.mul(rq).mul(0.25).oneMinus());
             const blades = (gap, shift, long) => { const f = bent.div(gap).add(shift), id = hash(floor(f).add(rid).add(s2 * 9)), q = rq.div(id.mul(0.35).add(long));
@@ -1340,7 +1358,7 @@ const uTrading = uniform(new THREE.Vector3(1, 1, 1)).onRenderUpdate(() => {
   return tradeV.set(on(6.5, 15.75), on(11.25, 22.5), on(8.75, 18));
 }), tradeV = new THREE.Vector3();
 function shopRoom(o) {
-  const { x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, dl, dr, inset, open: openAll, band, span, hash } = o;
+  const { bare, x0, y0, dx, dy, dz, W, H, D, t, hx, hy, hz, sy, onY, onZ, deep, vf, aa, pix, d0, rid, h1, h2, h3, h4, dl, dr, inset, open: openAll, band, span, hash } = o;
   const v3 = c => vec3(c.r, c.g, c.b), f = v => typeof v === "number" ? float(v) : v;
   const sp = (lo, hi, x, w) => span(f(lo), f(hi), x, w);
   const pickC = (list, h) => list.slice(1).reduce((c, s, i) => mix(c, v3(s), step((i + 1) / list.length, h)), v3(list[0]));
@@ -1504,7 +1522,7 @@ function shopRoom(o) {
     const Pw = plane(0.3), cx = Pw.x.div(0.5), qx = fract(cx).sub(0.5).mul(0.5), cy = Pw.y.sub(1.0).div(0.48), qy = fract(cy).mul(0.48), ch = hash(floor(cx).mul(3.3).add(floor(cy).mul(7.9)).add(rid));
     const card = sp(-0.17, 0.17, qx, Pw.a).mul(sp(0.02, 0.44, qy, Pw.a)).mul(sp(0, 2, cy, Pw.a)).mul(step(0.12, ch)), pic = sp(-0.14, 0.14, qx, Pw.a).mul(sp(0.19, 0.41, qy, Pw.a));
     const words = band(0.3, 0.6, fract(qy.div(0.045)), Pw.a.div(0.045)).mul(sp(-0.14, 0.09, qx, Pw.a)).mul(sp(0.045, 0.17, qy, Pw.a)).mul(smooth(Pw.a).oneMinus());
-    put(card.mul(inWindow(Pw)).mul(step(0.35, h2)), mix(mix(vec3(0.9), vec3(0.4), words), mix(muted(ch), vec3(0.55, 0.62, 0.68), smoothstep(0.3, 0.32, qy)), pic), Pw.t, Pw.z);
+    put(card.mul(inWindow(Pw)).mul(step(0.35, h2)).mul(bare.oneMinus()), mix(mix(vec3(0.9), vec3(0.4), words), mix(muted(ch), vec3(0.55, 0.62, 0.68), smoothstep(0.3, 0.32, qy)), pic), Pw.t, Pw.z);
     const Pb = plane(0.8), bx = W.mul(mix(float(0.12), float(0.82), step(0.5, h3)));
     const banner = sp(bx.sub(0.3), bx.add(0.3), Pb.x, Pb.a).mul(sp(0, 2.0, Pb.y, Pb.a));
     put(banner, mix(brand, vec3(0.92), sp(1.3, 1.55, Pb.y, Pb.a)), Pb.t, Pb.z);

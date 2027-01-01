@@ -151,10 +151,13 @@ function flat(mode) { const g = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI /
 // length], traffic.js) sets it moving. Returns the meshes to add to the scene.
 export function* vehiclePieces(cars) {   // (a piece at a time: pace.js)
   const first = fleet.length, low = quality === "low", layouts = {};
+  const ahead = new Map();                                                   // the last car put in each lane, for the one behind it
   let kerb = null;                                                           // the parked car before this one in the list: the next along the kerb
   const made = cars.map(([x, z, h, kind, , parked, lane]) => {
     const seed = hash(x * 0.37 + z * 1.91); let shape = shapeFor(kind, seed), paint = paintFor(shape, seed);
     if (parked && !kind && kerb && Math.hypot(kerb.x - x, kerb.z - z) < 13) [shape, paint] = unlike(kerb, shape, seed);
+    // In a lane too: a queue at the lights was four red hatchbacks.
+    if (lane && !kind) { const key = lane.slice(0, 3).join(), a = ahead.get(key); if (a) [shape, paint] = unlike(a, shape, seed); ahead.set(key, { shape, paint }); }
     if (parked) kerb = { x, z, shape, paint };
     const s = SHAPES[shape];
     return { x, z, h, x0: x, z0: z, h0: h, kind, shape, paint, size: parked && !kind ? sizeOf(seed) : null, hub: hubFor(shape, seed), lane, parked: !!parked, y: groundAt(x, z), slots: [], band: 2, state: -1,

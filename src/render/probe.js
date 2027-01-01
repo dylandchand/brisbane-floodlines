@@ -19,7 +19,7 @@ import { uniform, pmremTexture, positionWorld, vec3, vec4, float, dot, sqrt, max
 import { scene, renderer, quality, params, afterRender, FAR_LAYER, isLite } from "./engine.js";
 import { uNight } from "./sky.js";
 
-const SIZE = 128, R = 70;                 // face size; radius of the parallax sphere (m), about a street block
+const SIZE = 256, R = 70;                 // face size; radius of the parallax sphere (m), about a street block
 // Functions, not constants: this module is imported before initEngine sets the tier (constants gave phones both).
 export const PROBE = () => quality !== "low" && !params.has("noprobe");   // ?noprobe: sky only, for comparison
 const SKYLINE = () => quality !== "low" && !params.has("noskyline");      // ?noskyline: glass mirrors only the sky beyond the probe
@@ -54,7 +54,7 @@ class ProbeEnv extends THREE.Node {
     // and its diffuse light stays as it was.
     if (level.isConstNode) { const s0 = pmremTexture(skyNode.value, dir0, level); skyNodes.push(s0); return s0; }
     if (this.opts.soft) return vec3(0);
-    const { bend, city, seed, ground, grey, open } = this.opts;
+    const { bend, city, seed, ground, grey, open, both, near } = this.opts;
     const dir = bend ? dir0.add(bend).normalize() : dir0;
     let sky = pmremTexture(skyNode.value, dir, level);
     skyNodes.push(sky);
@@ -64,7 +64,8 @@ class ProbeEnv extends THREE.Node {
     const o = positionWorld.sub(uCentre), b = dot(o, dir), c = dot(o, o).sub(R * R);
     const t = b.negate().add(sqrt(max(b.mul(b).sub(c), 0)));
     // A sharper level than the sky's: real glazing is near a mirror; the sky's blur was set for its own look.
-    let probe = pmremTexture(rt.texture, o.add(dir.mul(t)), level.mul(0.5)).mul(uGain).mul(uNight.mul(0.8).add(1)).toVar();   // after dark, unlit glass mirrors the lit street more
+    let probe = pmremTexture(rt.texture, o.add(dir.mul(t)), level.mul(near ? mix(float(0.5), float(0.05), near) : 0.5)).mul(uGain).mul(uNight.mul(0.8).add(1)).toVar();   // after dark, unlit glass mirrors the lit street more
+    if (both) probe = probe.mul(both);
     if (grey) probe = mix(probe, vec3(dot(probe, vec3(0.2126, 0.7152, 0.0722))), grey);
     const w = this.weight.mul(uOn).mul(smoothstep(R * 0.95, R * 0.6, length(o)));
     const seen = mix(sky, probe, w);
@@ -81,7 +82,7 @@ const skyNodes = [];   // every material's copy of the sky lookup, pointed at th
 // building. Where the probe isn't used (phones, ?noprobe) the material keeps the plain sky environment.
 // opts (the city's facades): `bend`, a small vec3 added to the reflected direction (each pane tilted its own way);
 // `city`, a weight (0 … 1) for the skyline drawn by rule where the probe doesn't reach (neighbours), with `seed`
-// (the building's) and `ground` (its street level, world y); `grey`, how much of the street's colour is left out (0 … 1); `open`, how much of all
+// (the building's) and `ground` (its street level, world y); `both`, how many times stronger than one surface's (a pane has two); `grey`, how much of the street's colour is left out (0 … 1); `open`, how much of all
 // that gives way to open sky at its real strength, with the probe or without it (cars' windscreens, in films).
 export function reflectGlass(material, share, opts = {}) {
   if (!(PROBE() || (SKYLINE() && opts.city)) || !scene.environment) return material;
