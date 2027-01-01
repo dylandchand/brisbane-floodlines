@@ -13,7 +13,7 @@ import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { southbankKeepsTree } from "./southbank.js";
 import { vehiclePieces } from "./vehicles.js";
-import { deckOver, pavedGap } from "./bridges.js";
+import { deckOver, pavedGap } from "./bridges.js"; import { deckTopsAt } from "../camera/decks.js";
 import { underPassage } from "./passages.js";
 import { indoors, underRoof } from "./indoors.js";
 import { treeMaker, drawnRadius, figTrunk, FIG_FOOT } from "./trees.js";
@@ -226,6 +226,8 @@ export function* propPieces(scene, density = 1) {
   }
   // A trunk out on the carriageway, away from the kerb: a tree felled for a road since, or one the photo saw over an island the streets don't have.
   const onRoad = (x, z) => { const k = S.scene === "cbd" ? kerbAt(x, z) : null; return k !== null && k < -0.8; };
+  // A tree that would come up through a bridge's deck or a ramp: the photo saw its crown beside the deck, or over it from a bank.
+  const through = (x, z, y, H) => S.scene === "cbd" && deckTopsAt(x, z).some(d => d.y > y + 0.35 && d.y < y + H);
   for (let [px, pz, type, scale = 1, gone] of treeSpots) { yield;
     if (S.scene === "cbd") ({ x: px, z: pz } = standBack(px, pz, 0.6, 0.3));                 // (a few are mapped on the kerb line itself)
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
@@ -236,7 +238,7 @@ export function* propPieces(scene, density = 1) {
     if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
-    if (pavedGap(px, pz) || onRoad(px, pz)) continue;
+    if (pavedGap(px, pz) || onRoad(px, pz) || through(px, pz, y, H)) continue;
     const out = !!gone || (S.scene === "cbd" && inGrove(px, pz));
     trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R), H), gone: out });
     if (!out) obstacles.push([px, pz, 0.05 + 0.0085 * H]);
@@ -287,7 +289,7 @@ export function* propPieces(scene, density = 1) {
     // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
     const Rd = drawnRadius(form, H, R), minBase = form === "palm" ? 0 : Math.max(crownClear(cx, cz, Rd, H), off > 0.05 ? crownClear(mx, mz, Rd, H) : 0);
     const bark = F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08);
-    if (pavedGap(tx, tz) || onRoad(tx, tz)) continue;                  // (road paved between a ramp and its street, bridges.js)
+    if (pavedGap(tx, tz) || onRoad(tx, tz) || through(tx, tz, y, H)) continue;                  // (road paved between a ramp and its street, bridges.js)
     const out = inGrove(tx, tz) || inGrove(cx, cz);                      // (the bamboo stands there, below)
     trees.add({ gone: out, x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark, form, minBase, stem, room: rootRoom, at: standAt, paved: form === "fig" && (kerbAt(tx, tz) ?? 9) < 4.5, slope: slopeAt(tx, tz) });
     if (out) continue;

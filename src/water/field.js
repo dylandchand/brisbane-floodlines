@@ -231,6 +231,18 @@ function fillGround(n) {
 // The drawn depth at a point (m, negative where dry), as the shaders have it: for the walker's feet.
 export const drawnDepthAt = (x, z) => (fieldTex ? sampleCells(x, z, c => fieldTex.image.data[c * 4 + 1]) : 0);
 
+// How far the drawn surface stands over the height `y` at a point (m, vex 1), from the wet cells round it alone, and no more than the deepest of
+// them: beside a wall one of the four is dry, and the depth averaged over all four came out a metre short of the water that is drawn there
+// (the walker's eyes were under it, and the street looked dry).
+export function surfaceOver(x, z, y) {
+  if (!fieldTex) return 0;
+  const d = fieldTex.image.data; let e = 0, deep = 0;
+  const w = sampleCells(x, z, c => (d[c * 4 + 1] > 0 ? 1 : 0)); if (w < 0.25) return 0;
+  sampleCells(x, z, c => { if (d[c * 4 + 1] > deep) deep = d[c * 4 + 1]; return 0; });
+  e = sampleCells(x, z, c => (d[c * 4 + 1] > 0 ? d[c * 4] : 0)) / w;
+  return Math.max(0, Math.min(deep, e - y));
+}
+
 // Where a footpath is drawn evened out (layout.js), the depth here is from the drawn ground up to the water, so the drawn water meets the
 // drawn footpath; the water's level is the model's as ever, and so is every figure read from S.
 // The cells behind a tunnel's front (world/ledges.js), where the drawn ground is the tunnel's floor and not the hill: hidden water goes under that.

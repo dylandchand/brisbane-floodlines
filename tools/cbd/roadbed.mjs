@@ -398,6 +398,18 @@ for (let round = 0; round < 4; round++) {
   if (!back.size) break; log(`roads that sank behind a wall, round ${round + 1}: ${sunk.length} places half a metre apart, and ${pits.length} of footpath past a wall's end, ${back.size} points put back`);
   for (const o of back) { out[o] = asWas[o]; if (high_.delete(o)) took--; } rows = walls.map(lay);
 }
+// A thin ridge left on a footpath between two strips that were both taken down (at a wall's end on Parkland Boulevard it stood as a heap taller
+// than a person): it comes down with them, to the higher of the two. (Not one
+// that lies under a wall's own strip, where it can't be seen.)
+{
+  let ridges = 0; const sq = squaresOf(rows), was = out.slice(), top = o => was[o] + cells(c => z[c], nodeX(o % MX), nodeX((o / MX) | 0)), down = o => was[o] < -0.25;
+  for (let b = 2; b < MY - 2; b++) for (let a = 2; a < MX - 2; a++) {
+    const o = b * MX + a, X = nodeX(a), Y = nodeX(b), k = kerb(X, Y); if (k < 0.3 || k > 8 || on(inB, X, Y)) continue;
+    for (const d of [1, MX]) { if (!down(o - d) || !down(o + d)) continue; const t = top(o), l = top(o - d), r = top(o + d), to = Math.max(l, r); if (t - to < 0.8 || Math.abs(l - r) > 0.8 || free(X, Y, t, to) < 1 || strip(sq, X, Y) > t - 0.3) continue; out[o] += to - t; ridges++; if (process.env.SHOW) log("ridge", X - W / 2, Y - H / 2, t.toFixed(1), to.toFixed(1)); break; }
+  }
+  if (ridges) rows = walls.map(lay);
+  log(`ridges left between two lowered strips of footpath: ${ridges} points taken down`);
+}
 { const len = l => Math.round(l.reduce((a, w) => a + w.pts.length * 2, 0)); log(`walls: ${walls.length} (${len(walls)} m), ${walls.filter(w => w.above).length} of them above any flood and ${walls.filter(w => w.dry && !w.above).length} more cut free where water comes; ${rails.length} guard rails (${Math.round(rails.reduce((a, r) => a + r.p.length, 0))} m); ${took} points of the ground taken down behind them`); }
 // The tunnels' fronts. The ground's points go down to the road's level in front of each opening and as deep in as the dark room behind it; the hill
 // is laid over that as a strip, like the one behind a wall, at the height it had (and never under the room's roof).
