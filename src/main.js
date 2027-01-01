@@ -2,7 +2,7 @@
 // each frame asks it for more simulated time and draws the latest depths it has sent back.
 import { bootStep, bootTime, boot } from "./render/boot.js";
 import { initEngine, render, backendName, currentFps, renderLevel, settings, camera, controls, scene, isLite, quality, pauseAuto, frameWork, splitOpening, drawHold, judgeFrom } from "./render/engine.js";
-import { walker, swooping } from "./camera/walk.js";
+import { walker, swooping, stride } from "./camera/walk.js";
 import { initSky, setClock, setShadowFocus, mapShadowHalf, setMapView, setWeather, driftClouds } from "./render/sky.js";
 import { updateWeather, drawnRain, drawn } from "./world/weather.js";
 import { placeMirror, setSiltView } from "./water/surface.js";
@@ -218,7 +218,7 @@ function tick(now) {
     else { const half = walker.active ? 0 : mapShadowHalf(camera.position.distanceTo(controls.target)); half ? setShadowFocus(controls.target.x, controls.target.z, half) : setShadowFocus(null); }
     if (walker.active) placeMirror(camera.position.x, camera.position.z, walker.yaw);
     updateProbe(walker.active && !walker.flying && streetPart("probe") ? camera.position : null, fdt);
-    updateWake(fdt, walker, walker.active && !walker.flying, scene);   // rings and spray where you wade
+    updateWake(fdt, walker, walker.active && !walker.flying, scene, stride.steps);   // rings and spray where you wade
     lap("shadow, mirror, probe");
     // Water colour by view: brown at street level (walking, or the camera within 130 m of what it looks at), blue
     // from 190 m: brown seen from higher up read as dirt again, and halfway the two mix to a grey that hides the

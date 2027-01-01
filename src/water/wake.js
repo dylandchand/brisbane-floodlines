@@ -22,7 +22,7 @@ import { updateObstacles, standing } from "./obstacles.js";
 
 const SPREAD = 0.5, R0 = 0.22, LIFE = 4;      // ring speed (m/s), starting radius (m), life (s)
 const TAU = Math.PI * 2;
-let rings = null, ringNode = null, every = 0.25, clock = 0, lastX = null, lastZ = 0, stride = 0, foot = 1;
+let rings = null, ringNode = null, every = 0.25, clock = 0, lastX = null, lastZ = 0, trod = 0, foot = 1;
 const uFlow = uniform(new THREE.Vector2());    // the modelled current at the walker, m/s (x, z)
 const uLeg = uniform(new THREE.Vector4());     // walker x, z, churn strength
 const uBoil = [0, 1].map(() => uniform(new THREE.Vector4()));   // a drain pushing up: x, z, strength
@@ -153,8 +153,8 @@ function moveSpray(dt) {
 }
 
 // ---------- each frame ----------
-// w: the walker (walk.js); on: walking and landed. dt in seconds.
-export function updateWake(dt, w, on, scene) {
+// w: the walker (walk.js); on: walking and landed; steps: how many the walker has taken (walk.js `stride`, as the footsteps in sound.js). dt in seconds.
+export function updateWake(dt, w, on, scene, steps) {
   if (!rings) makeRings();
   if (!spray) buildSpray(scene);
   updateObstacles(on ? w : null, dt);
@@ -163,7 +163,7 @@ export function updateWake(dt, w, on, scene) {
     lastX = null;
     return;
   }
-  if (lastX === null) { lastX = w.x; lastZ = w.z; stride = 0; }
+  if (lastX === null) { lastX = w.x; lastZ = w.z; trod = steps; }
   const mx = w.x - lastX, mz = w.z - lastZ, md = Math.hypot(mx, mz);
   lastX = w.x; lastZ = w.z;
   const jump = md > 5;                                   // a jump on the mini-map, not a step
@@ -192,11 +192,10 @@ export function updateWake(dt, w, on, scene) {
   clock += dt;
   if (clock >= every) { clock %= every; if (amp > 0.02) emit(w.x, w.z, amp); }
 
-  // A stride (0.78 m, or a 1.6 m stroke swimming, as the footsteps in sound.js): a stronger ring and spray at the foot.
-  if (!jump && wet > 0) stride += md;
-  if (!wet) stride = 0;
-  if (stride >= (w.swimming ? 1.6 : 0.78)) {
-    stride = 0; foot = -foot;
+  // A step (or a stroke swimming): a stronger ring and spray at the foot, the side the view sways to.
+  const due = steps !== trod; trod = steps;
+  if (due && !jump && wet > 0) {
+    foot = steps % 2 ? -1 : 1;
     const sy = Math.sin(w.yaw), cy = Math.cos(w.yaw);
     const fx = w.x - sy * 0.4 + cy * 0.14 * foot, fz = w.z - cy * 0.4 - sy * 0.14 * foot;
     const surface = groundAt(fx, fz) + w.depth * W.vex;
