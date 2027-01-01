@@ -6,7 +6,7 @@
 const CHANGES = [
   { date: "2027-01-01", items: [
     "Roads, the busway and the railway go into their tunnels through a concrete front with a dark opening, at 24 places. They had ended in a heap of earth.",
-    "Footpaths beside walls and railings are whole, where some had pits and humps in them. The ramps from William Street to the expressway meet the street without a brown gap.",
+    "Footpaths beside walls and railings are whole, where some had pits and humps in them. The ramps from William Street to the expressway meet the street without a brown gap, and Wimpole Lane is open to the street, where a wall had stood across it.",
     "Small round lawns that stood in the middle of paving in the city are paving now. They were the tops of street trees, taken for grass in the photo.",
     "The Bamboo Grove stands in the City Botanic Gardens: canes lean in from both sides of its path and close overhead, and the 2011 flood comes up between them.",
     "Streets between towers have their trees back. About 2,100 had been missed, because the photo they are read from is in deep shade there. Queen Street past the mall has a dozen more, and two fan palms.",

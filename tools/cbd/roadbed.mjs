@@ -254,6 +254,8 @@ const through = (p, q) => {                                                // do
     const t = d0 / (d0 - d1 || 1e-9), a = (x0 + (x1 - x0) * t - p.x) * ux + (y0 + (y1 - y0) * t - p.y) * uy; if (a > -w && a < w) return true;
   } return false;
 };
+// Does a road run between two points of a wall? That is the way in, and no wall stands across it.
+const roadBetween = (p, q) => { const o = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0; return F.roads.some(r => { for (let k = 0; k + 3 < r.p.length; k += 2) { const [a, b, c, d] = r.p.slice(k, k + 4); if (o(p.x, p.y, q.x, q.y, a, b) !== o(p.x, p.y, q.x, q.y, c, d) && o(a, b, c, d, p.x, p.y) !== o(a, b, c, d, q.x, q.y)) return true; } return false; }); };
 // Straightened (the survey's edge wanders by its own metre), and one wall where two roads see the same one: the longer run keeps it.
 const walls = [], rails = []; let cut = 0;
 for (const r of runs.sort((a, b) => b.pts.length - a.pts.length)) {
@@ -262,16 +264,18 @@ for (const r of runs.sort((a, b) => b.pts.length - a.pts.length)) {
   const keep = pts.map((p, k) => !on(taken, p.x, p.y) && !(r.sharp && through(p, pts[k + 1] || { x: 2 * p.x - pts[k - 1].x, y: 2 * p.y - pts[k - 1].y }))); let part = [];
   const done = () => {
     { let last = null; part = part.filter(p => { const go = !last || ((p.x - last.x) * p.ny - (p.y - last.y) * p.nx) * r.side > 0.4; if (go) last = p; return go; }); }       // (on the inside of a tight bend the line would fold back on itself)
+    // (and no corner turns back by more than a right angle: the strip behind it would stand out over the road as a slab)
+    for (let k = 1; k + 1 < part.length; k++) { const a = part[k - 1], b = part[k], c = part[k + 1]; if ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) < 0) { part.splice(k, 1); k = Math.max(0, k - 2); } }
     if (part.length >= 4) {
       for (const p of part) for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (a * a + b * b <= 10) taken[Math.max(0, Math.min(H - 1, Math.floor(p.y + b))) * W + Math.max(0, Math.min(W - 1, Math.floor(p.x + a)))] = 1;
       if (r.sharp) walls.push({ pts: part, up: r.up, s: r.side * (r.up ? -1 : 1) }); else rails.push({ p: part.flatMap(p => [+p.x.toFixed(1), +p.y.toFixed(1)]) });
     } part = [];
   };
-  for (let k = 0; k < n; k++) if (keep[k]) part.push(pts[k]); else { cut++; done(); }
+  for (let k = 0; k < n; k++) if (keep[k]) { if (part.length && r.sharp && roadBetween(part.at(-1), pts[k])) { cut++; done(); } part.push(pts[k]); } else { cut++; done(); }
   done();
 }
 // Two walls that hold the same step and end within a few metres of each other are one: a mapped road ends there, the wall doesn't. (The ground
-// between them stood up as a hump.)
+// between them stood up as a hump.) Not where a road runs between the two: that is the way in.
 for (let again = true, n = walls.length; again;) {
   again = false;
   for (const a of walls) for (const b of walls) {
@@ -280,7 +284,7 @@ for (let again = true, n = walls.length; again;) {
       const A = ra ? a.pts.slice().reverse() : a.pts, B = rb ? b.pts.slice().reverse() : b.pts, p = A.at(-1), q = B[0], d = Math.hypot(q.x - p.x, q.y - p.y);
       if (d > 7 || Math.abs(p.f - q.f) > 1.2 || Math.abs(p.g - q.g) > 1.2 || p.nx * q.nx + p.ny * q.ny < 0.8 || (ra ? -a.s : a.s) !== (rb ? -b.s : b.s)) continue;
       const o = A.findLast(v => Math.hypot(v.x - p.x, v.y - p.y) > 3), o2 = B.find(v => Math.hypot(v.x - q.x, v.y - q.y) > 3), on_ = (a, b, c, e) => (b.x - a.x) * (e.x - c.x) + (b.y - a.y) * (e.y - c.y) > 0.8 * Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(e.x - c.x, e.y - c.y);
-      if (!o || !o2 || !on_(o, p, p, q) || !on_(p, q, q, o2) || through(p, q)) continue;                   // (straight on, with no way through)
+      if (!o || !o2 || !on_(o, p, p, q) || !on_(p, q, q, o2) || through(p, q) || roadBetween(p, q)) continue;                   // (straight on, with no way through)
       a.pts = [...A, ...B]; a.s = ra ? -a.s : a.s; walls.splice(walls.indexOf(b), 1); again = true; break;
     }
     if (again) break;
