@@ -68,7 +68,8 @@ function ground(x, z) {
 // Per cell, or null: the drawn water's depth is measured from the drawn ground (water/field.js).
 export const evenCells = () => (laid() ? even : null);
 // The high side of a wall beside a road, laid level with its top (world/ledges.js): `at(x, z)` is its height as drawn, or null.
-export const ledges = { at: null };
+// `mouths`: the tunnels' fronts there ([{ x, y, d, e, o, f }], local metres: the middle, the way in, half its width, half its openings' and their floor).
+export const ledges = { at: null, mouths: [] };
 const raised = (x, z, g) => { const y = ledges.at?.(x, z); return y != null && y > g ? y : g; };
 // How far the drawn ground was moved at a point, m (0 where it is the model's).
 export const evenAt = (x, z) => { if (!laid() || fixed(x, z, "stand") != null) return 0; const g = ground(x, z), y = raised(x, z, g); return offset(gridI(x), gridJ(z)) * W.vex + y - g; };

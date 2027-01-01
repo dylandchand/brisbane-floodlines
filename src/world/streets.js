@@ -81,7 +81,9 @@ export function* streetPieces(scene) {
   const quad = (x, z, dx, dz, len, wid, out = pos) => {    // centred at (x, z), long axis (dx, dz)
     const nx = -dz * wid / 2, nz = dx * wid / 2, ax = dx * len / 2, az = dz * len / 2;
     const c = [[x - ax - nx, z - az - nz], [x + ax - nx, z + az - nz], [x + ax + nx, z + az + nz], [x - ax + nx, z - az + nz]];
+    if (Math.abs(x) > ox - 0.5 || Math.abs(z) > oz - 0.5) return;                                  // past the model's edge: nothing to lie on
     const y = c.map(([px, pz]) => standAt(px, pz) + 0.05);
+    if (Math.max(...y) - Math.min(...y) > 0.25 + 0.5 * Math.max(len, wid)) return;                    // over the edge of a wall: paint doesn't climb it
     out.push(c[0][0], y[0], c[0][1], c[2][0], y[2], c[2][1], c[1][0], y[1], c[1][1], c[0][0], y[0], c[0][1], c[3][0], y[3], c[3][1], c[2][0], y[2], c[2][1]);
   };
   // A line across the road from offset a to b (along the normal), as 1 m pieces kept to the carriageway.

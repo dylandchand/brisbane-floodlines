@@ -24,7 +24,8 @@
 //   - parks (leisure=park) hold unmapped plazas, so inside a park, ground the 2022 photo read as paving or asphalt
 //     over a large coherent patch (opened by 2.5 m, 150 m² or more) is paving too. Outside mapped areas (green or
 //     hard), patches the photo read as green (lawn or canopy, opened by 1.5 m, 40 m² or more: apartment gardens,
-//     courtyards, verges OSM doesn't map) are lawn. Otherwise the photo only sets tone: its canopy share (under
+//     courtyards, verges OSM doesn't map) are lawn, but for small ones in the city's grid that are only a street tree's
+//     crown (GRIDLAND). Otherwise the photo only sets tone: its canopy share (under
 //     trees) and, faintly, worn lawn. Inside mapped green it doesn't decide grass against paving, so a wet or
 //     shaded lawn stays lawn; outside it, small or ragged patches are dropped, so they don't come back as blotches.
 //   - the bank, within 30 m of the river (the model's river cells or the 2019 LiDAR's void over water):
@@ -294,6 +295,30 @@ for (let p = 0; p < N; p++) {
   if (water1[q] || dWater1[q] > 15 || rock1[q] > 0.5 || mud1[q] > 0.5) continue;
   if (blocked[p] || paved[p] || hard[p] || rail[p] || river[p]) continue;
   bankGrass[p] = 1;
+}
+
+// ---- Crowns over paving ----
+// From the air a street tree's crown is as green as a lawn. Out where the houses are there is mostly grass under it; inside the
+// city's grid (between Alice Street, North Quay, Turbot Street and the river) there is footpath, and the patch lay on the paving
+// in front of the shops as a green puddle. So there a patch of under 120 m² that is nearly all crown (0.85), lies level (the bank
+// behind a wall stays green) and doesn't join a mapped lawn is left as paving. The bigger ones look like the offices' gardens they are.
+const GRIDLAND = [[570, 720], [700, 410], [920, 290], [1330, 110], [1560, 430], [1470, 850], [1420, 990], [1120, 1280], [940, 1250], [670, 900]];   // local metres
+{
+  const inGrid = (x, y) => { let c = false; for (let i = 0, j = GRIDLAND.length - 1; i < GRIDLAND.length; j = i++) { const [a, b] = GRIDLAND[i], [d, e] = GRIDLAND[j]; if ((b > y) !== (e > y) && x < (d - a) * (y - b) / (e - b) + a) c = !c; } return c; };
+  const mapped = p => green[p] || bankGrass[p] || park[p], free = q => { const p = p0(q); return green1[q] && !mapped(p) && !blocked[p] && !paved[p] && !hard[p] && !rail[p] && !river[p]; };
+  const seen = new Uint8Array(W1 * H1); let n = 0, m2 = 0;
+  for (let q0 = 0; q0 < W1 * H1; q0++) {
+    if (seen[q0] || !inGrid(q0 % W1, Math.floor(q0 / W1)) || !free(q0)) continue;
+    const comp = [q0]; seen[q0] = 1; let can = 0, all = 0, joins = 0; const lean = [];
+    for (let k = 0; k < comp.length; k++) {
+      const q = comp[k]; can += PH.can[q]; all += PH.can[q] + PH.lawn[q]; lean.push(slope[q]);
+      for (const r of [q - 1, q + 1, q - W1, q + W1]) { if (r < 0 || r >= W1 * H1) continue; if (!seen[r] && free(r)) { seen[r] = 1; comp.push(r); } else if (mapped(p0(r)) && !blocked[p0(r)] && !paved[p0(r)]) joins++; }
+    }
+    lean.sort((a, b) => a - b);
+    if (comp.length >= 120 || can < 0.85 * all || lean[lean.length >> 1] > 0.12 || joins > 3) continue;
+    for (const q of comp) green1[q] = 0; n++; m2 += comp.length;
+  }
+  console.log(`crowns over the grid's paving, no longer lawn: ${n} patches, ${m2} m²`);
 }
 
 // ---- Lawn ----

@@ -14,7 +14,7 @@
 //   in a doorway    a trunk, post, bench or bin right in front of a building's main door
 //   a guessed height   a small building nobody measured, drawn tall
 //   the wrong shop  a sign whose words don't suit the room behind it
-//   roads           six questions of their own: leaning, too steep, bumpy, an open drop, a step onto a bridge, a bridge too low (roads.mjs)
+//   roads           questions of their own: leaning, too steep, bumpy, an open drop, a step onto a bridge, a bridge too low, a pit in a footpath, a road into a bank (roads.mjs)
 //   names           a street's name twice in one part of the screen, or names over names, in 24 views from the air
 //
 // NUMBERS ONLY POINT; THE PICTURE DECIDES. Many a thing that is a little off by its numbers looks right to somebody standing there, and mending it

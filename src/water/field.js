@@ -17,7 +17,7 @@ import { S, KIND } from "../sim/solver.js";
 import { HOUSE_H, WALL } from "../sim/terrain.js";
 import { flow, sim } from "../sim/client.js";
 import { drawn, drawnRain, rainWetAt } from "../world/weather.js";
-import { evenCells, sampleCells } from "../world/layout.js";
+import { evenCells, sampleCells, ledges } from "../world/layout.js";
 
 const WET = 0.005, DRY_UNDER = 1.5;
 export let fieldTex = null;
@@ -233,6 +233,14 @@ export const drawnDepthAt = (x, z) => (fieldTex ? sampleCells(x, z, c => fieldTe
 
 // Where a footpath is drawn evened out (layout.js), the depth here is from the drawn ground up to the water, so the drawn water meets the
 // drawn footpath; the water's level is the model's as ever, and so is every figure read from S.
+// The cells behind a tunnel's front (world/ledges.js), where the drawn ground is the tunnel's floor and not the hill: hidden water goes under that.
+let fronts = { of: null, cells: [] };
+function insideFronts(n) {
+  if (fronts.of === ledges.mouths && fronts.n === n) return fronts.cells;
+  const cells = []; if (S.scene === "cbd") for (const m of ledges.mouths) { const i0 = Math.floor(m.x / S.DX), j0 = Math.floor(m.y / S.DX); for (let j = j0 - 5; j <= j0 + 5; j++) for (let i = i0 - 5; i <= i0 + 5; i++) {
+    if (i < 0 || j < 0 || i >= S.NX || j >= S.NY) continue; const x = (i + 0.5) * S.DX - m.x, y = (j + 0.5) * S.DX - m.y, u = x * m.d[0] + y * m.d[1]; if (u > -4 && u < 16 && Math.abs(y * m.d[0] - x * m.d[1]) < m.o + 5) cells.push([j * S.NX + i, m.f]); } }
+  return (fronts = { of: ledges.mouths, n, cells }).cells;
+}
 export function updateField() {
   const ev = evenCells();
   const { NX, NY, h } = S, n = NX * NY, d = fieldTex.image.data;
@@ -260,6 +268,7 @@ export function updateField() {
     d[o] = e;
     d[o + 2] = vel ? vel[c * 2] : 0; d[o + 3] = vel ? vel[c * 2 + 1] : 0;
   }
+  for (const [c, f] of insideFronts(n)) if (d[4 * c + 1] === -1.5) d[4 * c] = f - 1.5;
   fieldTex.needsUpdate = true;
   if (apart.on) apart.due = true; else updateWet();
 }
