@@ -408,10 +408,15 @@ const fronts = [];
   const was = out.slice(), old = (x, y) => { const i = Math.max(0, Math.min(MX - 1.0001, (x - DX / 2) / DX * 2)), j = Math.max(0, Math.min(MY - 1.0001, (y - DX / 2) / DX * 2)), a = i | 0, b = j | 0, u = i - a, v = j - b, o = b * MX + a; return cells(c => z[c], x, y) + (asWas[o] * (1 - u) + asWas[o + 1] * u) * (1 - v) + (asWas[o + MX] * (1 - u) + asWas[o + MX + 1] * u) * v; };
   let dug = 0;
   for (const m of mouths) {
-    const e = m.o.at(-1)[1], roof = u => m.foot + m.grade * Math.max(0, u) + m.clear + 0.45, R = LID + e + WING, p = [];
-    const n = Math.ceil(2 * (e + WING) / 2.5); for (let k = 0; k <= n; k++) {
-      const v = -(e + WING) + 2 * (e + WING) * k / n, X = m.x + m.t[0] * v, Y = m.y + m.t[1] * v, over = Math.abs(v) < e + 1.5, lie = u => Math.max(old(X + m.d[0] * u, Y + m.d[1] * u), over && u <= m.deep + 0.5 ? roof(u) : -99), a = lie(LID / 3), top = Math.max(a, over ? m.foot + m.clear + BEAM : -99);
-      p.push(X, Y, Math.min(m.foot, old(X - m.d[0] * 0.5, Y - m.d[1] * 0.5)), top, LID, a, lie(LID * 2 / 3), lie(LID));
+    // The hill laid over reaches as far as the ground is dug under it, one point more (RIM past the room): any less, and a wedge of the dig shows in the
+    // road above. Not at a side with no hill, nor out into a road (the railing stands on the front), nor on the railway, whose fronts are close together.
+    // It lies as high as the ground does between its own points too: a road is crowned, and a straight slab left slivers of the dig above it.
+    const e = m.o.at(-1)[1], RIM = 7.2, lid = m.deep + RIM, roof = u => m.foot + m.grade * Math.max(0, u) + m.clear + 0.45, R = lid + e + RIM, p = [],
+      side = [-1, 1].map(o => { const v = o * (e + WING), X = m.x + m.t[0] * v + m.d[0] * lid / 3, Y = m.y + m.t[1] * v + m.d[1] * lid / 3; return e + (!m.rail && old(X, Y) - m.foot > 2.5 && kerb(m.x + m.t[0] * o * (e + RIM), m.y + m.t[1] * o * (e + RIM)) > 0 ? RIM : WING); });
+    const n = Math.ceil((side[0] + side[1]) / 2.5); for (let k = 0; k <= n; k++) {
+      const v = -side[0] + (side[0] + side[1]) * k / n, X = m.x + m.t[0] * v, Y = m.y + m.t[1] * v, over = Math.abs(v) < e + 1.5, lie = u => Math.max(old(X + m.d[0] * u, Y + m.d[1] * u), over && u <= m.deep + 0.5 ? roof(u) : -99), a = lie(lid / 3), top = Math.max(a, over ? m.foot + m.clear + BEAM : -99);
+      let b = lie(lid * 2 / 3); const c = lie(lid), b0 = b; for (let q = 1; q < 10; q++) { const t = q / 10, u = lid * (1 + 2 * t) / 3, h = t < 0.5 ? a + (b - a) * 2 * t : b + (c - b) * (2 * t - 1), w = t < 0.5 ? 2 * t : 2 - 2 * t, low = Math.max(...[-1.2, 0, 1.2].map(g => old(X + m.d[0] * u + m.t[0] * g, Y + m.d[1] * u + m.t[1] * g))) + 0.01 - h; if (low > 0) b = Math.min(b0 + 0.25, b + low / w); }
+      p.push(X, Y, Math.min(m.foot, old(X - m.d[0] * 0.5, Y - m.d[1] * 0.5)), top, lid, a, b, c);
     }
     // (One level line along its top, as concrete is poured, falling only where the hill falls away.)
     const most = med(p.filter((_, q) => q % COLS === 3)); for (let q = 3; q < p.length; q += COLS) if (Math.abs(p[q] - most) < 0.9) p[q] = Math.max(most, p[q + 2]);
@@ -421,7 +426,20 @@ const fronts = [];
       const want = m.foot + m.grade * u - (u < 0 ? 0.01 : 0.3) - cells(c => z[c], x, y), k = ss(-9, -5, u), v1 = out[o] + (want - out[o]) * k; out[o] = far > e ? Math.min(out[o], v1) : v1; if (Math.abs(out[o] - was[o]) > 0.005) dug++;
     }
   }
-  log(`tunnel mouths: ${dug} points of the ground moved for them`);
+  // A point just past those can still hold up a corner of ground that pokes through the room's side: it goes down too, and only it. (Not
+  // at the back, where it is black, and where the hill laid over would be left with a slit behind it.)
+  let more = 0; const top = o => out[o] + cells(c => z[c], nodeX(o % MX), nodeX((o / MX) | 0));
+  for (const m of mouths) for (let round = 0, found = true; found && round < 6; round++) {
+    found = false;
+    for (const [v0, v1] of m.o) for (let u = 0.25; u < m.deep - 1.5 && !found; u += 0.25) for (let k = 0, c = Math.ceil((v1 - v0) / 0.25); k <= c; k++) {
+      const v = v0 + 0.05 + (v1 - v0 - 0.1) * k / c;
+      const x = m.x + m.d[0] * u + m.t[0] * v, y = m.y + m.d[1] * u + m.t[1] * v, a = (x - nodeX(0)) / 2.5, b = (y - nodeX(0)) / 2.5, i = Math.floor(a), j = Math.floor(b), s = a - i, t = b - j, o = j * MX + i, T = s + t <= 1 ? [[o, 1 - s - t], [o + 1, s], [o + MX, t]] : [[o + MX + 1, s + t - 1], [o + MX, 1 - s], [o + 1, 1 - t]];
+      if (T.reduce((h, [n, w]) => h + top(n) * w, 0) < m.foot + m.grade * u) continue;
+      const n = T.reduce((p, q) => top(q[0]) > top(p[0]) ? q : p)[0], [nu] = inside(m, nodeX(n % MX), nodeX((n / MX) | 0)), want = m.foot + m.grade * nu - 0.3; if (top(n) <= want + 0.01) continue;
+      out[n] += want - top(n); more++; found = true; break;
+    }
+  }
+  log(`tunnel mouths: ${dug} points of the ground moved for them, and ${more} whose ground poked through a side`);
 }
 // Where a road goes out onto a bridge with the land metres below, the ground fell away just short of the deck and showed as a brown, toothed
 // seam across the road: it goes on under the deck's first metres, out of sight, as an abutment does.
