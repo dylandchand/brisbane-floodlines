@@ -5,6 +5,14 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2027-01-01", items: [
+    "Shop windows on a computer behave like glass: look along them and they mirror the trees and buildings across the street, face them and you see in.",
+    "About half the shopfronts we have no name for have no made-up sign any more. They are plain, some with a blind part way down or frosted glass, so the real names stand out.",
+    "Hanging signs and café umbrellas move in the wind recorded that day.",
+    "On a computer, dark frames, posts and signs in the shade are charcoal on a sunny day, where they had been navy.",
+    "On foot, no two steps are quite alike, you hear each one as it lands, and your view moves slightly with your breath when you stand still.",
+    "Settings has mouse speed and width of view for walking, and opens while you walk.",
+    "A quick flick of the map glides further, and dragging near the ground turns it more gently.",
+    "Cars in a queue differ more from the one in front, and plants in office lobbies are whole, where some had been cut off by a wall.",
     "Car parks have proper entrances, at 36 places: a ramp between walls and railings, or an opening in the building, with a blue sign, a height bar and rows of parked cars inside. The ramps had been dips in the paving. Where the flood gets in, the lights inside are out.",
     "People on foot keep out of the floodwater. They leave before it comes, run if they are late, and go in at the nearest door if it has cut them off. Before, many strolled along in it as if nothing had happened.",
     "Out of your depth beside a wall or a cliff, you float on the water, and the card gives its full depth there. In places you had been under it, with the street looking dry round you.",

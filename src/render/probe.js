@@ -82,7 +82,8 @@ const skyNodes = [];   // every material's copy of the sky lookup, pointed at th
 // building. Where the probe isn't used (phones, ?noprobe) the material keeps the plain sky environment.
 // opts (the city's facades): `bend`, a small vec3 added to the reflected direction (each pane tilted its own way);
 // `city`, a weight (0 … 1) for the skyline drawn by rule where the probe doesn't reach (neighbours), with `seed`
-// (the building's) and `ground` (its street level, world y); `both`, how many times stronger than one surface's (a pane has two); `grey`, how much of the street's colour is left out (0 … 1); `open`, how much of all
+// (the building's) and `ground` (its street level, world y); `both`, how many times stronger than one surface's (a pane has two); `near`, a weight for glass
+// close by, which reads a sharper picture (0 … 1); `grey`, how much of the street's colour is left out (0 … 1); `open`, how much of all
 // that gives way to open sky at its real strength, with the probe or without it (cars' windscreens, in films).
 export function reflectGlass(material, share, opts = {}) {
   if (!(PROBE() || (SKYLINE() && opts.city)) || !scene.environment) return material;
