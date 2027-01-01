@@ -5,6 +5,9 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2027-01-01", items: [
+    "Fish Lane in South Brisbane looks like itself: its name hangs in white letters across the Grey Street end, a blue stream winds down brown paving, blue hexagons cover the road farther on, and strings of lights hang overhead until the flood puts them out.",
+    "The Treasury Hotel stands on the corner of George and Elizabeth Streets: a white pub with an iron awning, a verandah above it and urns along the top, where there had been a yellow stone block with made-up shops.",
+    "The Port Office Hotel's awning is blue-grey iron on top and pale underneath, where it had been the other way round.",
     "Roads, the busway and the railway go into their tunnels through a concrete front with a dark opening, at 24 places. They had ended in a heap of earth.",
     "Footpaths beside walls and railings are whole, where some had pits and humps in them. The ramps from William Street to the expressway meet the street without a brown gap, and Wimpole Lane is open to the street, where a wall had stood across it.",
     "Small round lawns that stood in the middle of paving in the city are paving now. They were the tops of street trees, taken for grass in the photo.",

@@ -31,7 +31,7 @@ export default function (K, { ring, shops }) {
   ground(Co, [door(Co.L / 2, 1.7)], [[0, 0.5], [Co.L - 0.5, Co.L]]);
 
   // ---- The awning over the footpath: iron falling to a gutter, lined below, on posts with valances ----
-  K.around(path, [[0.02, Y.aw], [out, Y.gut + 0.12]], K.plain(TIN), open); K.around(path, [[out, Y.gut + 0.14], [out + 0.09, Y.gut + 0.14], [out + 0.09, Y.gut - 0.02], [out, Y.gut - 0.02]], black, open); K.around(path, [[out, Y.gut], [0.02, Y.aw - 0.14]], K.plain(C("#c9c6bb")), open);
+  K.around(path, [[out, Y.gut + 0.12], [0.02, Y.aw]], K.plain(TIN), open); K.around(path, [[out, Y.gut + 0.14], [out + 0.09, Y.gut + 0.14], [out + 0.09, Y.gut - 0.02], [out, Y.gut - 0.02]], black, open); K.around(path, [[0.02, Y.aw - 0.14], [out, Y.gut]], K.plain(C("#c9c6bb")), open);
   posts.length = 0;
   const stand = (x, z) => { posts.push([x, z, 0.1]); K.post(x, z, 0.065, 0.065, -1.2, Y.gut, black, { sides: 6 }); };
   const valance = (F, a, b) => { const m = (a + b) / 2, w = (b - a) / 2, pts = [[a, Y.gut + 0.02], [b, Y.gut + 0.02]]; for (let i = 0; i <= 8; i++) { const t = 1 - i / 4; pts.push([m + w * t, Y.gut - 0.24 - 0.46 * t * t]); }
