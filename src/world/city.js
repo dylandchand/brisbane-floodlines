@@ -686,10 +686,11 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   // Floodwater has been at this building's door: its power is off (power.js), nothing in it is lit or open.
   const powered = powerOff(p, n).oneMinus().toVar();
   const seeIn = plain ? float(0).toVar() : smoothstep(20, 35, dist).oneMinus().mul(ground).mul(max(shop, isGlass.add(isPunch).add(isFlats))).mul(step(-0.5, style)).mul(powered).toVar();
-  // Glass mirrors by the angle it is seen at: about 8% of the street head-on, 16% at 60°, 40% at 75° (a pane's two surfaces, Fresnel).
+  // Glass mirrors by the angle it is seen at: 16% of the street head-on, 42% at 60°, 73% at 75° (`mir`; a pane's own is 8, 16 and 40%, but the
+  // rooms are drawn nearly as bright as the street, which by day is ten times brighter). At night a third of that. Never more light than comes in.
   // So looking straight in the room shows, and looking along a shopfront the sky and the houses opposite lie over it.
   const f1 = float(1).sub(abs(dot(cameraPosition.sub(p).normalize(), n))).toVar(), f2 = f1.mul(f1), f5 = f2.mul(f2).mul(f1).toVar();
-  const slant = smoothstep(0.15, 0.6, f1).mul(seeIn).toVar(), through = float(1).sub(f5.mul(3).add(uNight.oneMinus().mul(0.25).add(0.06)).min(0.85).mul(seeIn)).toVar();
+  const slant = smoothstep(0.15, 0.6, f1).mul(seeIn).toVar(), mir = f2.mul(1.05).add(0.16).min(0.85).mul(uNight.mul(-0.65).add(1)).toVar(), through = float(1).sub(mir.add(uNight.oneMinus().mul(0.12)).mul(seeIn)).toVar();
   const glassDoor = (quality === "low" ? float(0) : door.mul(isHer.oneMinus()).mul(ground).mul(fade).mul(side)).toVar(), winR = max(win, glassDoor).toVar();
   col = mix(col, mix(frameCol, riserCol, smoothstep(sillY, sillY.add(yA), ym).oneMinus().mul(doorIn(xf).oneMinus())), joinery.mul(fade).mul(side).mul(winOpen.oneMinus()));
   if (entry) col = mix(col, entry.xyz, entry.w);
@@ -822,7 +823,7 @@ export function facadeMaterial({ names = null, lite = false } = {}) {
   const bend = vec3(n.z.negate().mul(ta), tb, n.x.mul(ta)).mul(tiltOK).toVar();
   const cityW = winR.mul(seeIn.oneMinus()).mul(opened.oneMinus()).mul(smoothstep(900, 1800, dist).oneMinus()).toVar();
   if (EDGE) pinkEdge(m, { w: wallA, p, side, cur, base, top });
-  return reflectGlass(m, glassShare, { bend, city: cityW, seed: bid, ground: base, near: seeIn, both: mix(float(1), mix(float(3.5), float(6), slant), seeIn) });
+  return reflectGlass(m, glassShare, { bend, city: cityW, seed: bid, ground: base, near: seeIn, both: mix(float(1), mir.div(f5.mul(0.5).add(0.036)), seeIn) });
 }
 
 // ---- Roofs ----
