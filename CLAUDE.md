@@ -131,7 +131,7 @@ What each module is for. Its own header says more.
 | `src/world/wharf.js` | Queen's Wharf's riverside after dark: lamps along its river-facing walls and the bank in front (`wharfLamps`, into the night light map) |
 | `src/world/bridges.js` | CBD bridges and viaducts from OSM bridge ways: chained, decks at measured heights (decks.json) or estimated, piers, fittings under decks over land (`deckLights`); `bridgeLabels` |
 | `src/world/tracks.js` | Railway tracks on the ground (rails.json), in the bridges' mesh |
-| `src/world/approaches.js` | Roads still up on a deck past their bridge's mapped end become bridges (decks.json `on`, tools/cbd/approaches.mjs) |
+| `src/world/approaches.js` | Roads still up on a deck past their bridge's mapped end become bridges (decks.json `on`, tools/cbd/approaches.mjs); roads end at tunnel fronts |
 | `src/world/ledges.js` | Walls where a road's level changes (roadsides.json): the high side as a strip of ground (`ledges.at` in layout.js; edges.js draws the wall) |
 | `src/world/signature/*.js` | The named river bridges drawn by hand over their decks (Story, Captain Cook, Victoria, Goodwill, Kurilpa, Kangaroo Point, Neville Bonner): `SIGNATURES` in index.js; their piers for the walker in piers.js (`feet`, `handPiers`) |
 | `src/world/junctions.js` | Junctions laid out by hand where the data reads as a jumble (the Turbot Street viaduct over Creek Street and Wickham Terrace): `JUNCTIONS`, `fillLevel` (ground for build.mjs) |

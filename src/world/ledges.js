@@ -3,6 +3,7 @@
 // taken down to its foot (evenground.bin), the wall's own face stands there (edges.js draws it), and the high side is a strip of ground laid
 // level with its top, in the ground's own material, as far in as the ground was taken down. `groundAt` (layout.js) gives the strip's height,
 // so the walker, the cars, the paint and the trees stand on it. The walls are worked out from the ground's shape, not surveyed.
+// A tunnel's front (`mouths`) is one more such wall, with its openings and the dark room behind them (edges.js: mouthGeometry), and the hill laid over it.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
 import { W, ledges } from "./layout.js";
@@ -16,27 +17,36 @@ const key = (i, j) => i * 4096 + j, SQ = 512, squares = new Array(SQ * SQ).fill(
 // The data's walls and rails, put among the mapped ones (edges.json), so that the walker, the people and the drifting things keep clear of
 // them, and the strips. → nothing; call before anything is built on the ground, once the ground is in.
 export function setRoadsides(R, edges, meta) {
-  strips = null; squares.fill(null); ledges.at = null; if (!R || !edges || !meta) return;
+  strips = null; squares.fill(null); ledges.at = null; ledges.mouths = []; if (!R || !edges || !meta) return;
   const ox = meta.width / 2, oz = meta.height / 2; strips = [];
   if (!edges.sided) {                                                       // (the data stays between scenes)
     edges.sided = true; edges.walls ||= []; edges.fences ||= [];
     // A mapped retaining wall or guard rail gives way where one of these stands for the same step: its line is a few metres out, its height a guess at the drop.
-    const near = new Set(); for (const w of R.walls) for (let k = 0; k + COLS < w.p.length; k += COLS) for (let t = 0; t < 1; t += 0.25) { const x = w.p[k] + (w.p[k + COLS] - w.p[k]) * t, z = w.p[k + 1] + (w.p[k + COLS + 1] - w.p[k + 1]) * t; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (a * a + b * b <= 9) near.add(key(Math.floor(x) + a, Math.floor(z) + b)); }
+    const near = new Set(); for (const w of [...R.walls, ...(R.mouths || [])]) for (let k = 0; k + COLS < w.p.length; k += COLS) for (let t = 0; t < 1; t += 0.25) { const x = w.p[k] + (w.p[k + COLS] - w.p[k]) * t, z = w.p[k + 1] + (w.p[k + COLS + 1] - w.p[k + 1]) * t; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (a * a + b * b <= 9) near.add(key(Math.floor(x) + a, Math.floor(z) + b)); }
     edges.walls = edges.walls.flatMap(w => {
       if (w.k !== 2 && w.k !== 4) return [w];
       const parts = []; let p = [];
       for (let k = 0; k < w.p.length; k += 3) if (near.has(key(Math.floor(w.p[k]), Math.floor(w.p[k + 1])))) { if (p.length > 3) parts.push(p); p = []; } else p.push(w.p[k], w.p[k + 1], w.p[k + 2]);
       if (p.length === w.p.length) return [w]; if (p.length > 3) parts.push(p); return parts.map(q => ({ ...w, p: q }));
     });
+    // None of them, nor a mapped fence, goes on through a tunnel's front or the hill laid over its opening.
+    const held = (x, z, deep) => (R.mouths || []).some(m => { const u = (x - m.x) * m.d[0] + (z - m.y) * m.d[1], v = (z - m.y) * m.d[0] - (x - m.x) * m.d[1]; return u > -1.5 && u < deep && Math.abs(v) < Math.hypot(m.p.at(-COLS) - m.p[0], m.p.at(1 - COLS) - m.p[1]) / 2 - 0.3; });
+    const clear = (p, st, deep) => { const o = []; let q = []; for (let k = 0; k <= p.length; k += st) if (k < p.length && !held(p[k], p[k + 1], deep)) q.push(...p.slice(k, k + st)); else { if (q.length > st) o.push(q); q = []; } return o; };
+    edges.walls = edges.walls.flatMap(w => clear(w.p, 3, w.k === 2 || w.k === 4 ? 15 : 4).map(p => ({ ...w, p })));
+    edges.fences = edges.fences.flatMap(f => f.y ? [f] : clear(f.p, 2, 4).map(p => ({ ...f, p })));
     for (const w of R.walls) {
       const p = [], q = [], line = [], y = []; let most = 0;
       for (let k = 0; k < w.p.length; k += COLS) { const [x, z, foot, top] = w.p.slice(k, k + 4); most = Math.max(most, top - foot); p.push(x, z, top - foot); q.push(foot, top); line.push(x, z); y.push(top + 0.1); }
       edges.walls.push({ k: 2, t: 0.36, m: most > 2.6 ? 2 : 1, s: w.s, p, q, up: w.r === 1 ? 0.85 : 0.1 });
       if (w.r === 2) edges.fences.push({ s: 1, h: 1.1, p: line, y });
     }
+    for (const m of R.mouths || []) {
+      const p = [], line = [], y = []; for (let k = 0; k < m.p.length; k += COLS) { const [x, z, foot, top] = m.p.slice(k, k + 4); p.push(x, z, top - foot); if (top - m.foot > 1.2) { line.push(x, z); y.push(top + 0.24); } }
+      edges.walls.push({ k: 5, t: 0.5, m: 1, s: 1, p, mouth: m }); if (line.length > 2) edges.fences.push({ s: 1, h: 1.1, p: line, y });
+    }
     for (const r of R.rails) { const p = []; for (let k = 0; k < r.p.length; k += 2) p.push(r.p[k], r.p[k + 1], 0.75); edges.walls.push({ k: 4, t: 0.08, m: 1, s: 1, p }); }
   }
-  for (const w of R.walls) {
+  for (const w of [...R.walls, ...(R.mouths || []).map(m => ({ p: m.p, s: 1 }))]) {
     const n = w.p.length / COLS, at = k => { const v = w.p.slice(COLS * k, COLS * k + COLS); return { x: v[0] - ox, z: v[1] - oz, w: v[4], h: [v[3], v[5], v[6], v[7]] }; }, P = Array.from({ length: n }, (_, k) => at(k));
     // In from the wall, at each point: square to the line there. s +1 has the low side on its right, which is +n (z south).
     P.forEach((p, k) => { const a = P[Math.max(0, k - 1)], b = P[Math.min(n - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; p.nx = (b.z - a.z) / l * w.s; p.nz = -(b.x - a.x) / l * w.s; });
@@ -47,7 +57,7 @@ export function setRoadsides(R, edges, meta) {
     s.q = [0, 2, 3, 1].flatMap(k => [X[k], Z[k]]);                          // outer a, outer b, inner b, inner a
     for (let i = Math.floor(Math.min(...X) / 8); i <= Math.floor(Math.max(...X) / 8); i++) for (let j = Math.floor(Math.min(...Z) / 8); j <= Math.floor(Math.max(...Z) / 8); j++) if (Math.abs(i) < SQ / 2 && Math.abs(j) < SQ / 2) (squares[(i + SQ / 2) * SQ + j + SQ / 2] ||= []).push(s);
   }
-  ledges.at = stripAt;
+  ledges.at = stripAt; ledges.mouths = (R.mouths || []).map(({ x, y, d, p, o, foot }) => ({ x, y, d, f: foot, o: o.at(-1)[1], e: Math.hypot(p.at(-COLS) - p[0], p.at(1 - COLS) - p[1]) / 2 }));
 }
 // The highest strip over a place, m as drawn, or null.
 function stripAt(x, z) {

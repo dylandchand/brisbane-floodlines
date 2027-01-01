@@ -11,7 +11,7 @@ import * as THREE from "three/webgpu";
 import { vertexColor, normalWorld, normalWorldGeometry, positionWorld, cameraPosition, distance, smoothstep, step, mix, max, select, fwidth, float, vec2, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { S, KIND } from "../sim/solver.js";
-import { W, groundCell, groundAt } from "./layout.js";
+import { ledges, W, groundCell, groundAt } from "./layout.js";
 import { city } from "./city.js";
 import { densify } from "./deckline.js";
 import { trackGeometry } from "./tracks.js";
@@ -1728,6 +1728,7 @@ function junctionWalls(ox, oz, underDeck, pieces) {
         const e = c + di + dj * NX; if (!open(e)) continue;
         const a = groundCell(c), b = groundCell(e); if (Math.abs(a - b) <= 2.5) continue;
         if (underDeck((i + 0.5 + di / 2) * DX, (j + 0.5 + dj / 2) * DX, Math.max(a, b))) continue;
+        if (ledges.mouths.some(m => { const x = (i + 0.5 + di / 2) * DX - m.x, y = (j + 0.5 + dj / 2) * DX - m.y, u = x * m.d[0] + y * m.d[1]; return u > -6 && u < 28 && Math.abs(y * m.d[0] - x * m.d[1]) < m.e + 4; })) continue;      // (a tunnel's front holds that hill up)
         faces.push({ i, j, di, dj, a, b });
       }
     }

@@ -39,6 +39,7 @@ export function buildPits(scene) {
     const vx = -uz, vz = ux;
     const ya = surf(x - ux * L / 2, z - uz * L / 2), yb = surf(x + ux * L / 2, z + uz * L / 2);
     const yc = surf(x - vx * A / 2, z - vz * A / 2), yd = surf(x + vx * A / 2, z + vz * A / 2);
+    if (Math.abs(yb - ya) > L * 0.6 || Math.abs(yd - yc) > A * 0.6) return;   // over the edge of a wall or a tunnel's front: no cover stands on end
     const y = Math.max((ya + yb) / 2, (yc + yd) / 2) + lift;
     X.set(ux * L, yb - ya, uz * L); Z.set(vx * A, yd - yc, vz * A); Y.crossVectors(Z, X).normalize();
     pieces.push({ x, z, k, L, A, m: new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(x, y, z) });

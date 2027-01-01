@@ -293,7 +293,7 @@ function stairs(st, ox, oz) {
 // A wall along a run of [x, z, h] points (world metres): two faces, a top, end caps. uv: u along the run (m), v up
 // the wall from its foot (m); `pat` picks the pattern.
 function wallGeometry(r) {
-  const P = r.pts; if (P.length < 2) return null;
+  const P = r.pts; if (P.length < 2) return null; if (r.mouth) return mouthGeometry(r);
   const n = P.length, half = (r.t || 0.3) / 2, pos = [], uvs = [], col = [], pat = [], idx = [];
   const c = new THREE.Color(r.rubble ? RUBBLE : KIND_COL[r.k] ?? WALL_COL[r.m] ?? WALL_COL[1]), pt = r.rubble ? 6 : r.k === 3 ? 4 : r.k === 4 ? 5 : PATTERN[r.m] ?? 1;
   const L = [], R = [], top = [], bot = [], along = [0];
@@ -345,6 +345,43 @@ function wallGeometry(r) {
   const ng = g.toNonIndexed(); g.dispose();
   ng.computeVertexNormals();
   return ng;
+}
+
+// A tunnel's front (roadsides.json, tools/cbd/mouths.mjs): concrete across the whole cutting with its openings, and behind each a room that goes
+// dark as it goes in, as a tunnel does from outside by day. In wallGeometry's own attributes, so it is drawn with the other walls.
+function mouthGeometry(r) {
+  const m = r.mouth, e = W.vex, pos = [], nor = [], uvs = [], col = [], pat = [], P = r.pts, [dx, dz] = m.d, tx = -dz, tz = dx, T = P.map((_, k) => m.p[8 * k + 3] * e);
+  // (The front's middle in world metres, from its points: they run square to the way in, evenly either side.)
+  const cx = (P[0][0] + P.at(-1)[0]) / 2, cz = (P[0][1] + P.at(-1)[1]) / 2, V = P.map(p => (p[0] - cx) * tx + (p[1] - cz) * tz), at = (u, v, y) => [cx + dx * u + tx * v, y, cz + dz * u + tz * v];
+  const foot = u => (m.foot + m.grade * u) * e, ceil = (m.foot + m.clear) * e, F = -0.25, B = 0.25, gray = new THREE.Color(0xaaa69c), road = new THREE.Color(0x3b3b3d);
+  const top = v => { let k = 0; while (k + 2 < V.length && V[k + 1] < v) k++; const s = Math.max(0, Math.min(1, (v - V[k]) / (V[k + 1] - V[k]))); return T[k] + (T[k + 1] - T[k]) * s + 0.12; };
+  // Four corners in turn, the way they face, a colour (or one a corner) and a pattern; uv along and up from the foot.
+  const quad = (q, n, c, p, uv = [[0, 1], [2.4, 1], [2.4, 2], [0, 2]]) => {
+    const [a, b, d] = q, x = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], y = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], f = (x[1] * y[2] - x[2] * y[1]) * n[0] + (x[2] * y[0] - x[0] * y[2]) * n[1] + (x[0] * y[1] - x[1] * y[0]) * n[2];
+    for (const i of f > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { pos.push(...q[i]); nor.push(...n); uvs.push(...uv[i]); const g = Array.isArray(c) ? c[i] : c; col.push(g.r, g.g, g.b); pat.push(p); }
+  };
+  // The front: a strip from the foot (or an opening's head) to the top, between every point and every opening's edge.
+  const cuts = [...new Set([...V, ...m.o.flat()])].sort((a, b) => a - b), low = foot(0) - 0.7;
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const a = cuts[k], b = cuts[k + 1]; if (b - a < 0.01) continue; const open = m.o.some(o => a >= o[0] - 0.01 && b <= o[1] + 0.01), y = open ? ceil : low, ta = Math.max(y + 0.05, top(a)), tb = Math.max(y + 0.05, top(b)), f0 = foot(0);
+    quad([at(F, a, y), at(F, b, y), at(F, b, tb), at(F, a, ta)], [-dx, 0, -dz], gray, 1, [[a + 50, y - f0], [b + 50, y - f0], [b + 50, tb - f0], [a + 50, ta - f0]]);
+    quad([at(F, a, ta), at(F, b, tb), at(B, b, tb), at(B, a, ta)], [0, 1, 0], gray, 5); quad([at(B, a, y), at(B, b, y), at(B, b, tb), at(B, a, ta)], [dx, 0, dz], gray, 5);
+  }
+  for (const [v, s] of [[V[0], -1], [V.at(-1), 1]]) quad([at(F, v, low), at(B, v, low), at(B, v, top(v)), at(F, v, top(v))], [tx * s, 0, tz * s], gray, 5);
+  // Each room: its sides, roof and floor in lengths, darker by the metre, and nothing to see at its end.
+  const lit = [1, 0.5, 0.2, 0.06, 0.02], deep = [F, 0.12 * m.deep, 0.3 * m.deep, 0.6 * m.deep, m.deep], dim = (c, k) => c.clone().multiplyScalar(lit[k]);
+  for (const [a, b] of m.o) {
+    for (let k = 0; k + 1 < deep.length; k++) {
+      const u = deep[k], w = deep[k + 1], g = dim(gray, k), h = dim(gray, k + 1), c = [g, h, h, g], yu = foot(u), yw = foot(w);
+      quad([at(u, a, yu - 0.6), at(w, a, yw - 0.6), at(w, a, ceil), at(u, a, ceil)], [tx, 0, tz], c, 5); quad([at(u, b, yu - 0.6), at(w, b, yw - 0.6), at(w, b, ceil), at(u, b, ceil)], [-tx, 0, -tz], c, 5);
+      quad([at(u, a, ceil), at(w, a, ceil), at(w, b, ceil), at(u, b, ceil)], [0, -1, 0], c, 5);
+      if (!m.rail) { const i = dim(road, k), j = dim(road, k + 1); quad([at(u, a, yu + 0.02), at(w, a, yw + 0.02), at(w, b, yw + 0.02), at(u, b, yu + 0.02)], [0, 1, 0], [i, j, j, i], 5); }
+      else { const i = dim(gray, k).multiplyScalar(0.45), j = dim(gray, k + 1).multiplyScalar(0.45); quad([at(u, a, yu + 0.02), at(w, a, yw + 0.02), at(w, b, yw + 0.02), at(u, b, yu + 0.02)], [0, 1, 0], [i, j, j, i], 5); }
+    }
+    quad([at(m.deep, a, foot(m.deep) - 0.6), at(m.deep, b, foot(m.deep) - 0.6), at(m.deep, b, ceil), at(m.deep, a, ceil)], [-dx, 0, -dz], dim(gray, 4).multiplyScalar(0.5), 5);
+  }
+  const g = new THREE.BufferGeometry(); for (const [n, a, k] of [["position", pos, 3], ["normal", nor, 3], ["uv", uvs, 2], ["color", col, 3], ["pat", pat, 1]]) g.setAttribute(n, new THREE.Float32BufferAttribute(a, k));
+  return g;
 }
 
 // The steel rail along the top of a rough stone wall: a pipe on short posts every 2.4 m, as wallGeometry's own attributes.
