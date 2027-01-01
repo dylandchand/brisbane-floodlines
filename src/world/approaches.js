@@ -22,18 +22,20 @@ function shorten(features, footpath, r, left) {
 }
 // Roads and tracks that go into a tunnel end at its front (roadsides.json `mouths`, tools/cbd/mouths.mjs): the map's own end is up to a few metres
 // inside the hill, and the paint and the rails climbed the front to it. `rails`: rails.json, in tenths of a metre.
-export function endAtFronts(features, mouths, footpath, rails, kerbmarks) {
-  if (!mouths?.length || features.fronted) return; features.fronted = true;
+export function endAtFronts(features, mouths, footpath, rails, kerbmarks, ramps) {
+  // (and at a car park's front: `ramps`, tools/cbd/ramps.mjs)
+  mouths = [...(mouths || []), ...(ramps || []).map(r => { const l = r.floor.length ? r.len : 0; return { x: r.x - r.d[0] * l, y: r.y - r.d[1] * l, d: r.d, o: [[-r.e, r.e]], far: l + 16 }; })];      // (where there is a ramp, at its top)
+  if (!mouths.length || features.fronted) return; features.fronted = true;
   const lengthIn = (p, m, off) => {                                               // how much of a line's end lies in behind the front, from its last point back; 0: none of it
     const u = k => (p[k] - m.x) * m.d[0] + (p[k + 1] - m.y) * m.d[1] + off, v = k => Math.abs((p[k + 1] - m.y) * m.d[0] - (p[k] - m.x) * m.d[1]); let s = 0;
-    for (let k = p.length - 2; k >= 0; k -= 2) { if (u(k) <= 0) { if (k === p.length - 2) return 0; const l = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); return s + l * u(k + 2) / (u(k + 2) - u(k)); } if (u(k) > 16 || v(k) > m.o.at(-1)[1] + 1) return 0; if (k < p.length - 2) s += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); }
+    for (let k = p.length - 2; k >= 0; k -= 2) { if (u(k) <= 0) { if (k === p.length - 2) return 0; const l = Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); return s + l * u(k + 2) / (u(k + 2) - u(k)); } if (u(k) > (m.far || 16) || v(k) > m.o.at(-1)[1] + 1) return 0; if (k < p.length - 2) s += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); }
     return s + 1e6;                                                          // (all of it)
   };
   const turned = p => { const o = []; for (let k = p.length - 2; k >= 0; k -= 2) o.push(p[k], p[k + 1]); return o; };
   const left = (p, off) => { let a = 0, b = 0; for (const m of mouths) { b = Math.max(b, lengthIn(p, m, off)); a = Math.max(a, lengthIn(turned(p), m, off)); } if (!a && !b) return undefined; let len = 0; for (let k = 0; k + 3 < p.length; k += 2) len += Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]); return len - a - b > 1 ? [a, len - b] : null; };
   features.roads.forEach((rd, r) => { const l = left(rd.p, 1.6); if (l !== undefined) shorten(features, footpath, r, l); });
   // (Council's yellow lines run on past it: a line's parts outside stay.)
-  const within = (x, y) => mouths.some(m => { const u = (x - m.x) * m.d[0] + (y - m.y) * m.d[1], v = (y - m.y) * m.d[0] - (x - m.x) * m.d[1]; return u > -0.8 && u < 16 && Math.abs(v) < m.o.at(-1)[1] + 1.5; });
+  const within = (x, y) => mouths.some(m => { const u = (x - m.x) * m.d[0] + (y - m.y) * m.d[1], v = (y - m.y) * m.d[0] - (x - m.x) * m.d[1]; return u > -0.8 && u < (m.far || 16) && Math.abs(v) < m.o.at(-1)[1] + (m.far ? 0.4 : 1.5); });
   if (kerbmarks?.y) kerbmarks.y = kerbmarks.y.flatMap(p => {
     const q = []; for (let k = 0; k + 3 < p.length; k += 2) { const n = Math.max(1, Math.ceil(Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]))); for (let i = 0; i < n; i++) q.push([p[k] + (p[k + 2] - p[k]) * i / n, p[k + 1] + (p[k + 3] - p[k + 1]) * i / n]); } q.push(p.slice(-2));
     if (!q.some(v => within(...v))) return [p]; const o = []; let part = []; for (const v of [...q, null]) if (v && !within(...v)) part.push(+v[0].toFixed(1), +v[1].toFixed(1)); else { if (part.length > 3) o.push(part); part = []; } return o;

@@ -338,7 +338,9 @@ function scumLines(flow, vel, speedD) {
 // seconds of an early walk, so its colours and murk are the full one's, line for line.
 function walkWater(tex, refl = null, plain = false) {
   const F = sampler(tex), m = new THREE.MeshPhysicalNodeMaterial({ transparent: true, metalness: 0, ior: 1.333 });
-  const nBase = lift(m, F);
+  // Still water in a street is level, but the model's neighbouring cells stand 2 to 5 cm apart: too little to see, yet at eye level it bent the
+  // reflections (without the mirror, the plain version's) into folds. A slope counts from 1 in 33, in full from 1 in 12.
+  const nLift = lift(m, F), tilt = nLift.xz.div(nLift.y.max(0.05)).toVar(), nBase = normalize(vec3(0, 1, 0).add(vec3(tilt.x, 0, tilt.y).mul(smoothstep(0.03, 0.08, length(tilt))))).toVar();
   const phone = quality === "low", lite = phone || plain, look = LOOK;
   const p = positionWorld.xz, f = F.bilinear(toGrid(p)).toVar();
   const h = f.y.max(0).toVar(), velM = vec2(f.z, f.w), speed = length(velM).toVar();

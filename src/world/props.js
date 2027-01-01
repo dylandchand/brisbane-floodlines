@@ -8,12 +8,12 @@ import { quality } from "../render/engine.js";
 import { S, KIND } from "../sim/solver.js";
 import { standAt, kerbAt } from "./kerb.js";
 import { inGrove, groveClumps } from "./bamboo.js";
-import { W, cellX, cellZ, groundAt, slopeAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile } from "./layout.js";
+import { W, cellX, cellZ, groundAt, slopeAt, kindAt, sampleCells, groundCell, rng, pickFrom, tileSpan, inTile, inRamp } from "./layout.js";
 import { carSpots, occupied } from "./houses.js";
 import { city } from "./city.js";
 import { southbankKeepsTree } from "./southbank.js";
 import { vehiclePieces } from "./vehicles.js";
-import { deckOver, pavedGap } from "./bridges.js";
+import { deckOver, pavedGap } from "./bridges.js"; import { deckTopsAt } from "../camera/decks.js";
 import { underPassage } from "./passages.js";
 import { indoors, underRoof } from "./indoors.js";
 import { treeMaker, drawnRadius, figTrunk, FIG_FOOT } from "./trees.js";
@@ -226,6 +226,8 @@ export function* propPieces(scene, density = 1) {
   }
   // A trunk out on the carriageway, away from the kerb: a tree felled for a road since, or one the photo saw over an island the streets don't have.
   const onRoad = (x, z) => { const k = S.scene === "cbd" ? kerbAt(x, z) : null; return k !== null && k < -0.8; };
+  // A tree that would come up through a bridge's deck or a ramp: the photo saw its crown beside the deck, or over it from a bank.
+  const through = (x, z, y, H) => S.scene === "cbd" && deckTopsAt(x, z).some(d => d.y > y + 0.35 && d.y < y + H);
   for (let [px, pz, type, scale = 1, gone] of treeSpots) { yield;
     if (S.scene === "cbd") ({ x: px, z: pz } = standBack(px, pz, 0.6, 0.3));                 // (a few are mapped on the kerb line itself)
     const T = TREES[type], H = (T.h[0] + r() * (T.h[1] - T.h[0])) * scale, R = (T.r[0] + r() * (T.r[1] - T.r[0])) * scale;
@@ -236,7 +238,7 @@ export function* propPieces(scene, density = 1) {
     if (S.scene === "cbd") foliageColour(tint, C(T.cols[T.cols.length - 1]));
     if (T.blobs > 1) r();                           // (kept so the draws after it, the sample's cars, don't move)
     const form = T.sy < 0.5 ? "umbrella" : "round";
-    if (pavedGap(px, pz) || onRoad(px, pz)) continue;
+    if (pavedGap(px, pz) || inRamp(px, pz, 0) < 0.4 || onRoad(px, pz) || through(px, pz, y, H)) continue;
     const out = !!gone || (S.scene === "cbd" && inGrove(px, pz));
     trees.add({ x: px, y, z: pz, lean: rot, H, R, sy: T.sy, cx: px, cz: pz, tint, bark: C(T.trunk), form, minBase: crownClear(px, pz, drawnRadius(form, H, R), H), gone: out });
     if (!out) obstacles.push([px, pz, 0.05 + 0.0085 * H]);
@@ -287,7 +289,7 @@ export function* propPieces(scene, density = 1) {
     // The street clearance: for the crown's middle as drawn and for where it spreads to (the photo's centre).
     const Rd = drawnRadius(form, H, R), minBase = form === "palm" ? 0 : Math.max(crownClear(cx, cz, Rd, H), off > 0.05 ? crownClear(mx, mz, Rd, H) : 0);
     const bark = F.bark.clone().offsetHSL(0, 0, (r2() - 0.5) * 0.08);
-    if (pavedGap(tx, tz) || onRoad(tx, tz)) continue;                  // (road paved between a ramp and its street, bridges.js)
+    if (pavedGap(tx, tz) || inRamp(tx, tz, 0) < 0.4 || onRoad(tx, tz) || through(tx, tz, y, H)) continue;                  // (road paved between a ramp and its street, bridges.js)
     const out = inGrove(tx, tz) || inGrove(cx, cz);                      // (the bamboo stands there, below)
     trees.add({ gone: out, x: tx, y, z: tz, lean: q, H, R, sy, cx, cz, tint, bark, form, minBase, stem, room: rootRoom, at: standAt, paved: form === "fig" && (kerbAt(tx, tz) ?? 9) < 4.5, slope: slopeAt(tx, tz) });
     if (out) continue;
@@ -347,7 +349,7 @@ export function* propPieces(scene, density = 1) {
         const at = toKerb(cellX(i) + di * S.DX * 0.52, cellZ(j) + dj * S.DX * 0.52, -di, -dj);
         if (!at) break;
         const [x, z, ax, az] = at, y = standAt(x, z), rot = Math.atan2(ax, az);
-        if (Math.min(deckOver(x, z), deckOver(x + ax * 1.6, z + az * 1.6)) < y + 9 || pavedGap(x, z) || underPassage(x, z) || underPassage(x + ax * 1.6, z + az * 1.6) || roofed(x, z) || roofed(x + ax * 1.6, z + az * 1.6)) break;   // a deck or a building overhead
+        if (Math.min(deckOver(x, z), deckOver(x + ax * 1.6, z + az * 1.6)) < y + 9 || pavedGap(x, z) || inRamp(x, z, 0) < 0.4 || underPassage(x, z) || underPassage(x + ax * 1.6, z + az * 1.6) || roofed(x, z) || roofed(x + ax * 1.6, z + az * 1.6)) break;   // a deck or a building overhead
         poles.push([v(x, y, z), Math.atan2(-ax, -az), v(0.16, 7.5, 0.16)]);
         arms.push([v(x + ax * 0.8, y + 7.4, z + az * 0.8), rot, v(0.1, 0.1, 1.7)]);
         heads.push([v(x + ax * 1.6, y + 7.25, z + az * 1.6), rot, v(0.35, 0.16, 0.6)]);
@@ -360,7 +362,7 @@ export function* propPieces(scene, density = 1) {
     if (!at) continue;
     const [x, z, di, dj] = at;
     const y = standAt(x, z), rot = Math.atan2(-di, -dj);
-    if (Math.min(deckOver(x, z), deckOver(x + di * 1.8, z + dj * 1.8)) < y + 9 || pavedGap(x, z) || underPassage(x, z) || underPassage(x + di * 1.8, z + dj * 1.8) || roofed(x, z) || roofed(x + di * 1.8, z + dj * 1.8)) continue;   // a deck or a building overhead: no lamp through it
+    if (Math.min(deckOver(x, z), deckOver(x + di * 1.8, z + dj * 1.8)) < y + 9 || pavedGap(x, z) || inRamp(x, z, 0) < 0.4 || underPassage(x, z) || underPassage(x + di * 1.8, z + dj * 1.8) || roofed(x, z) || roofed(x + di * 1.8, z + dj * 1.8)) continue;   // a deck or a building overhead: no lamp through it
     poles.push([v(x, y, z), 0, v(0.16, 8.5, 0.16)]);
     arms.push([v(x + di * 0.9, y + 8.4, z + dj * 0.9), rot, v(0.1, 0.1, 1.9)]);
     heads.push([v(x + di * 1.8, y + 8.25, z + dj * 1.8), rot, v(0.35, 0.16, 0.6)]);

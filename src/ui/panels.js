@@ -17,7 +17,7 @@ import { setWeather } from "../render/sky.js";
 import { setWeatherRecord } from "../world/weather.js";
 import * as world from "../world/index.js";
 import { setEvenGround } from "../world/layout.js";
-import { setRoadsides } from "../world/ledges.js";
+import { setRoadsides, clearRamps } from "../world/ledges.js";
 import { carryOn, endAtFronts } from "../world/approaches.js";
 import { compareWith, drawScorecard } from "./scorecard.js";
 import { EVENTS } from "../sim/validate.js";
@@ -581,7 +581,7 @@ const DATA = import.meta.env.BASE_URL + "data/cbd/";
 // Files whose format this code depends on carry a version in their address, so a browser holding an older copy
 // (data used to be cached for a day) fetches the new one at once. Bump it when such a file gains what the code needs.
 const SMALL = { area: 45, h: 3.2 };
-const DATA_V = { "milestones.json": 3, "features.json": 3, "footpath.json": 5, "roofshapes.bin": 2, "buildings.json": 5, "evenground.bin": 3, "roadsides.json": 2, "decks.json": 2 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. footpath 2: road signs and turn arrows; 3: plates on shared posts (`mounts`) and mall and square furniture (`plaza`, `beds`); 4: tree pits (`grates`); 5: café tables off the mall, umbrella colour + 10 for none. buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies); 3: shop names (`sn`); 4: their kinds (`sn` [x, y, name, kind]); 5: only shops sure of their front, with it (`sn` [x, y, name, kind, run, s0, s1])
+const DATA_V = { "milestones.json": 3, "features.json": 3, "footpath.json": 5, "roofshapes.bin": 2, "buildings.json": 5, "evenground.bin": 4, "roadsides.json": 3, "doors.json": 2, "decks.json": 2 };   // roofshapes 2: the format of tools/cbd/roofshapes.mjs. milestones 2: spots, the drains mark and the missed patch, for the flood story; 3: what-ifs. features 2: crossings as typed points, junctions and stop lines; 3: lanes on road bridges, for traffic over the decks. footpath 2: road signs and turn arrows; 3: plates on shared posts (`mounts`) and mall and square furniture (`plaza`, `beds`); 4: tree pits (`grates`); 5: café tables off the mall, umbrella colour + 10 for none. buildings 2: facade facts (wall colour, glass share, window rhythm, storey, balconies); 3: shop names (`sn`); 4: their kinds (`sn` [x, y, name, kind]); 5: only shops sure of their front, with it (`sn` [x, y, name, kind, run, s0, s1])
 let cbdFiles = null;
 // streets.webp decoded on the CPU: the kerb distance (R) and railway corridors (B = 0) per 1 m, for the kerb step
 // (world/kerb.js). The ground's GPU copy is loaded separately as a texture.
@@ -614,8 +614,9 @@ async function fetchCbdFiles() {
     get("streets.webp", "arrayBuffer").then(kerbField).catch(e => { console.warn("kerb field not loaded:", e); return null; }), roofShapes(), optional("decks.json", "bridge deck heights"), optional("roofplant.json", "roof plant"), optional("weather.json", "weather record"), optional("southbank.json", "South Bank's parklands"), optional("edges.json", "fences and walls"), optional("pits.json", "drain inlets and covers"), optional("kit.json", "footpath kit"), optional("rails.json", "railway tracks"), optional("doors.json", "doors and car park entrances"), optional("kerbside.json", "crossovers and cycle lanes"), optional("wallcolours.json", "wall colours"), optional("lagoon.json", "Streets Beach"), get("evenground.bin", "arrayBuffer").catch(e => { console.warn("even footpaths not loaded:", e); return null; }), optional("roadsides.json", "walls beside roads")]);
   carryOn(features, decks, footpath, rails);      // bridges that go on past their mapped end, before anything reads the roads
   await setEvenGround(params.has("noeven") ? null : even).catch(e => console.warn("even footpaths not loaded:", e));   // before anything is built on the ground
-  if (!params.has("noeven")) endAtFronts(features, roadsides?.mouths, footpath, rails, kerbmarks);      // (before anything reads the roads)
-  setRoadsides(params.has("noeven") ? null : roadsides, edges, meta);
+  if (!params.has("noeven")) endAtFronts(features, roadsides?.mouths, footpath, rails, kerbmarks, roadsides?.ramps);      // (before anything reads the roads)
+  if (!params.has("noeven")) clearRamps(roadsides, footpath, pits, doors, kit);
+  setRoadsides(params.has("noeven") ? null : roadsides, edges, meta, doors);
   // Wall colours read off the aerial photo live in their own file (CC BY-NC, like the photo; buildings.json is ODbL):
   // put them back on their buildings (city.js styleFor reads `wc`).
   for (const [k, wc] of Object.entries(walls?.wc || {})) if (buildings[k] && buildings[k].wc == null) buildings[k].wc = wc;

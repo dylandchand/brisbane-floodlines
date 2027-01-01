@@ -3,6 +3,8 @@
 // taken down to its foot (evenground.bin), the wall's own face stands there (edges.js draws it), and the high side is a strip of ground laid
 // level with its top, in the ground's own material, as far in as the ground was taken down. `groundAt` (layout.js) gives the strip's height,
 // so the walker, the cars, the paint and the trees stand on it. The walls are worked out from the ground's shape, not surveyed.
+// A car park's ramp (`ramps`, tools/cbd/ramps.mjs) brings its own: the ground beside it as strips, its floor as one more that the ground's mesh
+// leaves to edges.js, its walls and its front.
 // A tunnel's front (`mouths`) is one more such wall, with its openings and the dark room behind them (edges.js: mouthGeometry), and the hill laid over it.
 import * as THREE from "three/webgpu";
 import { S } from "../sim/solver.js";
@@ -16,13 +18,14 @@ const key = (i, j) => i * 4096 + j, SQ = 512, squares = new Array(SQ * SQ).fill(
 
 // The data's walls and rails, put among the mapped ones (edges.json), so that the walker, the people and the drifting things keep clear of
 // them, and the strips. → nothing; call before anything is built on the ground, once the ground is in.
-export function setRoadsides(R, edges, meta) {
-  strips = null; squares.fill(null); ledges.at = null; ledges.mouths = []; if (!R || !edges || !meta) return;
+export function setRoadsides(R, edges, meta, doors) {
+  strips = null; squares.fill(null); ledges.at = null; ledges.mouths = []; ledges.ramps = []; ledges.doors = []; if (!R || !edges || !meta) return;
+  const C = doors?.carparks || []; for (let k = 0; k < C.length; k += 5) ledges.doors.push([C[k] - meta.width / 2, C[k + 1] - meta.height / 2, C[k + 2], C[k + 3], C[k + 4] / 2]);
   const ox = meta.width / 2, oz = meta.height / 2; strips = [];
   if (!edges.sided) {                                                       // (the data stays between scenes)
     edges.sided = true; edges.walls ||= []; edges.fences ||= [];
     // A mapped retaining wall or guard rail gives way where one of these stands for the same step: its line is a few metres out, its height a guess at the drop.
-    const near = new Set(); for (const w of [...R.walls, ...(R.mouths || [])]) for (let k = 0; k + COLS < w.p.length; k += COLS) for (let t = 0; t < 1; t += 0.25) { const x = w.p[k] + (w.p[k + COLS] - w.p[k]) * t, z = w.p[k + 1] + (w.p[k + COLS + 1] - w.p[k + 1]) * t; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (a * a + b * b <= 9) near.add(key(Math.floor(x) + a, Math.floor(z) + b)); }
+    const near = new Set(); for (const w of [...R.walls, ...(R.mouths || []), ...(R.ramps || []).flatMap(r => r.strips)]) for (let k = 0; k + COLS < w.p.length; k += COLS) for (let t = 0; t < 1; t += 0.25) { const x = w.p[k] + (w.p[k + COLS] - w.p[k]) * t, z = w.p[k + 1] + (w.p[k + COLS + 1] - w.p[k + 1]) * t; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (a * a + b * b <= 9) near.add(key(Math.floor(x) + a, Math.floor(z) + b)); }
     edges.walls = edges.walls.flatMap(w => {
       if (w.k !== 2 && w.k !== 4) return [w];
       const parts = []; let p = [];
@@ -30,7 +33,7 @@ export function setRoadsides(R, edges, meta) {
       if (p.length === w.p.length) return [w]; if (p.length > 3) parts.push(p); return parts.map(q => ({ ...w, p: q }));
     });
     // None of them, nor a mapped fence, goes on through a tunnel's front or the hill laid over its opening.
-    const held = (x, z, deep) => (R.mouths || []).some(m => { const u = (x - m.x) * m.d[0] + (z - m.y) * m.d[1], v = (z - m.y) * m.d[0] - (x - m.x) * m.d[1]; return u > -1.5 && u < deep && Math.abs(v) < Math.hypot(m.p.at(-COLS) - m.p[0], m.p.at(1 - COLS) - m.p[1]) / 2 - 0.3; });
+    const held = (x, z, deep) => (R.mouths || []).some(m => { const u = (x - m.x) * m.d[0] + (z - m.y) * m.d[1], v = (z - m.y) * m.d[0] - (x - m.x) * m.d[1]; return u > -1.5 && u < deep && Math.abs(v) < Math.hypot(m.p.at(-COLS) - m.p[0], m.p.at(1 - COLS) - m.p[1]) / 2 - 0.3; }) || (R.ramps || []).some(r => rampOff(r, x, z) < 0.4);
     const clear = (p, st, deep) => { const o = []; let q = []; for (let k = 0; k <= p.length; k += st) if (k < p.length && !held(p[k], p[k + 1], deep)) q.push(...p.slice(k, k + st)); else { if (q.length > st) o.push(q); q = []; } return o; };
     edges.walls = edges.walls.flatMap(w => clear(w.p, 3, w.k === 2 || w.k === 4 ? 15 : 4).map(p => ({ ...w, p })));
     edges.fences = edges.fences.flatMap(f => f.y ? [f] : clear(f.p, 2, 4).map(p => ({ ...f, p })));
@@ -44,6 +47,15 @@ export function setRoadsides(R, edges, meta) {
       const p = [], line = [], y = []; for (let k = 0; k < m.p.length; k += COLS) { const [x, z, foot, top] = m.p.slice(k, k + 4); p.push(x, z, top - foot); if (top - m.foot > 1.2) { line.push(x, z); y.push(top + 0.24); } }
       edges.walls.push({ k: 5, t: 0.5, m: 1, s: 1, p, mouth: m }); if (line.length > 2) edges.fences.push({ s: 1, h: 1.1, p: line, y });
     }
+    for (const r of R.ramps || []) {
+      for (const w of r.walls) {
+        const p = [], q = [], line = [], y = []; for (let k = 0; k < w.p.length; k += 4) { const [x, z, foot, top] = w.p.slice(k, k + 4); p.push(x, z, top - foot); q.push(foot, top); line.push(x, z); y.push(top + 0.16); }
+        edges.walls.push({ k: 2, t: 0.4, m: 1, s: w.s, p, q, up: 0.16 });      // (over twice EDGE thick: the strip's edge stays inside it)
+        if (w.rail) edges.fences.push({ s: 1, h: 1, p: line, y });
+      }
+      const [dx, dz] = r.d, e = r.e + 0.15, up = r.house ? 0 : 1; edges.walls.push({ k: 6, t: 0.4, m: 1, s: 1, ramp: r, p: [r.x + dz * e, r.y - dx * e, r.brow - r.foot + up, r.x - dz * e, r.y + dx * e, r.brow - r.foot + up] });
+    }
+    edges.ramps = R.ramps || [];
     for (const r of R.rails) { const p = []; for (let k = 0; k < r.p.length; k += 2) p.push(r.p[k], r.p[k + 1], 0.75); edges.walls.push({ k: 4, t: 0.08, m: 1, s: 1, p }); }
   }
   for (const w of [...R.walls, ...(R.mouths || []).map(m => ({ p: m.p, s: 1 }))]) {
@@ -52,12 +64,33 @@ export function setRoadsides(R, edges, meta) {
     P.forEach((p, k) => { const a = P[Math.max(0, k - 1)], b = P[Math.min(n - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; p.nx = (b.z - a.z) / l * w.s; p.nz = -(b.x - a.x) / l * w.s; });
     for (let k = 0; k + 1 < n; k++) { const a = P[k], b = P[k + 1]; if (a.w <= 0 && b.w <= 0) continue; strips.push({ a, b }); }
   }
+  for (const r of R.ramps || []) {
+    for (const w of r.strips) { const P = []; for (let k = 0; k < w.p.length; k += COLS) { const v = w.p.slice(k, k + COLS); P.push({ x: v[0] - ox, z: v[1] - oz, w: v[4], h: [v[3], v[5], v[6], v[7]] }); }
+      P.forEach((p, k) => { const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; p.nx = (b.z - a.z) / l * w.s; p.nz = -(b.x - a.x) / l * w.s; }); for (let k = 0; k + 1 < P.length; k++) strips.push({ a: P[k], b: P[k + 1] }); }
+    // (The floor: from its left edge across to its right.)
+    const [dx, dz] = r.d, P = []; for (let k = 0; k < r.floor.length; k += 4) { const [u, a, m, b] = r.floor.slice(k, k + 4); P.push({ x: r.x - ox + dx * u + dz * r.e, z: r.y - oz + dz * u - dx * r.e, w: 2 * r.e, nx: -dz, nz: dx, h: [a, a + (m - a) * 2 / 3, m + (b - m) / 3, b] }); }
+    for (let k = 0; k + 1 < P.length; k++) strips.push({ a: P[k], b: P[k + 1], own: r.floor[4 * k] > -r.len - 0.01 });      // (the level street before it stays the ground's)
+  }
   for (const s of strips) {
     const X = [], Z = []; for (const p of [s.a, s.b]) for (const u of [-EDGE, p.w]) { X.push(p.x + p.nx * u); Z.push(p.z + p.nz * u); }
     s.q = [0, 2, 3, 1].flatMap(k => [X[k], Z[k]]);                          // outer a, outer b, inner b, inner a
     for (let i = Math.floor(Math.min(...X) / 8); i <= Math.floor(Math.max(...X) / 8); i++) for (let j = Math.floor(Math.min(...Z) / 8); j <= Math.floor(Math.max(...Z) / 8); j++) if (Math.abs(i) < SQ / 2 && Math.abs(j) < SQ / 2) (squares[(i + SQ / 2) * SQ + j + SQ / 2] ||= []).push(s);
   }
+  ledges.ramps = (R.ramps || []).map(r => ({ ...r, x: r.x - ox, z: r.y - oz, bank: !r.floor.length }));
   ledges.at = stripAt; ledges.mouths = (R.mouths || []).map(({ x, y, d, p, o, foot }) => ({ x, y, d, f: foot, o: o.at(-1)[1], e: Math.hypot(p.at(-COLS) - p[0], p.at(1 - COLS) - p[1]) / 2 }));
+}
+// How far a mapped place (local metres) lies outside a ramp's cut, m; negative inside.
+export const rampOff = (r, x, y) => { const dx = x - r.x, dy = y - r.y, u = dx * r.d[0] + dy * r.d[1], a = Math.max(u - 0.3, -r.len - u), b = Math.abs(dy * r.d[0] - dx * r.d[1]) - r.e; return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b); };
+// What the maps have standing in a ramp's cut is left out, before anything is built: benches and planters, pits and covers. (A parking sign steps aside:
+// other lists count the posts. Trees: props.js.)
+export function clearRamps(R, footpath, pits, doors, kit) {
+  // (Nor does a café put its tables in front of an entrance in a wall.)
+  const C = doors?.carparks || [], before = (x, y) => { for (let k = 0; k < C.length; k += 5) { const dx = x - C[k], dy = y - C[k + 1], u = dx * C[k + 2] + dy * C[k + 3]; if (u > -1 && u < 9 && Math.abs(dy * C[k + 2] - dx * C[k + 3]) < C[k + 4] / 2 + 1.5) return true; } return false; };
+  if (footpath?.plaza) footpath.plaza = footpath.plaza.filter(q => !before(q[1], q[2])); if (footpath?.furniture) footpath.furniture = footpath.furniture.filter(q => !before(q[0], q[1]));
+  const ramps = (R?.ramps || []).filter(r => r.floor.length), in_ = (x, y) => ramps.some(r => rampOff(r, x, y) < 0.3), keep = (v, n) => { const o = []; for (let k = 0; k + n <= v.length; k += n) if (!in_(v[k], v[k + 1])) o.push(...v.slice(k, k + n)); return o; };
+  if (!ramps.length) return; if (footpath?.plaza) footpath.plaza = footpath.plaza.filter(q => !ramps.some(r => rampOff(r, q[1], q[2]) < 1.7)); if (pits?.kerb) pits.kerb = keep(pits.kerb, 8); if (pits?.field) pits.field = keep(pits.field, 7);
+  if (kit?.items) { const o = []; for (let k = 0; k < kit.items.length; k += 5) if (!ramps.some(r => rampOff(r, kit.items[k + 1], kit.items[k + 2]) < 0.9)) o.push(...kit.items.slice(k, k + 5)); kit.items = o; }
+  for (const s of footpath?.psigns || []) for (const r of ramps) if (rampOff(r, s[0], s[1]) < 0.3) { const v = (s[1] - r.y) * r.d[0] - (s[0] - r.x) * r.d[1], by = (v < 0 ? -1 : 1) * (r.e + 0.7) - v; s[0] -= r.d[1] * by; s[1] += r.d[0] * by; }
 }
 // The highest strip over a place, m as drawn, or null.
 function stripAt(x, z) {
@@ -81,6 +114,7 @@ export function buildLedges(scene, ground) {
   if (S.scene !== "cbd" || !strips?.length) return;
   const pos = [], ROWS = 3, v = W.vex;
   for (const s of strips) {
+    if (s.own) continue;
     const { a, b, q } = s, row = r => { const u = r / ROWS, h0 = a.h[r] * v, h1 = b.h[r] * v; return [[q[0] + (q[6] - q[0]) * u, h0, q[1] + (q[7] - q[1]) * u], [q[2] + (q[4] - q[2]) * u, h1, q[3] + (q[5] - q[3]) * u]]; };
     for (let r = 0; r < ROWS; r++) {
       const [A, B] = row(r), [D, C] = row(r + 1), up = (C[0] - A[0]) * (B[2] - A[2]) - (B[0] - A[0]) * (C[2] - A[2]);

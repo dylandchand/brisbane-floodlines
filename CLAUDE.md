@@ -24,7 +24,7 @@ This repo is public. Keep personal details, private links and credentials out of
 - **The site walker** (`tools/walker/`, agent `site-walker`): `walk.mjs` goes round, `scan.mjs` asks the city's data (mend only what looks wrong in its pictures), `survey.mjs` pictures it in squares.
 - **The gate:** before a merge into `main`, `node data-raw/big.mjs node tools/gate/gate.mjs --time` measures the change against `tools/gate/limits.json` (private things, model files, tests, page errors, ms a frame, seconds to open). `/quality-round` runs it with the fresh-eyes and safety reviewers in `.claude/agents/`. Only Dylan loosens a limit.
 - **One graphics card, many sessions:** anything that opens the site in a test browser goes through `tools/views/browser.mjs`, which queues first come, first served (two at a time, a third when the card has room). Ask for several views in one run. Use `quiet: true` for timings only: it waits its turn, then runs alone.
-- Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?streetlook=0`, `?tryit` (Try it yourself), `?noshopdetail`, `?first=2022` (open on 2022), `?river=natural` (a brown-green river from the map), `?layout=bar` (the other first view, everything along the foot), `?pinkedge=0` (pink roofs alone), `?nomainwalk` (without the main walks' hand-made buildings; `?nomainwalk=gpo,fox` without those two), `?prof` (`__prof.report()`, `__prof.passes(6)`), `?street` (the street's own sounds, with sound on), `?bench&drive`, `?gputime`, `?boot`.
+- Switches for comparing: `?webgl`, `?quality=low` (the phone tier), `?cpu` (CPU solver), `?oldlook`, `?opening=old`, `?nowarm`, `?novideo`, `?noback`, `?noprobe`, `?onemap`, `?silt`, `?realnight`, `?tilt=`, `?streetlook=0`, `?tryit` (Try it yourself), `?noshopdetail`, `?first=2022` (open on 2022), `?river=natural` (a brown-green river from the map), `?layout=bar` (the other first view, everything along the foot), `?pinkedge=0` (pink roofs alone), `?nomainwalk` (without the hand-made buildings; `=gpo,fox` without those two), `?nolane` (Fish Lane plain), `?prof` (`__prof.report()`, `__prof.passes(6)`), `?street` (the street's own sounds, with sound on), `?bench&drive`, `?gputime`, `?boot`.
 - A shared link opens any moment and view: `#flood=2022&at=2022-02-28T09:20&view=x,z,distance,elevation,azimuth&council=0`.
 - A hidden Browser pane throttles the page: don't judge speed or motion there. Close or blank `?prof` tabs when done.
 - A second Vite server run from a copy of the repo that shares `node_modules` empties `node_modules/.vite` for everyone: give the copy its own `cacheDir`.
@@ -35,7 +35,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 
 ## Where things stand
 
-- Live since 31 Dec 2026: everything on `main` (9490656, version 71676682; the one before it, to go back to: 9559f824). `?tryit` works there but isn't offered.
+- Live since 1 Jan 2027: `main` at 972f626 (version 6a1f7768; before it, to go back to: 600465da). `?tryit` works there but isn't offered.
 - Still to render, on Dylan's go-ahead: the loading still and film (now 2022's peak) for 2011, in the map's new light.
 - The order of work now: the first three minutes, from the menu to the story's end; then the real-streets plan (in `ideas/`, outside git).
 - Hosting: Cloudflare Workers static assets (`wrangler.jsonc`, no server code). `public/_headers` sets caching (`/assets/*` a year, `/data/*` revalidated) and a Content-Security-Policy that allows only the site itself: anything loaded from another host must be added there or the browser blocks it. Files whose format the code depends on carry a version (`DATA_V` in panels.js).
@@ -60,7 +60,7 @@ Queen Street Mall (−70, −280) and (−55, −293); Edward Street signals (16
 - **A two-sided material casts its shadow from both sides**, so it stripes itself: look its shadow up about 1.6 of the shadow map's squares out (`receivedShadowPositionNode` with `uShadowTexel`, as bridges.js does).
 - **The bounced light is read 1.4 m out from the side a face is wound to look to** (look/bounce.js, computers with WebGPU), even on a two-sided material: check which way new flat surfaces face.
 - **A shadow's shader is the caster's shape alone** (`plainShadows`, shaders.js): a `colorNode` that calls `Discard()` needs a `maskShadowNode`.
-- **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`), but hidden until near; one first shown after the others are in holds the opening back 1 s. `createRenderPipeline` without promises freezes the whole tab while it compiles.
+- **Every new shader costs opening time.** Reuse a material; a new `scene.environment` texture rebuilds them all; near things must be in the warm-up (`warmup.js`, `prepare.js`), but hidden until near. `createRenderPipeline` without promises freezes the whole tab while it compiles.
 - **`mx_noise` is written out in full at every call:** read a noise texture instead (`noise.js`).
 - **Never move a pattern by time × a speed that varies:** it shears or jumps. Use the flow map, or a fixed beat.
 - **While street level is prepared** a frame leaves out what is new to it past 6 ms (`prepare.js`). Anything that must never be missing for a moment, as the water, has to be let through there.
@@ -126,13 +126,14 @@ What each module is for. Its own header says more.
 | `src/world/facadeparts.js` | Facade relief as instanced boxes in 200 m blocks: fins, spandrel bands, louvred plant screens (`buildFacadeParts`, lists from city.js's `articulate` and `relief`) |
 | `src/world/landmarks.js` | Eleven CBD landmarks modelled by hand in code (City Hall, Treasury, Customs House, Parliament House, 1 William Street, Riparian Plaza…) |
 | `src/world/clockhands.js` | The city's clocks tell the flood's time: buildings leave the hands out and say where they go (`K.clock`) |
-| `src/world/mainwalk/*.js` | Fifteen buildings modelled by hand, the Old Windmill among them, listed in `SPECS`, index.js (`recut` moves a neighbour's mapped corner), the drawing kit in kit.js, one module a building with its sources; anzac.js the Shrine in Anzac Square, with the drawn ground put right round it (`fixes` in layout.js: `groundAt` is what one stands on, `meshGround` the drawn mesh) |
+| `src/world/mainwalk/*.js` | Sixteen buildings modelled by hand, listed in `SPECS`, index.js (`recut` moves mapped corners), the drawing kit in kit.js, one module a building with its sources; anzac.js the Shrine in Anzac Square, with the drawn ground put right round it (`fixes` in layout.js: `groundAt` is what one stands on, `meshGround` the drawn mesh) |
+| `src/world/fishlane.js` | Fish Lane: sign, paint (`laneArt` in roadpaint.js), posts, strings of lights |
 | `src/world/passages.js` | Streets that pass under a building: its outline cut along the passage, the piece over the street raised (`cutPassages`, `overhead`, `underPassage`); drawing and walker only |
-| `src/world/wharf.js` | Queen's Wharf's riverside after dark: lamps along its river-facing walls and the bank in front (`wharfLamps`, into the night light map) |
+| `src/world/wharf.js` | Queen's Wharf's riverside lamps after dark (`wharfLamps`, into the night light map) |
 | `src/world/bridges.js` | CBD bridges and viaducts from OSM bridge ways: chained, decks at measured heights (decks.json) or estimated, piers, fittings under decks over land (`deckLights`); `bridgeLabels` |
 | `src/world/tracks.js` | Railway tracks on the ground (rails.json), in the bridges' mesh |
 | `src/world/approaches.js` | Roads still up on a deck past their bridge's mapped end become bridges (decks.json `on`, tools/cbd/approaches.mjs); roads end at tunnel fronts |
-| `src/world/ledges.js` | Walls where a road's level changes (roadsides.json): the high side as a strip of ground (`ledges.at` in layout.js; edges.js draws the wall) |
+| `src/world/ledges.js`, `carparks.js` | Walls where a road's level changes, and car park ramps (roadsides.json): the high side as a strip of ground (`ledges.at`; edges.js draws the wall); car park entrances |
 | `src/world/signature/*.js` | The named river bridges drawn by hand over their decks (Story, Captain Cook, Victoria, Goodwill, Kurilpa, Kangaroo Point, Neville Bonner): `SIGNATURES` in index.js; their piers for the walker in piers.js (`feet`, `handPiers`) |
 | `src/world/junctions.js` | Junctions laid out by hand where the data reads as a jumble (the Turbot Street viaduct over Creek Street and Wickham Terrace): `JUNCTIONS`, `fillLevel` (ground for build.mjs) |
 | `src/world/deckline.js` | `densify`: a bridge way cut into 5 m steps, for the tools and bridges.js alike |
@@ -142,7 +143,7 @@ What each module is for. Its own header says more.
 | `src/world/footpath.js` | CBD footpath detail (`footpath.json`): awnings where the 2019 LiDAR saw them, bus shelters and poles, benches, bins; furniture in the malls and squares (`plaza`: kiosks with counters…) |
 | `src/world/streetlife.js` | CBD traffic signals (posts, mast arms, vehicle and pedestrian lanterns, cycling by junction: `signalState`), street name blades and Council's parking signs lettered from canvas atlases |
 | `src/world/traffic.js` | Moving lane traffic: a driver's gap, stopping at red and for people, indicators, buses at mapped stops, turning back at flooded stretches; `carNear` |
-| `src/world/people.js` | Where the people on the footpaths near the viewer go and what they do: following the kerb, crossing at mapped crossings, sitting, queueing, watching the flood (`peopleList`) |
+| `src/world/people.js`, `floodahead.js` | Where the people on the footpaths near the viewer go and what they do (`peopleList`); when the water will reach each spot and when to leave it (`lookAhead`, `wayOut`) |
 | `src/world/figure.js` | The people's figure, sculpted in code: one mesh a level holding every garment and prop, shown by two bit masks (bit 23 of the first must stay unused), one material, joints worked out on the CPU (`figure`, `pose`) |
 | `src/world/birds.js` | Ibis on lawns and by bins, gulls over the river, flying foxes at dusk: three shapes, one material (`buildBirds`, `updateBirds`, `birdState`; `?nobirds`); computers only |
 | `src/world/ownshadow.js` | The walker's own shadow: one of the people's figures on `OWN_LAYER`, which only the sun's sharp map draws (`buildOwnShadow`, `updateOwnShadow`); computers only |

@@ -18,6 +18,7 @@ import { hideBeyond, forgetFar, SMALL } from "./farview.js";
 import { floatBenches } from "./afloat.js";
 import { shrubMesh } from "./leaves.js";
 import { muddy } from "./highwater.js";
+import { laneStrings } from "./fishlane.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { vec2, vec3, float, positionLocal, positionGeometry, positionWorld, normalLocal, uv, texture, attribute, vertexColor, floor, fract, abs, max, min, length, atan, smoothstep, mix, fwidth, If, Fn } from "three/tsl";
 const TONE = attribute("tone", "vec3"), VCOL = vertexColor().rgb;   // one of each: things that share their nodes share a shader (highwater.js muddy)
@@ -182,6 +183,14 @@ export function buildFootpath(scene) {
     else at(parts.bin, x, z, h, 0, 0, 0, 1, 1, 1);
   }
   plazaFurniture(F.plaza || [], parts, at, ox, oz);
+  // Strings of lights over Fish Lane: a slack cable as thin rods, a bulb every 0.9 m in the lanterns' own material, and one faint lamp a string for
+  // the night light map, so they light the lane and the flood puts them out as it does the lanterns.
+  for (const [x0, z0, h0, x1, z1, h1] of laneStrings) {
+    const L = Math.hypot(x1 - x0, z1 - z0), g = groundAt((x0 + x1) / 2, (z0 + z1) / 2), sag = L * 0.09, on = t => new THREE.Vector3(x0 + (x1 - x0) * t, g + h0 + (h1 - h0) * t - sag * 4 * t * (1 - t), z0 + (z1 - z0) * t);
+    for (let i = 0; i < 8; i++) parts.rod.push([on(i / 8), on((i + 1) / 8), 0.018]);
+    for (let i = 1, n = Math.round(L / 0.9); i < n; i++) { const p = on(i / n); p.y -= 0.12; parts.mhead.push([p, 0, new THREE.Vector3(0.04, 0.09, 0.04)]); }
+    const c = on(0.5); plazaLamps.push([c.x, c.y, c.z, g, 0.24]);
+  }
   treePits(F.grates || [], parts, ox, oz);
   const make = (list, mat, shadow = true, geo = box) => {
     if (!list.length) return null;
@@ -224,7 +233,7 @@ export function buildFootpath(scene) {
   if (parts.rod.length) {
     const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), std({ color: 0x4a5056, roughness: 0.5, metalness: 0.5 }), parts.rod.length);
     const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), d = new THREE.Vector3(), c = new THREE.Vector3(), sc = new THREE.Vector3();
-    parts.rod.forEach(([a0, a1], k) => { d.subVectors(a1, a0); const L = d.length(); q.setFromUnitVectors(Y, d.normalize()); m.setMatrixAt(k, M.compose(c.addVectors(a0, a1).multiplyScalar(0.5), q, sc.set(0.04, L, 0.04))); });
+    parts.rod.forEach(([a0, a1, thick = 0.04], k) => { d.subVectors(a1, a0); const L = d.length(); q.setFromUnitVectors(Y, d.normalize()); m.setMatrixAt(k, M.compose(c.addVectors(a0, a1).multiplyScalar(0.5), q, sc.set(thick, L, thick))); });
     m.receiveShadow = true;
     group.add(m);
   }

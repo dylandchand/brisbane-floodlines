@@ -13,12 +13,14 @@
 //   carparks [x, y, nx, ny, width, ...]: car park entrances (OSM amenity=parking_entrance) moved onto the nearest
 //            building wall within 8 m, n out of the wall; width 6 m (3.5 m for a one-lane entrance: OSM's
 //            parking_entrance on a footway or a driveway width under 5 m isn't known, so all are 6 m but those
-//            tagged one-way, 3.5 m). Entrances underground or inside are left out.
+//            tagged one-way, 3.5 m). Entrances underground or inside are left out, and those with a ramp in open ground (ramps.mjs).
+//   signs    [height, way, own, ...]: the same entrances' signed height (m, 0 not known), 0 both ways, 1 in, 2 out, and 1 if not for the public
 import fs from "fs";
 import sharp from "sharp";
 import { OUT, W1, H1 } from "./lidar.mjs";
 import { readOsm } from "./osm.mjs";
 import { AREA, toLocal } from "./area.mjs";
+import { frames, off as offRamp } from "./ramps.mjs";
 
 const RAW = new URL("../../data-raw/cbd/", import.meta.url);
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000;
@@ -40,7 +42,7 @@ const awnNear = (x, y, nx, ny) => (F.awnings || []).some(([, x0, y0, x1, y1, ax,
   return Math.hypot(x0 + dx / L * t - x, y0 + dy / L * t - y) < 3;
 });
 
-const canopies = [], numbers = [], carparks = [], stats = { canopy: 0, awning: 0, number: 0, carpark: 0, cpFar: 0 };
+const canopies = [], numbers = [], carparks = [], signs = [], stats = { ramp: 0, canopy: 0, awning: 0, number: 0, carpark: 0, cpFar: 0 };
 const numOf = label => { const m = /^(\d+[A-Za-z]?(?:[-–]\d+[A-Za-z]?)?)\s/.exec(label); return m ? m[1].replace("–", "-") : null; };
 const used = new Set();
 B.forEach((b, k) => {
@@ -71,24 +73,36 @@ B.forEach((b, k) => {
 const osm = readOsm(new URL("osm.xml", RAW).pathname.slice(1));
 const edges = [];
 B.forEach(b => { if (b.part || b.hidden) return; const r = b.rings[0]; for (let i = 0; i + 3 < r.length; i += 2) edges.push([r[i], r[i + 1], r[i + 2], r[i + 3], r]); });
+// What the map says of each: its signed height, which way the cars go, and whether it is for the public. An entrance with a ramp of its own in open
+// ground is ramps.mjs's. Two side by side on one wall are one.
+const waysAt = new Map(); for (const w of osm.ways.values()) if (w.tags.highway) { const r = w.nodes || w.refs || w.nds; r.forEach((id, k) => { if (osm.nodeTags.get(id)?.amenity === "parking_entrance") (waysAt.get(id) || waysAt.set(id, []).get(id)).push([w.tags, k === 0 ? "first" : k === r.length - 1 ? "last" : "middle"]); }); }
+const under = t => (t.tunnel && t.tunnel !== "no") || t.covered === "yes" || +t.layer < 0, ramps = frames(AREA.W, AREA.H), found = [];
 for (const [id, t] of osm.nodeTags) {
   if (t.amenity !== "parking_entrance" || t.location === "underground" || t.indoor === "yes" || +t.level < 0 || +t.layer < 0) continue;
   const ll = osm.nodes.get(id); if (!ll) continue;
   const [px, py] = toLocal(...ll);
   if (px < 0 || py < 0 || px > AREA.W || py > AREA.H) continue;
+  if (ramps.some(r => offRamp(r, px, py) < 4)) { stats.ramp++; continue; }
+  const ws = waysAt.get(id) || [], one = ws.find(([w]) => w.oneway === "yes"), way = !one ? "both" : (one[1] === "last") !== !!under(one[0]) ? "in" : "out", width = one ? 3.5 : 6;
+  const h = parseFloat(t.maxheight || ws.map(([w]) => w.maxheight).find(Boolean)) || 0, own = [t.access, ...ws.map(([w]) => w.access)].some(a => a === "private" || a === "no") ? 1 : 0;
   let best = null, bd = 8;
   for (const [x0, y0, x1, y1, ring] of edges) {
     const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy); if (L < 4) continue;
-    const t2 = Math.max(2, Math.min(L - 2, ((px - x0) * dx + (py - y0) * dy) / L)), qx = x0 + dx / L * t2, qy = y0 + dy / L * t2, d = Math.hypot(px - qx, py - qy);
+    const edge = Math.min(L / 2, Math.min(width, L - 1) / 2 + 0.5), t2 = Math.max(edge, Math.min(L - edge, ((px - x0) * dx + (py - y0) * dy) / L)), qx = x0 + dx / L * t2, qy = y0 + dy / L * t2, d = Math.hypot(px - qx, py - qy);
     if (d >= bd) continue;
     // Outward: the side of the edge away from the ring's inside.
     let nx = -dy / L, ny = dx / L;
     if (inRing(ring, qx + nx * 0.3, qy + ny * 0.3)) { nx = -nx; ny = -ny; }
-    bd = d; best = [qx, qy, nx, ny];
+    // (A building drawn inside a larger one's outline, as in the Convention Centre's, has no street in front of it.)
+    if ([1, 3].some(u => B.some(b => !b.part && !b.hidden && b.rings[0] !== ring && inRing(b.rings[0], qx + nx * u, qy + ny * u)))) continue;
+    bd = d; best = [qx, qy, nx, ny, Math.min(width, L - 1)];
   }
   if (!best) { stats.cpFar++; continue; }
-  carparks.push(r2(best[0]), r2(best[1]), r3(best[2]), r3(best[3]), t.oneway === "yes" ? 3.5 : 6); stats.carpark++;
+  const [x, y, nx, ny, w] = best, by = found.find(f => f.nx * nx + f.ny * ny > 0.99 && Math.abs((f.x - x) * nx + (f.y - y) * ny) < 0.5 && Math.hypot(f.x - x, f.y - y) < (f.w + w) / 2 + 0.6);
+  if (by) { const tx = -by.ny, ty = by.nx, a = (x - by.x) * tx + (y - by.y) * ty, lo = Math.min(-by.w / 2, a - w / 2), hi = Math.max(by.w / 2, a + w / 2); by.x += tx * (lo + hi) / 2; by.y += ty * (lo + hi) / 2; by.w = Math.min(7, hi - lo); by.way = "both"; by.h = by.h && h ? Math.min(by.h, h) : by.h || h; by.own &= own; continue; }
+  found.push({ x, y, nx, ny, w, h, way, own });
 }
-fs.writeFileSync(new URL("doors.json", OUT), JSON.stringify({ sources: "© OpenStreetMap contributors (ODbL 1.0); State of Queensland LiDAR 2019 (CC BY 4.0)", canopies, numbers, carparks }));
+for (const f of found) { carparks.push(r2(f.x), r2(f.y), r3(f.nx), r3(f.ny), r2(f.w)); signs.push(f.h > 1.5 && f.h < 3 ? f.h : 0, ["both", "in", "out"].indexOf(f.way), f.own); stats.carpark++; }
+fs.writeFileSync(new URL("doors.json", OUT), JSON.stringify({ sources: "© OpenStreetMap contributors (ODbL 1.0); State of Queensland LiDAR 2019 (CC BY 4.0)", canopies, numbers, carparks, signs }));
 console.log(`doors.json: ${(fs.statSync(new URL("doors.json", OUT)).size / 1024).toFixed(0)} KB`);
-console.log(`canopies ${stats.canopy} (${stats.awning} doors already under an awning), street numbers ${stats.number}, car park entrances ${stats.carpark} (${stats.cpFar} with no wall within 8 m)`);
+console.log(`canopies ${stats.canopy} (${stats.awning} doors already under an awning), street numbers ${stats.number}, car park entrances ${stats.carpark} (${stats.cpFar} with no wall within 8 m, ${stats.ramp} with a ramp of their own)`);

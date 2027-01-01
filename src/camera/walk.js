@@ -16,7 +16,7 @@ import { camera, controls, view } from "../render/engine.js";
 import { S } from "../sim/solver.js";
 import { flow } from "../sim/client.js";
 import { W, groundAt, evenAt, sampleCells } from "../world/layout.js";
-import { drawnDepthAt } from "../water/field.js";
+import { drawnDepthAt, surfaceOver } from "../water/field.js";
 import { standAt } from "../world/kerb.js";
 import { occupied } from "../world/houses.js";
 import { pushOut } from "../world/city.js";
@@ -86,7 +86,7 @@ function collide() {
 
 function sense() {
   // (On a footpath drawn evened out, the water drawn at your feet, or the card would say dry with your ankles under.)
-  walker.depth = Math.max(0, evenAt(walker.x, walker.z) ? drawnDepthAt(walker.x, walker.z) : depthAt(walker.x, walker.z));
+  walker.depth = Math.max(0, evenAt(walker.x, walker.z) ? drawnDepthAt(walker.x, walker.z) : depthAt(walker.x, walker.z), surfaceOver(walker.x, walker.z, groundAt(walker.x, walker.z) / W.vex));
   // On a deck: the water's surface less your feet (dry on a bridge over a flooded street, wading on a boardwalk
   // the river has come over).
   if (onDeck()) walker.depth = Math.max(0, groundAt(walker.x, walker.z) / W.vex + walker.depth - walker.feet / W.vex);

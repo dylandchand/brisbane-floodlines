@@ -13,6 +13,7 @@ import { hideBeyond, forgetFar } from "../farview.js";
 import { releaseLater } from "../../render/release.js";
 import { kit, C } from "./kit.js";
 import { buildAnzac } from "./anzac.js";
+import { buildLaneSign } from "../fishlane.js";
 import macarthur from "./macarthur.js";
 import tattersalls, * as tatts from "./tattersalls.js";
 import regent, * as regentAt from "./regent.js";
@@ -28,6 +29,7 @@ import wintergarden, * as winterAt from "./wintergarden.js";
 import banknsw from "./banknsw.js";
 import naldham from "./naldham.js";
 import windmill, * as millAt from "./windmill.js";
+import treasuryhotel, * as hotelAt from "./treasuryhotel.js";
 
 // What city.js draws below `cut`: its styleFor's fields, an old building's front (heritage) with shopfronts (flag 1).
 const front = ({ wall, storey, flags = 1, bay = 3, ww = 0.4, wh = 0.56 }) => ({ wall, style: 3, storey, flags, doorW: 1.8, gs: ww * wh, bay, ww, wh, bal: 0 });
@@ -51,6 +53,7 @@ const SPECS = [
   { key: "banknsw", at: [-208, -135], build: banknsw, style: front({ wall: C("#cbb192"), storey: 5, flags: 4 }), recut: [[[-216.2, -143.8], [-216.6, -144.7]], [[-206.25, -152.24], [-207.5, -153.7]]] },
   { key: "naldham", at: [403, -237], build: naldham, style: front({ wall: C("#ebe1cb"), storey: 4.75, flags: 2 }) },
   { key: "windmill", at: [-290.5, -717.5], build: windmill, middle: millAt.MIDDLE, tall: 17.9, posts: millAt.posts, style: front({ wall: C("#a89c86"), storey: 3, flags: 4 }) },
+  { key: "treasuryhotel", at: [-163, -79], awnings: [[-171.6, -73.45], [-164.85, -70.65], [-156.5, -78.25]], build: treasuryhotel, posts: hotelAt.posts, style: front(hotelAt.STREET), recut: [[[-167.7, -69.2], [-166.3, -69.3]], hotelAt.CORNER] },
   { key: "gpo", at: [213, -455], build: gpo, style: front({ wall: C("#cbb48e"), storey: 5.3, flags: 6 }) },
 ];
 // What stands on the footpath in front of them (awning posts, the raked columns), for camera/solids.js: [x, z, radius].
@@ -106,6 +109,12 @@ export function buildHand(L, b, W, meta) {
 export function buildShrine() {
   const g = buildAnzac(quality === "low");
   if (g?.fine) fine.push({ key: "anzac", g: g.fine });
+  return g ? [g.main] : [];
+}
+// Nor for the name over Fish Lane (fishlane.js).
+export function buildSign() {
+  const g = buildLaneSign(quality === "low");
+  if (g?.fine) fine.push({ key: "fish lane sign", g: g.fine });
   return g ? [g.main] : [];
 }
 

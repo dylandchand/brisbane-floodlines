@@ -13,7 +13,8 @@ import { MIRROR_SKIP } from "../render/engine.js";
 import { vehiclePieces } from "./vehicles.js";
 import { initTraffic } from "./traffic.js";
 import { bridgeRoads } from "./bridges.js";
-import { streetPaint } from "./roadpaint.js";
+import { streetPaint, laneArt } from "./roadpaint.js";
+import { buildLaneArt } from "./fishlane.js";
 import { wearInput } from "./wearmaps.js";
 import { releaseLater } from "../render/release.js";
 import { whole } from "./pace.js";
@@ -243,6 +244,7 @@ export function* streetPieces(scene) {
     paint.push(mesh); group.add(mesh);
     releaseLater(g);
   }
+  yield; { const lane = buildLaneArt(group, laneArt()); if (lane) { lane.visible = paintOn; paint.push(lane); } }
 
   // ---------- traffic: cars and buses in the lanes ----------
   const CARS = ["#f2f2ee", "#f2f2ee", "#e9e9e4", "#c9ccce", "#a7abae", "#8d9194", "#2b2e31", "#1f2226", "#a32a2a", "#2d4f86", "#3f5f4a", "#e8e2d2"].map(c => new THREE.Color(c));

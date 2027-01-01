@@ -181,7 +181,7 @@ export function* signalPieces(scene) {
   const disc = new THREE.CylinderGeometry(1, 1, 1, low ? 8 : 14).rotateX(Math.PI / 2);   // lying along local z
 
   // Parts: [position, heading, scale] (heading h turns local +z toward (sin h, cos h)), plus extra per-instance data.
-  const P = { pole: [], arm: [], housing: [], board: [], rim: [], cleat: [], visor: [], lamp: [], ped: [], button: [], blade: [], plate: [], rplate: [], bollard: [], cap: [], clamp: [] };
+  const P = { pole: [], arm: [], housing: [], board: [], rim: [], cleat: [], visor: [], lamp: [], ped: [], button: [], blade: [], plate: [], rplate: [], bollard: [], timber: [], cap: [], clamp: [] };
   // Posts that carry other signs' plates (footpath.json mounts): per host kind (0 signals, 1 names, 2 parking), the
   // pole's instance, where it stands and its radius.
   const hostPole = [new Map(), new Map(), new Map()];
@@ -337,6 +337,7 @@ export function* signalPieces(scene) {
   for (let k = 0; k < F.bollards.length; k += 2) { yield;
     const x = F.bollards[k] - ox, z = F.bollards[k + 1] - oz, y0 = standAt(x, z);
     if (covered(x, z, y0, 1)) continue;
+    if (k >= (F.timber ?? 1e9)) { put(P.timber, x, z, Math.atan2(0.5118, 0.8591), 0, 0, y0, 0.13, 1.12, 0.1); continue; }   // (Fish Lane's, square to it)
     put(P.bollard, x, z, 0, 0, 0, y0, 0.11, 1.0, 0.11);
     put(P.cap, x, z, 0, 0, 0, y0 + 0.9, 0.115, 0.06, 0.115);
   }
@@ -408,6 +409,7 @@ export function* signalPieces(scene) {
   make(P.plate, box.clone().translate(0, -0.5, 0), plateMat);
   make(P.rplate, box.clone().translate(0, -0.5, 0), roadMat);
   make(P.bollard, cyl, mud({ color: 0x2b2f31, roughness: 0.5, metalness: 0.5 }));
+  make(P.timber, new THREE.CylinderGeometry(0.72, 1, 1, 4).rotateY(Math.PI / 4).scale(1.1, 1, 1.1).translate(0, 0.5, 0).toNonIndexed(), mud({ color: 0x8f5430, roughness: 0.8, metalness: 0 }));
   make(P.cap, cyl, mud({ color: 0xb9bdbf, roughness: 0.3, metalness: 0.8 }), false);
   // clamps: six open sides, 12 triangles (there are about 6,000)
   make(P.clamp, new THREE.CylinderGeometry(1, 1, 1, 6, 1, true).translate(0, 0.5, 0), std({ color: 0x5d6266, roughness: 0.5, metalness: 0.6 }), false);

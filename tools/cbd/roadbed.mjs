@@ -19,7 +19,7 @@
 // The model's own ground (grid.bin) is never touched.
 // Format: gzip of Int16[(2 NX − 1) × (2 NY − 1)], centimetres, a point at every cell's middle and halfway between.
 import fs from "node:fs"; import zlib from "node:zlib"; import sharp from "sharp";
-import { AREA, NX, NY } from "./area.mjs"; import { dem, RAW } from "./lidar.mjs"; import { DEPTH } from "../../src/sim/replay.js"; import { signed, moments, moved } from "./evenground.mjs"; import { carryOn } from "../../src/world/approaches.js"; import { densify } from "../../src/world/deckline.js"; import { findMouths, inside, DEEP, WING, LID, BEAM } from "./mouths.mjs";
+import { AREA, NX, NY } from "./area.mjs"; import { dem, RAW } from "./lidar.mjs"; import { DEPTH } from "../../src/sim/replay.js"; import { signed, moments, moved } from "./evenground.mjs"; import { carryOn } from "../../src/world/approaches.js"; import { densify } from "../../src/world/deckline.js"; import { findMouths, inside, DEEP, WING, LID, BEAM } from "./mouths.mjs"; import { frames, off as offRamp, layRamps } from "./ramps.mjs";
 const OUT = new URL("../../public/data/cbd/", import.meta.url), read = f => fs.readFileSync(new URL(f, OUT));
 const DX = AREA.DX, W = AREA.W, H = AREA.H, N = NX * NY, MX = 2 * NX - 1, MY = 2 * NY - 1, M = MX * MY, KIND = { CHANNEL: 1, BUILDING: 5 };
 const LEAN = 0.06, OFF = [0.12, 0.3], STRIP = [1.8, 3], STEP = 2, t0 = Date.now(), log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + " s ", ...a);
@@ -308,6 +308,13 @@ mouths = mouths.filter(m => {
   for (const r of rails.splice(0)) { const p = []; for (let k = 0; k < r.p.length; k += 2) if (!gone(r.p[k], r.p[k + 1])) p.push(r.p[k], r.p[k + 1]); if (p.length > 3) rails.push({ ...r, p }); }
   log(`tunnel mouths: ${mouths.length}; walls cut at them: ${was} are ${walls.length} now`);
 }
+// Nor round a car park's ramp, which has walls of its own (ramps.mjs); one in a bank takes over only its own line, and the wall goes on from its end.
+{
+  const R = frames(W, H), onLine = (r, x, y) => { const [s, v] = r.of(x, y), P = [...r.L, ...r.R.slice().reverse()]; return ![P[0], P.at(-1)].some(p => Math.hypot(p[0] - s, p[1] - v) < 0.4) && P.some((p, k) => { const q = P[k + 1]; if (!q) return false; const a = q[0] - p[0], b = q[1] - p[1], t = Math.max(0, Math.min(1, ((s - p[0]) * a + (v - p[1]) * b) / (a * a + b * b))); return Math.hypot(p[0] + a * t - s, p[1] + b * t - v) < 2.5; }); }, by = (x, y) => R.some(r => r.bank ? onLine(r, x, y) : offRamp(r, x, y) < 2.5), was = [walls.length, rails.length];
+  for (const w of walls.splice(0)) { let part = []; const done = () => { if (part.length > 1) walls.push({ ...w, pts: part }); part = []; }; for (const p of w.pts) by(p.x, p.y) ? done() : part.push(p); done(); }
+  for (const r of rails.splice(0)) { let p = []; const done = () => { if (p.length > 3) rails.push({ ...r, p }); p = []; }; for (let k = 0; k < r.p.length; k += 2) by(r.p[k], r.p[k + 1]) ? done() : p.push(r.p[k], r.p[k + 1]); done(); }
+  log(`car park ramps: ${R.length}; walls and rails cut at them: ${was.join(" and ")} are ${walls.length} and ${rails.length} now`);
+}
 // Under each wall's high side the ground's points go down to its foot, wherever a square reaches over to the low side.
 const surface = (x, y) => { const i = Math.max(0, Math.min(MX - 1.0001, (x - DX / 2) / DX * 2)), j = Math.max(0, Math.min(MY - 1.0001, (y - DX / 2) / DX * 2)), a = i | 0, b = j | 0, u = i - a, v = j - b, o = b * MX + a; return cells(c => z[c], x, y) + (out[o] * (1 - u) + out[o + 1] * u) * (1 - v) + (out[o + MX] * (1 - u) + out[o + MX + 1] * u) * v; };
 const high_ = new Map(), asWas = out.slice(); let took = 0;
@@ -398,6 +405,18 @@ for (let round = 0; round < 4; round++) {
   if (!back.size) break; log(`roads that sank behind a wall, round ${round + 1}: ${sunk.length} places half a metre apart, and ${pits.length} of footpath past a wall's end, ${back.size} points put back`);
   for (const o of back) { out[o] = asWas[o]; if (high_.delete(o)) took--; } rows = walls.map(lay);
 }
+// A thin ridge left on a footpath between two strips that were both taken down (at a wall's end on Parkland Boulevard it stood as a heap taller
+// than a person): it comes down with them, to the higher of the two. (Not one
+// that lies under a wall's own strip, where it can't be seen.)
+{
+  let ridges = 0; const sq = squaresOf(rows), was = out.slice(), top = o => was[o] + cells(c => z[c], nodeX(o % MX), nodeX((o / MX) | 0)), down = o => was[o] < -0.25;
+  for (let b = 2; b < MY - 2; b++) for (let a = 2; a < MX - 2; a++) {
+    const o = b * MX + a, X = nodeX(a), Y = nodeX(b), k = kerb(X, Y); if (k < 0.3 || k > 8 || on(inB, X, Y)) continue;
+    for (const d of [1, MX]) { if (!down(o - d) || !down(o + d)) continue; const t = top(o), l = top(o - d), r = top(o + d), to = Math.max(l, r); if (t - to < 0.8 || Math.abs(l - r) > 0.8 || free(X, Y, t, to) < 1 || strip(sq, X, Y) > t - 0.3) continue; out[o] += to - t; ridges++; if (process.env.SHOW) log("ridge", X - W / 2, Y - H / 2, t.toFixed(1), to.toFixed(1)); break; }
+  }
+  if (ridges) rows = walls.map(lay);
+  log(`ridges left between two lowered strips of footpath: ${ridges} points taken down`);
+}
 { const len = l => Math.round(l.reduce((a, w) => a + w.pts.length * 2, 0)); log(`walls: ${walls.length} (${len(walls)} m), ${walls.filter(w => w.above).length} of them above any flood and ${walls.filter(w => w.dry && !w.above).length} more cut free where water comes; ${rails.length} guard rails (${Math.round(rails.reduce((a, r) => a + r.p.length, 0))} m); ${took} points of the ground taken down behind them`); }
 // The tunnels' fronts. The ground's points go down to the road's level in front of each opening and as deep in as the dark room behind it; the hill
 // is laid over that as a strip, like the one behind a wall, at the height it had (and never under the room's roof).
@@ -454,9 +473,11 @@ const fronts = [];
       if (m) { for (const [o, t] of todo) if (u0(o) || out[o] < t) out[o] = t; held += m; ends++; } } });
   log(`bridge ends with the land far below: ${ends}, ${held} points of the ground go on under the deck`);
 }
-export { rows, rails, walls, fronts };
+// The ramps into car parks, last: nothing else may move the ground there any more.
+const ramps = layRamps({ out, MX, MY, node: nodeX, cell: (x, y) => cells(c => z[c], x, y), survey, kerb, built: (x, y) => on(inB, x, y), kept: (x, y) => rows.reduce((d, w) => { for (let k = 0; k < w.p.length; k += 8) d = Math.min(d, Math.hypot(w.p[k] - x, w.p[k + 1] - y)); return d; }, 99), W, H, log });
+export { rows, rails, walls, fronts, ramps };
 if (process.argv[1]?.endsWith("roadbed.mjs")) {
-  const sides = JSON.stringify({ sources: "State of Queensland LiDAR 2019 (CC BY 4.0); © OpenStreetMap contributors (ODbL 1.0). Walls and rails worked out from the ground's shape, not surveyed", walls: rows, rails, mouths: fronts });
+  const sides = JSON.stringify({ sources: "State of Queensland LiDAR 2019 (CC BY 4.0); © OpenStreetMap contributors (ODbL 1.0). Walls and rails worked out from the ground's shape, not surveyed", walls: rows, rails, mouths: fronts, ramps });
   fs.writeFileSync(process.env.ROADBED_OUT ? new URL("file:///" + process.env.ROADBED_OUT.replaceAll("\\", "/").replace(/[^/]+$/, "roadsides.json")) : new URL("roadsides.json", OUT), sides); log(`roadsides.json: ${(sides.length / 1024).toFixed(0)} KB`);
   const buf = zlib.gzipSync(Buffer.from(Int16Array.from(out, v => Math.round(v * 100)).buffer), { level: 9 });
   fs.writeFileSync(process.env.ROADBED_OUT ? new URL("file:///" + process.env.ROADBED_OUT.replaceAll("\\", "/")) : new URL("evenground.bin", OUT), buf);

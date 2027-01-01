@@ -27,7 +27,7 @@ import { handStyle, handCut } from "./mainwalk/index.js";
 import { placeShops, wallSpans, shopAttrs, shopFrontage, onFront, nameAtlas, inFlat, frontAt, underSlabs, PIER, DOORS, TRANSOM } from "./shopfronts.js";
 import { findTwins, setBack, hiddenTo } from "./twinwalls.js";
 import { buildShopDetail, FRAMES, RISERS, SIGNS } from "./shopdetail.js";
-import { buildFacadeParts, insetRing, sinkFar, sinkAttr, blocks, RELIEF_BLOCK } from "./facadeparts.js";
+import { buildFacadeParts, openAt, insetRing, sinkFar, sinkAttr, blocks, RELIEF_BLOCK } from "./facadeparts.js";
 import { uLens, hideBeyond, forgetFar } from "./farview.js";
 import { releaseLater } from "../render/release.js";
 import { whole } from "./pace.js";
@@ -2048,7 +2048,7 @@ export function* cityPieces(scene) {
   linkParts(); yield;
   balconyGroup = balconyMeshes(slabs); yield;
   if (balconyGroup) scene.add(balconyGroup);
-  buildFacadeParts(scene, rel); yield;
+  buildFacadeParts(scene, openAt(rel, data.doors?.carparks, ox, oz)); yield;
   fronts = shops.runs;
   buildShopDetail(scene, shops.runs, atlas);   // what stands out from the shopfronts, near the viewer
 }
