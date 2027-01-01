@@ -91,7 +91,7 @@ body.simple .drynote,body.walking .drynote{position:absolute;width:1px;height:1p
 .mc-sw{gap:10px}
 .mc-speed{display:grid;gap:8px}
 .mc-t{margin:0;font-size:var(--fs-xs);line-height:1.4;color:var(--mute)}
-.mc-sw .switch{font-size:var(--fs-s)}
+.mc-sw .switch,body.simple .settings :is(.switch,.lab,.grp>label){font-size:var(--fs-s)}
 .mc-sw .switch small,body.simple .settings small,body.simple .settings .small,body.walking .settings small,body.simple .places .small{font-size:var(--fs-xs);line-height:1.4}
 .mc-sw .s-whatif{margin:0}
 .mc-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 8px;border-top:1px solid var(--line);padding-top:6px;margin-bottom:-8px}

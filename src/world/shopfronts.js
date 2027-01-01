@@ -34,6 +34,9 @@ export const TRANSOM = 2.32;                             // over this a door and
 // Chances of each entrance by shop kind (1 clothes … 6 display), and of each kind where the shop isn't known.
 const ENTRY = { 1: [0.1, 0.55, 0.35, 0], 2: [0.3, 0.1, 0.6, 0], 3: [0.3, 0.05, 0.15, 0.5], 4: [0.15, 0.15, 0.05, 0.65], 5: [0.45, 0.45, 0.1, 0], 6: [0.35, 0.5, 0.15, 0] };
 const KINDS = [0.18, 0.34, 0.56, 0.70, 0.82, 1];
+// How many of the fronts whose shop isn't known say nothing: no word on the fascia, a blind half down or frosted glass on most (city.js),
+// offices and showrooms more than cafés. With a word on every one, PHONES and SHOES outnumbered the shops that are really there.
+const QUIET = 0.5;
 const pickBy = (shares, r) => { let k = 0; while (k < shares.length - 1 && (r -= shares[k]) > 0) k++; return k; };
 const chance = (a, b, c = 0) => { let h = Math.imul(a + 1013, 2654435761) ^ Math.imul(b + 977, 2246822519) ^ Math.imul(c + 31, 3266489917); h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
 // The door's opening on a front `fw` wide: from, to (m from the front's first u).
@@ -98,7 +101,11 @@ export function* placeShops(buildings, { ox, oz, skip, fronted, awnings }) {
         for (const [a, b3, y, deep] of over) if (Math.min(b3, c.b) - Math.max(a, c.a) > 0.3 && y < c.lid) { c.lid = y; c.deep = deep; }
         c.c0 = Math.min(p, q); c.c1 = Math.max(p, q); c.id = Math.round((c.c0 + c.c1) / 2 / LEAST); c.k = k;
         // A front whose shop isn't known: a kind by chance, and a plain word for it over the door (GENERIC).
-        if (!c.kind) { const h = chance(k, c.id); c.kind = 1 + KINDS.findIndex(x => h < x); c.value = 1024 * c.kind; c.word = (c.kind - 1) * WORDS + Math.floor(chance(k, c.id, 9) * WORDS); words.push(c); }
+        if (!c.kind) {
+          const h = chance(k, c.id); c.quiet = chance(k, c.id, 13) < QUIET; c.kind = c.quiet ? (h < 0.6 ? 5 : h < 0.85 ? 6 : 1) : 1 + KINDS.findIndex(x => h < x); c.value = 1024 * c.kind;
+          // (Not a word that is already up along this wall, while there are others.)
+          if (!c.quiet) { let w = Math.floor(chance(k, c.id, 9) * WORDS); for (let n = 0; n < WORDS && cells.some(o => o !== c && o.word === (c.kind - 1) * WORDS + w); n++) w = (w + 1) % WORDS; c.word = (c.kind - 1) * WORDS + w; words.push(c); }
+        }
         const d = b.door, du = d && d[2] * nx + d[3] * nz > 0.9 && Math.abs((d[0] - w.ax) * nx + (d[1] - w.ay) * nz) < 0.5 ? -nz * (d[0] - ox) + nx * (d[1] - oz) : NaN;
         layOut(c, k, 0, du > c.c0 && du < c.c1 ? du : null);
         const um = (c.c0 + c.c1) / 2, off = nx * X0 + nz * Z0;
@@ -327,14 +334,14 @@ const FACES = [
   ['"Trebuchet MS", "Segoe UI", Arial, sans-serif', "bold", false, 0, 0.96],
 ];
 // By shop kind (tools/cbd/shopnames.mjs KIND): 1 clothes, 2 shelves, 3 café, 4 dining, 5 desks, 6 display.
-export const WORDS = 5, GENERIC_W = 0.42;
+export const WORDS = 9, GENERIC_W = 0.42;
 const GENERIC = [
-  ["FASHION", "BOUTIQUE", "SHOES", "Denim Co.", "MENSWEAR"],
-  ["PHARMACY", "NEWSAGENT", "CONVENIENCE", "BOOKS", "Chemist"],
-  ["CAFE", "ESPRESSO", "BAKERY", "Espresso Bar", "GELATO"],
-  ["RESTAURANT", "BAR", "SUSHI", "THAI", "Pizzeria"],
-  ["BANK", "TRAVEL", "OPTOMETRIST", "Hair Studio", "REAL ESTATE"],
-  ["GIFTS", "PHONES", "JEWELLERY", "Homewares", "FLOWERS"],
+  ["FASHION", "BOUTIQUE", "SHOES", "Denim Co.", "MENSWEAR", "Tailor", "SPORTSWEAR", "Swimwear", "Hats & Bags"],
+  ["PHARMACY", "NEWSAGENT", "CONVENIENCE", "BOOKS", "Chemist", "Grocer", "HEALTH FOOD", "Stationery", "ART SUPPLIES"],
+  ["CAFE", "ESPRESSO", "BAKERY", "Espresso Bar", "GELATO", "Coffee", "JUICE BAR", "Tea House", "SANDWICHES"],
+  ["RESTAURANT", "BAR", "SUSHI", "THAI", "Pizzeria", "NOODLES", "Grill", "Dumplings", "WINE BAR"],
+  ["BANK", "TRAVEL", "OPTOMETRIST", "Hair Studio", "REAL ESTATE", "Dentist", "PHYSIOTHERAPY", "Currency Exchange", "BARBER"],
+  ["GIFTS", "PHONES", "JEWELLERY", "Homewares", "FLOWERS", "Picture Framing", "LIGHTING", "Souvenirs", "GALLERY"],
 ].flat();
 const lettered = name => { const caps = name.length < 18 && (name.charCodeAt(0) * 7 + name.length) % 3 === 0; return { caps, text: caps ? name.toUpperCase() : name }; };
 export function nameAtlas(mapped, runs, scale) {
