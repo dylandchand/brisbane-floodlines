@@ -5,6 +5,10 @@
 // six weeks old, fold its lines into a summary for its month (`to` gives a summary's last day).
 const CHANGES = [
   { date: "2027-01-01", items: [
+    "Out of your depth beside a wall or a cliff, you float on the water, and the card gives its full depth there. In places you had been under it, with the street looking dry round you.",
+    "No tree or shrub grows up through a bridge, a ramp or the Riverside Expressway.",
+    "When a computer is busy, still water in the street is drawn level, where its reflections had been bent into folds.",
+    "The heap of earth on the footpath at Parkland Boulevard is gone, with some thirty smaller ones.",
     "Fish Lane in South Brisbane looks like itself: its name hangs in white letters across the Grey Street end, a blue stream winds down brown paving, blue hexagons cover the road farther on, and strings of lights hang overhead until the flood puts them out.",
     "The Treasury Hotel stands on the corner of George and Elizabeth Streets: a white pub with an iron awning, a verandah above it and urns along the top, where there had been a yellow stone block with made-up shops.",
     "The Port Office Hotel's awning is blue-grey iron on top and pale underneath, where it had been the other way round.",
