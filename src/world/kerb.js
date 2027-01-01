@@ -160,7 +160,7 @@ function* buildJob(cx, cz) {
   // heights, which made the footpath slope up over its first metre; on the far cut it has none left.
   const lerp = (p, q) => {
     const t = p[3] / (p[3] - q[3]), c = p.map((s, m) => s + (q[m] - s) * t);
-    c[3] = 0; c[7] = near && inRamp(c[0], c[2]) < 0.3; const [x, z] = c[7] ? outOfRamp(c[0], c[2]) : [c[0], c[2]]; c[4] = skinGround(x, z);
+    c[3] = 0; c[7] = near && inRamp(c[0], c[2]) < 0.3; const [x, z] = c[7] ? outOfRamp(c[0], c[2]) : [c[0], c[2]]; c[0] = x; c[2] = z; c[4] = skinGround(x, z);
     c[1] = c[4] + KERB * riseAt(x, z, c[7] ? c[6] : c[6] < 5 ? 1e-3 : 10.8) * c[5];
     return c;
   };
