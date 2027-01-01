@@ -1,5 +1,13 @@
 # Brisbane Floodlines
 
+[![Brisbane's CBD in 3D during the 2011 flood](public/og.jpg)](https://brisbane-floodlines.dylanchand.workers.dev/)
+
+**[Open the simulator](https://brisbane-floodlines.dylanchand.workers.dev/)** · **[Case study](https://dylanchand.com/work/floodlines/)** · **[How it was checked](#how-we-checked-it)**
+
+Replay Brisbane's 2022, 2011 and 1974 river floods over a 3D model of the CBD, then walk the flooded streets. Scored against Brisbane City Council's flood maps, where 1 is a perfect match, the model gets 0.85 for 2011, 0.79 for 2022 and 0.73 for 1974. It is a teaching and exploration tool, **not a flood map**.
+
+## What it does
+
 A browser flood simulator. A real 2D shallow-water model (one depth and flow per 5 m square, averaged top to bottom, as most city flood models work) runs live in the page, over a 3D model of Brisbane's CBD as it stands today. The ground comes from the State's 2019 LiDAR survey, the buildings are OpenStreetMap footprints at their mapped heights, and Council's stormwater pipes run underneath. Play back the February 2022, January 2011 or January 1974 flood in one to ten minutes, following the river as it was recorded, and score the result live against Brisbane City Council's maps of where those floods reached. Or switch to the live model and raise the river yourself.
 
 Build a levee, move the depth probe, or press the walk button to stand in the street at eye height: a figure shows where you'll land and what's there (a click on a building or the river puts you at the nearest door or bank), and the camera swoops down to street level. You wade slower as the water deepens, and the gauge reads the depth, flow and flood hazard class at your feet. A time bar keeps play and the clock at hand, with the peak under More to see; with sound on (it starts off, and is quiet), your steps splash in the water. The Tour button (or "Follow the flood" in the simple view) tells the story of the flood showing in about three minutes, in seven stops: the river where it began, water getting behind the riverfront, water coming up through the drains, the fastest hour, the peak (guess it first) against Council's map, standing in the water, and what the flood came to beside the other two. Side trips go deeper where you want: the river's slope, the first main road under, the city overnight, where the model and Council disagree, the other floods' reach and the water going down. Each stop is a moment of the recording, so the figures on the cards are the model's. One click away is a made-up sample suburb with rain, a creek and its own guided tour. You can also drop in a LiDAR elevation tile to flood your own street.
